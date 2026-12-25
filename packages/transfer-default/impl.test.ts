@@ -314,7 +314,7 @@ describe("uploads in parts", () => {
     const { transfer } = await harness({ maxArchiveBytes: 1000, maxOpenUploads: 1 });
     expect(expectErr(await transfer.createUpload(ANNA, 1001, sha(encode("x"))), "PAYLOAD_TOO_LARGE").details).toMatchObject({ limit: "maxArchiveBytes" });
     expectOk(await transfer.createUpload(ANNA, 10, sha(encode("x"))));
-    expect(expectErr(await transfer.createUpload(ANNA, 10, sha(encode("x"))), "CONFLICT").details).toMatchObject({ reason: "too-many-uploads", limit: "maxOpenUploads" });
+    expect(expectErr(await transfer.createUpload(ANNA, 10, sha(encode("y"))), "CONFLICT").details).toMatchObject({ reason: "too-many-uploads", limit: "maxOpenUploads" });
     expectOk(await transfer.createUpload(BEN, 10, sha(encode("x"))));
   });
 
@@ -331,6 +331,109 @@ describe("uploads in parts", () => {
     const jobId = await upload(archive(members()));
     const [first, second] = await Promise.all([transfer.stage(jobId, ANNA), transfer.stage(jobId, ANNA)]);
     expect([first.ok, second.ok].sort()).toEqual([false, true]);
+  });
+});
+
+describe("an upload that was left before its end", () => {
+  const DATA = encode("0123456789");
+
+  it("is given back to its user, who sends the missing parts and stages it, also with maxOpenUploads reached", async () => {
+    const { transfer, db, advance } = await harness({ maxOpenUploads: 1, uploadTtlSeconds: 60 });
+    const file = archive(members());
+    const opened = expectOk(await transfer.createUpload(ANNA, file.length, sha(file)));
+    expectOk(await transfer.appendPart(opened.id, ANNA, 0, file.subarray(0, 100)));
+    advance(50_000);
+
+    const again = expectOk(await transfer.createUpload(ANNA, file.length, sha(file)));
+    expect(again).toMatchObject({ id: opened.id, phase: "uploading", received: 100, parts: 1, createdAt: opened.createdAt, expiresAt: opened.expiresAt + 50_000 });
+    expect(expectOk(await transfer.appendPart(again.id, ANNA, again.parts, file.subarray(again.received)))).toMatchObject({ phase: "uploaded" });
+    expect(expectOk(await transfer.createUpload(ANNA, file.length, sha(file)))).toMatchObject({ id: opened.id, phase: "uploaded", received: file.length });
+    expect(expectOk(await transfer.stage(opened.id, ANNA))).toMatchObject({ phase: "staged" });
+    expect(expectOk(await db.count(JOBS, {}))).toBe(1);
+  });
+
+  it("is kept from another user, and for another file or size another one is opened", async () => {
+    const { transfer } = await harness({ maxOpenUploads: 3 });
+    const opened = expectOk(await transfer.createUpload(ANNA, DATA.length, sha(DATA)));
+    const others = [await transfer.createUpload(BEN, DATA.length, sha(DATA)), await transfer.createUpload(ANNA, DATA.length, sha(encode("x"))), await transfer.createUpload(ANNA, 9, sha(DATA))].map((job) => expectOk(job).id);
+    expect(new Set([opened.id, ...others]).size).toBe(4);
+  });
+
+  it("is the one with the most bytes when several of the same file are open", async () => {
+    const { transfer, db } = await harness();
+    const opened = expectOk(await transfer.createUpload(ANNA, DATA.length, sha(DATA)));
+    const row = expectOk(await db.findOne<JobRow>(JOBS, { id: opened.id }));
+    if (row === null) throw new Error("no job row");
+    const further = expectOk(await db.createOne<JobRow>(JOBS, { ...row, id: randomUUID() }));
+    expectOk(await transfer.appendPart(further.id, ANNA, 0, DATA.subarray(0, 5)));
+    expect(expectOk(await transfer.createUpload(ANNA, DATA.length, sha(DATA)))).toMatchObject({ id: further.id, received: 5 });
+  });
+
+  it("is cancelled and replaced by another one when the blobstore has lost a part of it", async () => {
+    const { transfer, blobs, keys } = await harness({ maxOpenUploads: 1 });
+    const opened = expectOk(await transfer.createUpload(ANNA, DATA.length, sha(DATA)));
+    expectOk(await transfer.appendPart(opened.id, ANNA, 0, DATA.subarray(0, 4)));
+    expectOk(await transfer.appendPart(opened.id, ANNA, 1, DATA.subarray(4, 6)));
+    expectOk(await blobs.remove((await keys(`transfer/uploads/${opened.id}/0-`))[0] ?? ""));
+    const again = expectOk(await transfer.createUpload(ANNA, DATA.length, sha(DATA)));
+    expect([again.id === opened.id, again.phase, again.received]).toEqual([false, "uploading", 0]);
+    expect(expectOk(await transfer.job(opened.id))).toMatchObject({ phase: "cancelled", parts: 0 });
+    expect(await keys("transfer/uploads/")).toEqual([]);
+  });
+
+  it("is compared with its SHA-256 when it is taken up again with every byte, but not yet compared", async () => {
+    const { transfer, db } = await harness();
+    const opened = expectOk(await transfer.createUpload(ANNA, DATA.length, sha(DATA)));
+    expectOk(await transfer.appendPart(opened.id, ANNA, 0, DATA));
+    expectOk(await db.updateOne<JobRow>(JOBS, opened.id, { phase: "uploading" }));
+    expect(expectOk(await transfer.createUpload(ANNA, DATA.length, sha(DATA)))).toMatchObject({ id: opened.id, phase: "uploaded" });
+  });
+
+  it("is not taken up again once it has expired", async () => {
+    const { transfer, advance } = await harness({ uploadTtlSeconds: 60 });
+    const opened = expectOk(await transfer.createUpload(ANNA, DATA.length, sha(DATA)));
+    advance(61_000);
+    expect(expectOk(await transfer.createUpload(ANNA, DATA.length, sha(DATA))).id).not.toBe(opened.id);
+  });
+});
+
+describe("an open upload that is cancelled", () => {
+  it.each([["still waits for parts", 5], ["is complete", 10]])("loses its parts, makes room for another one and takes no more parts when it %s", async (_, bytes) => {
+    const { transfer, keys } = await harness({ maxOpenUploads: 1 });
+    const data = encode("0123456789");
+    const open = expectOk(await transfer.createUpload(ANNA, data.length, sha(data)));
+    expectOk(await transfer.appendPart(open.id, ANNA, 0, data.subarray(0, bytes)));
+    expect(expectOk(await transfer.cancel(open.id, "import"))).toMatchObject({ id: open.id, phase: "cancelled", parts: 0 });
+    expect(await keys("transfer/")).toEqual([]);
+    expect(expectErr(await transfer.appendPart(open.id, ANNA, 1, encode("x")), "CONFLICT").details).toMatchObject({ reason: "phase", phase: "cancelled" });
+    expect(expectOk(await transfer.createUpload(ANNA, data.length, sha(data))).id).not.toBe(open.id);
+  });
+
+  it("stays cancelled and keeps no part when a part arrives or is compared at that moment", async () => {
+    for (const at of ["put", "get"] as const) {
+      const { transfer, blobs, keys } = await harness();
+      const data = encode("0123456789");
+      const open = expectOk(await transfer.createUpload(ANNA, data.length, sha(data)));
+      const original = blobs[at].bind(blobs);
+      Object.assign(blobs, { [at]: async (key: string, bytes: Uint8Array) => {
+        Object.assign(blobs, { [at]: original });
+        const answer: unknown = await Reflect.apply(original, blobs, [key, bytes]);
+        expectOk(await transfer.cancel(open.id));
+        return answer;
+      } });
+      expect(expectErr(await transfer.appendPart(open.id, ANNA, 0, data), "CONFLICT").details, at).toEqual({ reason: "phase", phase: "cancelled" });
+      expect(expectOk(await transfer.job(open.id))?.phase, at).toBe("cancelled");
+      expect(await keys("transfer/"), at).toEqual([]);
+    }
+  });
+
+  it("is removed by the next sweep", async () => {
+    const { transfer, advance } = await harness();
+    const open = expectOk(await transfer.createUpload(ANNA, 10, sha(encode("x"))));
+    expectOk(await transfer.cancel(open.id));
+    advance(1);
+    expect(expectOk(await transfer.sweep())).toEqual({ removed: 1 });
+    expect(expectOk(await transfer.job(open.id))).toBeNull();
   });
 });
 

@@ -642,6 +642,14 @@ list, write `transfer.recordCheck:importCheck` where `transfer.recordCheck` stoo
 pipeline that differs and its derived steps, which you copy. Among them is `transfer.recordWrite` behind every write of a
 document, without which an import would take its own writes for changes somebody made after the check.
 
+### Uploads of transfer files
+
+Only for a client that calls `transfer.createUpload` itself. When the caller has an upload of the same size and SHA-256
+open, for example because the connection broke, the answer is that upload and not a new one. Send the next part with the
+number `parts` of the answer and the bytes of the file from `received` on; for a new upload both are `0`. When the answer
+has the phase `uploaded`, stage it. `kestrel transfer import` of 6.x always begins with part 0 and gets 409 `order` for
+such a file: use the command of 7.0, or cancel the open upload with `transfer.cancel` first.
+
 ### Reasons of transfer jobs and entries
 
 A client that shows its own text for `details.reason` of a `transfer.*` step, for `failure.reason` of a job, for `reason` of

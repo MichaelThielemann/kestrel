@@ -19,3 +19,4 @@ export const EXPORT_HINTS: Partial<Readonly<Record<TransferJobReason, string>>> 
 
 export const BLOCK_FIELDS_HINT = "name the json fields that hold blocks as blockFields on the export route of the collection";
 export const UPLOAD_AGAIN_HINT = "upload the file again";
+export const OPEN_UPLOADS_HINT = "finish an open upload by opening it again with the same size and SHA-256, cancel one, wait until transfer.sweep removes them after uploadTtlSeconds, or raise maxOpenUploads";

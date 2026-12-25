@@ -51,7 +51,7 @@ function labelOf(row: EntryRow): string | null {
 }
 
 /** What the job's creator and the holders of the import permission do with a job: check, confirm, cancel, retry, read its report. */
-export function createControl(config: TransferConfig, deps: { db: Persistence; now: () => number; logger?: Logger | undefined }) {
+export function createControl(config: TransferConfig, deps: { db: Persistence; now: () => number; removeParts: (jobId: string) => Promise<KestrelError | null>; logger?: Logger | undefined }) {
   const { db, now } = deps;
   const start = async (job: HeldJob, unfinished: string, notStarted: string): Promise<Result<JobRow, KestrelError>> => {
     const prepared = await prepareEntries(db, job, now);
@@ -102,18 +102,22 @@ export function createControl(config: TransferConfig, deps: { db: Persistence; n
       return isErr(after) ? after : after.value === null ? err(failure("NOT_FOUND", "transfer/default: no such job")) : ok(after.value);
     },
 
-    /** Cancels a job in its check pass, import or export; what an import wrote stays, and `transfer.advance` settles the entries this request could not. What an export read is removed by the next sweep. With `kind`, a job of the other kind is not found, exactly like an unknown id. */
+    /** Cancels an open upload, or a job in its check pass, import or export; the parts of an upload are removed with it, what an import wrote stays, and `transfer.advance` settles the entries this request could not. What an export read is removed by the next sweep. With `kind`, a job of the other kind is not found, exactly like an unknown id. */
     async cancel(jobId: string, kind?: JobKind): Promise<Result<JobRow, KestrelError>> {
       const job = await db.findOne<JobRow>(JOBS, { id: jobId });
       if (isErr(job)) return job;
       if (job.value === null || (kind !== undefined && job.value.kind !== kind)) return err(failure("NOT_FOUND", "transfer/default: no such job"));
       const phase = job.value.phase;
-      if (phase !== "staged" && phase !== "checking" && phase !== "checked" && phase !== "importing" && phase !== "relinking" && phase !== "exporting" && phase !== "packing") return err(wrongPhase(job.value, `a job in phase ${phase} cannot be cancelled`));
+      const uploading = phase === "uploading" || phase === "uploaded";
+      if (!uploading && phase !== "staged" && phase !== "checking" && phase !== "checked" && phase !== "importing" && phase !== "relinking" && phase !== "exporting" && phase !== "packing") return err(wrongPhase(job.value, `a job in phase ${phase} cannot be cancelled`));
       const at = now();
       const importing = phase === "importing" || phase === "relinking";
-      const updated = await db.updateMany<JobRow>(JOBS, { id: jobId, phase }, { phase: "cancelled", finishedAt: at, updatedAt: at, busyAt: importing ? at : 0, ...(job.value.kind === "export" ? { expiresAt: at, runId: null, exportLock: null } : {}) });
+      const from = uploading ? { in: ["uploading", "uploaded"] } : phase;
+      const updated = await db.updateMany<JobRow>(JOBS, { id: jobId, phase: from }, { phase: "cancelled", finishedAt: at, updatedAt: at, busyAt: importing ? at : 0, ...(uploading ? { expiresAt: at, parts: [] } : {}), ...(job.value.kind === "export" ? { expiresAt: at, runId: null, exportLock: null } : {}) });
       if (isErr(updated)) return updated;
       if (updated.value !== 1) return changedMeanwhile(db, jobId, "this request changed nothing");
+      const left = uploading ? await deps.removeParts(jobId) : null;
+      if (left !== null) deps.logger?.error("transfer/default: the upload was cancelled, and removing its parts failed; the next transfer.sweep removes them", { jobId, ...errorData(left) });
       const unsettled = importing ? await cancelEntries(db, jobId, now).catch((thrown: unknown) => thrown) : null;
       if (unsettled !== null) deps.logger?.error("transfer/default: the import was cancelled, and settling its entries failed; the next transfer.advance settles them", { jobId, ...errorData(unsettled) });
       const after = await db.findOne<JobRow>(JOBS, { id: jobId });

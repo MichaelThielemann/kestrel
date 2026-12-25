@@ -136,7 +136,8 @@ kestrel help [<command>] | kestrel --help | kestrel --version
   job names and only then renames it; an existing file is replaced only with `--force`, or after asking on a
   terminal. `--omit-hidden-blocks` sends `omitHiddenBlocks`: the server leaves the hidden blocks out of the block
   fields its export routes name (`blockFields`) and marks those collections in the manifest; when no chosen
-  collection names block fields, the server refuses and the command prints its reason. An import reads and uploads the file in parts of `--part-bytes` (default 4 MiB, below the server's body limit), stages and checks it,
+  collection names block fields, the server refuses and the command prints its reason. An import reads and uploads the file in parts of `--part-bytes` (default 4 MiB, below the server's body limit), goes on
+  where an earlier upload of the same file broke off, as long as the server keeps it (`uploadTtlSeconds`), stages and checks it,
   prints the check's overview per area and what the import will do (with `--include-broken`, first the entries it
   imports although a link or media id in them points at nothing), and starts it with `--conflict` (default
   `skip`). Before it replaces stored entries (`--conflict overwrite`) it says how many and asks; without a terminal it

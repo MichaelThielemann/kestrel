@@ -12,7 +12,7 @@ import { createScheduler, type Scheduler, type SchedulerDeps } from "./jobs.ts";
 import type { BrokenSummary, IncompleteSummary, OverwriteSummary } from "./plan.ts";
 import { chosenBlockFields } from "./hidden-blocks.ts";
 import type { Manifest } from "./format.ts";
-import { LIMIT_HINTS, UPLOAD_AGAIN_HINT } from "./hints.ts";
+import { LIMIT_HINTS, OPEN_UPLOADS_HINT, UPLOAD_AGAIN_HINT } from "./hints.ts";
 import { changedMeanwhile, notStageable, wrongPhase } from "./phase.ts";
 import { brokenPart, partSource, type Part } from "./source.ts";
 import { stageArchive, stagedPrefix, stageJson, type StageOutcome } from "./staging.ts";
@@ -98,7 +98,7 @@ export interface Attached {
 /** What the module keeps: jobs, their upload parts and staged entries. */
 export interface TransferDefault {
   config: TransferConfig;
-  /** Opens an upload of `size` bytes for `userId`; `sha256` is the hex digest of the whole file. */
+  /** Opens an upload of `size` bytes for `userId`; `sha256` is the hex digest of the whole file. While the user has an upload of the same size and digest open, that one is the answer, kept for another `uploadTtlSeconds`: `parts` and `received` say where it goes on. */
   createUpload(userId: string, size: number, sha256: string): Promise<Result<JobView, KestrelError>>;
   /** Appends part `index` of an upload; the last part checks the whole file against the declared digest. */
   appendPart(jobId: string, userId: string, index: number, data: Uint8Array): Promise<Result<JobView, KestrelError>>;
@@ -114,7 +114,7 @@ export interface TransferDefault {
   check(jobId: string, userId: string, mode: Mode, omitHiddenBlocks?: boolean): Promise<Result<JobView, KestrelError>>;
   /** Confirms the caller's checked job and starts its import; `removeHiddenBlocks` lets an overwrite remove stored hidden blocks the file lacks. */
   confirm(jobId: string, userId: string, conflictMode: ConflictMode, includeBroken: boolean, removeHiddenBlocks?: boolean): Promise<Result<JobView, KestrelError>>;
-  /** Cancels a job; entries already written stay. With `kind`, a job of the other kind is not found, exactly like an unknown id. */
+  /** Cancels a job; entries already written stay, and an open upload loses its parts. With `kind`, a job of the other kind is not found, exactly like an unknown id. */
   cancel(jobId: string, kind?: JobKind): Promise<Result<JobView, KestrelError>>;
   /** Schedules the failed entries of the caller's finished job again. */
   retry(jobId: string, userId: string): Promise<Result<JobView, KestrelError>>;
@@ -208,7 +208,6 @@ export async function createTransferDefault(config: TransferConfig, deps: Omit<S
   const attached: Attached = { remapped: new Set(), notChecked: [], chunks: new Map(), omittedByRead: new Map(), kestrelVersion: "unknown" };
   const scheduler = createScheduler(config, { ...deps, db, now }, { remapped: () => attached.remapped });
   const exporter = createExporter(config, { ...deps, db, now }, { chunkOf: (pipeline) => attached.chunks.get(pipeline) ?? null, omittedByRead: (pipeline) => attached.omittedByRead.get(pipeline) ?? [], kestrelVersion: () => attached.kestrelVersion });
-  const control = createControl(config, { db, now, logger: deps.logger });
   const view = async (row: Result<JobRow, KestrelError>): Promise<Result<JobView, KestrelError>> => (isErr(row) ? row : ok(viewOf(row.value, config.exports, attached.notChecked)));
   const started = (row: Result<JobRow, KestrelError>): Promise<Result<JobView, KestrelError>> => {
     if (!isErr(row)) scheduler.nudge(row.value.id);
@@ -242,6 +241,8 @@ export async function createTransferDefault(config: TransferConfig, deps: Omit<S
 
   const removeParts = (jobId: string): Promise<KestrelError | null> => removePrefix(`${config.prefix}uploads/${jobId}/`);
 
+  const control = createControl(config, { db, now, logger: deps.logger, removeParts });
+
   const removeStaged = async (jobId: string): Promise<KestrelError | null> => {
     const removed = await removePrefix(stagedPrefix(config.prefix, jobId));
     if (removed !== null) return removed;
@@ -249,12 +250,12 @@ export async function createTransferDefault(config: TransferConfig, deps: Omit<S
     return isErr(rows) ? rows.error : null;
   };
 
-  const fail = async (row: JobRow, refusal: Refusal): Promise<KestrelError | null> => {
+  const fail = async (row: JobRow, phase: Phase, refusal: Refusal): Promise<KestrelError | null> => {
     const removed = await removeParts(row.id);
     if (removed !== null) return removed;
-    const updated = await db.updateOne<JobRow>(JOBS, row.id, { phase: "failed", parts: [], failure: refusal, updatedAt: now() });
+    const updated = await db.updateMany<JobRow>(JOBS, { id: row.id, phase }, { phase: "failed", parts: [], failure: refusal, updatedAt: now() });
     if (isErr(updated)) return updated.error;
-    await raiseFailed(deps.events, deps.logger, row, refusal.reason);
+    if (updated.value === 1) await raiseFailed(deps.events, deps.logger, row, refusal.reason);
     return null;
   };
 
@@ -267,6 +268,52 @@ export async function createTransferDefault(config: TransferConfig, deps: Omit<S
       hash.update(got.value);
     }
     return ok(hash.digest("hex"));
+  };
+
+  const compare = async (row: JobRow): Promise<Result<JobRow, KestrelError>> => {
+    const sum = await checksumOf(row.parts);
+    if (!isErr(sum) && sum.value !== row.sha256) {
+      const refusal: Refusal = { reason: "checksum", message: "the upload does not match the SHA-256 it was opened with" };
+      const failed = await fail(row, "uploading", refusal);
+      return err(failed ?? refused(refusal));
+    }
+    if (!isErr(sum)) {
+      const done = await db.updateMany<JobRow>(JOBS, { id: row.id, phase: "uploading" }, { phase: "uploaded", updatedAt: now() });
+      if (isErr(done)) return done;
+    }
+    const after = await db.findOne<JobRow>(JOBS, { id: row.id });
+    if (isErr(after)) return after;
+    if (after.value === null || !OPEN.includes(after.value.phase)) return changedMeanwhile(db, row.id, "this request changed nothing");
+    return isErr(sum) ? sum : ok(after.value);
+  };
+
+  const hasEveryPart = async (row: JobRow): Promise<Result<boolean, KestrelError>> => {
+    if (row.parts.length === 0) return ok(true);
+    const listed = await blobs.list(`${config.prefix}uploads/${row.id}/`);
+    if (isErr(listed)) return listed;
+    const sizes = new Map(listed.value.map((blob) => [blob.key, blob.size]));
+    return ok(row.parts.every((part) => sizes.get(part.key) === part.size));
+  };
+
+  const takeUp = async (userId: string, size: number, sha256: string): Promise<Result<JobRow | null, KestrelError>> => {
+    const same = await db.findMany<JobRow>(JOBS, { userId, phase: { in: OPEN }, size, sha256, expiresAt: { gt: now() } }, { sort: { received: "desc" } });
+    if (isErr(same)) return same;
+    for (const row of same.value.items) {
+      const whole = await hasEveryPart(row);
+      if (isErr(whole)) return whole;
+      if (!whole.value) {
+        const dropped = await control.cancel(row.id);
+        if (isErr(dropped)) return dropped;
+        continue;
+      }
+      const at = now();
+      const kept: Pick<JobRow, "updatedAt" | "expiresAt"> = { updatedAt: at, expiresAt: at + config.uploadTtlSeconds * 1000 };
+      const claimed = await db.updateMany<JobRow>(JOBS, { id: row.id, phase: row.phase }, kept);
+      if (isErr(claimed)) return claimed;
+      if (claimed.value !== 1) continue;
+      return row.phase === "uploading" && row.received === row.size ? compare({ ...row, ...kept }) : ok({ ...row, ...kept });
+    }
+    return ok(null);
   };
 
   return {
@@ -284,11 +331,15 @@ export async function createTransferDefault(config: TransferConfig, deps: Omit<S
       if (!Number.isInteger(size) || size <= 0) return err(failure("VALIDATION", "transfer/default: size must be a positive whole number of bytes"));
       if (!SHA256.test(sha256)) return err(failure("VALIDATION", "transfer/default: sha256 must be a lower-case hex SHA-256"));
       if (size > config.maxArchiveBytes) return err(refused({ reason: "limit", message: `an upload may be at most ${config.maxArchiveBytes} bytes`, limit: "maxArchiveBytes" }, "PAYLOAD_TOO_LARGE"));
-      const open = await db.count(JOBS, { userId, phase: { in: OPEN } });
+      const again = await takeUp(userId, size, sha256);
+      if (isErr(again)) return again;
+      if (again.value !== null) return ok(viewOf(again.value, config.exports));
+      const open = await db.findMany<JobRow>(JOBS, { userId, phase: { in: OPEN } }, { sort: { createdAt: "asc" }, limit: RUNNING_LIMIT, withTotal: true });
       if (isErr(open)) return open;
-      if (open.value >= config.maxOpenUploads) {
-        const message = `transfer/default: this account has ${open.value} open ${open.value === 1 ? "upload" : "uploads"}, and the site allows ${config.maxOpenUploads} at once, so no other was opened`;
-        return err(failure("CONFLICT", message, { details: { reason: "too-many-uploads", limit: "maxOpenUploads" }, hint: "stage the open uploads, wait until transfer.sweep removes them after uploadTtlSeconds, or raise maxOpenUploads" }));
+      if (open.value.total >= config.maxOpenUploads) {
+        const message = `transfer/default: this account has ${open.value.total} open ${open.value.total === 1 ? "upload" : "uploads"}, and the site allows ${config.maxOpenUploads} at once, so no other was opened`;
+        const uploads = open.value.items.map((row) => ({ id: row.id, size: row.size, received: row.received, createdAt: row.createdAt, expiresAt: row.expiresAt }));
+        return err(failure("CONFLICT", message, { details: { reason: "too-many-uploads", limit: "maxOpenUploads", uploads }, hint: OPEN_UPLOADS_HINT }));
       }
       const at = now();
       const created = await db.createOne<JobRow>(JOBS, { id: randomUUID(), userId, phase: "uploading", size, sha256, received: 0, parts: [], createdAt: at, updatedAt: at, expiresAt: at + config.uploadTtlSeconds * 1000, failure: null, manifest: null, counts: null, ...UNCHECKED });
@@ -312,18 +363,15 @@ export async function createTransferDefault(config: TransferConfig, deps: Omit<S
       const claimed = await db.updateMany<JobRow>(JOBS, { id: jobId, phase: "uploading", received: row.received }, { parts, received, updatedAt: now() });
       if (isErr(claimed) || claimed.value !== 1) {
         await blobs.remove(key);
-        return isErr(claimed) ? claimed : err(failure("CONFLICT", `transfer/default: part ${index} arrived twice`, { details: { reason: "order", expected: row.parts.length + 1 } }));
+        if (isErr(claimed)) return claimed;
+        const after = await own(jobId, userId);
+        if (isErr(after)) return after;
+        if (after.value.phase !== "uploading") return changedMeanwhile(db, jobId, "this part was not kept");
+        return err(failure("CONFLICT", `transfer/default: part ${index} arrived twice`, { details: { reason: "order", expected: after.value.parts.length } }));
       }
       const next: JobRow = { ...row, parts, received };
       if (received < row.size) return ok(viewOf(next, config.exports));
-      const sum = await checksumOf(parts);
-      if (isErr(sum)) return sum;
-      if (sum.value !== row.sha256) {
-        const refusal: Refusal = { reason: "checksum", message: "the upload does not match the SHA-256 it was opened with" };
-        const failed = await fail(next, refusal);
-        return err(failed ?? refused(refusal));
-      }
-      const done = await db.updateOne<JobRow>(JOBS, jobId, { phase: "uploaded", updatedAt: now() });
+      const done = await compare(next);
       return isErr(done) ? done : ok(viewOf(done.value, config.exports));
     },
 
@@ -354,7 +402,7 @@ export async function createTransferDefault(config: TransferConfig, deps: Omit<S
         const reopened = await db.updateOne<JobRow>(JOBS, jobId, { phase: "uploaded", updatedAt: now() });
         return isErr(reopened) ? reopened : err(outcome.error);
       }
-      const failed = await fail(row, outcome.refused);
+      const failed = await fail(row, "staging", outcome.refused);
       return err(failed ?? refused(outcome.refused, outcome.refused.reason === "unsupported" ? "UNSUPPORTED" : "VALIDATION"));
     },
 

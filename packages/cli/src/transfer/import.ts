@@ -41,14 +41,18 @@ function overview(summary: unknown): string[] {
 
 async function upload(client: TransferClient, file: string, partBytes: number, reporter: Reporter): Promise<string> {
   const { size, sha256 } = await digestOf(file);
-  const id = idOf(await client.call("transfer.createUpload", { json: { size, sha256 } }));
-  const parts = Math.ceil(size / partBytes);
+  const job = await client.call("transfer.createUpload", { json: { size, sha256 } });
+  const id = idOf(job);
+  const received = typeof job.received === "number" ? job.received : 0;
+  const done = typeof job.parts === "number" ? job.parts : 0;
+  const parts = done + Math.ceil((size - received) / partBytes);
+  if (received > 0) reporter.progress.write(`the server has ${received} of ${size} bytes of this file from an earlier upload; the upload goes on from there\n`);
   const handle = await open(file, "r");
   try {
-    for (let part = 0; part < parts; part++) {
+    for (let part = done; part < parts; part++) {
       const form = new FormData();
       form.set("part", String(part));
-      form.set("file", new Blob([await readPart(handle, part * partBytes, partBytes)], { type: "application/octet-stream" }), `part-${part}`);
+      form.set("file", new Blob([await readPart(handle, received + (part - done) * partBytes, partBytes)], { type: "application/octet-stream" }), `part-${part}`);
       await client.call("transfer.uploadPart", { params: { id }, form });
       reporter.progress.write(`uploaded part ${part + 1}/${parts}\n`);
     }

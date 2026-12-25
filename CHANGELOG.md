@@ -77,6 +77,11 @@ section and later are checked against the rule reference.
   decided. An entry a store refuses for good is `failed` after one attempt, and `transfer.retry` repeats it with the others;
   one that ended in `RATE_LIMITED` is now repeated.
   Upgrade rule: none, by hand
+- `transfer-default`: `transfer.createUpload` answers with the caller's open upload of the same size and SHA-256, where it
+  opened another one, and keeps it for another `uploadTtlSeconds`. A client sends the next part with the number `parts`
+  of the answer, from byte `received`; one that always begins with part 0 gets 409 `order` when an earlier upload of the
+  same file broke off, as `kestrel transfer import` of 6.x does. Use the command of the server's version.
+  Upgrade rule: none, by hand
 - `transfer-default`: a reason that stood for several causes keeps the one its name states, and the others have a value of
   their own. A client that reads one of these four values adds the new ones. Jobs and entries stored by a 6.x server keep
   the value they have.
@@ -1442,6 +1447,10 @@ section and later are checked against the rule reference.
 - `upgrade`: `SourceRuleContext` and `RuleContext` carry `from`, the version `--from` names, for a rule whose finding depends on it.
 - `upgrade`: `PLUGIN_API_VERSION` is `8`: `from` of `RuleContext` and `SourceRuleContext` and `type` of `DataContentField` are
   plugin API members that 6.1.0 does not have; `PLUGIN_API_MIN` stays `4`.
+- `transfer-default`: `transfer.cancel` and `transfer.cancelJob:import` cancel an upload that is not staged yet and remove its
+  parts, so it no longer counts against `maxOpenUploads`. The refusal `too-many-uploads` lists the open uploads in
+  `details.uploads`, each with `id`, `size`, `received`, `createdAt` and `expiresAt`.
+- `cli`: `kestrel transfer import` goes on with an upload of the same file that broke off.
 - `core`, `h3`: `http.maxBufferedBodyBytes` and the handler option `maxBufferedBodyBytes` limit the bytes of request
   bodies held at the same time. A value without room for one body of `maxBodyBytes` beside the part for JSON, four times
   `maxJsonBodyBytes`, aborts the boot, and `createKestrelHandler` throws, with a text that names the smallest valid

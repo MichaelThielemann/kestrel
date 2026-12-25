@@ -353,12 +353,12 @@ export default defineModule({
   describe: () => ({
     createUpload: {
       effect: "write",
-      summary: "Open an upload of a transfer file for the caller: its total size in bytes and its SHA-256; the parts follow with transfer.uploadPart",
+      summary: "Open an upload of a transfer file for the caller: its total size in bytes and its SHA-256; the parts follow with transfer.uploadPart. While the caller has an upload of the same size and SHA-256 open, that one is the answer and is kept for another uploadTtlSeconds: the next part is number `parts` and starts at byte `received`",
       reads: ["identity", "body"],
       writes: ["result"],
       input: { type: "object", properties: { size: { type: "integer", minimum: 1 }, sha256: { type: "string", pattern: "^[0-9a-f]{64}$" } }, required: ["size", "sha256"], additionalProperties: false },
       output: JOB,
-      errors: { 400: "missing or malformed size or sha256", 409: "the caller has maxOpenUploads uploads open (`details.reason` `too-many-uploads`)", 413: "the size exceeds maxArchiveBytes" },
+      errors: { 400: "missing or malformed size or sha256", 409: "the caller has maxOpenUploads other uploads open (`details.reason` `too-many-uploads`, with id, size, received, createdAt and expiresAt of each in `details.uploads`)", 413: "the size exceeds maxArchiveBytes" },
     },
     uploadPart: {
       effect: "write",
@@ -420,7 +420,7 @@ export default defineModule({
     },
     cancel: {
       effect: "write",
-      summary: "Cancel the job params.id, an import that is staged, checked or in its check pass or import, or an export that is reading or packing: no further entry or chunk runs; what an import wrote stays, and the export's creator may start another",
+      summary: "Cancel the job params.id, an upload that is not staged yet, an import that is staged, checked or in its check pass or import, or an export that is reading or packing: no further entry or chunk runs; the parts of an upload are removed, what an import wrote stays, and the export's creator may start another",
       reads: ["params.id"],
       writes: ["result"],
       output: JOB,

@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { spawn } from "node:child_process";
 import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { Writable } from "node:stream";
@@ -177,6 +178,36 @@ describe("kestrel transfer", () => {
     for (const id of ids) {
       expect(expectOk(await target.kestrel.contracts.get(CONTENT).get("pages", id, { locale: "de" }))).not.toBeNull();
     }
+  });
+
+  it("goes on with an upload of the same file that broke off", async () => {
+    const source = await server();
+    await source.kestrel.run("seedPage", { trigger: { kind: "http", name: "test" }, payload: { title: "Start" } });
+    const dir = tempDir("transfer-resume");
+    dirs.push(dir);
+    const file = join(dir, "site.zip");
+    expect((await runWithInput(["transfer", "export", "--url", source.url, "--user", "ada", "--content", "pages", "--locale", "de", "--out", file, "--openapi", source.description, "--poll", "20"], `${PASSWORD}\n`, dir)).code).toBe(0);
+    const bytes = readFileSync(file);
+
+    const target = await server();
+    const call = async (path: string, body: string | FormData, token?: string): Promise<Record<string, unknown>> => {
+      const answer = await fetch(`${target.url}${path}`, { method: "POST", body, headers: { ...(typeof body === "string" ? { "content-type": "application/json" } : {}), ...(token === undefined ? {} : { authorization: `Bearer ${token}` }) } });
+      expect(answer.status).toBe(200);
+      return boundaryCast<Record<string, unknown>>(await answer.json(), "json");
+    };
+    const token = String((await call("/auth/login", JSON.stringify({ username: "ada", password: PASSWORD }))).token);
+    const { id } = await call("/transfer/uploads", JSON.stringify({ size: bytes.length, sha256: createHash("sha256").update(bytes).digest("hex") }), token);
+    const form = new FormData();
+    form.set("part", "0");
+    form.set("file", new Blob([bytes.subarray(0, 300)]), "part-0");
+    await call(`/transfer/uploads/${String(id)}/parts`, form, token);
+
+    const imported = await runWithInput(["transfer", "import", file, "--url", target.url, "--user", "ada", "--mode", "migration", "--part-bytes", "256", "--poll", "20", ...directPaths], `${PASSWORD}\n`, dir);
+    expect(imported.code, imported.stderr).toBe(0);
+    expect(imported.stderr).toContain(`the server has 300 of ${bytes.length} bytes of this file from an earlier upload; the upload goes on from there`);
+    const parts = 1 + Math.ceil((bytes.length - 300) / 256);
+    expect(imported.stderr.split("\n").filter((line) => line.startsWith("uploaded part"))).toEqual(Array.from({ length: parts - 1 }, (_, n) => `uploaded part ${n + 2}/${parts}`));
+    expect(imported.stdout).toContain("imported 1 of 1 entries");
   });
 
   it("asks before an import replaces stored entries and imports nothing without --yes", async () => {

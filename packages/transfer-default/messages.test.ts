@@ -2,9 +2,9 @@ import { createHash, randomUUID } from "node:crypto";
 import { zipSync } from "fflate";
 import { describe, expect, it } from "vitest";
 import type { RunEndEvent } from "@michaelthielemann/kestrel";
-import type { KestrelError } from "@michaelthielemann/kestrel/errors";
+import { failure, type KestrelError } from "@michaelthielemann/kestrel/errors";
 import type { Logger } from "@michaelthielemann/kestrel/logger";
-import type { Result } from "@michaelthielemann/kestrel/result";
+import { err, type Result } from "@michaelthielemann/kestrel/result";
 import type { Persistence } from "@michaelthielemann/kestrel-contracts/persistence2";
 import { createFakeBlobstore } from "@michaelthielemann/kestrel-contracts/testing/fakeBlobstore";
 import { createFakePersistence } from "@michaelthielemann/kestrel-contracts/testing/fakePersistence";
@@ -107,12 +107,22 @@ describe("a request the phase of the job does not allow", () => {
 
 describe("two causes that are not a file over a limit", () => {
   it("names too many open uploads", async () => {
-    const { transfer } = await harness({ maxOpenUploads: 2 });
-    for (let n = 0; n < 2; n++) expectOk(await transfer.createUpload(ANNA, 10, sha(encode("x"))));
+    const { transfer, advance } = await harness({ maxOpenUploads: 2, uploadTtlSeconds: 60 });
+    const first = expectOk(await transfer.createUpload(ANNA, 10, sha(encode("a"))));
+    expectOk(await transfer.appendPart(first.id, ANNA, 0, encode("1234")));
+    advance(1000);
+    const second = expectOk(await transfer.createUpload(ANNA, 20, sha(encode("b"))));
     expect(told(await transfer.createUpload(ANNA, 10, sha(encode("x"))), "CONFLICT")).toEqual({
       message: "transfer/default: this account has 2 open uploads, and the site allows 2 at once, so no other was opened",
-      details: { reason: "too-many-uploads", limit: "maxOpenUploads" },
-      hint: "stage the open uploads, wait until transfer.sweep removes them after uploadTtlSeconds, or raise maxOpenUploads",
+      details: {
+        reason: "too-many-uploads",
+        limit: "maxOpenUploads",
+        uploads: [
+          { id: first.id, size: 10, received: 4, createdAt: START, expiresAt: START + 60_000 },
+          { id: second.id, size: 20, received: 0, createdAt: START + 1000, expiresAt: START + 61_000 },
+        ],
+      },
+      hint: "finish an open upload by opening it again with the same size and SHA-256, cancel one, wait until transfer.sweep removes them after uploadTtlSeconds, or raise maxOpenUploads",
     });
   });
 
@@ -125,6 +135,19 @@ describe("two causes that are not a file over a limit", () => {
       hint: "wait for the running export or cancel it",
     });
     await transfer.exporter.idle();
+  });
+});
+
+describe("a cancelled upload whose parts cannot be removed", () => {
+  it("is cancelled all the same, and the log says that the sweep removes them", async () => {
+    const { transfer, blobs, upload, jobOf, lines } = await harness();
+    const jobId = await upload(usersFile([]));
+    const remove = blobs.remove.bind(blobs);
+    Object.assign(blobs, { remove: async () => err(failure("TRANSIENT", "the store does not answer")) });
+    expectOk(await transfer.cancel(jobId));
+    expect((await jobOf(jobId))?.phase).toBe("cancelled");
+    expect(lines).toEqual([{ message: "transfer/default: the upload was cancelled, and removing its parts failed; the next transfer.sweep removes them", data: { jobId, code: "TRANSIENT", error: "the store does not answer" } }]);
+    Object.assign(blobs, { remove });
   });
 });
 
