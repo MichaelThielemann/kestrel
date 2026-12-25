@@ -51,6 +51,10 @@ export function derivedId(nonce: string, key: string): string {
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-4${hex.slice(13, 16)}-${variant}${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
 }
 
+function byNumber(rows: EntryRow[]): EntryRow[] {
+  return rows.sort((a, b) => a.n - b.n);
+}
+
 function primaryArea(row: Pick<EntryRow, "area">): "content" | "media" | "users" {
   if (row.area === "content") return "content";
   if (row.area === "users" || row.area === "flag") return "users";
@@ -77,9 +81,8 @@ export function createScheduler(config: TransferConfig, deps: SchedulerDeps, inf
 
   const entriesOf = async (row: EntryRow): Promise<Result<EntryRow[], KestrelError>> => {
     const area = primaryArea(row);
-    const filter = { jobId: row.jobId, area, ...(area === "content" ? { collection: row.collection } : {}), sourceId: row.sourceId };
-    const found = await db.findMany<EntryRow>(ENTRIES, filter, { sort: { n: "asc" } });
-    return isErr(found) ? found : ok(found.value.items);
+    const found = await db.findMany<EntryRow>(ENTRIES, { jobId: row.jobId, area, collection: area === "content" ? row.collection : null, sourceId: row.sourceId });
+    return isErr(found) ? found : ok(byNumber(found.value.items));
   };
 
   const idOf = (job: JobRow, primary: EntryRow | null, sourceId: string, key: string, pass: Pass): string => {
@@ -100,10 +103,10 @@ export function createScheduler(config: TransferConfig, deps: SchedulerDeps, inf
     for (const ref of refs) byTarget.set(ref.target, (byTarget.get(ref.target) ?? new Set()).add(ref.id));
     for (const [target, sourceIds] of byTarget) {
       const area = target === "media" ? "media" : "content";
-      const found = await db.findMany<EntryRow>(ENTRIES, { jobId: job.id, area, ...(area === "content" ? { collection: target } : {}), sourceId: { in: [...sourceIds] } }, { sort: { n: "asc" } });
+      const found = await db.findMany<EntryRow>(ENTRIES, { jobId: job.id, area, collection: area === "content" ? target : null, sourceId: { in: [...sourceIds] } });
       if (isErr(found)) return found;
       const seen = new Set<string>();
-      for (const row of found.value.items) {
+      for (const row of byNumber(found.value.items)) {
         if (row.sourceId === null || seen.has(row.sourceId)) continue;
         seen.add(row.sourceId);
         const key = `${target}:${row.sourceId}`;
@@ -138,9 +141,9 @@ export function createScheduler(config: TransferConfig, deps: SchedulerDeps, inf
     const single = routeOf("set", row.collection);
     let route = single;
     if (route === undefined) {
-      const earlier = await db.count(ENTRIES, { jobId: job.id, area: "content", collection: row.collection, sourceId: row.sourceId, n: { lt: row.n } });
-      if (isErr(earlier)) return earlier;
-      route = routeOf(earlier.value === 0 ? "create" : "update", row.collection);
+      const document = await entriesOf(row);
+      if (isErr(document)) return document;
+      route = routeOf(document.value.some((other) => other.n < row.n) ? "update" : "create", row.collection);
     }
     if (route === undefined) return ok("no-route");
     if (job.mode === "import" && !info.remapped().has(row.collection)) return ok("references-not-rewritten");
@@ -148,7 +151,7 @@ export function createScheduler(config: TransferConfig, deps: SchedulerDeps, inf
   };
 
   const raiseChecks = async (job: JobRow, limit: number): Promise<Result<Step, KestrelError>> => {
-    const batch = await db.findMany<EntryRow>(ENTRIES, { jobId: job.id, state: "staged" }, { sort: { n: "asc" }, limit });
+    const batch = await db.findMany<EntryRow>(ENTRIES, { jobId: job.id, state: "staged" }, { sort: { pass: "asc", wave: "asc", n: "asc" }, limit });
     if (isErr(batch)) return batch;
     let raised = false;
     for (const row of batch.value.items) {
@@ -308,7 +311,7 @@ export function createScheduler(config: TransferConfig, deps: SchedulerDeps, inf
   };
 
   const raisePass = async (job: JobRow, pass: Pass, wave: number | null, limit: number): Promise<Result<Step, KestrelError>> => {
-    const batch = await db.findMany<EntryRow>(ENTRIES, { jobId: job.id, state: "pending", pass, ...(wave === null ? {} : { wave }) }, { sort: { n: "asc" }, limit });
+    const batch = await db.findMany<EntryRow>(ENTRIES, { jobId: job.id, state: "pending", pass, ...(wave === null ? {} : { wave }) }, { sort: wave === null ? { wave: "asc", n: "asc" } : { n: "asc" }, limit });
     if (isErr(batch)) return batch;
     let raised = false;
     for (const row of batch.value.items) {

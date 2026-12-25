@@ -272,7 +272,7 @@ export function createExporter(config: TransferConfig, deps: ExporterDeps, info:
 
   const rowsOf = async (jobId: string, area: string, collection: string | null, keys: readonly string[]): Promise<Result<Map<string, EntryRow>, KestrelError>> => {
     if (keys.length === 0) return ok(new Map());
-    const found = await db.findMany<EntryRow>(ENTRIES, { jobId, area, ...(collection === null ? {} : { collection }), sourceId: { in: [...keys] } });
+    const found = await db.findMany<EntryRow>(ENTRIES, { jobId, area, collection, sourceId: { in: [...keys] } });
     if (isErr(found)) return found;
     return ok(new Map(found.value.items.flatMap((row) => (row.sourceId === null ? [] : [[row.sourceId, row] as const]))));
   };
