@@ -789,6 +789,11 @@ section and later are checked against the rule reference.
   a `--json` document can hold line breaks. The exit codes, the schemas and the fields of every `--json` document and of
   the journal are the same.
   Upgrade rule: none, by hand
+- `core`: a step declaration with a `pattern` needs a `maxLength` at the same node, or `boot()` and `kestrel check` fail
+  with `unsupported-schema-keyword`; add `maxLength` there (with zod: `.max(n)`). A value outside `minLength` or
+  `maxLength` is no longer matched against the pattern, so only the length problem is reported. See `docs/upgrading.md`
+  § Patterns in step declarations.
+  Upgrade rule: none, by hand
 
 ### Added
 

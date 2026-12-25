@@ -4,7 +4,12 @@ import type { ContentModel, FieldDefinition, FieldType } from "../content.ts";
 export const FIELD_SCHEMA: Record<FieldType, JsonSchema> = {
   text: { type: "string" },
   richtext: { type: "string" },
-  slug: { type: "string", pattern: "^[a-z0-9]+(?:-[a-z0-9]+)*$" },
+  slug: {
+    type: "string",
+    pattern: "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+    /** The longest string Node.js can hold, so that no stored slug is refused. */
+    maxLength: 536870888,
+  },
   number: { type: "number" },
   boolean: { type: "boolean" },
   date: { type: "number", description: "milliseconds since epoch; ISO-8601 accepted on write" },

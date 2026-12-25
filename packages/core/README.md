@@ -24,11 +24,13 @@ future minor release may add further codes, so code reading `kestrel.warnings` m
 schema (another type, a type array, a union with a non-object branch, and more — naming the reason)
 each fail `boot()` outright with a `KestrelBootError` naming the pipeline and the step. A schema
 keyword the validator does not evaluate, a supported one with a value it cannot evaluate, or an
-annotation in a place it does not belong (see `docs/pipelines.md`) in a step's `input`, `query`,
+annotation in a place it does not belong (see `docs/pipelines.md`), or a `pattern` without
+`maxLength`, in a step's `input`, `query`,
 `output`, `extendsOutput`, `extendsItems` or `terminalOutput` fails `boot()` with
 `unsupported-schema-keyword`, naming the module, the step and the keyword's JSON path.
 The `kestrel` binary loads `kestrel.config.ts`, the modules named in `use` and `pipelines/*.ts`
-from the current directory. `testing/runPipeline` runs a pipeline against fake steps or, with
+from the current directory. `testing/nestedRepetition` finds a nested repetition in a step
+declaration's `pattern`, for a test. `testing/runPipeline` runs a pipeline against fake steps or, with
 `modules: [{ module, instance }]`, against a module's real steps and schemas. Before every step
 the runner validates the body against the step's `describe().input` and the declared query
 parameters against `describe().query` (coerced from strings), answering `VALIDATION` 400 with

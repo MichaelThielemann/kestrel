@@ -764,6 +764,13 @@ form), `properties`, `required`, `additionalProperties` (`false`, `true` or a sc
 `const`, `oneOf`, `anyOf`, `pattern`, `minimum`, `maximum`, `exclusiveMinimum`, `exclusiveMaximum`,
 `minLength` and `maxLength`, and every one of them has a positive and a negative test.
 
+A `pattern` needs a `maxLength` at the same node (with zod: `.max(n)`), and it is run only on a string whose length
+holds `minLength` and `maxLength`. It runs on the regular expression engine of JavaScript, where a nested repetition
+such as `(a+)+$` takes exponential time on a text that does not match: do not nest repetitions. For a free pattern,
+such as one an editor or a client writes, check the value with `validate-jsonschema`, which matches in linear time.
+`findNestedRepetition(pattern)` from `@michaelthielemann/kestrel/testing/nestedRepetition` returns the offending
+group, for a test over your own declarations.
+
 A declaration may also carry annotations: `description`, `title`, `default`, `examples`, `format`,
 `$comment`, `deprecated` and `x-*` anywhere; `writeOnly` only in `input` and `query`; `readOnly` only
 in `output`, `extendsOutput`, `extendsItems` and `terminalOutput`; and `$schema` only at the root of
@@ -776,7 +783,8 @@ protect a field from being written and `writeOnly` does not hide one from an ans
 Any other keyword in `input`, `query`, `output`, `extendsOutput`, `extendsItems` or `terminalOutput`
 (`allOf`, `not`, `$ref`, `$id`, `uniqueItems`, `patternProperties`, …), an annotation outside the
 place above, and a supported keyword whose value the validator cannot evaluate (`exclusiveMinimum:
-true`, `maxItems: "10"`, an unknown `type`, a `pattern` that is no regular expression) fail
+true`, `maxItems: "10"`, an unknown `type`, a `pattern` that is no regular expression), and a `pattern` without
+`maxLength`, fail
 `boot()` with `unsupported-schema-keyword`, naming the module, the step and the JSON path of the
 keyword (such as `$.input.allOf`), once per step however many pipelines use it; `kestrel check`
 lists every one. Property names under `properties` and the values of `enum`, `const`, `default` and

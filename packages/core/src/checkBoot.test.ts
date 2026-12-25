@@ -350,6 +350,25 @@ describe("checkBoot: collecting every problem", () => {
     expect(check.errors[0]).toMatchObject({ code: "unsupported-schema-keyword", module: "shaped/store", step: "shaped.merge", path: "$.input.allOf" });
   });
 
+  it("refuses an output pattern without maxLength, naming the step and the path", async () => {
+    const loose = defineModule({
+      name: "loose/store",
+      provides: [],
+      requires: [],
+      configSchema: z.object({}).strict(),
+      async setup() {
+        return {};
+      },
+      steps: () => ({ name: async (ctx: Context) => ok({ ...ctx, result: "done" }) }),
+      describe: () => ({ name: { summary: "names", reads: [], writes: ["result"], output: { type: "string", pattern: "^[a-z]+$" } } }),
+    });
+    const input: BootInput = { config: { modules: [{ use: "./loose-store", config: {} }], triggers: [] }, modules: { "./loose-store": loose }, pipelines: [definePipeline({ name: "naming", steps: ["loose.name"] })], logger: silentLogger };
+    const check = await checkBoot(input, { setup: "all" });
+    expect(check.errors).toHaveLength(1);
+    expect(check.errors[0]).toMatchObject({ code: "unsupported-schema-keyword", module: "loose/store", step: "loose.name", path: "$.output.pattern", });
+    expect(check.errors[0]?.reason).toContain('step "loose.name" declares "pattern" at $.output without "maxLength"');
+  });
+
   it("a step that fails to register makes a pipeline using it not-checked, without a duplicate unknown-step error", async () => {
     const broken: ModuleDefinition = {
       name: "broken/module",

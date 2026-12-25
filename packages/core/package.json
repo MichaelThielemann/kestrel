@@ -26,6 +26,7 @@
     "./result": "./src/result.ts",
     "./runner": "./src/runner.ts",
     "./schema": "./src/schema.ts",
+    "./testing/nestedRepetition": "./src/testing/nestedRepetition.ts",
     "./testing/runPipeline": "./src/testing/runPipeline.ts"
   },
   "publishConfig": {
@@ -97,6 +98,10 @@
       "./schema": {
         "types": "./dist/schema.d.ts",
         "default": "./dist/schema.js"
+      },
+      "./testing/nestedRepetition": {
+        "types": "./dist/testing/nestedRepetition.d.ts",
+        "default": "./dist/testing/nestedRepetition.js"
       },
       "./testing/runPipeline": {
         "types": "./dist/testing/runPipeline.d.ts",

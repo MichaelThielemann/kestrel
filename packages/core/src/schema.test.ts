@@ -482,6 +482,23 @@ describe("findMissingRequired", () => {
 });
 
 
+describe("pattern and length", () => {
+  const messages = (schema: Record<string, unknown>, value: string): string[] => validateSchema(schema, value).map((p) => p.message);
+
+  it("reports only the length problem above maxLength, without running the pattern", () => {
+    expect(messages({ type: "string", pattern: "^(a+)+$", maxLength: 5 }, `${"a".repeat(22)}!`)).toEqual(["longer than maxLength 5"]);
+  });
+
+  it("reports only the length problem below minLength", () => {
+    expect(messages({ pattern: "^b+$", minLength: 3, maxLength: 9 }, "a")).toEqual(["shorter than minLength 3"]);
+  });
+
+  it("runs the pattern once the length holds, and also on a schema without maxLength", () => {
+    expect(messages({ pattern: "^b+$", maxLength: 9 }, "a")).toEqual(["does not match ^b+$"]);
+    expect(messages({ pattern: "^b+$" }, "a")).toEqual(["does not match ^b+$"]);
+  });
+});
+
 describe("findSchemaKeywordProblems", () => {
   const found = (schema: Record<string, unknown>, side: "input" | "output" = "input", path?: string) => findSchemaKeywordProblems(schema, side, path).map(({ path: at, keyword }) => ({ path: at, keyword }));
   const message = (schema: Record<string, unknown>, side: "input" | "output" = "input") => findSchemaKeywordProblems(schema, side, "$.input")[0]?.message;
@@ -561,6 +578,18 @@ describe("findSchemaKeywordProblems", () => {
     expect(found({ $schema: "https://json-schema.org/draft/2020-12/schema", type: "array", items: { type: "string" } })).toEqual([]);
   });
 
+  it("refuses a pattern without maxLength at the same node on either side, with the fix for zod", () => {
+    const schema = { type: "object", properties: { a: { type: "string", pattern: "^x$" }, b: { type: "array", items: { anyOf: [{ type: "string", pattern: "y" }] }, maxItems: 1 } } };
+    for (const side of ["input", "output"] as const) {
+      expect(found(schema, side)).toEqual([
+        { path: "$.properties.a", keyword: "pattern" },
+        { path: "$.properties.b.items.anyOf[0]", keyword: "pattern" },
+      ]);
+    }
+    expect(message({ type: "string", pattern: "x" })).toBe('"pattern" at $.input without "maxLength" at the same node, so it would run on a string of any length; add "maxLength" there (with zod: .max(n))');
+    expect(found({ type: "object", maxLength: 3, properties: { a: { type: "string", pattern: "x" } } })).toEqual([{ path: "$.properties.a", keyword: "pattern" }]);
+  });
+
   it("refuses $id", () => {
     expect(found({ $id: "thing", type: "string" })).toEqual([{ path: "$", keyword: "$id" }]);
   });
@@ -580,7 +609,7 @@ describe("findSchemaKeywordProblems", () => {
   it("accepts the same keywords with values of the right kind", () => {
     expect(found({ type: ["number", "null"], minimum: 0, exclusiveMinimum: 0, maximum: 1.5 })).toEqual([]);
     expect(found({ type: "array", minItems: 0, maxItems: 10, items: [{ type: "string" }, true] })).toEqual([]);
-    expect(found({ type: "string", pattern: "^[a-z]+$" })).toEqual([]);
+    expect(found({ type: "string", pattern: "^[a-z]+$", maxLength: 9 })).toEqual([]);
     expect(found({ type: "object", required: ["a"], properties: { a: true }, additionalProperties: { type: "string" }, maxProperties: 3 })).toEqual([]);
     expect(found({ anyOf: [{ type: "string" }, { type: "null" }], enum: [] })).toEqual([]);
   });

@@ -74,14 +74,17 @@ function check(schema: JsonSchema, value: unknown, path: string, problems: Schem
 
   if (typeof value === "string") {
     const length = [...value].length;
-    if (typeof schema.pattern === "string" && !new RegExp(schema.pattern).test(value)) {
-      problems.push({ path, message: `does not match ${schema.pattern}` });
-    }
+    let lengthHolds = true;
     if (typeof schema.minLength === "number" && length < schema.minLength) {
       problems.push({ path, message: `shorter than minLength ${schema.minLength}` });
+      lengthHolds = false;
     }
     if (typeof schema.maxLength === "number" && length > schema.maxLength) {
       problems.push({ path, message: `longer than maxLength ${schema.maxLength}` });
+      lengthHolds = false;
+    }
+    if (lengthHolds && typeof schema.pattern === "string" && !new RegExp(schema.pattern).test(value)) {
+      problems.push({ path, message: `does not match ${schema.pattern}` });
     }
   }
 
@@ -183,7 +186,8 @@ export function coerceQuery(query: Record<string, JsonSchema>, values: Record<st
  * `pattern`, `minLength`, `maxLength`, `minimum`, `maximum`, `exclusiveMinimum`, `exclusiveMaximum`,
  * `minItems`, `maxItems`, `items`, `properties`, `required`, `additionalProperties` (boolean or schema),
  * `maxProperties`, `oneOf` and `anyOf`. Annotations and any other keyword are not evaluated; `boot()` refuses
- * a step declaration that carries a keyword outside the supported set. Each property a closed object schema
+ * a step declaration that carries a keyword outside the supported set. A `pattern` is run only on a string whose
+ * length holds `minLength` and `maxLength`. Each property a closed object schema
  * refuses is also appended to `refused`, when given.
  */
 export function validateSchema(schema: JsonSchema, value: unknown, refused?: UnknownProperty[]): SchemaProblem[] {
@@ -389,6 +393,9 @@ function walkKeywords(schema: unknown, path: string, root: boolean, walk: Walk):
     walk.hits.push({ path, keyword, message });
     refused.add(keyword);
   }
+  if (schema.pattern !== undefined && schema.maxLength === undefined && !refused.has("pattern")) {
+    walk.hits.push({ path, keyword: "pattern", message: `"pattern" at ${path} without "maxLength" at the same node, so it would run on a string of any length; add "maxLength" there (with zod: .max(n))` });
+  }
   if (!refused.has("properties") && isRecord(schema.properties)) {
     for (const [key, sub] of Object.entries(schema.properties)) walkKeywords(sub, `${path}.properties.${key}`, false, walk);
   }
@@ -408,8 +415,8 @@ function walkKeywords(schema: unknown, path: string, root: boolean, walk: Walk):
  * Every keyword under the declaration `schema` — at the schema itself, its properties, array items, a schema-valued
  * `additionalProperties` and `oneOf`/`anyOf` branches — that a step may not declare there: one {@link validateSchema}
  * does not evaluate, one it evaluates but with a value of the wrong kind, `readOnly` on the input side, `writeOnly` on
- * the output side, `$schema` below the root or naming a dialect it does not accept, and an array `items` under the
- * newest accepted dialect, which spells a tuple `prefixItems`. The annotations `description`, `title`, `default`, `examples`, `format`,
+ * the output side, `$schema` below the root or naming a dialect it does not accept, an array `items` under the
+ * newest accepted dialect, which spells a tuple `prefixItems`, and a `pattern` without `maxLength` beside it. The annotations `description`, `title`, `default`, `examples`, `format`,
  * `$comment`, `deprecated` and `x-*` are accepted everywhere. A keyword it reports is not descended into.
  */
 export function findSchemaKeywordProblems(schema: JsonSchema, side: SchemaSide, path = ROOT): SchemaKeywordProblem[] {

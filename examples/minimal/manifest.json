@@ -27047,7 +27047,8 @@
               "properties": {
                 "slug": {
                   "type": "string",
-                  "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+                  "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+                  "maxLength": 536870888
                 },
                 "title": {
                   "type": "string"
@@ -27138,7 +27139,8 @@
                   "anyOf": [
                     {
                       "type": "string",
-                      "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+                      "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+                      "maxLength": 536870888
                     },
                     {
                       "type": "null"
@@ -29366,7 +29368,8 @@
                   "anyOf": [
                     {
                       "type": "string",
-                      "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+                      "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+                      "maxLength": 536870888
                     },
                     {
                       "type": "null"
@@ -34906,7 +34909,8 @@
                         "anyOf": [
                           {
                             "type": "string",
-                            "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+                            "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+                            "maxLength": 536870888
                           },
                           {
                             "type": "null"
@@ -37043,7 +37047,8 @@
                         "anyOf": [
                           {
                             "type": "string",
-                            "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+                            "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+                            "maxLength": 536870888
                           },
                           {
                             "type": "null"
@@ -42334,7 +42339,8 @@
                   "anyOf": [
                     {
                       "type": "string",
-                      "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+                      "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+                      "maxLength": 536870888
                     },
                     {
                       "type": "null"
@@ -42702,7 +42708,8 @@
                   "anyOf": [
                     {
                       "type": "string",
-                      "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+                      "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+                      "maxLength": 536870888
                     },
                     {
                       "type": "null"
@@ -45905,7 +45912,8 @@
                   "anyOf": [
                     {
                       "type": "string",
-                      "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+                      "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+                      "maxLength": 536870888
                     },
                     {
                       "type": "null"
@@ -46691,7 +46699,8 @@
                   "anyOf": [
                     {
                       "type": "string",
-                      "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+                      "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+                      "maxLength": 536870888
                     },
                     {
                       "type": "null"
@@ -46801,7 +46810,8 @@
                   "anyOf": [
                     {
                       "type": "string",
-                      "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+                      "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+                      "maxLength": 536870888
                     },
                     {
                       "type": "null"
@@ -54421,7 +54431,8 @@
                   "anyOf": [
                     {
                       "type": "string",
-                      "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+                      "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+                      "maxLength": 536870888
                     },
                     {
                       "type": "null"
@@ -54531,7 +54542,8 @@
                   "anyOf": [
                     {
                       "type": "string",
-                      "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+                      "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+                      "maxLength": 536870888
                     },
                     {
                       "type": "null"

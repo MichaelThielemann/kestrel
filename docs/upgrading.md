@@ -509,6 +509,14 @@ is refused. Remove any other keyword, or express it with the supported ones (an 
 schemas becomes one schema with the merged `properties` and `required`) and check the rest in the
 step.
 
+### Patterns in step declarations
+
+A `pattern` in `input`, `query`, `output`, `extendsOutput`, `extendsItems` or `terminalOutput` needs a `maxLength` at
+the same node. Without it `boot()` fails with `unsupported-schema-keyword`, and `kestrel check` lists the step and the
+path, such as `$.input.properties.code.pattern`. Add a `maxLength` that no valid value exceeds (with zod: `.max(n)`).
+
+At run time the length is judged first: a value outside `minLength` or `maxLength` gets only the length problem.
+
 ### Step arguments of the `site.*` reads
 
 `site.resolve`, `site.resolveLinks` and the other `site.*` reads filter on the last entry of a key that their
