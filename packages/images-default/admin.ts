@@ -243,6 +243,13 @@ export function createAdmin(rt: Runtime) {
       return isErr(absent) ? absent : notFound();
     }
     const { decodable, ow, oh, original } = dims.value;
+    if (options.expectedUpdatedAt !== undefined) {
+      const shaped = parseFraming(input);
+      if (shaped.ok) {
+        const current = await rt.store.checkStamp(mediaId, shaped.value, options.expectedUpdatedAt);
+        if (isErr(current)) return current;
+      }
+    }
     const parsed = parseFraming(input, decodable ? { width: ow, height: oh } : undefined);
     if (!parsed.ok) return err(failure("VALIDATION", `images: ${parsed.error}`));
     const framing = parsed.value;

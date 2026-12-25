@@ -97,6 +97,18 @@ export function createStore(rt: Runtime) {
     return ok(found.value !== null && isStored(found.value) ? found.value : null);
   }
 
+  function stampConflict(mediaId: string, row: FramingRow | null, framing: Framing, expected: number | undefined): Result<void, KestrelError> {
+    const previous = row !== null && isStored(row) ? storedFraming(row) : null;
+    const stamp = row !== null && isStored(row) ? row.updatedAt : 0;
+    if (expected === undefined || expected === stamp || sameFraming(previous ?? EMPTY_FRAMING, framing)) return ok();
+    return err(failure("CONFLICT", `images: the framing of media/${mediaId} was changed since it was read, so nothing was stored`, { details: { reason: "stale", updatedAt: stamp } }));
+  }
+
+  async function checkStamp(mediaId: string, framing: Framing, expected: number): Promise<Result<void, KestrelError>> {
+    const found = await db.findOne<FramingRow>(FRAMING, { mediaId });
+    return isErr(found) ? found : stampConflict(mediaId, found.value, framing, expected);
+  }
+
   async function writeFraming(mediaId: string, framing: Framing, original: { width: number; height: number; hash: string }, expected?: number): Promise<Result<number | null, KestrelError>> {
     const { width, height, hash } = original;
     const empty = isEmptyFraming(framing);
@@ -107,9 +119,8 @@ export function createStore(rt: Runtime) {
       const previous = row !== null && isStored(row) ? storedFraming(row) : null;
       const stamp = row !== null && isStored(row) ? row.updatedAt : 0;
       const same = sameFraming(previous ?? EMPTY_FRAMING, framing);
-      if (expected !== undefined && !same && expected !== stamp) {
-        return err(failure("CONFLICT", `images: the framing of media/${mediaId} was changed since it was read, so nothing was stored`, { details: { reason: "stale", updatedAt: stamp } }));
-      }
+      const current = stampConflict(mediaId, row, framing, expected);
+      if (isErr(current)) return current;
       const readable = row === null || parseFraming({ focus: row.focus, crops: row.crops }).ok;
       if (same && readable && (previous === null || (row?.width === width && row.height === height))) return ok(previous === null ? null : stamp);
       const updatedAt = Math.max(now(), (row?.updatedAt ?? 0) + 1);
@@ -266,5 +277,5 @@ export function createStore(rt: Runtime) {
     return ok(counts);
   }
 
-  return { currentVariants, raiseVariantsChanged, eachRow, storedSizeNames, readMedia, isHidden, hiddenAmong, readFraming, framingRowOf, writeFraming, refitStored, framingsOf, markHidden, eachMediaFile, rowsOfItem, ownerOf, variantsOf, variantCounts };
+  return { currentVariants, raiseVariantsChanged, eachRow, storedSizeNames, readMedia, isHidden, hiddenAmong, readFraming, framingRowOf, checkStamp, writeFraming, refitStored, framingsOf, markHidden, eachMediaFile, rowsOfItem, ownerOf, variantsOf, variantCounts };
 }

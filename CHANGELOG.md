@@ -777,7 +777,8 @@ section and later are checked against the rule reference.
 
 - `images-default`: saving a focus or crop against the version that was read. `images.attach` gives a signed-in reader
   `framing.updatedAt`, a save whose content is stored already succeeds, and an import of a transfer file keeps a framing
-  somebody set meanwhile and reports it as `framing-kept`. After the original of a picture was replaced, `images.refresh`
+  somebody set meanwhile and reports it as `framing-kept`. The fit of a crop to another picture is exported as
+  `images-default/refit`. After the original of a picture was replaced, `images.refresh`
   and the new step `images.reframe` narrow each stored crop that does not fit the new picture, or remove it, name them
   in `framingRefit` and raise the version.
 - `contracts`: the helpers `helpers/jobs.steps`, `helpers/jobs.advancing`, `helpers/jobs.hold`, `helpers/jobs.entries` and

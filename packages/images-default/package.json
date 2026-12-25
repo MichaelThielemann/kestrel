@@ -12,6 +12,7 @@
     ".": "./module.ts",
     "./impl": "./impl.ts",
     "./framing": "./framing.ts",
+    "./refit": "./refit.ts",
     "./storage": "./storage.ts"
   },
   "publishConfig": {
@@ -27,6 +28,10 @@
       "./framing": {
         "types": "./dist/framing.d.ts",
         "default": "./dist/framing.js"
+      },
+      "./refit": {
+        "types": "./dist/refit.d.ts",
+        "default": "./dist/refit.js"
       },
       "./storage": {
         "types": "./dist/storage.d.ts",

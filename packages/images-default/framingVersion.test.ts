@@ -204,6 +204,20 @@ describe("images/default refresh of a replaced original and a stored framing", (
     await w.images.close();
   });
 
+  it("calls a write stale that was made on the replaced picture, before it looks at the crop ratios", async () => {
+    const w = await world();
+    expectOk(await w.images.setFraming("m1", LEFT));
+    const read = (await w.stamp())!;
+    await w.replaceOriginal(400, 800);
+    expectOk(await w.images.reframe("m1"));
+    const fitted = (await w.stamp())!;
+    stale(await w.images.setFraming("m1", { ...LEFT, ...FOCUS }, { expectedUpdatedAt: read }), fitted);
+    stale(await w.images.setFraming("m1", RIGHT, { expectedUpdatedAt: read }), fitted);
+    expectErr(await w.images.setFraming("m1", RIGHT, { expectedUpdatedAt: fitted }), "VALIDATION");
+    expectErr(await w.images.setFraming("m1", RIGHT), "VALIDATION");
+    await w.images.close();
+  });
+
   it("removes a crop the new picture has no room for", async () => {
     const w = await world();
     expectOk(await w.images.setFraming("m1", { crops: { "16:9": { x: 0, y: 0, w: 1, h: 0.9375 } } }));
