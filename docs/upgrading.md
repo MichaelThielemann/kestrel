@@ -1612,7 +1612,7 @@ another value (error); which one fits is yours to decide.
 
 #### validate-schema-pattern
 `validate/schema-pattern` reads the `schemas` of the `validate-jsonschema` entry, inline ones and files, and compiles
-every `pattern` and `patternProperties` key as RE2 syntax, also behind a local `$ref`. One that does not compile is an
+every `pattern` and `patternProperties` key as RE2 syntax, also behind a `$ref` by JSON pointer; a schema with a `$ref` by anchor, `$id` or address is named as not judged behind it. One that does not compile is an
 error: 7.0 refuses to start with it. One with `\s` or `\S` is a warning: it boots and matches ASCII white space only.
 The finding names the form to write; the table under [Patterns of your own schemas](#patterns-of-your-own-schemas) has
 them all. No fix is written. A schema file that cannot be read is left to the boot check.

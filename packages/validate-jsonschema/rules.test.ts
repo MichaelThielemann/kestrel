@@ -197,4 +197,42 @@ describe("x-kestrel-rules", () => {
     const failure = await validator(schema).then(() => "", (err: unknown) => String(err));
     expect(failure).toContain("x-kestrel-rules at #/properties/a stands beside $ref; put it on the referenced node");
   });
+
+  const htmlRule = () => validator({ type: "string", format: "html", "x-kestrel-rules": ["noEmptyContent"] });
+  const sanitizedAnswer = (value: string) => brokenValueRules(sanitize(value), ["noEmptyContent"], "html").length === 0;
+
+  it.each([
+    '<p><image src="https://example.org/a.png"></p>',
+    "<noembed><p></p></noembed>",
+    "<noframes><p></p></noframes>",
+    "<plaintext><p></p>",
+    "<a title='<b>",
+    "<p></p><p/",
+    "<b\u00a0>",
+    "</b>",
+    "</p>",
+    "</br>",
+  ])("reads the html value %j as the sanitizer does", async (value) => {
+    expect((await htmlRule()).check("notes.field", value).ok).toBe(sanitizedAnswer(value));
+  });
+
+  it("reads random html values as the sanitizer does", async () => {
+    const fragments = [
+      "<p>", "</p>", "<b>", "</b>", "<br>", "<br/>", "</br>", "<img>", "<li>", "</li>", "<ul>", "<pre>", "<table>", "<td>", "<p >", "<P>",
+      " ", "\n", "\u00a0", "&nbsp;", "&nbsp", "&#32;", "&Tab;", "&ensp", "&", "#", ";", "a", "<", ">", "/", "p", "b", "=", '"', "'", "!", "-", "?", "\u0000",
+      "<image>", "<noembed>", "<noframes>", "<plaintext>", "<script>", "</script>", "<title>", "<x>", "<a title='", "<!--", "-->", " src=x",
+    ];
+    let state = 20260101;
+    const next = (bound: number) => {
+      state = (state * 48271) % 2147483647;
+      return state % bound;
+    };
+    const v = await htmlRule();
+    const differing: string[] = [];
+    for (let round = 0; round < 20_000; round += 1) {
+      const value = Array.from({ length: 1 + next(6) }, () => fragments[next(round % 2 === 0 ? 30 : fragments.length)]).join("");
+      if (v.check("notes.field", value).ok !== sanitizedAnswer(value)) differing.push(value);
+    }
+    expect(differing.slice(0, 10)).toEqual([]);
+  }, 2000);
 });

@@ -82,7 +82,7 @@
     "@michaelthielemann/kestrel-renderer-plain": "workspace:*",
     "@michaelthielemann/kestrel-replication-sqlite": "workspace:*",
     "@michaelthielemann/kestrel-site-default": "workspace:*",
-        "ajv": "^8.17.0",
+    "ajv": "^8.17.0",
     "vitest": "^4.1.12"
   },
   "repository": {

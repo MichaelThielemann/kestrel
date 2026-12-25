@@ -7,7 +7,15 @@ export interface Pattern {
 }
 
 /** A pattern that is not valid RE2 syntax; `cause` is the engine's error. */
-export class PatternError extends Error {}
+export class PatternError extends Error {
+  /** The pattern as it was given. */
+  readonly pattern: string;
+
+  constructor(pattern: string, cause: unknown) {
+    super(cause instanceof Error ? cause.message : String(cause), { cause });
+    this.pattern = pattern;
+  }
+}
 
 /** Compiles `pattern`, or throws a {@link PatternError}. */
 export function compilePattern(pattern: string): Pattern {
@@ -15,7 +23,7 @@ export function compilePattern(pattern: string): Pattern {
     const compiled = RE2JS.compile(pattern);
     return { test: (value) => compiled.test(value) };
   } catch (err) {
-    throw new PatternError(err instanceof Error ? err.message : String(err), { cause: err });
+    throw new PatternError(pattern, err);
   }
 }
 
@@ -74,12 +82,9 @@ function resolvePointer(root: Located, ref: string): Located | undefined {
   return { node, place };
 }
 
-/**
- * Every `pattern` and key of `patternProperties` in `schema`, each once, also behind a local `$ref` into any container.
- * The data of `const`, `enum`, `default` or `examples` is not read.
- */
-export function schemaPatterns(schema: unknown): SchemaPattern[] {
+function walk(schema: unknown): { patterns: SchemaPattern[]; unfollowed: string[] } {
   const found: SchemaPattern[] = [];
+  const unfollowed: string[] = [];
   const seen = new Set<object>();
   const visit = (node: unknown, place: string, base: Located): void => {
     if (!isObject(node) || seen.has(node)) return;
@@ -100,9 +105,24 @@ export function schemaPatterns(schema: unknown): SchemaPattern[] {
         visit(part, at, root);
       }
     }
-    const target = typeof node.$ref === "string" ? resolvePointer(root, node.$ref) : undefined;
-    if (target !== undefined) visit(target.node, target.place, root);
+    if (typeof node.$ref !== "string") return;
+    const target = resolvePointer(root, node.$ref);
+    if (target === undefined) unfollowed.push(pointer(place, "$ref"));
+    else visit(target.node, target.place, root);
   };
   visit(schema, "#", { node: schema, place: "#" });
-  return found;
+  return { patterns: found, unfollowed };
+}
+
+/**
+ * Every `pattern` and key of `patternProperties` in `schema`, each once, also behind a `$ref` by JSON pointer into any
+ * container. The data of `const`, `enum`, `default` or `examples` is not read.
+ */
+export function schemaPatterns(schema: unknown): SchemaPattern[] {
+  return walk(schema).patterns;
+}
+
+/** The places of each `$ref` in `schema` that {@link schemaPatterns} does not follow: by anchor, `$id` or address. */
+export function unfollowedRefs(schema: unknown): string[] {
+  return walk(schema).unfollowed;
 }

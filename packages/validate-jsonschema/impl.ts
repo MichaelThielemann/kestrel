@@ -8,7 +8,7 @@ import type { Problem, Validate, Validation } from "@michaelthielemann/kestrel-c
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import type { Logger } from "@michaelthielemann/kestrel/logger";
 import { compileWithGaps, type CompiledWithGaps } from "./gaps.ts";
-import { compilePattern, schemaPatterns } from "./patterns.ts";
+import { compilePattern, PatternError, schemaPatterns, unfollowedRefs } from "./patterns.ts";
 import { addRulesKeyword } from "./rules.ts";
 import { sanitize, sanitizeBySchema } from "./sanitize.ts";
 
@@ -237,7 +237,14 @@ function checkPatterns(schema: Record<string, unknown>): void {
 
 function compileSchema(schema: Record<string, unknown>): Compiled {
   checkPatterns(schema);
-  return { schema, ...compileWithGaps(newAjv(), boundaryCast<object>(withDiscriminators(schema), "json")) };
+  try {
+    return { schema, ...compileWithGaps(newAjv(), boundaryCast<object>(withDiscriminators(schema), "json")) };
+  } catch (err) {
+    if (!(err instanceof PatternError)) throw err;
+    const refs = unfollowedRefs(schema);
+    const place = refs.length === 0 ? "" : `; the $ref at ${refs.join(", ")} cannot be followed to say where it stands; refer by a JSON pointer such as #/$defs/name`;
+    throw new Error(`the pattern ${JSON.stringify(err.pattern)} does not compile: ${err.message}; write it in RE2 syntax${place}`, { cause: err });
+  }
 }
 
 async function loadSchema(path: string): Promise<Compiled> {

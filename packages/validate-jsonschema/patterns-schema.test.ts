@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { createValidator } from "./impl.ts";
-import { compilePattern, schemaPatterns } from "./patterns.ts";
+import { compilePattern, schemaPatterns, unfollowedRefs } from "./patterns.ts";
 
 const logger = { step() {}, info() {}, error() {} };
 
@@ -63,6 +63,24 @@ describe("patterns of a project's schemas", () => {
     const schema = { type: "object", properties: { a: { $ref: "#/components/schemas/x" } }, components: { schemas: { x: { type: "string", pattern: "(?=a)" } } } };
     const failure = await validator(schema).then(() => "", (err: unknown) => String(err));
     expect(failure).toContain("the pattern at #/components/schemas/x/pattern does not compile");
+  });
+
+  const unfollowable = [
+    ["an anchor", { $ref: "#text" }, { $anchor: "text" }],
+    ["an id", { $ref: "urn:example:text" }, { $id: "urn:example:text" }],
+    ["an absolute address", { $ref: "https://example.org/text" }, { $id: "https://example.org/text" }],
+  ] as const;
+
+  it.each(unfollowable)("names the place of a reference through %s, which it cannot follow", (_name, ref, target) => {
+    expect(unfollowedRefs({ type: "object", properties: { a: ref }, $defs: { t: { type: "string", ...target } } })).toEqual(["#/properties/a/$ref"]);
+  });
+
+  it("says where the reference stands and what to write when only the engine finds the pattern", async () => {
+    const schema = { type: "object", properties: { a: { $ref: "#text" } }, components: { t: { $anchor: "text", type: "string", pattern: "(?=a)" } } };
+    const failure = await validator(schema).then(() => "", (err: unknown) => String(err));
+    expect(failure).toContain("notes.field");
+    expect(failure).toContain('the pattern "(?=a)" does not compile: ');
+    expect(failure).toContain("the $ref at #/properties/a/$ref cannot be followed to say where it stands; refer by a JSON pointer such as #/$defs/name");
   });
 
   it.each(["(a+)+$", "(.*a){12}$"])("runs %s as pattern and patternProperties in linear time", async (pattern) => {

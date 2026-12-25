@@ -98,6 +98,7 @@ describe("validate/schema-pattern", () => {
     ["(a)\\1", "back reference", ["(?:aa|bb)"]],
     ["\\u00e9", "\\u", ["\u00e9"]],
     ["a{1001}", "1000", ["a{1000}a"]],
+    ["(a{100}){100}", "nested counts multiplied", ["(a{10}){100}"]],
     ["\\p{Letter}+", "\\p{L}", ["\\p{L}+"]],
     ["\\p{Script=Greek}", "characters themselves", ["[\u0370-\u03ff]"]],
     ["[^]", "[\\p{L}\\P{L}]", ["[\\p{L}\\P{L}]"]],
@@ -111,6 +112,13 @@ describe("validate/schema-pattern", () => {
       expect(await findingsFor(form)).toEqual([]);
       expect(compilesOnSix(form)).toBe(true);
     }
+  });
+
+  it("names a schema with a reference it cannot follow as not judged", async () => {
+    const findings = await schemaPatternRule.check(context({ "notes.text": { properties: { a: { $ref: "#text" } } } }));
+    expect(findings.map((f) => [f.severity, f.where.path])).toEqual([["warning", "notes.text #/properties/a/$ref"]]);
+    expect(findings[0]?.message).toContain("not judged");
+    expect(findings[0]?.suggestion).toContain("#/$defs/");
   });
 
   it("names \\s and \\S as class escapes, not an escaped backslash before an s", () => {

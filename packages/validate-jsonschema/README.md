@@ -100,9 +100,9 @@ pass it `matchesPattern` of the subpath `patterns` for pattern rules, which it l
 
 `pattern` and `patternProperties` of every schema in the config, and the pattern rules above, are run by [re2js](https://github.com/le0pard/re2js), the RE2 syntax, and not by JavaScript's `RegExp`, which can
 take minutes for a short value with a pattern such as `(a+)+$`. A pattern that does not compile stops the boot with
-schema, place and cause, also one behind a local `$ref`. The formats of `ajv-formats` are not affected.
+schema, place and cause, also one behind a `$ref`. The formats of `ajv-formats` are not affected.
 `@michaelthielemann/kestrel-validate-jsonschema/patterns`
-(`compilePattern`, `matchesPattern`, `PatternError`, `schemaPatterns`) is the same engine for a browser; it imports nothing but re2js.
+(`compilePattern`, `matchesPattern`, `PatternError`, `schemaPatterns`, `unfollowedRefs`) is the same engine for a browser; it imports nothing but re2js.
 
 | In a pattern | RE2, as used here | JavaScript `RegExp` |
 |---|---|---|

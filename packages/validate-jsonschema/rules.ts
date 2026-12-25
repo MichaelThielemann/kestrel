@@ -7,8 +7,8 @@ import { sanitize } from "./sanitize.ts";
 
 const RULES_KEYWORD = "x-kestrel-rules";
 
-const NEEDS_SANITIZER = /<(?:[!?]|(?:script|style|textarea|option|title|xmp)\b)/i;
-const KEPT_TAG = new RegExp(`<(?:${HTML_ALLOWED_TAGS.join("|")})(?=[\\s/>])[^<>]*>`, "i");
+const BARE_TAG = new RegExp(`</?(?:${HTML_ALLOWED_TAGS.join("|")})[\\t\\n\\f\\r ]*/?>`, "gi");
+const OPENING_TAG = /<[a-z]/i;
 
 interface RulesValidate {
   (data: unknown): boolean;
@@ -56,9 +56,9 @@ function assertStringNode(node: Record<string, unknown>, place: string): void {
 }
 
 function brokenInHtml(value: string, rules: readonly ValueRule[], matches: PatternMatcher): ValueRule[] {
-  if (rules.every((rule) => rule === "noEmptyContent") && !NEEDS_SANITIZER.test(value)) {
+  if (rules.every((rule) => rule === "noEmptyContent") && !value.replace(BARE_TAG, "").includes("<")) {
     const broken = brokenValueRules(value, rules, "html");
-    if (broken.length === 0 || KEPT_TAG.test(value)) return broken;
+    if (broken.length === 0 || OPENING_TAG.test(value)) return broken;
   }
   return brokenValueRules(sanitize(value), rules, "html", matches);
 }
