@@ -472,7 +472,7 @@ Field types: `text richtext number boolean date slug json enum ref`. Per field: 
 
 `content@1` writes carry no precondition: `set`, `update` and `removeTranslation` take only the
 locale. `content-default`'s write steps take `?expectedUpdatedAt=` and refuse a stale write with
-`CONFLICT` (`details.reason: "stale"`); see its README.
+`CONFLICT` (`details.reason: "stale"`); see its README. `media.update` of `media-default` takes the same parameter.
 
 **References**: `{ type: "ref", to: "media" }` stores an ID. `content@1` only validates the
 format; the steps-only module `references-default` takes care of the rest with its own index

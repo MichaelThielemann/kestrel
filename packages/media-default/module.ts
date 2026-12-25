@@ -12,10 +12,11 @@ import { defineModule, type ModuleWarningInput } from "@michaelthielemann/kestre
 import { logWarn } from "@michaelthielemann/kestrel/logger";
 import { isErr, ok, type Result } from "@michaelthielemann/kestrel/result";
 import { guardStorage } from "@michaelthielemann/kestrel-contracts/helpers/shape-migrations";
-import { MEDIA_ITEM_SCHEMA, PROVENANCE, PUBLIC_SYNC_SCHEMA, RECONCILE_SCHEMA, STRIP_STORED_SCHEMA, TEXT_ORIGIN_INPUT } from "./schemas.ts";
+import { MEDIA_ITEM_SCHEMA, PROVENANCE, PUBLIC_SYNC_SCHEMA, RECONCILE_SCHEMA, STRIP_STORED_SCHEMA, TEXTS_INPUT, TEXTS_REFUSED } from "./schemas.ts";
 import { SEARCHED_TEXT_FIELDS } from "./searchTexts.ts";
 import { storage } from "./storage.ts";
-import { createMediaDefault, MAX_ORIGIN_CHARS, MEDIA_KINDS, publishedFileOf, SORTABLE, type ListOptions, type Media, type MediaItem, type MediaKind, type MetadataStatus, type SortField, type TrashListOptions } from "./impl.ts";
+import { expectTexts, importTexts, localeOf, updateItem } from "./texts.steps.ts";
+import { createMediaDefault, MEDIA_KINDS, publishedFileOf, SORTABLE, type ListOptions, type Media, type MediaItem, type MediaKind, type MetadataStatus, type SortField, type TrashListOptions } from "./impl.ts";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 import { PURGE_FAILURE_REASONS } from "./reasons.ts";
 
@@ -52,10 +53,6 @@ export const configSchema = z
   })
   .strict()
   .refine((config) => config.defaultLimit === undefined || config.defaultLimit <= config.maxLimit, { message: "defaultLimit must not exceed maxLimit", path: ["defaultLimit"] });
-
-function localeOf(ctx: Context): string | undefined {
-  return ctx.params.locale ?? first(ctx.payload.locale);
-}
 
 function isSortField(value: string): value is SortField {
   return (SORTABLE as readonly string[]).includes(value);
@@ -306,24 +303,9 @@ export default defineModule({
       if (isErr(planned)) return ctx.fail(planned.error);
       return ok({ ...ctx, importCheck: planned.value });
     },
-    update: async (ctx: Context): Promise<StepResult> => {
-      if (!ctx.params.id) return ctx.fail("VALIDATION", "missing id");
-      const patch: { filename?: string; folder?: string; provenance?: unknown; textOrigin?: unknown; alt?: string | null; title?: string | null; description?: string | null } = {};
-      const filename = first(ctx.payload.filename);
-      if (filename !== undefined) patch.filename = filename;
-      const folder = first(ctx.payload.folder);
-      if (folder !== undefined) patch.folder = folder;
-      if (ctx.payload.provenance !== undefined) patch.provenance = ctx.payload.provenance;
-      if (ctx.payload.textOrigin !== undefined) patch.textOrigin = ctx.payload.textOrigin;
-      for (const field of ["alt", "title", "description"] as const) {
-        const value = ctx.payload[field];
-        if (value === null || typeof value === "string") patch[field] = value;
-      }
-      const item = await media.update(ctx.params.id, patch, localeOf(ctx));
-      if (isErr(item)) return ctx.fail(item.error);
-      if (item.value === null) return ctx.fail("NOT_FOUND", `media/${ctx.params.id} not found`);
-      return ok({ ...ctx, result: media.toPublicItem(item.value) });
-    },
+    update: (ctx: Context): Promise<StepResult> => updateItem(media, ctx),
+    expectTexts: (ctx: Context): Promise<StepResult> => Promise.resolve(expectTexts(ctx)),
+    importTexts: (ctx: Context): Promise<StepResult> => importTexts(media, ctx),
     get: async (ctx: Context): Promise<StepResult> => {
       const notFound = () => ctx.fail("NOT_FOUND", `media/${ctx.params.id ?? ""} not found`);
       if (!ctx.params.id) return notFound();
@@ -560,7 +542,18 @@ export default defineModule({
           errors: SERVE_ERRORS,
         },
     listFolders: { effect: "read", summary: "Folders (persistent and implied) with item counts; anonymous callers are refused", reads: ["identity?"], writes: ["result"], output: { type: "array", items: { type: "object", properties: { folder: { type: "string" }, count: { type: "number" } }, required: ["folder", "count"] } }, errors: { 401: "no identity (unless anonymousList is \"all\")", 403: "with an authz module, no listPermission" } },
-    update: { effect: "write", summary: "Rename, move, set provenance or texts (alt/title/description per locale) with their origin; a text changed without an origin loses the stored one; the file's key and path never change", reads: ["params.id"], writes: ["result"], input: { type: "object", properties: { filename: { type: "string" }, folder: { type: "string" }, provenance: PROVENANCE, locale: { type: "string" }, alt: { type: ["string", "null"] }, title: { type: ["string", "null"] }, description: { type: ["string", "null"] }, textOrigin: TEXT_ORIGIN_INPUT }, additionalProperties: false }, query: { locale: { type: "string" } }, output: MEDIA_ITEM_SCHEMA, errors: { 400: `invalid name, folder, text (texts are plain text, max 2000 chars) or text origin (kind ai or mixed, tool and model of 1 to ${MAX_ORIGIN_CHARS} characters, only for a text sent in the same change)`, 404: "not found", 409: "the folder already has a file with that name, `details.field: \"location\"`" } },
+    update: {
+      effect: "write",
+      summary: "Rename, move, set provenance or texts (alt/title/description per locale) with their origin; a text changed without an origin loses the stored one; the file's key and path never change. With expectedUpdatedAt, an item changed since it was read answers 409 and stays as it is; without it the change is laid over what is stored by then",
+      reads: ["params.id"],
+      writes: ["result"],
+      input: { type: "object", properties: { filename: { type: "string" }, folder: { type: "string" }, provenance: PROVENANCE, ...TEXTS_INPUT }, additionalProperties: false },
+      query: { locale: { type: "string" }, expectedUpdatedAt: { type: "integer", minimum: 0, description: "updatedAt of the item as last read; a different stored value answers 409" } },
+      output: MEDIA_ITEM_SCHEMA,
+      errors: { 400: `invalid name, folder, expectedUpdatedAt, ${TEXTS_REFUSED}`, 404: "not found", 409: "the folder already has a file with that name, `details.field: \"location\"`; or expectedUpdatedAt is stale (`details.reason` `stale`, `details.updatedAt`)" },
+    },
+    expectTexts: { effect: "read", summary: "Refuse a request that changes alt, title or description without expectedUpdatedAt, the updatedAt of the item as read, which a following media.update compares; a request that changes no text needs none. Place it before media.update in a pipeline served over HTTP", reads: ["payload"], writes: [], query: { expectedUpdatedAt: { type: "integer", minimum: 0, description: "updatedAt of the item as last read, required for a change of alt, title or description; a different stored value answers 409" } }, errors: { 400: "a text without expectedUpdatedAt" } },
+    importTexts: { effect: "write", summary: "Write the texts a transfer file holds for the item params.id in one locale, with their origins, only where the item has none; a text the item holds otherwise stays and is named in the job's report (text-kept). When it writes none, the step ends the pipeline itself (200) with an empty answer, so no following step – notably events.emit:media.updated – runs", reads: ["params.id", "transferJob?"], writes: ["result"], input: { type: "object", properties: TEXTS_INPUT, additionalProperties: false }, query: { locale: { type: "string" } }, output: MEDIA_ITEM_SCHEMA, terminalOutput: { type: "object", properties: {}, required: [], additionalProperties: false }, errors: { 400: `unknown locale, ${TEXTS_REFUSED}`, 404: "not found" } },
     remove: { effect: "write", summary: "Delete file and metadata: end the item's readiness, then remove copy, blob and row, then a final sweep", reads: ["params.id"], writes: ["result"], output: { type: "object", properties: { ok: { type: "boolean" } }, required: ["ok"] }, errors: { 400: "missing id" } },
     reconcile: { effect: "write", summary: "Compare the blobs under the media prefix with the media_items rows; with `delete` also removes blobs that no row points at (rows are never deleted, nor the 5.x-layout blobs listed in legacyKeys); when the blobstore refuses to remove one, it goes on with the others and then fails with the keys it could not remove in `details.keys` and the number of files it did not try in `details.untried`", reads: [], writes: ["result"], input: { type: "object", properties: { delete: { type: "boolean" } }, additionalProperties: false }, output: RECONCILE_SCHEMA },
     reconcileDelete: { effect: "write", summary: "Like media.reconcile, but always deletes the orphan blobs – the deletion is in the pipeline, not in the request", reads: [], writes: ["result"], output: RECONCILE_SCHEMA },

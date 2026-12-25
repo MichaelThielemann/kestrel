@@ -7,7 +7,7 @@ import { errorData, logWarn } from "@michaelthielemann/kestrel/logger";
 import type { Runtime } from "./runtime.ts";
 import type { Media, MediaError, MediaItem, MoveFailures, PreparedUpload, Upload, UploadedFile } from "./types.ts";
 import { COLLECTION, PIXELS_HINT, READY, SVG } from "./constants.ts";
-import { isReady, keyFor, metadataStateOf, parseProvenance, safeFolder, unstrippableMessage } from "./helpers.ts";
+import { isReady, keyFor, metadataStateOf, nextUpdatedAt, parseProvenance, safeFolder, unstrippableMessage } from "./helpers.ts";
 import { imageSize } from "./imageSize.ts";
 import { stripImageMetadata } from "./stripMetadata.ts";
 import { nameFor, safeName } from "./names.ts";
@@ -45,7 +45,7 @@ export function createUploads(rt: Runtime) {
         if (isErr(rewritten)) return rewritten;
       }
       const origin = item.sourceChecksum ?? item.checksum ?? current;
-      const done = await claim.record({ size: stripped.data.byteLength, checksum: cleaned, sourceChecksum: origin === cleaned ? null : origin, updatedAt: now(), metadataState: "cleaned" });
+      const done = await claim.record({ size: stripped.data.byteLength, checksum: cleaned, sourceChecksum: origin === cleaned ? null : origin, updatedAt: nextUpdatedAt(now(), item.updatedAt), metadataState: "cleaned" });
       if (isErr(done)) return done;
       if (done.value === 0) return err(failure("CONFLICT", `media/default: ${item.id} changed while its metadata was removed, so the outcome was not recorded`, { details: { reason: "stale" }, hint: "run media.stripStored again" }));
       recorded = true;

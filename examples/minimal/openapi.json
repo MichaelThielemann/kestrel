@@ -17702,7 +17702,7 @@
       },
       "patch": {
         "operationId": "updateMedia",
-        "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account → Requires a signed-in caller holding at least one configured role; an account without one may only run the pipelines rolelessPipelines names → Requires permission media.write → Rename, move, set provenance or texts (alt/title/description per locale) with their origin; a text changed without an origin loses the stored one; the file's key and path never change → Emit event \"media.updated\" to every subscribed handler pipeline and wait for them → Report how the events this run raised were delivered (adds `_events` to the result)",
+        "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account → Requires a signed-in caller holding at least one configured role; an account without one may only run the pipelines rolelessPipelines names → Requires permission media.write → Rename, move, set provenance or texts (alt/title/description per locale) with their origin; a text changed without an origin loses the stored one; the file's key and path never change. With expectedUpdatedAt, an item changed since it was read answers 409 and stays as it is; without it the change is laid over what is stored by then → Emit event \"media.updated\" to every subscribed handler pipeline and wait for them → Report how the events this run raised were delivered (adds `_events` to the result)",
         "tags": [
           "media"
         ],
@@ -17730,6 +17730,16 @@
             "required": false,
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "name": "expectedUpdatedAt",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "updatedAt of the item as last read; a different stored value answers 409"
             }
           }
         ],
@@ -18029,7 +18039,7 @@
             }
           },
           "400": {
-            "description": "invalid name, folder, text (texts are plain text, max 2000 chars) or text origin (kind ai or mixed, tool and model of 1 to 200 characters, only for a text sent in the same change)",
+            "description": "invalid name, folder, expectedUpdatedAt, text (texts are plain text, max 2000 chars) or text origin (kind ai or mixed, tool and model of 1 to 200 characters, only for a text sent in the same change)",
             "content": {
               "application/json": {
                 "schema": {
@@ -18069,7 +18079,7 @@
             }
           },
           "409": {
-            "description": "the session belongs to another account than the one the request names; the folder already has a file with that name, `details.field: \"location\"`",
+            "description": "the session belongs to another account than the one the request names; the folder already has a file with that name, `details.field: \"location\"`; or expectedUpdatedAt is stale (`details.reason` `stale`, `details.updatedAt`)",
             "content": {
               "application/json": {
                 "schema": {

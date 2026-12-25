@@ -4,7 +4,7 @@ import { publicFormOf } from "@michaelthielemann/kestrel-contracts/helpers/media
 import { err, failure, isErr, ok } from "@michaelthielemann/kestrel-contracts/errors";
 import type { Runtime } from "./runtime.ts";
 import type { Media, MediaItem } from "./types.ts";
-import { metadataStateOf, parseProvenance, unstrippableMessage } from "./helpers.ts";
+import { metadataStateOf, nextUpdatedAt, parseProvenance, unstrippableMessage } from "./helpers.ts";
 import { PIXELS_HINT } from "./constants.ts";
 import { imageSize } from "./imageSize.ts";
 import { publishedFileOf, urlNameOf } from "./names.ts";
@@ -76,7 +76,7 @@ export function createReplace(rt: Runtime) {
         height: size?.height ?? null,
         metadataState: metadataStateOf(stripping, stripped, essence, file.data),
         provenance: parsedProvenance.value,
-        updatedAt: Math.max(now(), (stored.updatedAt ?? 0) + 1),
+        updatedAt: nextUpdatedAt(now(), stored.updatedAt),
       };
       const done = await claim.record(patch);
       if (isErr(done)) return await rollBack(done);

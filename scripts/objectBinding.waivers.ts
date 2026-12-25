@@ -51,7 +51,8 @@ export const OBJECT_BINDING_REGISTRY: Record<string, ObjectBindingDisposition> =
   [key("media/default", "replace")]: { kind: "test", file: "media-default/replace.test.ts", title: "replace: leaves another item's bytes and row untouched" },
   [key("media/default", "serve")]: { kind: "test", file: "media-default/module.test.ts", title: "serve: does not return another media item's file for a different name" },
 
-  [key("media/default", "update")]: { kind: "waiver", reason: "the only request-controlled value beside params.id is the query locale, not an object id." },
+  [key("media/default", "update")]: { kind: "waiver", reason: "beside params.id the query holds the locale and the version of the same item, and the input its name, folder, provenance and texts: no id of another object." },
+  [key("media/default", "importTexts")]: { kind: "waiver", reason: "the input schema is a locale with the texts of the item params.id names and their origins: no id of another object." },
   [key("media/default", "get")]: { kind: "waiver", reason: "the only request-controlled value beside params.id is the query locale, not an object id." },
   [key("media/default", "renameFolder")]: { kind: "waiver", reason: "params.path names the folder itself; it is the resource being addressed, not a foreign object's id." },
   [key("media/default", "listFolderItems")]: { kind: "waiver", reason: "params.path names the folder itself; it is the resource being addressed, not a foreign object's id." },

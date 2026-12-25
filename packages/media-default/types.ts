@@ -117,6 +117,23 @@ export interface TextPatch {
   description?: string | null;
 }
 
+/** The members of an item a change can name; a member left out stays as it is. */
+export interface ItemPatch extends TextPatch {
+  filename?: string;
+  folder?: string;
+  provenance?: unknown;
+  textOrigin?: unknown;
+}
+
+/** What an import made of the texts a file holds for an item in one language. */
+export interface ImportedTexts {
+  item: MediaItem;
+  /** The texts it wrote, because the item had none. */
+  written: TextField[];
+  /** The texts of the file it left out, because the item holds another one. */
+  kept: TextField[];
+}
+
 export interface PublicCopyConfig {
   prefix: string;
 }
@@ -308,7 +325,15 @@ export interface Media extends MediaFiles, MediaView {
   list(options?: ListOptions & { locale?: string }): Promise<Result<{ items: MediaItem[]; total: number }, MediaError>>;
   byIds(ids: string[], locale?: string): Promise<Result<MediaItem[], MediaError>>;
   folders(): Promise<Result<Array<{ folder: string; count: number }>, MediaError>>;
-  update(id: string, patch: { filename?: string; folder?: string; provenance?: unknown; textOrigin?: unknown } & TextPatch, locale?: string): Promise<Result<MediaItem | null, MediaError>>;
+  /**
+   * Changes an item that is not in the trash; `null` for any other id. The texts are those of `locale`.
+   * `expectedUpdatedAt` is the `updatedAt` of the item as the caller read it: when another value is stored, the result is
+   * `CONFLICT` with `details` `{ reason: "stale", updatedAt }`, and the item stays as it is. Without it the change is laid
+   * over the stored item, so a change of another language or field made at the same time is kept.
+   */
+  update(id: string, patch: ItemPatch, locale?: string, options?: { expectedUpdatedAt?: number }): Promise<Result<MediaItem | null, MediaError>>;
+  /** Writes the texts of `locale` a transfer file holds for an item, with their origins, only where the item has none; a text the item holds otherwise stays and is named in `kept`, and a text the file leaves empty empties nothing. `null` as for `update`. */
+  importTexts(id: string, texts: TextPatch & { textOrigin?: unknown }, locale?: string): Promise<Result<ImportedTexts | null, MediaError>>;
   read(id: string): Promise<Result<{ item: MediaItem; data: Uint8Array } | null, MediaError>>;
   serveFile(id: string, name: string): Promise<Result<{ item: MediaItem; data: Uint8Array } | null, MediaError>>;
   remove(id: string): Promise<Result<void, MediaError>>;

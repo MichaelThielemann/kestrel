@@ -46,6 +46,9 @@ export const DEFAULT_TRASH_RETENTION_DAYS = 30;
 
 export const MAX_SUFFIX = 1000;
 
+/** How often a change of an item reads it again when another call changed it in between; each such round means that another change was stored. */
+export const UPDATE_ATTEMPTS = 20;
+
 export const SCAN_PAGE = 500;
 
 export const MAX_SCAN_LIMIT = 500;

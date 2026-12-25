@@ -27,6 +27,11 @@ export function isLive(row: Readonly<Record<string, unknown>>): boolean {
   return row.status !== REMOVING && row.status !== TRASHED;
 }
 
+/** The `updatedAt` of a change made at `now` to an item whose last one was `stored`: always later, so two changes within one millisecond are two versions. */
+export function nextUpdatedAt(now: number, stored: number | null | undefined): number {
+  return Math.max(now, (stored ?? 0) + 1);
+}
+
 export function transientOnly(error: KestrelError): MediaFilesError {
   if (error.code !== "TRANSIENT") throw new Error(`media/default: unexpected store error ${error.code}: ${error.message}`);
   return failure("TRANSIENT", error.message, { cause: error });

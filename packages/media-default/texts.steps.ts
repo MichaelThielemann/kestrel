@@ -1,0 +1,66 @@
+import { first, type Context, type StepResult } from "@michaelthielemann/kestrel/context";
+import { failure, isErr, ok, type KestrelError, type Result } from "@michaelthielemann/kestrel-contracts/errors";
+import type {} from "@michaelthielemann/kestrel-contracts/transferContext";
+import { TEXT_FIELDS } from "./constants.ts";
+import type { ItemPatch, Media, TextPatch } from "./types.ts";
+
+/** The locale a request names, in its route or its payload. */
+export function localeOf(ctx: Context): string | undefined {
+  return ctx.params.locale ?? first(ctx.payload.locale);
+}
+
+function textsOf(ctx: Context): TextPatch {
+  const texts: TextPatch = {};
+  for (const field of TEXT_FIELDS) {
+    const value = ctx.payload[field];
+    if (value === null || typeof value === "string") texts[field] = value;
+  }
+  return texts;
+}
+
+function expectedOf(ctx: Context): Result<{ expectedUpdatedAt?: number }, KestrelError> {
+  const raw = ctx.query.expectedUpdatedAt;
+  if (raw === undefined) return ok({});
+  const text = typeof raw === "number" ? String(raw) : first(raw);
+  if (text === undefined || !/^\d+$/.test(text)) return ctx.fail("VALIDATION", "media/default: expectedUpdatedAt must be the updatedAt of the item as read, a non-negative integer");
+  return ok({ expectedUpdatedAt: Number(text) });
+}
+
+/** Runs `media.update`: name, folder, provenance and texts of the item `params.id`. */
+export async function updateItem(media: Pick<Media, "update" | "toPublicItem">, ctx: Context): Promise<StepResult> {
+  if (!ctx.params.id) return ctx.fail("VALIDATION", "missing id");
+  const expected = expectedOf(ctx);
+  if (isErr(expected)) return expected;
+  const patch: ItemPatch = textsOf(ctx);
+  const filename = first(ctx.payload.filename);
+  if (filename !== undefined) patch.filename = filename;
+  const folder = first(ctx.payload.folder);
+  if (folder !== undefined) patch.folder = folder;
+  if (ctx.payload.provenance !== undefined) patch.provenance = ctx.payload.provenance;
+  if (ctx.payload.textOrigin !== undefined) patch.textOrigin = ctx.payload.textOrigin;
+  const item = await media.update(ctx.params.id, patch, localeOf(ctx), expected.value);
+  if (isErr(item)) return ctx.fail(item.error);
+  if (item.value === null) return ctx.fail("NOT_FOUND", `media/${ctx.params.id} not found`);
+  return ok({ ...ctx, result: media.toPublicItem(item.value) });
+}
+
+/** Runs `media.expectTexts`: refuses a request that changes a text and names no version of the item. */
+export function expectTexts(ctx: Context): StepResult {
+  const named = Object.keys(textsOf(ctx));
+  if (named.length === 0 || ctx.query.expectedUpdatedAt !== undefined) return ok(ctx);
+  return ctx.fail(failure("VALIDATION", `media/default: the request changes ${named.join(", ")} without expectedUpdatedAt, so it could replace a text nobody has seen, and nothing was stored`, { hint: "send expectedUpdatedAt in the query, the updatedAt of the item as read" }));
+}
+
+/** Runs `media.importTexts`: writes the texts of a transfer file where the item has none and reports the others. */
+export async function importTexts(media: Pick<Media, "importTexts" | "toPublicItem">, ctx: Context): Promise<StepResult> {
+  const { id } = ctx.params;
+  if (!id) return ctx.fail("VALIDATION", "missing id");
+  const texts = textsOf(ctx);
+  const locale = localeOf(ctx);
+  const imported = await media.importTexts(id, { ...texts, textOrigin: ctx.payload.textOrigin }, locale);
+  if (isErr(imported)) return ctx.fail(imported.error);
+  if (imported.value === null) return ctx.fail("NOT_FOUND", `media/${id} not found`);
+  const { item, written, kept } = imported.value;
+  for (const field of kept) ctx.transferJob?.report({ reason: "text-kept", document: id, ...(locale === undefined ? {} : { locale }), field, value: texts[field] ?? "" });
+  return written.length === 0 ? ctx.done({}) : ok({ ...ctx, result: media.toPublicItem(item) });
+}

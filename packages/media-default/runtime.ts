@@ -7,6 +7,7 @@ import { createReplace } from "./replace.ts";
 import { createReads } from "./reads.ts";
 import { createTrash } from "./trash.ts";
 import { createEditing } from "./editing.ts";
+import { createUpdating } from "./updating.ts";
 import { createMaintenance } from "./maintenance.ts";
 import { createLifecycle } from "./lifecycle.ts";
 
@@ -22,6 +23,7 @@ export class Runtime {
   readonly reads: ReturnType<typeof createReads>;
   readonly trash: ReturnType<typeof createTrash>;
   readonly editing: ReturnType<typeof createEditing>;
+  readonly updating: ReturnType<typeof createUpdating>;
   readonly maintenance: ReturnType<typeof createMaintenance>;
   readonly lifecycle: ReturnType<typeof createLifecycle>;
 
@@ -36,6 +38,7 @@ export class Runtime {
     this.reads = createReads(this);
     this.trash = createTrash(this);
     this.editing = createEditing(this);
+    this.updating = createUpdating(this);
     this.maintenance = createMaintenance(this);
     this.lifecycle = createLifecycle(this);
   }

@@ -155,7 +155,7 @@ describe("media/default text origins", () => {
     expectOk(await titled);
 
     const row = expectOk(await db.findOne<Document>(COLLECTION, { id }));
-    expect(row?.textOrigin).toMatchObject({ alt: { en: SUGGESTED } });
+    expect(row?.textOrigin).toEqual({ alt: {}, title: {} });
     expect(expectOk(await first.get(id, "en"))).toMatchObject({ alt: "A lake at noon", title: "Lake", textOrigin: NONE });
   });
 

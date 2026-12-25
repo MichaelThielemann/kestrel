@@ -3,8 +3,8 @@ import { err, failure, isErr, ok, type Result } from "@michaelthielemann/kestrel
 import { errorData } from "@michaelthielemann/kestrel/logger";
 import type { Runtime } from "./runtime.ts";
 import type { MediaError, MediaItem } from "./types.ts";
-import { COLLECTION, LIVE, MAX_SUFFIX, PUBLIC_COPY_HINT, READY, REMOVING, TRASHED } from "./constants.ts";
-import { isReady, keyFor } from "./helpers.ts";
+import { COLLECTION, LIVE, MAX_SUFFIX, PUBLIC_COPY_HINT, READY, REMOVING, TRASHED, UPDATE_ATTEMPTS } from "./constants.ts";
+import { isReady, keyFor, nextUpdatedAt } from "./helpers.ts";
 import { publicTreeOf, publishedFileOf, suffixedName } from "./names.ts";
 
 export function createRemoval(rt: Runtime) {
@@ -99,7 +99,7 @@ export function createRemoval(rt: Runtime) {
       if (isErr(taken)) return taken;
       if (taken.value) continue;
       const version = (item.trashVersion ?? 0) + 1;
-      const restored = await db.updateMany<Document>(COLLECTION, { id: item.id, status: TRASHED, folder: item.folder, trashVersion: item.trashVersion }, { status: "ready", trashedAt: null, location, filename, updatedAt: now(), trashVersion: version });
+      const restored = await db.updateMany<Document>(COLLECTION, { id: item.id, status: TRASHED, folder: item.folder, trashVersion: item.trashVersion }, { status: "ready", trashedAt: null, location, filename, updatedAt: nextUpdatedAt(now(), item.updatedAt), trashVersion: version });
       if (isErr(restored)) {
         if (restored.error.code === "CONFLICT") continue;
         return restored;
@@ -133,7 +133,7 @@ export function createRemoval(rt: Runtime) {
       if (item.status === TRASHED) return ok({ item, version: item.trashVersion ?? 0, unchanged: true });
       const at = now();
       const version = (item.trashVersion ?? 0) + 1;
-      const moved = await db.updateMany<Document>(COLLECTION, { id, ...READY, trashVersion: item.trashVersion }, { status: TRASHED, trashedAt: at, location: null, updatedAt: at, trashVersion: version });
+      const moved = await db.updateMany<Document>(COLLECTION, { id, ...READY, trashVersion: item.trashVersion }, { status: TRASHED, trashedAt: at, location: null, updatedAt: nextUpdatedAt(at, item.updatedAt), trashVersion: version });
       if (isErr(moved)) return moved;
       if (moved.value > 0) return ok({ item, version, unchanged: false });
     }
@@ -142,16 +142,17 @@ export function createRemoval(rt: Runtime) {
 
   const moveToFolder = async (read: MediaItem, folder: string): Promise<Result<void, MediaError>> => {
     let item: MediaItem | null = read;
-    for (let attempt = 0; attempt < 3 && item !== null && item.status !== REMOVING; attempt += 1) {
+    for (let attempt = 0; attempt < UPDATE_ATTEMPTS && item !== null && item.status !== REMOVING; attempt += 1) {
       const moved: Result<number, MediaError> = item.status === TRASHED
         ? await db.updateMany<Document>(COLLECTION, { id: item.id, status: TRASHED }, { folder })
-        : await db.updateMany<Document>(COLLECTION, { id: item.id, ...LIVE }, { folder, location: keyFor(folder, item.filename), updatedAt: now() });
+        : await db.updateMany<Document>(COLLECTION, { id: item.id, ...LIVE, updatedAt: { eq: item.updatedAt ?? null } }, { folder, location: keyFor(folder, item.filename), updatedAt: nextUpdatedAt(now(), item.updatedAt) });
       if (isErr(moved) || moved.value > 0) return isErr(moved) ? moved : ok();
       const again: Result<MediaItem | null, MediaError> = await db.findOne<MediaItem>(COLLECTION, { id: item.id });
       if (isErr(again)) return again;
       item = again.value;
     }
-    return ok();
+    if (item === null || item.status === REMOVING) return ok();
+    return err(failure("TRANSIENT", `media/default: ${read.id} was not moved, because other calls changed it during each of ${UPDATE_ATTEMPTS} attempts`));
   };
 
   const finishRemoving = async (items: readonly MediaItem[]): Promise<Result<MediaItem[], MediaError>> => {

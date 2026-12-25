@@ -897,6 +897,8 @@
         "media.replace",
         "media.planImport",
         "media.update",
+        "media.expectTexts",
+        "media.importTexts",
         "media.get",
         "media.list",
         "media.listFolders",
@@ -8775,7 +8777,7 @@
       "factory": false,
       "description": {
         "effect": "write",
-        "summary": "Rename, move, set provenance or texts (alt/title/description per locale) with their origin; a text changed without an origin loses the stored one; the file's key and path never change",
+        "summary": "Rename, move, set provenance or texts (alt/title/description per locale) with their origin; a text changed without an origin loses the stored one; the file's key and path never change. With expectedUpdatedAt, an item changed since it was read answers 409 and stays as it is; without it the change is laid over what is stored by then",
         "reads": [
           "params.id"
         ],
@@ -8818,6 +8820,427 @@
               ],
               "description": "who made the file; anything but human is flagged on download (X-Content-Provenance); an upload without provenance is recorded as unknown"
             },
+            "locale": {
+              "type": "string"
+            },
+            "alt": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "title": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "description": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "textOrigin": {
+              "type": "object",
+              "properties": {
+                "alt": {
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "kind": {
+                          "type": "string",
+                          "enum": [
+                            "ai",
+                            "mixed"
+                          ],
+                          "description": "ai: generated and taken over unchanged; mixed: generated, then edited"
+                        },
+                        "tool": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 200
+                        },
+                        "model": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 200
+                        }
+                      },
+                      "required": [
+                        "kind",
+                        "tool",
+                        "model"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "title": {
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "kind": {
+                          "type": "string",
+                          "enum": [
+                            "ai",
+                            "mixed"
+                          ],
+                          "description": "ai: generated and taken over unchanged; mixed: generated, then edited"
+                        },
+                        "tool": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 200
+                        },
+                        "model": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 200
+                        }
+                      },
+                      "required": [
+                        "kind",
+                        "tool",
+                        "model"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "description": {
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "kind": {
+                          "type": "string",
+                          "enum": [
+                            "ai",
+                            "mixed"
+                          ],
+                          "description": "ai: generated and taken over unchanged; mixed: generated, then edited"
+                        },
+                        "tool": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 200
+                        },
+                        "model": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 200
+                        }
+                      },
+                      "required": [
+                        "kind",
+                        "tool",
+                        "model"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "additionalProperties": false,
+              "description": "the origin of a text sent in the same change, for locale; a text changed without one loses its stored origin"
+            }
+          },
+          "additionalProperties": false
+        },
+        "query": {
+          "locale": {
+            "type": "string"
+          },
+          "expectedUpdatedAt": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "updatedAt of the item as last read; a different stored value answers 409"
+          }
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "path": {
+              "type": "string",
+              "description": "the file's one public URL, <publicPath>/<id>/<name>; the name is fixed at upload, so renaming or moving the item never changes it"
+            },
+            "filename": {
+              "type": "string"
+            },
+            "folder": {
+              "type": "string"
+            },
+            "contentType": {
+              "type": "string"
+            },
+            "size": {
+              "type": "number"
+            },
+            "createdAt": {
+              "type": "number"
+            },
+            "updatedAt": {
+              "type": "number"
+            },
+            "provenance": {
+              "type": "object",
+              "properties": {
+                "origin": {
+                  "type": "string",
+                  "enum": [
+                    "human",
+                    "ai",
+                    "mixed",
+                    "unknown"
+                  ]
+                },
+                "tool": {
+                  "type": "string"
+                },
+                "model": {
+                  "type": "string"
+                },
+                "at": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "origin"
+              ],
+              "description": "who made the file; anything but human is flagged on download (X-Content-Provenance); an upload without provenance is recorded as unknown"
+            },
+            "width": {
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "height": {
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "alt": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "title": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "description": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "textOrigin": {
+              "type": "object",
+              "properties": {
+                "alt": {
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "kind": {
+                          "type": "string",
+                          "enum": [
+                            "ai",
+                            "mixed"
+                          ],
+                          "description": "ai: generated and taken over unchanged; mixed: generated, then edited"
+                        },
+                        "tool": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 200
+                        },
+                        "model": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 200
+                        }
+                      },
+                      "required": [
+                        "kind",
+                        "tool",
+                        "model"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "title": {
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "kind": {
+                          "type": "string",
+                          "enum": [
+                            "ai",
+                            "mixed"
+                          ],
+                          "description": "ai: generated and taken over unchanged; mixed: generated, then edited"
+                        },
+                        "tool": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 200
+                        },
+                        "model": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 200
+                        }
+                      },
+                      "required": [
+                        "kind",
+                        "tool",
+                        "model"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "description": {
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "kind": {
+                          "type": "string",
+                          "enum": [
+                            "ai",
+                            "mixed"
+                          ],
+                          "description": "ai: generated and taken over unchanged; mixed: generated, then edited"
+                        },
+                        "tool": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 200
+                        },
+                        "model": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 200
+                        }
+                      },
+                      "required": [
+                        "kind",
+                        "tool",
+                        "model"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "alt",
+                "title",
+                "description"
+              ],
+              "additionalProperties": false,
+              "description": "the origin of each text in the answer's locale; null for a text without a recorded origin. Separate from provenance, which describes the file"
+            }
+          },
+          "required": [
+            "id",
+            "path",
+            "filename",
+            "folder",
+            "contentType",
+            "size",
+            "createdAt",
+            "updatedAt",
+            "provenance",
+            "width",
+            "height",
+            "alt",
+            "title",
+            "description",
+            "textOrigin"
+          ],
+          "additionalProperties": false
+        },
+        "errors": {
+          "400": "invalid name, folder, expectedUpdatedAt, text (texts are plain text, max 2000 chars) or text origin (kind ai or mixed, tool and model of 1 to 200 characters, only for a text sent in the same change)",
+          "404": "not found",
+          "409": "the folder already has a file with that name, `details.field: \"location\"`; or expectedUpdatedAt is stale (`details.reason` `stale`, `details.updatedAt`)"
+        }
+      }
+    },
+    {
+      "name": "media.expectTexts",
+      "module": "media/default",
+      "factory": false,
+      "description": {
+        "effect": "read",
+        "summary": "Refuse a request that changes alt, title or description without expectedUpdatedAt, the updatedAt of the item as read, which a following media.update compares; a request that changes no text needs none. Place it before media.update in a pipeline served over HTTP",
+        "reads": [
+          "payload"
+        ],
+        "writes": [],
+        "query": {
+          "expectedUpdatedAt": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "updatedAt of the item as last read, required for a change of alt, title or description; a different stored value answers 409"
+          }
+        },
+        "errors": {
+          "400": "a text without expectedUpdatedAt"
+        }
+      }
+    },
+    {
+      "name": "media.importTexts",
+      "module": "media/default",
+      "factory": false,
+      "description": {
+        "effect": "write",
+        "summary": "Write the texts a transfer file holds for the item params.id in one locale, with their origins, only where the item has none; a text the item holds otherwise stays and is named in the job's report (text-kept). When it writes none, the step ends the pipeline itself (200) with an empty answer, so no following step – notably events.emit:media.updated – runs",
+        "reads": [
+          "params.id",
+          "transferJob?"
+        ],
+        "writes": [
+          "result"
+        ],
+        "input": {
+          "type": "object",
+          "properties": {
             "locale": {
               "type": "string"
             },
@@ -9187,10 +9610,15 @@
           ],
           "additionalProperties": false
         },
+        "terminalOutput": {
+          "type": "object",
+          "properties": {},
+          "required": [],
+          "additionalProperties": false
+        },
         "errors": {
-          "400": "invalid name, folder, text (texts are plain text, max 2000 chars) or text origin (kind ai or mixed, tool and model of 1 to 200 characters, only for a text sent in the same change)",
-          "404": "not found",
-          "409": "the folder already has a file with that name, `details.field: \"location\"`"
+          "400": "unknown locale, text (texts are plain text, max 2000 chars) or text origin (kind ai or mixed, tool and model of 1 to 200 characters, only for a text sent in the same change)",
+          "404": "not found"
         }
       }
     },
@@ -52467,7 +52895,7 @@
           "module": "media/default",
           "description": {
             "effect": "write",
-            "summary": "Rename, move, set provenance or texts (alt/title/description per locale) with their origin; a text changed without an origin loses the stored one; the file's key and path never change",
+            "summary": "Rename, move, set provenance or texts (alt/title/description per locale) with their origin; a text changed without an origin loses the stored one; the file's key and path never change. With expectedUpdatedAt, an item changed since it was read answers 409 and stays as it is; without it the change is laid over what is stored by then",
             "reads": [
               "params.id"
             ],
@@ -52652,6 +53080,11 @@
             "query": {
               "locale": {
                 "type": "string"
+              },
+              "expectedUpdatedAt": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "updatedAt of the item as last read; a different stored value answers 409"
               }
             },
             "output": {
@@ -52880,9 +53313,9 @@
               "additionalProperties": false
             },
             "errors": {
-              "400": "invalid name, folder, text (texts are plain text, max 2000 chars) or text origin (kind ai or mixed, tool and model of 1 to 200 characters, only for a text sent in the same change)",
+              "400": "invalid name, folder, expectedUpdatedAt, text (texts are plain text, max 2000 chars) or text origin (kind ai or mixed, tool and model of 1 to 200 characters, only for a text sent in the same change)",
               "404": "not found",
-              "409": "the folder already has a file with that name, `details.field: \"location\"`"
+              "409": "the folder already has a file with that name, `details.field: \"location\"`; or expectedUpdatedAt is stale (`details.reason` `stale`, `details.updatedAt`)"
             }
           }
         },

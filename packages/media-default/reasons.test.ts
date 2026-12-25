@@ -10,7 +10,7 @@ const sources = readdirSync(dir)
   .map((file) => readFileSync(join(dir, file), "utf8"))
   .join("\n");
 
-const NOT_IN_DETAILS: readonly string[] = ["location", "same-file", ...Object.keys(TRASH_SKIP_REASONS), ...Object.keys(PURGE_FAILURE_REASONS)];
+const NOT_IN_DETAILS: readonly string[] = ["location", "same-file", "text-kept", ...Object.keys(TRASH_SKIP_REASONS), ...Object.keys(PURGE_FAILURE_REASONS)];
 
 function written(): string[] {
   return [...sources.matchAll(/\breason:(?! *\{)([^,}\n]*)/g)].flatMap((match) => [...(match[1] ?? "").matchAll(/"([^"]*)"/g)].map((literal) => literal[1] ?? ""));

@@ -1,15 +1,11 @@
-import type { Document } from "@michaelthielemann/kestrel-contracts/persistence2";
 import { err, failure, isErr, ok } from "@michaelthielemann/kestrel-contracts/errors";
-import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import type { Runtime } from "./runtime.ts";
-import type { Media, MediaItem, Texts } from "./types.ts";
-import { COLLECTION, FOLDERS, LIVE, REMOVING, TEXT_FIELDS, TRASHED } from "./constants.ts";
-import { checkPlainText, isLive, keyFor, parentsOf, parseProvenance, safeFolder } from "./helpers.ts";
-import { nextTextOrigins, parseTextOriginPatch } from "./textOrigin.ts";
-import { safeName } from "./names.ts";
+import type { Media, MediaItem } from "./types.ts";
+import { COLLECTION, FOLDERS, LIVE, TRASHED } from "./constants.ts";
+import { isLive, keyFor, parentsOf, safeFolder } from "./helpers.ts";
 
 export function createEditing(rt: Runtime) {
-  const { db, now } = rt.env;
+  const { db } = rt.env;
 
   const folders: Media["folders"] = async () => {
     const counts = new Map<string, number>();
@@ -30,67 +26,6 @@ export function createEditing(rt: Runtime) {
     }
     counts.delete("");
     return ok([...counts].map(([folder, count]) => ({ folder, count })).sort((a, b) => a.folder.localeCompare(b.folder)));
-  };
-
-  const update: Media["update"] = async (id, patch, locale) => {
-    const found = await db.findOne<Document>(COLLECTION, { id });
-    if (isErr(found)) return found;
-    const existing = found.value;
-    if (existing === null) return ok(null);
-    if (existing.status === REMOVING) {
-      const finished = await rt.removal.removeItem(id);
-      return isErr(finished) ? finished : ok(null);
-    }
-    if (existing.status === TRASHED) return ok(null);
-    const key = rt.rows.localeKey(locale);
-    if (isErr(key)) return key;
-    const fields: Record<string, unknown> = { updatedAt: now() };
-    if (patch.filename !== undefined) fields.filename = safeName(patch.filename);
-    if (patch.folder !== undefined) {
-      const clean = safeFolder(patch.folder);
-      if (isErr(clean)) return clean;
-      fields.folder = clean.value;
-    }
-    if (patch.provenance !== undefined) {
-      const parsed = parseProvenance(patch.provenance);
-      if (isErr(parsed)) return parsed;
-      fields.provenance = parsed.value;
-    }
-    for (const field of TEXT_FIELDS) {
-      const value = patch[field];
-      if (value === undefined) continue;
-      if (value !== null && typeof value !== "string") return err(failure("VALIDATION", `media/default: ${field} must be a string or null`));
-      if (typeof value === "string") {
-        const plain = checkPlainText(field, value);
-        if (isErr(plain)) return plain;
-      }
-      const texts: Texts = { ...(boundaryCast<Texts | null | undefined>(existing[field], "host") ?? {}) };
-      if (value === null || value === "") delete texts[key.value];
-      else texts[key.value] = value;
-      fields[field] = texts;
-    }
-    const origins = parseTextOriginPatch(patch.textOrigin, TEXT_FIELDS, Object.fromEntries(TEXT_FIELDS.map((field) => [field, patch[field]])));
-    if (isErr(origins)) return origins;
-    const changed = Object.fromEntries(TEXT_FIELDS.flatMap((field) => { const value = patch[field]; return value === undefined ? [] : [[field, value]]; }));
-    if (Object.keys(changed).length > 0) fields.textOrigin = nextTextOrigins(existing.textOrigin, key.value, changed, origins.value);
-    if (patch.filename !== undefined || patch.folder !== undefined) {
-      const nextFolder = boundaryCast<string | undefined>(fields.folder, "host") ?? boundaryCast<string>(existing.folder, "host");
-      const nextName = boundaryCast<string | undefined>(fields.filename, "host") ?? boundaryCast<string>(existing.filename, "host");
-      const nextLocation = keyFor(nextFolder, nextName);
-      if (nextLocation !== existing.location) {
-        const free = await rt.locations.assertFreeLocation(nextLocation, id);
-        if (isErr(free)) return free;
-        const folderReady = await rt.locations.ensureFolder(nextFolder);
-        if (isErr(folderReady)) return folderReady;
-        fields.location = nextLocation;
-      }
-    }
-    const written = await db.updateMany<Document>(COLLECTION, { id, ...LIVE }, fields);
-    if (isErr(written)) return written;
-    if (written.value === 0) return ok(null);
-    const row = await db.findOne<Document>(COLLECTION, { id });
-    if (isErr(row)) return row;
-    return ok(row.value === null ? null : rt.rows.resolveWith(row.value, key.value));
   };
 
   const createFolder: Media["createFolder"] = async (path) => {
@@ -199,5 +134,5 @@ export function createEditing(rt: Runtime) {
     return ok({ ok: true, removed: ids.length, ids });
   };
 
-  return { folders, update, createFolder, renameFolder, folderItems, removeFolder };
+  return { folders, createFolder, renameFolder, folderItems, removeFolder };
 }
