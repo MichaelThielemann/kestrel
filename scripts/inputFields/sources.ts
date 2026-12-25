@@ -235,6 +235,7 @@ export function undeclaredSteps(steps: ReadonlyArray<{ step: string; description
     unplaced: [
       ...[...found].filter((step) => !Object.hasOwn(known, step)).map((step) => `${step} reads the body, declares no input and is not listed in STEPS_WITHOUT_INPUT`),
       ...Object.keys(known).filter((step) => !found.has(step)).map((step) => `${step} is listed in STEPS_WITHOUT_INPUT, and no such step reads the body undeclared`),
+      ...Object.entries(known).filter(([, reason]) => reason.trim() === "").map(([step]) => `${step} is listed in STEPS_WITHOUT_INPUT without a reason`),
     ].sort(),
     gaps: [...byReason].map(([reason, items]) => ({ reason: `Steps that read the body and declare no input: ${reason}`, items })),
   };
@@ -260,6 +261,7 @@ export async function inputSources(root: string, data: string): Promise<Sources>
       ...undeclared.unplaced,
       ...zod.unlisted.map((id) => `${id} is not listed in ZOD_PLACES`),
       ...zod.unused.map((id) => `${id} is listed in ZOD_PLACES, and the code has nothing like it`),
+      ...zod.empty.map((id) => `${id} is listed in ZOD_PLACES with neither an input that reads it nor a reason`),
       ...zod.notRead.map((id) => `${id} is no input of the register, though ZOD_PLACES says so`),
     ],
     gaps: [...gaps, ...stepGaps(steps), ...undeclared.gaps, ...zod.gaps, { reason: "Input no step takes", items: ["accounts and settings in the configuration of a module", "arguments of the command line tools"] }],

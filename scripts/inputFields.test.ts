@@ -168,5 +168,6 @@ describe("the register of input fields", () => {
     const { unplaced, gaps } = undeclaredSteps(steps, { "a/b a.known": "why", "a/b a.gone": "why" });
     expect(unplaced).toEqual(["a/b a.gone is listed in STEPS_WITHOUT_INPUT, and no such step reads the body undeclared", "a/b a.new reads the body, declares no input and is not listed in STEPS_WITHOUT_INPUT"]);
     expect(gaps).toEqual([{ reason: "Steps that read the body and declare no input: why", items: ["a/b a.known"] }]);
+    expect(undeclaredSteps(steps.slice(0, 1), { "a/b a.known": " " }).unplaced).toEqual(["a/b a.known is listed in STEPS_WITHOUT_INPUT without a reason"]);
   });
 });

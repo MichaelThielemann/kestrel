@@ -50,7 +50,7 @@ export const ZOD_PLACES: Readonly<Record<string, ZodPlace>> = {
     "packages/target-cloudfoundry/src/droplets.ts: savedHeader.safeParse",
     "packages/target-cloudfoundry/src/target.ts: schema.safeParse",
   ]),
-  ...apart("no check of an input: one unwraps the schema of a configuration, one decodes a picture", ["packages/core/src/zodSchema.ts#unwrap", "packages/images-default/setup.ts: deps.decode"]),
+  ...apart("no check of an input: one reads the schema of a configuration, one decodes a picture", [...["collectVariables.effective", "unwrap"].map((name) => `packages/core/src/zodSchema.ts#${name}`), "packages/images-default/setup.ts: deps.decode"]),
 };
 
 function because(reason: string, steps: readonly string[]): Record<string, string> {
