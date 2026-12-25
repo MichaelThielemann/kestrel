@@ -46,13 +46,16 @@ export const configSchema = z
 /** A part of the blob store the module writes, by the prefix of its keys, and what the files there are to a backup. */
 export interface BlobArea {
   prefix: string;
+  /** `.*` for a prefix that does not end with `/`: every key that begins with it is part of the area. */
+  rest?: ".*";
   /** `replica`: the generations of the database and the marker of its site. */
   role: "replica";
 }
 
 /** The parts of the blob store replication/sqlite writes with `input` as its config. A host names them in `blobAreas` of its `ops` hook. */
 export function blobAreas(input: unknown): BlobArea[] {
-  return [{ prefix: z.object({ prefix: configSchema.shape.prefix }).parse(input).prefix, role: "replica" }];
+  const { prefix } = z.object({ prefix: configSchema.shape.prefix }).parse(input);
+  return [{ prefix, ...(prefix === "" || prefix.endsWith("/") ? {} : { rest: ".*" }), role: "replica" }];
 }
 
 const POINT = { type: "object", properties: { generation: { type: "string" }, at: { type: "number" }, kind: { type: "string", enum: ["snapshot", "wal"] }, key: { type: "string" } }, required: ["generation", "at", "kind", "key"] };

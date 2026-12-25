@@ -39,6 +39,9 @@ export function versionKey(key: string, at: number): string {
   return `${key}.${new Date(at).toISOString().replace(/[:.]/g, "-")}`;
 }
 
+/** What follows the backup key in the keys this module writes, as a regular expression: nothing, `-sha256` of a checksum, and the time of a version. */
+export const KEY_REST = String.raw`(-sha256)?(\.\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}-\d{3}Z)?`;
+
 /**
  * The key of the checksum of `objectKey`, the backup key `key` itself or one of its versions: `<key>-sha256` followed
  * by the rest of `objectKey`, outside the `<key>.` prefix the versions are listed by. It holds

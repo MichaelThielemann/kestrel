@@ -146,13 +146,16 @@ export const configSchema = z
 /** A part of the blob store the module writes, by the prefix of its keys, and what the files there are to a backup. */
 export interface BlobArea {
   prefix: string;
+  /** `.*` for a prefix that does not end with `/`: every key that begins with it is part of the area. */
+  rest?: ".*";
   /** `delivery`: files of the public site. */
   role: "delivery";
 }
 
 /** The parts of the blob store delivery/static writes with `input` as its config. A host names them in `blobAreas` of its `ops` hook. */
 export function blobAreas(input: unknown): BlobArea[] {
-  return [{ prefix: z.object({ prefix: configSchema.shape.prefix }).parse(input).prefix, role: "delivery" }];
+  const { prefix } = z.object({ prefix: configSchema.shape.prefix }).parse(input);
+  return [{ prefix, ...(prefix === "" || prefix.endsWith("/") ? {} : { rest: ".*" }), role: "delivery" }];
 }
 
 function documentId(ctx: Context): string | null {

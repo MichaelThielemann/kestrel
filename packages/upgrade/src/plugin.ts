@@ -370,9 +370,15 @@ export interface OpsFacts {
   blobAreasProblem?: string;
 }
 
-/** A part of the blob store by the prefix of its keys, as the module `module` names it with `role`: `replica`, `originals`, `delivery`, `derived` or `transient`. Any other role counts as stored content. */
+/**
+ * A part of the blob store as the module `module` names it with `role`: `replica`, `originals`, `delivery`, `derived` or
+ * `transient`. Any other role counts as stored content. A `prefix` that ends with `/` stands for every key under it, any
+ * other one for the one file of that name.
+ */
 export interface OpsBlobArea {
   prefix: string;
+  /** A regular expression that what follows `prefix` in a key has to match as a whole; `.*` for a prefix without `/` under which every key belongs to the area. */
+  rest?: string;
   role: string;
   module: string;
 }

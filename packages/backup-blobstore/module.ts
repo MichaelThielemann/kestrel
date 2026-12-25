@@ -10,7 +10,7 @@ import { first, type Context } from "@michaelthielemann/kestrel/context";
 import { defineModule, type Deps } from "@michaelthielemann/kestrel/defineModule";
 import { logWarn, type Logger } from "@michaelthielemann/kestrel/logger";
 import { isErr, ok } from "@michaelthielemann/kestrel/result";
-import { backupTime, createBackupBlobstore, exists, type Backup, type Config } from "./impl.ts";
+import { backupTime, createBackupBlobstore, exists, KEY_REST, type Backup, type Config } from "./impl.ts";
 import { createLocalBackup, LOCAL_START_NOTE } from "./localStart.ts";
 import { checkSkippedRestore } from "./restoreFreshness.ts";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
@@ -28,16 +28,17 @@ export const configSchema = z
   })
   .strict();
 
-/** A part of the blob store the module writes, by the prefix of its keys, and what the files there are to a backup. */
+/** A part of the blob store the module writes, by the prefix of its keys and a regular expression for what follows it, and what the files there are to a backup. */
 export interface BlobArea {
   prefix: string;
+  rest: string;
   /** `derived`: copies the module takes of the database, which it writes again. */
   role: "derived";
 }
 
 /** The parts of the blob store backup/blobstore writes with `input` as its config: the copy of the database, its versions and their checksums. A host names them in `blobAreas` of its `ops` hook. */
 export function blobAreas(input: unknown): BlobArea[] {
-  return [{ prefix: z.object({ key: configSchema.shape.key }).parse(input).key, role: "derived" }];
+  return [{ prefix: z.object({ key: configSchema.shape.key }).parse(input).key, rest: KEY_REST, role: "derived" }];
 }
 
 type BackupInstance = Backup & { file: string; loss: DatabaseLossState; lock: ProcessLock; reportedRestoreAt: () => number | null; logger: Logger; restoreNote: string | undefined; forgetStart: () => void };
