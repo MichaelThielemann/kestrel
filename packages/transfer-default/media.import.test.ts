@@ -13,6 +13,7 @@ import authnModule from "@michaelthielemann/kestrel-authn-multi";
 import authzModule from "@michaelthielemann/kestrel-authz-roles";
 import { BLOBSTORE } from "@michaelthielemann/kestrel-contracts/blobstore";
 import { createFakeBlobstore } from "@michaelthielemann/kestrel-contracts/testing/fakeBlobstore";
+import { expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
 import eventsInmemory from "@michaelthielemann/kestrel-events-inmemory";
 import eventsQueue from "@michaelthielemann/kestrel-events-queue";
 import imagesModule from "@michaelthielemann/kestrel-images-default";
@@ -28,9 +29,18 @@ const blobstore = defineModule({
   requires: [],
   configSchema: z.object({}).strict(),
   async setup() {
-    return createFakeBlobstore();
+    stored = createFakeBlobstore();
+    return stored;
   },
 });
+
+let stored = createFakeBlobstore();
+
+async function withoutTransferFiles(): Promise<void> {
+  const listed = expectOk(await stored.list("transfer/"));
+  expect(listed.length).toBeGreaterThan(0);
+  for (const blob of listed) expectOk(await stored.remove(blob.key));
+}
 
 const framed = new Set<string>();
 const refused = new Set<string>();
@@ -193,7 +203,7 @@ async function reportOf(kestrel: Kestrel, as: Record<string, string>, id: string
   return boundaryCast<{ items: ReportEntry[] }>((await kestrel.run("readReport", { trigger: http, headers: as, params: { id }, query: { limit: "50" } })).result, "json").items;
 }
 
-async function importFile(kestrel: Kestrel, locales?: Record<string, Record<string, string>>): Promise<{ report: ReportEntry[]; as: Record<string, string>; id: string }> {
+async function stageFile(kestrel: Kestrel, locales?: Record<string, Record<string, string>>): Promise<{ as: Record<string, string>; id: string }> {
   const seeded = await kestrel.run("seedUser", { trigger: http, body: { username: "admin", password: "a long enough password", roles: ["admin"] } });
   const as = { "x-user-id": String(record(seeded.result).id) };
   const file = transferFile(locales);
@@ -201,8 +211,18 @@ async function importFile(kestrel: Kestrel, locales?: Record<string, Record<stri
   const id = String(record(created.result).id);
   expect((await kestrel.run("uploadPart", { trigger: http, headers: as, params: { id }, payload: { part: "0" }, files: [{ field: "file", filename: "site.zip", contentType: "application/zip", data: file }] })).status).toBe(200);
   expect((await kestrel.run("stage", { trigger: http, headers: as, params: { id } })).status).toBe(200);
+  return { as, id };
+}
+
+async function prepareFile(kestrel: Kestrel, locales?: Record<string, Record<string, string>>): Promise<{ as: Record<string, string>; id: string }> {
+  const { as, id } = await stageFile(kestrel, locales);
   expect((await kestrel.run("checkTransfer", { trigger: http, headers: as, params: { id }, body: { mode: "migration" } })).status).toBe(200);
   await until(kestrel, as, id, "checked");
+  return { as, id };
+}
+
+async function importFile(kestrel: Kestrel, locales?: Record<string, Record<string, string>>): Promise<{ report: ReportEntry[]; as: Record<string, string>; id: string }> {
+  const { as, id } = await prepareFile(kestrel, locales);
   expect((await kestrel.run("confirmTransfer", { trigger: http, headers: as, params: { id }, body: {} })).status).toBe(200);
   await until(kestrel, as, id, "finished");
   return { report: await reportOf(kestrel, as, id), as, id };
@@ -291,5 +311,37 @@ describe("transfer/default media import", () => {
     const kestrel = await boot({ save: FRAMING_CUT, routes: FRAMING_CUT_ROUTES, authz: { roles: { admin: ["media.*", "users.*"] }, anonymous: ["media.read"], anonymousFields: { media: ["id"] }, fields: { admin: { media: ["id", "framing"] } } } });
     const { report } = await importFile(kestrel);
     expect(report.find((entry) => entry.area === "framing")).toMatchObject({ outcome: "updated", targetId: IMAGE, failure: null });
+  });
+
+  const LOST = "the staged files of 1 of 1 media items are missing from the blobstore, so nothing was imported";
+
+  it("ends a prepared import whose files a restore did not bring back as a failed job with its cause, and writes nothing", async () => {
+    const kestrel = await boot();
+    const { as, id } = await prepareFile(kestrel);
+    await withoutTransferFiles();
+    const confirmed = await kestrel.run("confirmTransfer", { trigger: http, headers: as, params: { id }, body: {} });
+    expect(confirmed.status).toBe(409);
+    expect(confirmed).toMatchObject({ code: "CONFLICT", error: `transfer/default: ${LOST}`, details: { reason: "file-missing" } });
+    const job = record((await kestrel.run("readJob", { trigger: http, headers: as, params: { id } })).result);
+    expect(job).toMatchObject({ phase: "failed", failure: { reason: "file-missing", message: LOST } });
+    expect((await kestrel.run("readMedia", { trigger: http, params: { id: IMAGE }, query: { locale: "de" } })).status).toBe(404);
+  });
+
+  it("ends a staged import whose files are gone the same way when it is checked", async () => {
+    const kestrel = await boot();
+    const { as, id } = await stageFile(kestrel);
+    await withoutTransferFiles();
+    const checked = await kestrel.run("checkTransfer", { trigger: http, headers: as, params: { id }, body: { mode: "migration" } });
+    expect(checked.status).toBe(409);
+    expect(record((await kestrel.run("readJob", { trigger: http, headers: as, params: { id } })).result)).toMatchObject({ phase: "failed", failure: { reason: "file-missing" } });
+  });
+
+  it("names the missing file at the entry when the import was already running", async () => {
+    const kestrel = await boot();
+    const { as, id } = await prepareFile(kestrel);
+    expect((await kestrel.run("confirmTransfer", { trigger: http, headers: as, params: { id }, body: {} })).status).toBe(200);
+    await withoutTransferFiles();
+    await until(kestrel, as, id, "finished");
+    expect((await reportOf(kestrel, as, id)).find((entry) => entry.area === "media")).toMatchObject({ outcome: "failed", failure: { reason: "file-missing" } });
   });
 });

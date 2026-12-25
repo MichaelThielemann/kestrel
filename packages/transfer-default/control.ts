@@ -51,7 +51,7 @@ function labelOf(row: EntryRow): string | null {
 }
 
 /** What the job's creator and the holders of the import permission do with a job: check, confirm, cancel, retry, read its report. */
-export function createControl(config: TransferConfig, deps: { db: Persistence; now: () => number; removeParts: (jobId: string) => Promise<KestrelError | null>; logger?: Logger | undefined }) {
+export function createControl(config: TransferConfig, deps: { db: Persistence; now: () => number; removeParts: (jobId: string) => Promise<KestrelError | null>; failWithoutFiles: (job: JobRow) => Promise<KestrelError | null>; logger?: Logger | undefined }) {
   const { db, now } = deps;
   const start = async (job: HeldJob, unfinished: string, notStarted: string): Promise<Result<JobRow, KestrelError>> => {
     const prepared = await prepareEntries(db, job, now);
@@ -75,7 +75,7 @@ export function createControl(config: TransferConfig, deps: { db: Persistence; n
     /** Cancels an upload that is still open and removes its parts; `false`, with nothing changed, for a job in any other phase. */
     discardUpload,
 
-    /** Starts the check pass of a staged or checked job of `userId` in `mode`; `omitHiddenBlocks` drops the hidden blocks of the incoming documents from the block fields their export routes name. A reset of the entries that is cut off here is finished by `transfer.advance` before it checks one. */
+    /** Starts the check pass of a staged or checked job of `userId` in `mode`, or ends the job as `failed` when a file its staging wrote is gone; `omitHiddenBlocks` drops the hidden blocks of the incoming documents from the block fields their export routes name. A reset of the entries that is cut off here is finished by `transfer.advance` before it checks one. */
     async check(jobId: string, userId: string, mode: Mode, omitHiddenBlocks = false): Promise<Result<JobRow, KestrelError>> {
       const job = await db.findOne<JobRow>(JOBS, { id: jobId });
       if (isErr(job)) return job;
@@ -87,6 +87,8 @@ export function createControl(config: TransferConfig, deps: { db: Persistence; n
         const cause = content.length === 0 ? "the file holds no collection" : `no export route names a block field the file has for ${content.map((collection) => `"${collection}"`).join(", ")}`;
         return err(failure("VALIDATION", `transfer/default: omitHiddenBlocks has nothing to leave out, because ${cause}`, { details: { reason: "omit-hidden-blocks" }, ...(content.length === 0 ? {} : { hint: BLOCK_FIELDS_HINT }) }));
       }
+      const lost = await deps.failWithoutFiles(job.value);
+      if (lost !== null) return err(lost);
       const at = now();
       const nonce = job.value.nonce ?? randomUUID();
       const updated = await db.updateMany<JobRow>(JOBS, { id: jobId, phase: job.value.phase }, { phase: "checking", mode, nonce, generation: job.value.generation + 1, summary: null, hiddenBlocks: null, overwrite: null, broken: null, incomplete: null, planned: false, wave: null, waves: null, conflictMode: null, removeHiddenBlocks: false, omitHiddenBlockFields: chosen === null ? null : Object.fromEntries(chosen), busyAt: at, updatedAt: at, expiresAt: at + config.jobRetentionDays * DAY_MS });
@@ -95,7 +97,7 @@ export function createControl(config: TransferConfig, deps: { db: Persistence; n
       return start({ id: jobId, phase: "checking", busyAt: at }, "the check was started, and resetting its entries failed; transfer.advance resets them", "this request started no check");
     },
 
-    /** Confirms a checked job of `userId` and starts its import; `stop` refuses while the check found a conflict or an invalid entry. */
+    /** Confirms a checked job of `userId` and starts its import, or ends the job as `failed` when a file its staging wrote is gone; `stop` refuses while the check found a conflict or an invalid entry. */
     async confirm(jobId: string, userId: string, conflictMode: ConflictMode, includeBroken: boolean, removeHiddenBlocks = false): Promise<Result<JobRow, KestrelError>> {
       if (removeHiddenBlocks && conflictMode !== "overwrite") return err(failure("VALIDATION", `transfer/default: removeHiddenBlocks takes effect only with conflictMode overwrite; ${conflictMode} never writes over a stored document`, { details: { reason: "remove-hidden-blocks" } }));
       const job = await db.findOne<JobRow>(JOBS, { id: jobId });
@@ -107,6 +109,8 @@ export function createControl(config: TransferConfig, deps: { db: Persistence; n
         const blocking = stopBlocking(job.value.summary);
         if (blocking > 0) return err(failure("CONFLICT", `transfer/default: the check found ${blocking} conflicting, changed or invalid entries; the stop mode does not start`, { details: { reason: "stop", count: blocking } }));
       }
+      const lost = await deps.failWithoutFiles(job.value);
+      if (lost !== null) return err(lost);
       const updated = await db.updateMany<JobRow>(JOBS, { id: jobId, phase: "checked" }, { phase: "importing", conflictMode, includeBroken, removeHiddenBlocks, planned: false, wave: null, waves: null, busyAt: 0, updatedAt: now() });
       if (isErr(updated)) return updated;
       if (updated.value !== 1) return changedMeanwhile(db, jobId, "this request changed nothing");

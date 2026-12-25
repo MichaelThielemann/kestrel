@@ -15,6 +15,7 @@ import type { Manifest } from "./format.ts";
 import { LIMIT_HINTS, OPEN_UPLOADS_HINT, UPLOAD_AGAIN_HINT } from "./hints.ts";
 import { changedMeanwhile, notStageable, wrongPhase } from "./phase.ts";
 import { brokenPart, partSource, type Part } from "./source.ts";
+import { missingStagedFiles } from "./stagedFiles.ts";
 import { stageArchive, stagedPrefix, stageJson, type StageOutcome } from "./staging.ts";
 import { COLLECTIONS, ENTRIES, ENTRIES_INDEXES, ENTRIES_SCHEMA, JOBS, OPEN, JOBS_SCHEMA, UNCHECKED, type ConflictMode, type Counts, type JobKind, type JobRow, type Mode, type Phase, type Refusal, type Summary } from "./store.ts";
 import { raiseFailed } from "./failed-event.ts";
@@ -240,8 +241,6 @@ export async function createTransferDefault(config: TransferConfig, deps: Omit<S
 
   const removeParts = (jobId: string): Promise<KestrelError | null> => removePrefix(`${config.prefix}uploads/${jobId}/`);
 
-  const control = createControl(config, { db, now, logger: deps.logger, removeParts });
-
   const removeStaged = async (jobId: string): Promise<KestrelError | null> => {
     const removed = await removePrefix(stagedPrefix(config.prefix, jobId));
     if (removed !== null) return removed;
@@ -257,6 +256,15 @@ export async function createTransferDefault(config: TransferConfig, deps: Omit<S
     if (updated.value === 1) await raiseFailed(deps.events, deps.logger, row, refusal.reason);
     return null;
   };
+
+  const failWithoutFiles = async (row: JobRow): Promise<KestrelError | null> => {
+    const found = await missingStagedFiles(db, blobs, config.prefix, row.id);
+    if (isErr(found)) return found.error;
+    if (found.value === null) return null;
+    return (await fail(row, row.phase, found.value)) ?? failure("CONFLICT", `transfer/default: ${found.value.message}`, { details: { reason: found.value.reason }, hint: UPLOAD_AGAIN_HINT });
+  };
+
+  const control = createControl(config, { db, now, logger: deps.logger, removeParts, failWithoutFiles });
 
   const checksumOf = async (parts: readonly Part[]): Promise<Result<string, KestrelError>> => {
     const hash = createHash("sha256");

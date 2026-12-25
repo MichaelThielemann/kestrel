@@ -413,7 +413,7 @@ behind the module carries the storage reason there, which is none of these.
 | `too-many-uploads` | the user has as many uploads open as the site allows at once |
 | `export-running` | another export of the user is still running |
 | `part-missing` | a stored part of the upload or of the finished export is gone from the blobstore, or not the size it was written with |
-| `file-missing` | the staged file of a media item is gone from the blobstore |
+| `file-missing` | the staged file of a media item is gone from the blobstore, as after a restore of a backup, which leaves such files out |
 | `creator` | only the user who created the job may do this |
 | `stop` | the check found entries at which an import with conflictMode stop does not start; `count` says how many |
 | `none-failed` | the job has no failed entry and no unlinked reference to try again |
@@ -449,6 +449,7 @@ a failure is the `details.reason` of the run that could not read an area, for ex
 | `checksum` | the bytes do not match their SHA-256 |
 | `limit` | the file or its upload exceeds a limit, which `limit` names |
 | `unsupported` | the file is neither a ZIP archive nor a JSON object |
+| `file-missing` | the staged file of a media item is gone from the blobstore, as after a restore of a backup, which leaves such files out |
 | `model` | a collection of the export is not in the content model |
 | `route` | the export pipeline of an area is not configured any more |
 | `plan` | the stored export does not say what it reads |

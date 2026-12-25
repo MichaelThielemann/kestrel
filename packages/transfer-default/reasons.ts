@@ -10,6 +10,7 @@ const FILE = {
 } as const;
 
 const ATTEMPTS = "the work was started `maxAttempts` times without success, and no cause was recorded";
+const FILE_MISSING = "the staged file of a media item is gone from the blobstore, as after a restore of a backup, which leaves such files out";
 const UNKNOWN = "the failure names no reason of this list";
 
 /** Why a request is refused: the values `details.reason` takes in the answers of transfer/default, with the situation each one stands for. */
@@ -21,7 +22,7 @@ export const TRANSFER_REQUEST_REASONS = {
   "too-many-uploads": "the user has as many uploads open as the site allows at once",
   "export-running": "another export of the user is still running",
   "part-missing": "a stored part of the upload or of the finished export is gone from the blobstore, or not the size it was written with",
-  "file-missing": "the staged file of a media item is gone from the blobstore",
+  "file-missing": FILE_MISSING,
   creator: "only the user who created the job may do this",
   stop: "the check found entries at which an import with conflictMode stop does not start; `count` says how many",
   "none-failed": "the job has no failed entry and no unlinked reference to try again",
@@ -33,6 +34,7 @@ export const TRANSFER_REQUEST_REASONS = {
 /** Why a job ended in phase `failed`: the values `failure.reason` of a job and `reason` of `transfer.failed` take, with the situation each one stands for. */
 export const TRANSFER_JOB_REASONS = {
   ...FILE,
+  "file-missing": FILE_MISSING,
   model: "a collection of the export is not in the content model",
   route: "the export pipeline of an area is not configured any more",
   plan: "the stored export does not say what it reads",
