@@ -27,6 +27,13 @@ jobs:
       - run: pnpm lint
       - run: pnpm typecheck
       - run: pnpm test
+      - name: keep the report on the input fields
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: input-fields-report-node-${{ matrix.node }}
+          path: input-fields-report
+          retention-days: 7
       - run: pnpm docs:check
       - run: pnpm build
       - name: smoke-test an external consumer installed from tarballs

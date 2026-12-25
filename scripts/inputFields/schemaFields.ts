@@ -32,6 +32,20 @@ export type SampleOf = (path: string, schema: JsonSchema) => unknown;
 const SCALARS = ["string", "number", "integer", "boolean"];
 const UNREAD = ["allOf", "if", "then", "else", "not", "patternProperties", "prefixItems", "dependentSchemas", "unevaluatedProperties"];
 
+const MEMBERS = ["properties", "required", "additionalProperties", "propertyNames", "items", "maxItems"];
+const BRANCHES = ["oneOf", "anyOf"];
+
+function unreadIn(schema: JsonSchema): string | undefined {
+  const has = (keyword: string): boolean => Object.hasOwn(schema, keyword);
+  const alone = UNREAD.find(has);
+  if (alone !== undefined) return `the keyword ${alone}`;
+  const branches = BRANCHES.find(has);
+  const beside = branches === undefined ? undefined : ["type", "enum", "const", ...MEMBERS, ...BRANCHES].find((keyword) => keyword !== branches && has(keyword));
+  if (beside !== undefined) return `${beside} beside ${branches}`;
+  const member = branches === undefined && !has("type") ? MEMBERS.find(has) : undefined;
+  return member === undefined ? undefined : `${member} without a type`;
+}
+
 interface Place {
   path: string;
   refs: readonly string[];
@@ -79,10 +93,10 @@ function alternatives(root: JsonSchema, node: unknown, place: Place): Alternativ
     refs = [...refs, schema.$ref];
     schema = target(root, schema.$ref, place.path);
   }
-  const unread = UNREAD.find((keyword) => Object.hasOwn(schema, keyword));
-  if (unread !== undefined) throw new Error(`${place.path}: the keyword ${unread} is not read, so a field behind it would be missed`);
+  const unread = unreadIn(schema);
+  if (unread !== undefined) throw new Error(`${place.path}: ${unread} is not read, so a field behind it would be missed`);
   const branches = Array.isArray(schema.oneOf) ? schema.oneOf : Array.isArray(schema.anyOf) ? schema.anyOf : undefined;
-  if (branches !== undefined && schema.type === undefined) {
+  if (branches !== undefined) {
     const own = branches.filter((branch) => !isNull(branch));
     return own.flatMap((branch, index) => {
       const resolved = isRecord(branch) && typeof branch.$ref === "string" ? target(root, branch.$ref, place.path) : schemaAt(branch, place.path);

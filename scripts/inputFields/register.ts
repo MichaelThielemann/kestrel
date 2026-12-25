@@ -1,6 +1,7 @@
+import { isRecord } from "../../packages/core/src/guards.ts";
 import type { JsonSchema } from "../../packages/core/src/index.ts";
-import { MISSING, probeInputField, type InputField, type InputObservation } from "../../packages/contracts/src/testing/inputFields.ts";
-import { derivedKind, FIELD_KINDS, FIELD_SAMPLES, KINDS, type Kind } from "./kinds.ts";
+import { DATE_PROBES, INPUT_PROBES, MISSING, probeInputField, type InputField, type InputObservation } from "../../packages/contracts/src/testing/inputFields.ts";
+import { derivedKind, FIELD_KINDS, FIELD_SAMPLES, KINDS, LEFT_OUT, type Kind } from "./kinds.ts";
 import { schemaFields, type SchemaField } from "./schemaFields.ts";
 import { gapByModule, type Gap, type InputSource } from "./sources.ts";
 
@@ -20,7 +21,30 @@ export interface InputRegister {
   gaps: Gap[];
 }
 
+/** The lists beside the test that say what the declarations do not. */
+export interface RegisterTables {
+  kinds: typeof FIELD_KINDS;
+  samples: typeof FIELD_SAMPLES;
+  leftOut: typeof LEFT_OUT;
+}
+
+const TABLES: RegisterTables = { kinds: FIELD_KINDS, samples: FIELD_SAMPLES, leftOut: LEFT_OUT };
 const NO_KIND = "no kind";
+const DATE_KINDS: ReadonlySet<string> = new Set<Kind>(["date", "point in time"]);
+
+function without(value: unknown, path: readonly string[]): unknown {
+  const [name, ...rest] = path;
+  if (name === undefined || !isRecord(value)) return value;
+  return Object.fromEntries(Object.entries(value).flatMap(([member, own]): Array<[string, unknown]> => {
+    if (name !== "*" && member !== name) return [[member, own]];
+    return rest.length === 0 ? [] : [[member, without(own, rest)]];
+  }));
+}
+
+function rulesOf(schema: JsonSchema): string[] {
+  const rules: unknown[] = Array.isArray(schema["x-kestrel-rules"]) ? schema["x-kestrel-rules"] : [];
+  return rules.map((rule) => (typeof rule === "string" ? rule : JSON.stringify(rule)));
+}
 
 function contentTypeOf(input: InputSource, path: string) {
   return input.contentField?.(path.slice("$.".length))?.type;
@@ -33,11 +57,11 @@ function sampleOfKind(kind: Kind | undefined, schema: JsonSchema): unknown {
 }
 
 /** Reads the fields of every input and gives each its kind, from its declaration where that says it, else from the table. */
-export function inputRegister(inputs: readonly InputSource[], kinds: typeof FIELD_KINDS = FIELD_KINDS, ownSamples: typeof FIELD_SAMPLES = FIELD_SAMPLES): InputRegister {
+export function inputRegister(inputs: readonly InputSource[], { kinds, samples: ownSamples, leftOut }: RegisterTables = TABLES): InputRegister {
   const fields: RegisteredField[] = [];
   const withoutKind: string[] = [];
   const entries = new Set(Object.entries(kinds).flatMap(([step, paths]) => Object.keys(paths).map((path) => `${step} ${path}`)));
-  const samples = new Set(Object.keys(ownSamples));
+  const samples = new Set([...Object.keys(ownSamples), ...Object.keys(leftOut)]);
   const open: Array<{ step: string; what: string[] }> = [];
   const anyName: typeof open = [];
   for (const input of inputs) {
@@ -57,8 +81,10 @@ export function inputRegister(inputs: readonly InputSource[], kinds: typeof FIEL
       if (derivedKind(place.schema, contentTypeOf(input, place.path)) === undefined) entries.delete(id);
       samples.delete(id);
       const { maxLength } = place.schema;
+      const rules = rulesOf(place.schema);
+      const away = leftOut[id]?.split(".").slice(1);
       fields.push({
-        place,
+        place: away === undefined ? place : { ...place, whole: (value) => without(place.whole(value), away) },
         input,
         field: {
           id,
@@ -66,6 +92,7 @@ export function inputRegister(inputs: readonly InputSource[], kinds: typeof FIEL
           kind: kind ?? NO_KIND,
           required: place.required,
           sample: sampleOf(place.path, place.schema),
+          ...(rules.length === 0 ? {} : { rules }),
           ...(typeof maxLength === "number" ? { maxLength } : {}),
           ...(place.types === undefined ? {} : { types: place.types }),
         },
@@ -91,7 +118,7 @@ export async function observeFields(register: InputRegister): Promise<InputObser
       if (value === MISSING && !place.named) return { notJudged: "an entry of a list or a member of any name, which has no place of its own" };
       const checked = await input.check(place.whole(value));
       return "refused" in checked ? checked : { value: place.read(checked.value) };
-    });
+    }, { probes: DATE_KINDS.has(field.kind) ? [...INPUT_PROBES, ...DATE_PROBES] : INPUT_PROBES });
     observations.push(...found);
   }
   return observations;

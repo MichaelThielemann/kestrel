@@ -152,6 +152,19 @@ Each storage migration is named in `CHANGELOG.md`, in the section of the release
 `- Storage migration: media-default:id-key-layout`; `pnpm test` fails on a migration without that line and on a
 line naming no migration.
 
+`pnpm test` also compares how like input fields are declared (`scripts/inputFields.test.ts`): it sends the same values into
+every field of the step inputs, the content model and the transfer file, and compares the fields of one kind. It prints
+the numbers and writes everything they count to `input-fields-report/report.txt`, which CI keeps for seven days as the
+artifact `input-fields-report-node-<version>`. A run without findings does not prove that fields of one kind are treated
+alike: what a module does behind the declaration is not seen, and neither is anything under "Not covered". The test
+fails on
+
+- a field without a kind: say in `scripts/inputFields/kinds.ts` what is entered there,
+- a difference, a silent change or a limit that is not listed, and a listed one that is out of date: make the fields
+  alike, or say in `scripts/inputFields/knownDifferences.ts` what makes them differ today,
+- a Zod schema, a check of a value with one, or a step that reads the body and declares no input, that is not listed in
+  `scripts/inputFields/places.ts`: name the input of the register that reads it, or why no field comes from it.
+
 ## Conventions
 
 1. Submodules never know each other; contracts are the only shared vocabulary between them.

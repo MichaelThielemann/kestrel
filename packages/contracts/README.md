@@ -36,16 +36,18 @@ exactly the given fields, each described as `RequiredPlaces` (`required` members
 and it passes `completenessContractTests`. A value of more than `maxNodes` values counts as too large to look into.
 `testing/inputFields` compares how like input fields treat the same values, at whatever level a test can reach: a schema,
 an endpoint, a form. `INPUT_PROBES` are the values (left out, `null`, blanks, HTML, control characters, one over the
-limit, a foreign type and more). `probeInputField(field, send)` sends the field's valid sample and then each probe, and
-`send` answers `{ refused: true }`, the `{ value }` held afterwards (`MISSING` for none), with `corrected: true` when the
-answer told the sender about the correction, or `{ notJudged }`. The outcome is `refused`, `unchanged`, `corrected: …` for a
-correction the answer names, `changed: …` for a silent one or `not judged: …`; a `send` that throws or takes too long is an
-`InputProbeError`, never a refusal. `compareInputFields(observations, known)` compares fields of one `kind` with the same
-`rules` and returns a finding for each difference, for a silent change even where the whole kind makes it, and for each
-`KnownDifference` that is out of date. What a `KnownDifference` lists is no finding: it says what differs, where and why it
-is so today, not which answer is right.
-`inputFieldReport` prints a run, the same bytes for the same input. The module imports nothing of Node or a test runner, so
-a test in a browser environment can use it.
+limit, a foreign type and more), `DATE_PROBES` two more for a field that takes a date. `probeInputField(field, send)` sends
+the field's valid sample and then each probe, and `send` answers `{ refused: true }`, the `{ value }` held afterwards
+(`MISSING` for none), with `corrected: true` when the answer told the sender about the correction, or `{ notJudged }`. The
+outcome is `refused`, `unchanged`, `corrected: …` for a correction the answer names, `changed: …` for a silent one or
+`not judged: …`; a `send` that throws or takes too long is an `InputProbeError`, never a refusal.
+`compareInputFields(observations, known, knownLimits)` compares fields of one `kind` with the same `rules` and returns a
+finding for each difference, for a silent change even where the whole kind makes it, for each kind whose fields declare
+different numbers of characters, and for each `KnownDifference` and `KnownLimits` that is out of date. What these two list
+is no finding: they say what differs, where and why it is so today, not which answer is right.
+`inputFieldReport(report)` prints a run, the same bytes for the same input, with every field that has no other to be
+compared with; `{ short: true }` leaves the number of entries of each section but the findings. The module imports nothing
+of Node or a test runner, so a test in a browser environment can use it.
 `helpers/persistence.owned` is not a contract: `ownedPersistence(db, owner, collections)` is a
 `persistence@2` view that reaches only the named collections and throws a wiring error naming
 `owner` for any other, before the store is asked — for a module whose storage must stay its own.

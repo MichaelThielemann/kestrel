@@ -52,6 +52,11 @@ describe("schemaFields", () => {
 
   it("refuses a schema whose members it would miss", () => {
     expect(() => read(object({ a: { allOf: [object({ b: TEXT })] } }))).toThrow("$.a: the keyword allOf is not read, so a field behind it would be missed");
+    expect(() => read(object({ a: { properties: { b: TEXT } } }))).toThrow("$.a: properties without a type is not read, so a field behind it would be missed");
+    expect(() => read(object({ a: { items: TEXT } }))).toThrow("$.a: items without a type is not read");
+    expect(() => read(object({ a: { ...object({ b: TEXT }), oneOf: [{ required: ["b"] }] } }))).toThrow("$.a: type beside oneOf is not read, so a field behind it would be missed");
+    expect(() => read(object({ a: { anyOf: [TEXT], properties: { b: TEXT } } }))).toThrow("$.a: properties beside anyOf is not read");
+    expect(() => read(object({ a: { anyOf: [TEXT], oneOf: [object({ b: TEXT })] } }))).toThrow("$.a: anyOf beside oneOf is not read");
     expect(() => read(object({ a: { $ref: "other.json#/b" } }))).toThrow("$.a: the reference other.json#/b leaves the schema");
   });
 });

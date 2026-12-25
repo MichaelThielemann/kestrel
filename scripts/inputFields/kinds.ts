@@ -203,6 +203,9 @@ export const FIELD_KINDS: Readonly<Record<string, Paths>> = {
   "validate/jsonschema validate.check:settings.navigation": { "$[].label": "one-line text", "$[].path": "site path" },
 };
 
+/** The member left out of the input around a field, because it has a rule of its own about the field: the origin of a text needs the text. The rule itself is probed nowhere. */
+export const LEFT_OUT: Readonly<Record<string, string>> = Object.fromEntries(["alt", "title", "description"].map((text) => [`transfer/default mediaEntrySchema $.locales.*.${text}`, "$.locales.*.textOrigin"]));
+
 /** Samples of fields that take only some values of their kind because of what stands beside them. */
 export const FIELD_SAMPLES: Readonly<Record<string, unknown>> = {
   "transfer/default manifestSchema $.areas.content.*.fields.*": "json",

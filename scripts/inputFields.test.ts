@@ -1,32 +1,34 @@
 import { mkdirSync, writeFileSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 import { z } from "zod";
 import { boundaryCast } from "../packages/core/src/cast.ts";
 import type { JsonSchema } from "../packages/core/src/index.ts";
 import { compareInputFields, inputFieldReport, InputProbeError, type InputFinding } from "../packages/contracts/src/testing/inputFields.ts";
 import { tempDir } from "../test-fixtures/tempDir.ts";
-import type { FIELD_KINDS } from "./inputFields/kinds.ts";
-import { KNOWN_DIFFERENCES } from "./inputFields/knownDifferences.ts";
-import { inputRegister, observeFields, registerText, type InputRegister } from "./inputFields/register.ts";
-import { inputSources, type InputSource } from "./inputFields/sources.ts";
+import { KNOWN_DIFFERENCES, KNOWN_LIMITS } from "./inputFields/knownDifferences.ts";
+import { inputRegister, observeFields, registerText, type InputRegister, type RegisterTables } from "./inputFields/register.ts";
+import { inputSources, undeclaredSteps, type InputSource } from "./inputFields/sources.ts";
 
-const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-const FULL_REPORT = join("node_modules", ".cache", "kestrel-input-fields.txt");
+const root = resolve(fileURLToPath(import.meta.url), "../..");
+const REPORT_DIR = "input-fields-report";
+const REPORT = `${REPORT_DIR}/report.txt`;
 
 const STATEMENTS = [
   "Every declared input field is sent the same values, and the fields of one kind are compared by what became of them.",
   "A run without findings does not prove that fields of one kind are treated alike. It covers the declared schemas and the check of the content model.",
   "The modules trim, clean and refuse values behind these, and nothing of that is seen here.",
   "A schema has no way to say that it corrected a value, so every change found here is a silent one.",
+  "A group with a single field has nothing to differ from, so nothing is compared there.",
 ];
 
 interface Run {
   register: InputRegister;
+  unplaced: string[];
   findings: InputFinding[];
+  short: string;
   report: string;
-  observed: string;
 }
 
 async function run(): Promise<Run> {
@@ -34,9 +36,11 @@ async function run(): Promise<Run> {
   try {
     const register = inputRegister(sources.inputs);
     const observations = await observeFields(register);
-    const findings = compareInputFields(observations, KNOWN_DIFFERENCES);
-    const report = inputFieldReport({ title: "Input fields", statements: STATEMENTS, fields: register.fields.map(({ field }) => field), findings, known: KNOWN_DIFFERENCES, gaps: [...sources.gaps, ...register.gaps] });
-    return { register, findings, report, observed: registerText(observations) };
+    const findings = compareInputFields(observations, KNOWN_DIFFERENCES, KNOWN_LIMITS);
+    const gaps = [...sources.gaps, ...register.gaps];
+    const parts = { title: "Input fields", statements: STATEMENTS, fields: register.fields.map(({ field }) => field), observations, findings, known: KNOWN_DIFFERENCES, limits: KNOWN_LIMITS, gaps };
+    const report = `${inputFieldReport(parts)}\nEvery field and what became of each value:\n${registerText(observations)}`;
+    return { register, unplaced: sources.unplaced, findings, short: inputFieldReport(parts, { short: true }), report };
   } finally {
     await sources.stop();
   }
@@ -47,17 +51,18 @@ describe("input fields", { timeout: 60_000 }, () => {
 
   beforeAll(async () => {
     first = await run();
-    mkdirSync(dirname(join(root, FULL_REPORT)), { recursive: true });
-    writeFileSync(join(root, FULL_REPORT), `${first.report}\nEvery field and what became of each value:\n${first.observed}`);
+    mkdirSync(join(root, REPORT_DIR), { recursive: true });
+    writeFileSync(join(root, REPORT), first.report);
+    console.log(`${first.short}\nEverything these numbers count is in ${REPORT}`);
   }, 60_000);
-
-  afterAll(() => {
-    console.log(`${first.report.split("\nKnown differences:")[0]}\n\nThe known differences, what is not covered and every field are in ${FULL_REPORT}`);
-  });
 
   it("have a kind each, from their declaration or from the table, and the table has no entry nobody needs", () => {
     expect(first.register.withoutKind).toEqual([]);
     expect(first.register.unused).toEqual([]);
+  });
+
+  it("leave out no Zod schema and no undeclared body without a word about it", () => {
+    expect(first.unplaced).toEqual([]);
   });
 
   it("answer the same values alike within their kind, apart from the known differences", () => {
@@ -72,11 +77,15 @@ describe("input fields", { timeout: 60_000 }, () => {
   it("give the same report byte for byte in a second run", async () => {
     const second = await run();
     expect(second.report).toBe(first.report);
-    expect(second.observed).toBe(first.observed);
+    expect(second.short).toBe(first.short);
   });
 
   it("are reported with what a run without findings does not prove", () => {
-    expect(first.report).toContain("does not prove that fields of one kind are treated alike");
+    for (const text of [first.report, first.short]) {
+      expect(text).toContain("does not prove that fields of one kind are treated alike");
+      expect(text).toMatch(/^Compared with nothing: [1-9]\d* of \d+ groups have a single field$/m);
+      expect(text).toMatch(/^Not covered: [1-9]/m);
+    }
   });
 });
 
@@ -95,12 +104,13 @@ function planted(step: string, schema: z.ZodType): InputSource {
 describe("the register of input fields", () => {
   const kept = planted("planted/a kept", z.strictObject({ label: z.string() }));
   const trimmed = planted("planted/b trimmed", z.strictObject({ label: z.string().trim() }));
-  const kinds: typeof FIELD_KINDS = { [kept.step]: { "$.label": "one-line text" }, [trimmed.step]: { "$.label": "one-line text" } };
+  const tables = (kinds: RegisterTables["kinds"], more: Partial<RegisterTables> = {}): RegisterTables => ({ kinds, samples: {}, leftOut: {}, ...more });
+  const both = tables({ [kept.step]: { "$.label": "one-line text" }, [trimmed.step]: { "$.label": "one-line text" } });
 
   it("finds a schema that trims beside one that does not, though both declare the same", async () => {
     expect(trimmed.schema).toEqual(kept.schema);
 
-    const findings = compareInputFields(await observeFields(inputRegister([kept, trimmed], kinds, {})));
+    const findings = compareInputFields(await observeFields(inputRegister([kept, trimmed], both)));
 
     expect(findings.map(({ problem }) => problem)).toEqual(findings.map(() => "difference"));
     expect(findings.map(({ message }) => message)).toContain('one-line text, probe "outer spaces"\n    changed: trimmed: planted/b trimmed $.label\n    unchanged: planted/a kept $.label');
@@ -108,18 +118,18 @@ describe("the register of input fields", () => {
 
   it("finds nothing among schemas that do the same", async () => {
     const twin = planted("planted/b trimmed", z.strictObject({ label: z.string() }));
-    expect(compareInputFields(await observeFields(inputRegister([kept, twin], kinds, {})))).toEqual([]);
+    expect(compareInputFields(await observeFields(inputRegister([kept, twin], both)))).toEqual([]);
   });
 
   it("names a field without a kind and an entry of the table without a field", () => {
-    const register = inputRegister([kept], { "planted/a gone": { "$.label": "one-line text" } }, { "planted/a kept $.gone": "Text" });
+    const register = inputRegister([kept], tables({ "planted/a gone": { "$.label": "one-line text" } }, { samples: { "planted/a kept $.gone": "Text" }, leftOut: { "planted/a kept $.away": "$.label" } }));
     expect(register.withoutKind).toEqual(["planted/a kept $.label"]);
-    expect(register.unused).toEqual(["planted/a gone $.label", "planted/a kept $.gone"]);
+    expect(register.unused).toEqual(["planted/a gone $.label", "planted/a kept $.gone", "planted/a kept $.away"]);
   });
 
   it("names an entry of the table whose field declares its kind", () => {
     const choice = planted("planted/c choice", z.strictObject({ kind: z.enum(["a", "b"]) }));
-    expect(inputRegister([choice], { [choice.step]: { "$.kind": "one-line text" } }, {}).unused).toEqual(["planted/c choice $.kind"]);
+    expect(inputRegister([choice], tables({ [choice.step]: { "$.kind": "one-line text" } })).unused).toEqual(["planted/c choice $.kind"]);
   });
 
   it("stops at a check that throws instead of counting it as a refusal", async () => {
@@ -130,13 +140,33 @@ describe("the register of input fields", () => {
         return { value: input };
       },
     };
-    const failure = await observeFields(inputRegister([broken], kinds, {})).catch((error: unknown) => error);
+    const failure = await observeFields(inputRegister([broken], both)).catch((error: unknown) => error);
     expect(failure).toBeInstanceOf(InputProbeError);
     expect(failure).toMatchObject({ field: "planted/a kept $.label", probe: "HTML", message: "planted/a kept $.label, HTML: no such table" });
   });
 
   it("stops at an input that is refused before any probe", async () => {
     const closed: InputSource = { ...kept, check: () => ({ refused: true }) };
-    await expect(observeFields(inputRegister([closed], kinds, {}))).rejects.toMatchObject({ name: "InputProbeError", probe: "valid value" });
+    await expect(observeFields(inputRegister([closed], both))).rejects.toMatchObject({ name: "InputProbeError", probe: "valid value" });
+  });
+
+  it("probes a field without the member that has a rule about it, and gives a field the rules its schema names", async () => {
+    const inner: JsonSchema = { type: "object", properties: { text: { type: "string", "x-kestrel-rules": ["noEmptyContent"] }, origin: { type: "string" } }, additionalProperties: false };
+    const seen: unknown[] = [];
+    const texts: InputSource = { source: "step", step: "planted/d texts", schema: { type: "object", properties: { locales: { type: "object", additionalProperties: inner } }, additionalProperties: false }, check: (input) => { seen.push(input); return { value: input }; } };
+    const register = inputRegister([texts], tables({ [texts.step]: { "$.locales.*.text": "one-line text", "$.locales.*.origin": "one-line text" } }, { leftOut: { [`${texts.step} $.locales.*.text`]: "$.locales.*.origin" } }));
+    expect(register.fields.map(({ field }) => field.rules)).toEqual([["noEmptyContent"], undefined]);
+    expect(register.unused).toEqual([]);
+    await observeFields(register);
+    expect(seen[0]).toEqual({ locales: { key: { text: "Text" } } });
+    expect(seen.at(-1)).toMatchObject({ locales: { key: { text: "Text" } } });
+  });
+
+  it("names a step that reads the body undeclared and is not listed, and a listed one that no longer does", () => {
+    const step = (name: string, reads: string[], more: object = {}) => ({ step: name, description: { effect: "read" as const, summary: "", reads, writes: [], ...more } });
+    const steps = [step("a/b a.known:pages", ["payload.id?"]), step("a/b a.new", ["body"]), step("a/b a.declared", ["body"], { input: {} }), step("a/b a.other", ["params.id"])];
+    const { unplaced, gaps } = undeclaredSteps(steps, { "a/b a.known": "why", "a/b a.gone": "why" });
+    expect(unplaced).toEqual(["a/b a.gone is listed in STEPS_WITHOUT_INPUT, and no such step reads the body undeclared", "a/b a.new reads the body, declares no input and is not listed in STEPS_WITHOUT_INPUT"]);
+    expect(gaps).toEqual([{ reason: "Steps that read the body and declare no input: why", items: ["a/b a.known"] }]);
   });
 });

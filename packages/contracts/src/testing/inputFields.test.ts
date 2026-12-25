@@ -3,6 +3,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import {
   compareInputFields,
+  DATE_PROBES,
   INPUT_PROBES,
   inputFieldReport,
   InputProbeError,
@@ -10,6 +11,7 @@ import {
   probeInputField,
   type InputAnswer,
   type KnownDifference,
+  type KnownLimits,
   type InputField,
   type InputObservation,
   type InputOutcome,
@@ -42,6 +44,10 @@ describe("INPUT_PROBES", () => {
   it("carry the sample of the field, so only what is added can be refused", () => {
     const built = INPUT_PROBES.filter((probe) => ["tab", "HTML", "U+0007", "unpaired surrogate"].includes(probe.name)).map((probe) => probe.build(field("a", { sample: "ab" })));
     expect(built).toEqual([{ value: "ab\tab" }, { value: "<b>ab</b>" }, { value: "ab\u0007ab" }, { value: "ab\uD800ab" }]);
+  });
+
+  it("send a date alone and one with a time to a field for dates", () => {
+    expect(DATE_PROBES.map((probe) => [probe.name, probe.build(field("a", { types: ["number"] }))])).toEqual([["ISO date", { value: "2026-01-31" }], ["ISO date and time", { value: "2026-01-31T12:00:00Z" }]]);
   });
 
   it("send one character more than the field takes, and nothing longer in any other probe", () => {
@@ -77,6 +83,17 @@ describe("probeInputField", () => {
     const expected = { "unpaired surrogate": 'changed: to "{sample}\\ufffd{sample}"' };
     expect(await outcomes(repaired, field("a", { sample: "ab" }))).toMatchObject(expected);
     expect(await outcomes(repaired, field("b", { sample: "a longer one" }))).toMatchObject(expected);
+  });
+
+  it("tells a change of letter case at the probe for it alone, so fields whose samples have other capitals compare", async () => {
+    const lowers = (value: unknown): InputAnswer => ({ value: typeof value === "string" ? value.toLowerCase() : value });
+    const uppers = (value: unknown): InputAnswer => ({ value: typeof value === "string" ? value.toUpperCase() : value });
+    for (const sample of ["Text", "about", "e.g. (NEWS)"]) {
+      expect(await outcomes(lowers, field("a", { sample }))).toMatchObject({ "mixed case": "changed: lower-cased", tab: "unchanged", HTML: "unchanged" });
+      expect(await outcomes(uppers, field("a", { sample }))).toMatchObject({ "mixed case": "changed: upper-cased", tab: "unchanged" });
+    }
+    const slugs = (value: unknown): InputAnswer => ({ value: typeof value === "string" ? value.toLowerCase().replaceAll("\t", "-") : value });
+    expect(findingsOf(await observed([[field("a"), slugs], [field("b", { sample: "about" }), slugs]])).filter((finding) => finding.startsWith("difference"))).toEqual([]);
   });
 
   it("rejects when the check throws or does not answer, and never counts it as refused", async () => {
@@ -156,10 +173,33 @@ describe("compareInputFields", () => {
   it("reports a known difference whose outcome changed, that is gone, or that names no place", async () => {
     const same = await observed([[field("a"), takesText], [field("b"), takesText]]);
     const listed = (more: Partial<KnownDifference>): KnownDifference => ({ fields: ["b"], probes: ["spaces"], outcome: "unchanged", reason: "known", ...more });
-    expect(findingsOf(same, [listed({ outcome: "refused" })])).toContain('known-difference-changed b, probe "spaces": unchanged, listed as refused');
+    expect(findingsOf(same, [listed({ outcome: "refused" })])).toEqual(['known-difference-changed b, probe "spaces": unchanged, listed as refused']);
     expect(findingsOf(same, [listed({})])).toEqual(['known-difference-gone b, probe "spaces": the other fields of its kind answer unchanged as well']);
     expect(findingsOf(same, [listed({ fields: ["a", "b"] })])).toEqual(["a", "b"].map((id) => `known-difference-gone ${id}, probe "spaces": no field of its kind is left to differ from`));
     expect(findingsOf(same, [listed({ probes: ["blanks"] })])).toEqual(['known-difference-without-place b, probe "blanks": no such field or probe']);
+  });
+
+  it("reports a listed place the probe is not judged at, since nothing can differ there", async () => {
+    const observations = await observed([[field("a"), takesText], [field("b"), takesText]]);
+    const known: KnownDifference = { fields: ["b"], probes: ["one over the limit"], outcome: "not judged: no declared limit", reason: "known" };
+    expect(findingsOf(observations, [known])).toEqual(['known-difference-gone b, probe "one over the limit": not judged there, so there is nothing to differ']);
+  });
+
+  it("finds the fields of one kind that declare different limits, one finding for the kind", async () => {
+    const observations = await observed([[field("a", { maxLength: 20 }), takesText], [field("b"), takesText], [field("c", { maxLength: 200 }), takesText], [field("d", { maxLength: 200 }), takesText], [field("e", { kind: "name", maxLength: 9 }), takesText]]);
+    const limits = (known: readonly KnownLimits[]): string[] => compareInputFields(observations, [], known).filter(({ problem }) => problem.includes("limits")).map(({ problem, message }) => `${problem} ${message}`);
+    const listed: KnownLimits = { kind: "title", limits: { 20: 1, 200: 2, none: 1 }, reason: "each form sets its own" };
+    expect(limits([])).toEqual(["limits title: 20 (a), 200 (c, d), none (b)"]);
+    expect(limits([listed])).toEqual([]);
+    expect(limits([{ ...listed, limits: { 20: 1, 200: 1, none: 1 } }])).toEqual(["known-limits-changed title: 20 (a), 200 (c, d), none (b), listed as 20 for 1, 200 for 1, none for 1"]);
+    expect(limits([listed, { ...listed, kind: "name", limits: { 9: 1 } }])).toEqual(["known-limits-gone name: its fields declare no different limits"]);
+    expect(limits([listed, listed])).toEqual(["known-limits-twice title: listed twice"]);
+    expect(limits([{ ...listed, reason: "" }])).toEqual(["known-limits-without-reason title: the known limits give no reason"]);
+  });
+
+  it("does not ask a field that takes no text for a limit", async () => {
+    const observations = await observed([[field("a", { maxLength: 20 }), takesText], [field("b", { types: ["number"], sample: 1 }), (value) => ({ value })]]);
+    expect(findingsOf(observations).filter((finding) => finding.startsWith("limits"))).toEqual([]);
   });
 
   it("reports a known difference without a reason and a place listed twice", async () => {
@@ -185,19 +225,47 @@ describe("compareInputFields", () => {
 });
 
 describe("inputFieldReport", () => {
+  const fields = [field("b"), field("a", { kind: "account name" }), field("c", { source: "file" })];
+  const known: KnownDifference[] = [
+    { fields: ["b", "a"], probes: ["spaces", "empty"], outcome: "refused", reason: "first" },
+    { fields: ["c"], probes: ["tab"], outcome: "unchanged", reason: "second" },
+  ];
+  const limits: KnownLimits[] = [{ kind: "title", limits: { none: 1, 20: 2, 100: 1 }, reason: "third" }];
+  const gaps = [{ reason: "query parameters", items: ["b", "a"] }, { reason: "open objects", items: ["c"] }, { reason: "nothing left", items: [] }];
+  const probes = INPUT_PROBES.filter((probe) => ["empty", "spaces"].includes(probe.name));
+  const report = async () => {
+    const observations = (await Promise.all(fields.map((of) => probeInputField(of, takesText, { probes })))).flat();
+    return { title: "Fields", statements: ["One line."], fields, observations, findings: compareInputFields(await observed([[field("a"), takesText], [field("b"), trims]])), known, limits, gaps };
+  };
+
   it("prints the same text whatever order it gets its parts in", async () => {
-    const fields = [field("b"), field("a", { kind: "account name" }), field("c", { source: "file" })];
-    const known: KnownDifference[] = [
-      { fields: ["b", "a"], probes: ["spaces", "empty"], outcome: "refused", reason: "first" },
-      { fields: ["c"], probes: ["tab"], outcome: "unchanged", reason: "second" },
-    ];
-    const findings = compareInputFields(await observed([[field("a"), takesText], [field("b"), trims]]));
-    const gaps = [{ reason: "query parameters", items: ["b", "a"] }, { reason: "open objects", items: ["c"] }];
-    const report = { title: "Fields", statements: ["One line."], fields, findings, known, gaps };
-    const turned = { ...report, fields: [...fields].reverse(), findings: [...findings].reverse(), known: [...known].reverse(), gaps: [...gaps].reverse() };
-    expect(inputFieldReport(turned)).toBe(inputFieldReport(report));
-    expect(inputFieldReport({ ...report, findings: [] })).toBe(
-      "Fields\nOne line.\n\nFields: 3\n  file: 1 (title 1)\n  form: 2 (account name 1, title 1)\n\nFindings: 0\n\nKnown differences: 2 (what differs and why it is so today, not which answer is right)\n  - refused at empty, spaces\n    first\n    a\n    b\n  - unchanged at tab\n    second\n    c\n\nNot covered:\n  open objects\n  - c\n  query parameters\n  - a\n  - b\n",
+    const parts = await report();
+    const turned = { ...parts, fields: [...fields].reverse(), observations: [...parts.observations].reverse(), findings: [...parts.findings].reverse(), known: [...known].reverse(), gaps: [...gaps].reverse() };
+    expect(inputFieldReport(turned)).toBe(inputFieldReport(parts));
+    expect(inputFieldReport(turned, { short: true })).toBe(inputFieldReport(parts, { short: true }));
+  });
+
+  it("names every known difference, known limit, field compared with nothing and gap", async () => {
+    expect(inputFieldReport({ ...(await report()), findings: [] })).toBe(
+      [
+        "Fields", "One line.", "",
+        "Fields: 3", "  file: 1 (title 1)", "  form: 2 (account name 1, title 1)", "",
+        "Findings: 0", "",
+        "Known differences: 2 (what differs and why it is so today, not which answer is right)",
+        "  - refused at empty, spaces", "    first", "    a", "    b",
+        "  - unchanged at tab", "    second", "    c", "",
+        "Kinds with known different limits: 1", "  - title: 20 for 2, 100 for 1, none for 1", "    third", "",
+        "Compared with nothing: 2 of 4 groups have a single field", "  - account name: a: empty, spaces", "",
+        "Not covered: 3", "  open objects", "  - c", "  query parameters", "  - a", "  - b", "",
+      ].join("\n"),
+    );
+  });
+
+  it("gives the number of each section in its short form, and still every finding", async () => {
+    const short = inputFieldReport(await report(), { short: true });
+    expect(short).toContain("Findings: 4\n  difference\n  - title, probe");
+    expect(short.slice(short.indexOf("Known differences"))).toBe(
+      ["Known differences: 2 (what differs and why it is so today, not which answer is right)", "Kinds with known different limits: 1", "Compared with nothing: 2 of 4 groups have a single field", "Not covered: 3", "  open objects: 1", "  query parameters: 2", ""].join("\n"),
     );
   });
 });

@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
 import { boundaryCast } from "../../packages/core/src/cast.ts";
@@ -13,6 +13,8 @@ import { sizeSchema } from "../../packages/images-default/sizes.ts";
 import * as transferFormat from "../../packages/transfer-default/format.ts";
 import { withDataIn } from "../exampleData.ts";
 import { descriptionOf, packageModules, standaloneSteps } from "../shippedSteps.ts";
+import { STEPS_WITHOUT_INPUT, ZOD_PLACES } from "./places.ts";
+import { placesOf, zodUses } from "./zodUses.ts";
 
 /** What a check made of a whole input: refused, or the input as it goes on. */
 export type Checked = { refused: true } | { value: unknown };
@@ -51,6 +53,8 @@ const nameOf = (step: string): string => step.slice(step.indexOf(" ") + 1);
 export interface Sources {
   inputs: InputSource[];
   gaps: Gap[];
+  /** What the lists of the places no field comes from say otherwise than the code, one line each. */
+  unplaced: string[];
   stop(): Promise<void>;
 }
 
@@ -164,15 +168,9 @@ function zodInputs(): InputSource[] {
   }));
 }
 
-const READ_BY_ZOD_INPUTS = ["images-default/helpers.ts", "transfer-default/entries.ts", "transfer-default/format.ts", "transfer-default/pack.ts", "transfer-default/staging.ts"].map((file) => `packages/${file}`);
-
-function zodGap(root: string): Gap {
-  const files = execFileSync("git", ["ls-files", "-z", "--", "packages/*.ts"], { cwd: root, encoding: "utf8" }).split("\0");
-  const judging = files.filter((file) => file !== "" && !file.includes("/__fixtures__/") && !file.endsWith(".test.ts") && !READ_BY_ZOD_INPUTS.includes(file)).filter((file) => {
-    const receivers = [...readFileSync(join(root, file), "utf8").matchAll(/([\w.]+)\.safeParse\(/g)].map(([, receiver]) => receiver ?? "");
-    return receivers.some((receiver) => !receiver.endsWith("configSchema"));
-  });
-  return { reason: "Files that judge something with a Zod schema of their own", items: judging };
+function packageSources(root: string): Map<string, string> {
+  const files = execFileSync("git", ["ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", "packages/*.ts"], { cwd: root, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 }).split("\0");
+  return new Map(files.filter((file) => file !== "" && !file.includes("/__fixtures__/") && !/\.(?:test|fixture)\.ts$/.test(file) && existsSync(join(root, file))).map((file) => [file, readFileSync(join(root, file), "utf8")]));
 }
 
 interface DescribedStep {
@@ -219,13 +217,27 @@ async function describedSteps(root: string, kestrel: Kestrel): Promise<{ steps: 
 
 function stepGaps(steps: readonly DescribedStep[]): Gap[] {
   const gap = (reason: string, whatOf: (step: string, description: StepDescription) => readonly string[]): Gap => gapByModule(reason, steps.map(({ step, description }) => ({ step, what: whatOf(step, description) })));
-  const reads = (description: StepDescription, member: string): string[] => description.reads.map((path) => path.replace(/\?$/, "")).filter((path) => path === member || path.startsWith(`${member}.`));
   return [
     gap("Query parameters", (_step, { query }) => Object.keys(query ?? {})),
     gap("Path parameters", (_step, description) => reads(description, "params")),
     gap("Uploaded files", (step, { multipart }) => (multipart === true ? [nameOf(step)] : [])),
-    gap("Steps that read the body and declare no input", (step, description) => (description.input === undefined && [...reads(description, "body"), ...reads(description, "payload")].length > 0 ? [nameOf(step)] : [])),
   ];
+}
+
+const reads = (description: StepDescription, member: string): string[] => description.reads.map((path) => path.replace(/\?$/, "")).filter((path) => path === member || path.startsWith(`${member}.`));
+
+/** Compares the steps that read the body and declare no input with the listed ones. */
+export function undeclaredSteps(steps: ReadonlyArray<{ step: string; description: StepDescription }>, known: Readonly<Record<string, string>>): { unplaced: string[]; gaps: Gap[] } {
+  const found = new Set(steps.filter(({ description }) => description.input === undefined && [...reads(description, "body"), ...reads(description, "payload")].length > 0).map(({ step }) => step.replace(/^(\S+ [^:]+):.*$/, "$1")));
+  const byReason = new Map<string, string[]>();
+  for (const [step, reason] of Object.entries(known)) if (found.has(step)) byReason.set(reason, [...(byReason.get(reason) ?? []), step]);
+  return {
+    unplaced: [
+      ...[...found].filter((step) => !Object.hasOwn(known, step)).map((step) => `${step} reads the body, declares no input and is not listed in STEPS_WITHOUT_INPUT`),
+      ...Object.keys(known).filter((step) => !found.has(step)).map((step) => `${step} is listed in STEPS_WITHOUT_INPUT, and no such step reads the body undeclared`),
+    ].sort(),
+    gaps: [...byReason].map(([reason, items]) => ({ reason: `Steps that read the body and declare no input: ${reason}`, items })),
+  };
 }
 
 /**
@@ -239,9 +251,18 @@ export async function inputSources(root: string, data: string): Promise<Sources>
   const content = [...contentInputs(kestrel, kestrel.contracts.get(CONTENT)), ...fieldSchemaInputs(kestrel, schemas)];
   const judged = new Set(content.map(({ step }) => step));
   const declaredInputs = steps.flatMap(({ step, description }): InputSource[] => (description.input === undefined || judged.has(step) ? [] : [{ source: "step", step, schema: description.input, check: declared(description.input) }]));
+  const inputs = [...declaredInputs, ...content, ...zodInputs()];
+  const undeclared = undeclaredSteps(steps, STEPS_WITHOUT_INPUT);
+  const zod = placesOf(zodUses(packageSources(root)), ZOD_PLACES, new Set(inputs.map(({ step }) => step)));
   return {
-    inputs: [...declaredInputs, ...content, ...zodInputs()],
-    gaps: [...gaps, ...stepGaps(steps), zodGap(root), { reason: "Input no step takes", items: ["accounts and settings in the configuration of a module", "arguments of the command line tools"] }],
+    inputs,
+    unplaced: [
+      ...undeclared.unplaced,
+      ...zod.unlisted.map((id) => `${id} is not listed in ZOD_PLACES`),
+      ...zod.unused.map((id) => `${id} is listed in ZOD_PLACES, and the code has nothing like it`),
+      ...zod.notRead.map((id) => `${id} is no input of the register, though ZOD_PLACES says so`),
+    ],
+    gaps: [...gaps, ...stepGaps(steps), ...undeclared.gaps, ...zod.gaps, { reason: "Input no step takes", items: ["accounts and settings in the configuration of a module", "arguments of the command line tools"] }],
     stop: async () => {
       await kestrel.stop();
     },

@@ -1,6 +1,6 @@
-import type { KnownDifference } from "../../packages/contracts/src/testing/inputFields.ts";
+import type { KnownDifference, KnownLimits } from "../../packages/contracts/src/testing/inputFields.ts";
 
-const EVERY_TEXT = ["spaces", "tab and line break only", "no-break space only", "outer spaces", "tab", "line break", "CRLF", "HTML", "script", "special characters", "U+0007", "U+0000", "decomposed character", "zero-width space", "unpaired surrogate"];
+const EVERY_TEXT = ["spaces", "tab and line break only", "no-break space only", "outer spaces", "tab", "line break", "CRLF", "HTML", "script", "special characters", "U+0007", "U+0000", "decomposed character", "zero-width space", "mixed case", "unpaired surrogate"];
 
 const at = (step: string, ...paths: string[]): string[] => paths.map((path) => `${step} ${path}`);
 
@@ -18,12 +18,6 @@ export const KNOWN_DIFFERENCES: readonly KnownDifference[] = [
     probes: ["spaces", "tab and line break only", "no-break space only", "tab", "line break", "CRLF", "U+0007", "U+0000"],
     outcome: "refused",
     reason: "A transfer file takes the AI tool of a text only as one line with a visible character. The AI tool of a file's provenance, in the same file and in `media.update`, has no such rule. The declared input of the media steps has none for a text's tool either; the module checks that one itself.",
-  },
-  {
-    fields: mediaEntry("$.locales.*.alt", "$.locales.*.title", "$.locales.*.description"),
-    probes: ["missing", "null", "empty"],
-    outcome: "refused",
-    reason: "In a transfer file the origin of a text needs the text beside it, and the valid file around these fields has an origin for each.",
   },
   {
     fields: ["publish", "unpublish"].map((transition) => `workflow/default workflow.apply:news?transition=${transition} $.comment`),
@@ -81,7 +75,7 @@ export const KNOWN_DIFFERENCES: readonly KnownDifference[] = [
   },
   {
     fields: at("transfer/default manifestSchema", "$.areas.content.*.locales[]"),
-    probes: ["empty", ...EVERY_TEXT],
+    probes: ["empty", ...EVERY_TEXT.filter((probe) => probe !== "mixed case")],
     outcome: "refused",
     reason: "A transfer file takes only the form of a language tag, since it can name a language this site does not have. The steps declare any text and compare it with the languages of the configuration.",
   },
@@ -121,6 +115,18 @@ export const KNOWN_DIFFERENCES: readonly KnownDifference[] = [
     outcome: "unchanged",
     reason: "The schema of a transfer file in its JSON shape takes anything as the manifest, which has a schema of its own. A required field of the content model with any value refuses `null`, as every required field does.",
   },
+  {
+    fields: at("transfer/default manifestSchema", "$.createdAt"),
+    probes: ["ISO date"],
+    outcome: "refused",
+    reason: "A transfer file needs the time beside the date. `replication.prepareRestore` declares a number or any text and reads a date alone as its first moment.",
+  },
+  ...Object.entries({ "ISO date": Date.UTC(2026, 0, 31), "ISO date and time": Date.UTC(2026, 0, 31, 12) }).map(([probe, moment]): KnownDifference => ({
+    fields: [...createEvery("date", "date_optional"), ...updateEvery("date", "date_optional")],
+    probes: [probe],
+    outcome: `changed: to ${moment}`,
+    reason: "A date field takes a date as text and holds the milliseconds of the same moment, a date alone as midnight UTC. `docs/api.md` says so, the answer gives the milliseconds and no word about the change.",
+  })),
   {
     fields: at("replication/sqlite replication.snapshot", "$.expectedNewerGeneration"),
     probes: ["null"],
@@ -162,4 +168,21 @@ export const KNOWN_DIFFERENCES: readonly KnownDifference[] = [
     outcome: "unchanged",
     reason: "A field of a document takes `null` where it may be empty, and on an update also where each language needs it, which is judged when the language goes live. An option of a step or a member of a transfer file is left out instead.",
   },
+];
+
+/**
+ * The kinds whose fields declare different numbers of characters today, and what sets them. An entry says what is, not
+ * which number should be. A field more or less, or another number, makes it fail.
+ */
+export const KNOWN_LIMITS: readonly KnownLimits[] = [
+  { kind: "AI tool name", limits: { 200: 20, none: 2 }, reason: "The provenance `media.update` takes declares no limit for the tool and the model. The origin of a text and the transfer file declare 200." },
+  { kind: "account name", limits: { 200: 1, 320: 6, none: 6 }, reason: "The steps of a sign-in declare 320, a transfer file 200. The steps that create, import and change an account declare none, and the module behind them has none either." },
+  { kind: "checksum", limits: { 64: 1, none: 2 }, reason: "`transfer.createUpload` declares 64 beside its pattern. The transfer file has a pattern of the same length alone." },
+  { kind: "file name", limits: { 255: 1, none: 1 }, reason: "A transfer file declares 255. `media.update` declares none." },
+  { kind: "media folder", limits: { 1024: 1, none: 6 }, reason: "A transfer file declares 1024. The media steps declare none." },
+  { kind: "multi-line text", limits: { 2000: 2, none: 14 }, reason: "The comment of a transition declares 2000. The content model has no limit for a text, and the 2000 for the texts of a file are checked in the media module, not declared." },
+  { kind: "one-line text", limits: { 200: 1, none: 12 }, reason: "The name of a version declares 200. The content model and the example's own schemas have no limit for a text." },
+  { kind: "one-time code", limits: { 64: 1, none: 3 }, reason: "The code that starts the set-up of a second factor declares 64. The code at a sign-in declares none." },
+  { kind: "role name", limits: { 200: 1, none: 4 }, reason: "A transfer file declares 200. The account steps declare none." },
+  { kind: "slug", limits: { 255: 6, none: 1 }, reason: "The slug fields of the content model declare 255. The preview of a page's address declares any text that is not empty." },
 ];
