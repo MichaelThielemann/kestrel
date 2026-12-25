@@ -6,7 +6,7 @@ import type { FramingRefit } from "./refit.ts";
 import type { Runtime } from "./runtime.ts";
 import type { Images, ImagesStatus, Variant } from "./types.ts";
 import { failureCodeOf } from "./failureCodes.ts";
-import { FAILURE_SAMPLE, originalHashOf, PAGE, parseSize, sameRect, UNDECODABLE } from "./helpers.ts";
+import { FAILURE_SAMPLE, FRAMING_ATTEMPTS, originalHashOf, PAGE, parseSize, sameRect, UNDECODABLE } from "./helpers.ts";
 import { VARIANTS } from "./collections.ts";
 import { type Framing, parseFraming } from "./framing.ts";
 import { eligible } from "./generate.ts";
@@ -203,17 +203,22 @@ export function createAdmin(rt: Runtime) {
   };
 
   const fitToOriginal = async (mediaId: string): Promise<Result<FramingRefit | null, KestrelError>> => {
-    const row = await rt.store.framingRowOf(mediaId);
-    if (isErr(row)) return row;
-    if (row.value === null) return ok(null);
-    const media = await rt.store.readMedia(mediaId);
-    if (isErr(media)) return media;
-    if (media.value === null || !eligible(media.value.contentType)) return ok(null);
-    const dims = await rt.planning.originalDimensions(media.value);
-    if (isErr(dims)) return dims;
-    if (dims.value === null) return ok(null);
-    const { decodable, ow, oh, original } = dims.value;
-    return rt.store.refitStored(mediaId, decodable ? { width: ow, height: oh } : null, originalHashOf(original.data));
+    for (let attempt = 0; attempt < FRAMING_ATTEMPTS; attempt += 1) {
+      const row = await rt.store.framingRowOf(mediaId);
+      if (isErr(row)) return row;
+      if (row.value === null) return ok(null);
+      const media = await rt.store.readMedia(mediaId);
+      if (isErr(media)) return media;
+      if (media.value === null || !eligible(media.value.contentType)) return ok(null);
+      const dims = await rt.planning.originalDimensions(media.value);
+      if (isErr(dims)) return dims;
+      if (dims.value === null) return ok(null);
+      const { decodable, ow, oh, original } = dims.value;
+      const fitted = await rt.store.refitStored(row.value, decodable ? { width: ow, height: oh } : null, originalHashOf(original.data, decodable));
+      if (isErr(fitted)) return fitted;
+      if (fitted.value !== null) return ok(fitted.value.refit);
+    }
+    return err(failure("TRANSIENT", `images: the framing of media/${mediaId} was not fitted to its original, because other calls changed it during each of ${FRAMING_ATTEMPTS} attempts`));
   };
 
   const reframe: Images["reframe"] = async (mediaId, options = {}) => {
@@ -252,7 +257,7 @@ export function createAdmin(rt: Runtime) {
       if (hiddenMeanwhile.value) return notFound();
       const previous = await rt.store.readFraming(mediaId);
       if (isErr(previous)) return previous;
-      const written = await rt.store.writeFraming(mediaId, framing, { width: ow, height: oh, hash: originalHashOf(original.data) }, options.expectedUpdatedAt);
+      const written = await rt.store.writeFraming(mediaId, framing, { width: ow, height: oh, hash: originalHashOf(original.data, decodable) }, options.expectedUpdatedAt);
       if (isErr(written)) return written;
       updatedAt = written.value;
       stored = true;

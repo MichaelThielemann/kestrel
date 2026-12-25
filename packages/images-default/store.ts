@@ -128,20 +128,14 @@ export function createStore(rt: Runtime) {
     return err(failure("TRANSIENT", `images: the framing of media/${mediaId} was not saved, because other calls changed it during each of ${FRAMING_ATTEMPTS} attempts`));
   }
 
-  async function refitStored(mediaId: string, dims: { width: number; height: number } | null, hash: string): Promise<Result<FramingRefit | null, KestrelError>> {
-    for (let attempt = 0; attempt < FRAMING_ATTEMPTS; attempt += 1) {
-      const found = await framingRowOf(mediaId);
-      if (isErr(found)) return found;
-      const row = found.value;
-      if (row === null || row.originalHash === hash) return ok(null);
-      const refitted = dims === null ? null : refitFraming(storedFraming(row), dims.width, dims.height);
-      const changed = refitted !== null && refitted.refit.limited.length + refitted.refit.removed.length > 0;
-      const patch = { ...(changed ? { crops: refitted.framing.crops } : {}), ...(dims ?? {}), originalHash: hash, updatedAt: Math.max(now(), row.updatedAt + 1) };
-      const updated = await db.updateMany<FramingRow>(FRAMING, { id: row.id, updatedAt: row.updatedAt }, patch);
-      if (isErr(updated)) return updated;
-      if (updated.value > 0) return ok(changed ? refitted.refit : null);
-    }
-    return err(failure("TRANSIENT", `images: the framing of media/${mediaId} was not fitted to its original, because other calls changed it during each of ${FRAMING_ATTEMPTS} attempts`));
+  async function refitStored(row: FramingRow, dims: { width: number; height: number } | null, hash: string): Promise<Result<{ refit: FramingRefit | null } | null, KestrelError>> {
+    if (row.originalHash === hash) return ok({ refit: null });
+    const refitted = dims === null ? null : refitFraming(storedFraming(row), dims.width, dims.height);
+    const changed = refitted !== null && refitted.refit.limited.length + refitted.refit.removed.length > 0;
+    const patch = { ...(changed ? { crops: refitted.framing.crops } : {}), ...(dims ?? {}), originalHash: hash, updatedAt: Math.max(now(), row.updatedAt + 1) };
+    const updated = await db.updateMany<FramingRow>(FRAMING, { id: row.id, updatedAt: row.updatedAt }, patch);
+    if (isErr(updated)) return updated;
+    return ok(updated.value > 0 ? { refit: changed ? refitted.refit : null } : null);
   }
 
   async function framingRowsOf(mediaIds: string[]): Promise<Result<Map<string, FramingRow>, KestrelError>> {

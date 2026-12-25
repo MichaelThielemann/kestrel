@@ -113,9 +113,10 @@ export function sameRect(a: Rect | null, b: Rect | null): boolean {
   return a.x === b.x && a.y === b.y && a.w === b.w && a.h === b.h;
 }
 
-/** The hash that tells one original from another. */
-export function originalHashOf(data: Uint8Array): string {
-  return createHash("sha256").update(data).digest("hex");
+/** The hash that tells one original from another, marked for one that was not decoded, so that it never counts as the one a framing is fitted to once it can be. */
+export function originalHashOf(data: Uint8Array, decodable: boolean): string {
+  const hash = createHash("sha256").update(data).digest("hex");
+  return decodable ? hash : `undecoded:${hash}`;
 }
 
 /** How often a write of a framing reads it again when another call changed it in between. */

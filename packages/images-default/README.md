@@ -432,7 +432,7 @@ to the new one: they take the new dimensions, raise `framing.updatedAt`, so that
 replacement gets a conflict, and keep the focus, which is relative to the picture. A crop whose pixel ratio no
 longer matches its key is narrowed to the new picture, around its centre and with its area as far as it fits, and
 one the picture has no room for is removed. The result then has `framingRefit: { limited, removed }` with the ratio
-keys, and the module logs a warning with them. A row keeps the SHA-256 of the original it was set on or fitted to
+keys. An `images.refresh` that changes crops also logs a warning with them. A row keeps the SHA-256 of the original it was set on or fitted to
 (`originalHash`), so the framing is fitted once per original and `framing.updatedAt` rises once per replacement; a
 row without one is fitted the next time. A replacement that cannot be decoded keeps crops and dimensions, and the
 next decodable one is fitted. `images.reframe` logs a failure and lets the pipeline go on, `images.refresh` fails

@@ -57,13 +57,21 @@ async function world() {
   let replaced: Uint8Array | undefined;
   let outage = false;
   let loads = 0;
+  let held: { wait: Promise<void>; arrived: () => void } | undefined;
   const media: MediaFiles = {
     ...fake,
     async load(id) {
       loads += 1;
       if (outage) return err(failure("TRANSIENT", "the blob store does not answer"));
       const loaded = await fake.load(id);
-      return isErr(loaded) || loaded.value === null || replaced === undefined ? loaded : ok({ ...loaded.value, data: replaced });
+      const answer = isErr(loaded) || loaded.value === null || replaced === undefined ? loaded : ok({ ...loaded.value, data: replaced });
+      const hold = held;
+      held = undefined;
+      if (hold !== undefined) {
+        hold.arrived();
+        await hold.wait;
+      }
+      return answer;
     },
   };
   let renders = 0;
@@ -72,13 +80,20 @@ async function world() {
     return { data: new TextEncoder().encode(`${renders}`), width: planned.width, height: planned.height, format: planned.format, ext: planned.format, contentType: `image/${planned.format}` };
   };
   const logger = recording();
-  const open = (): Promise<Images> => createImages(CONFIG, { blobs, db, media, logger, render }, () => NOW);
+  const open = (config: Partial<Config> = {}): Promise<Images> => createImages({ ...CONFIG, ...config }, { blobs, db, media, logger, render }, () => NOW);
   const images = await open();
   const stamp = async (): Promise<number | null> => expectOk(await images.framingsOf(["m1"])).get("m1")!.updatedAt;
   const view = async () => expectOk(await images.framingsOf(["m1"])).get("m1")!;
   const replaceOriginal = async (width: number, height: number, background?: string) => { replaced = await jpeg(width, height, background); };
   const replaceBytes = (data: Uint8Array) => { replaced = data; };
-  return { images, open, db, stamp, view, logger, loads: () => loads, breakStore: () => { outage = true; }, renders: () => renders, replaceOriginal, replaceBytes };
+  const holdNextLoad = () => {
+    let release = () => {};
+    let arrived = () => {};
+    const reached = new Promise<void>((resolve) => { arrived = resolve; });
+    held = { wait: new Promise<void>((resolve) => { release = resolve; }), arrived };
+    return { reached, release };
+  };
+  return { images, open, db, stamp, view, logger, holdNextLoad, loads: () => loads, breakStore: () => { outage = true; }, renders: () => renders, replaceOriginal, replaceBytes };
 }
 
 const stale = (result: Parameters<typeof expectErr>[0], updatedAt: number) => {
@@ -305,6 +320,47 @@ describe("images/default fitting a framing once per original", () => {
     await w.images.close();
   });
 
+  it("fits an original once it can be read, also when the pixel limit kept it from being decoded", async () => {
+    const w = await world();
+    expectOk(await w.images.setFraming("m1", LEFT));
+    await w.replaceOriginal(400, 800);
+    const strict = await w.open({ limitInputPixels: 1000 });
+    expectOk(await strict.reframe("m1"));
+    const raised = (await w.stamp())!;
+    expectOk(await strict.reframe("m1"));
+    expect(await w.stamp()).toBe(raised);
+    expect(expectOk(await w.images.reframe("m1"))).toEqual({ limited: ["1:1"], removed: [] });
+    expect([(await w.view()).width, (await w.view()).height]).toEqual([400, 800]);
+    await strict.close();
+    await w.images.close();
+  });
+
+  it("fits a framing saved while the original could not be decoded once it can", async () => {
+    const w = await world();
+    const strict = await w.open({ limitInputPixels: 1000 });
+    expectOk(await strict.setFraming("m1", LEFT));
+    expectOk(await w.images.reframe("m1"));
+    expect([(await w.view()).width, (await w.view()).height]).toEqual([1000, 600]);
+    await strict.close();
+    await w.images.close();
+  });
+
+  it("does not let a slow fit of an earlier replacement overwrite the fit of a later one", async () => {
+    const w = await world();
+    expectOk(await w.images.setFraming("m1", LEFT));
+    await w.replaceOriginal(400, 800);
+    const hold = w.holdNextLoad();
+    const slow = w.images.reframe("m1");
+    await hold.reached;
+    await w.replaceOriginal(1000, 600, "#995544");
+    expectOk(await w.images.reframe("m1"));
+    hold.release();
+    expect(expectOk(await slow)).toBeNull();
+    expect((await w.view()).crops).toEqual(LEFT.crops);
+    expect([(await w.view()).width, (await w.view()).height]).toEqual([1000, 600]);
+    await w.images.close();
+  });
+
   it("clears a stored row that is invalid when the framing is reset", async () => {
     const w = await world();
     expectOk(await w.db.createOne<FramingRow>(FRAMING, { mediaId: "m1", focus: null, crops: { "2:2": { x: 0, y: 0, w: 1, h: 1 } }, width: 1000, height: 600, updatedAt: 1 }));
@@ -339,7 +395,7 @@ describe("images/default fitting a framing once per original", () => {
     await w.replaceOriginal(400, 800);
     expectOk(await w.images.refresh("m1"));
     expectOk(await w.images.refresh("m1"));
-    expect(w.logger.warnings).toEqual([{ message: containing("1:1"), data: { mediaId: "m1", limited: ["1:1"], removed: [] } }]);
+    expect(w.logger.warnings).toEqual([{ message: containing("1:1"), data: { mediaId: "m1", limited: ["1:1"], removed: [], hint: containing("images.reframe") } }]);
     w.logger.warnings.length = 0;
     await w.replaceOriginal(1000, 600);
     expectOk(await w.images.reframe("m1"));

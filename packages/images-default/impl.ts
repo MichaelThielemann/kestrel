@@ -30,7 +30,7 @@ export async function createImages(config: Config, deps: ImagesDeps, now: () => 
       if (isErr(refit)) return refit;
       if (refit.value !== null) {
         const { limited, removed } = refit.value;
-        logWarn(deps.logger, `images: the new original of media/${mediaId} does not match the shape of stored crops, so they were narrowed (${limited.join(", ") || "none"}) or removed (${removed.join(", ") || "none"}); the earlier rectangles are not kept`, { mediaId, limited, removed });
+        logWarn(deps.logger, `images: the new original of media/${mediaId} does not match the shape of stored crops, so they were narrowed (${limited.join(", ") || "none"}) or removed (${removed.join(", ") || "none"}); the earlier rectangles are not kept`, { mediaId, limited, removed, hint: "add images.reframe behind media.replace, so that the answer of the replacement names them, or check the crops of the item in the media library" });
         options.reframed?.(refit.value);
       }
       return rt.runs.refresh(mediaId, options);

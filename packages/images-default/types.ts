@@ -85,7 +85,7 @@ export interface FramingRow extends Document {
   width: number;
   height: number;
   updatedAt: number;
-  /** The hash of the original the framing was last set on or fitted to; `null` for a row stored without it. */
+  /** The hash of the original the framing was last set on or fitted to, marked while that original could not be decoded; `null` for a row stored without it. */
   originalHash: string | null;
 }
 
