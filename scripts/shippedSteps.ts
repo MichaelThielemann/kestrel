@@ -18,19 +18,21 @@ function isModule(value: unknown): value is ModuleDefinition {
   return typeof value === "object" && value !== null && "name" in value && typeof value.name === "string";
 }
 
-async function packageModules(): Promise<ModuleDefinition[]> {
+/** The module of every package below `packages/` that has one, in the order of their directories. */
+export async function packageModules(): Promise<ModuleDefinition[]> {
   const modules: ModuleDefinition[] = [];
   for (const dir of readdirSync(join(root, "packages")).sort()) {
     const file = join(root, "packages", dir, "module.ts");
     if (!existsSync(file)) continue;
     const namespace: unknown = await import(pathToFileURL(file).href);
     const loaded: unknown = typeof namespace === "object" && namespace !== null && "default" in namespace ? namespace.default : undefined;
-    if (isModule(loaded) && loaded.steps !== undefined) modules.push(loaded);
+    if (isModule(loaded)) modules.push(loaded);
   }
   return modules;
 }
 
-function standaloneSteps(mod: ModuleDefinition): RegisteredStep[] {
+/** The steps of a module nobody configured, as far as it describes them without an instance; none when it cannot. */
+export function standaloneSteps(mod: ModuleDefinition): RegisteredStep[] {
   if (mod.steps === undefined) return [];
   const registry = new StepRegistry();
   try {
@@ -56,7 +58,7 @@ export async function shippedSteps(): Promise<ShippedSteps> {
     const kestrel = await boot({ config: { ...withDataIn(config, data), http: null }, modules: await loadModules(example, config), pipelines: await loadPipelines(example, config.pipelinesDir ?? "./pipelines"), logger: silentLogger, root: example });
     const steps = new Map(kestrel.steps.list().map((step): [string, RegisteredStep] => [stepKey(step), step]));
     await kestrel.stop();
-    const modules = await packageModules();
+    const modules = (await packageModules()).filter((mod) => mod.steps !== undefined);
     for (const mod of modules) for (const step of standaloneSteps(mod)) if (!steps.has(stepKey(step))) steps.set(stepKey(step), step);
     return { modules, steps: [...steps.values()] };
   } finally {
