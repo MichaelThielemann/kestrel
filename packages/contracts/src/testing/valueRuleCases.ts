@@ -1,15 +1,15 @@
-import type { ValueKind, ValueRule } from "../helpers/value-rules.ts";
+import type { PatternRule, ValueKind, ValueRuleName } from "../helpers/value-rules.ts";
 
 /** One value, one rule and whether the rule allows it, for a check of the same rule elsewhere, such as in a form. */
 export interface ValueRuleCase {
   value: string;
-  rule: ValueRule;
+  rule: ValueRuleName;
   /** `"html"` for rich text, where `noEmptyContent` judges the text and images of the markup. */
   kind: ValueKind;
   allowed: boolean;
 }
 
-function cases(rule: ValueRule, kind: ValueKind, allowed: boolean, values: readonly string[]): ValueRuleCase[] {
+function cases(rule: ValueRuleName, kind: ValueKind, allowed: boolean, values: readonly string[]): ValueRuleCase[] {
   return values.map((value) => ({ value, rule, kind, allowed }));
 }
 
@@ -106,4 +106,25 @@ export const VALUE_RULE_CASES: readonly ValueRuleCase[] = [
     "javascript://example.org/%0Aalert(1)",
     "data:text/plain,a",
   ]),
+];
+
+/** A case of a pattern rule, in RE2 syntax. It needs a matcher, see `brokenValueRules`. */
+export interface PatternRuleCase extends Omit<ValueRuleCase, "rule"> {
+  rule: PatternRule;
+}
+
+function patternCases(pattern: string, allowed: readonly string[], refused: readonly string[]): PatternRuleCase[] {
+  const rule = { pattern };
+  return [...allowed.map((value) => ({ value, rule, kind: "text" as const, allowed: true })), ...refused.map((value) => ({ value, rule, kind: "text" as const, allowed: false }))];
+}
+
+/** The shared cases of pattern rules, those in which RE2 and JavaScript differ included. */
+export const PATTERN_RULE_CASES: readonly PatternRuleCase[] = [
+  ...patternCases("^[A-Z]{2}[0-9]{4}$", ["", "AB1234"], [" ", "ab1234", "AB1234 ", "AB123", "AB1234\n"]),
+  ...patternCases("[0-9]", ["a1b"], ["ab"]),
+  ...patternCases("^\\s$", [" ", "\t"], ["\u00a0", "\u2003", "\u000b"]),
+  ...patternCases("^\\S$", ["\u00a0", "\u000b"], [" "]),
+  ...patternCases("^.$", ["\r", "\u2028", "\u{1f600}"], ["\n"]),
+  ...patternCases("^\\p{L}+$", ["Zoë"], ["a1"]),
+  ...patternCases("(?i)^abc$", ["ABC"], ["abd"]),
 ];

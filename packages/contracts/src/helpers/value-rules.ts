@@ -4,16 +4,29 @@ import { isEmptyValue } from "./completeness.ts";
 export const VALUE_RULES = ["noEmptyContent", "email", "url"] as const;
 
 /** The name of a built-in rule. */
-export type ValueRule = (typeof VALUE_RULES)[number];
+export type ValueRuleName = (typeof VALUE_RULES)[number];
+
+/** A rule of the project: the value must hold a match of `pattern`, in RE2 syntax. */
+export interface PatternRule {
+  pattern: string;
+}
+
+/** A built-in rule by name, or a pattern rule. */
+export type ValueRule = ValueRuleName | PatternRule;
+
+/** Whether `pattern` occurs in `value`, as `matchesPattern` of `kestrel-validate-jsonschema/patterns` answers it. */
+export type PatternMatcher = (pattern: string, value: string) => boolean;
 
 /** How a value is read: as it stands, or as HTML, where `noEmptyContent` judges its text and images. */
 export type ValueKind = "text" | "html";
 
-const SENTENCES: Readonly<Record<ValueRule, string>> = {
+const SENTENCES: Readonly<Record<ValueRuleName, string>> = {
   noEmptyContent: "must hold a character that is not white space or, in rich text, an image (rule noEmptyContent)",
   email: "must be exactly one e-mail address, without spaces around it (rule email)",
   url: "must be an absolute http:// or https:// address without white space or control characters (rule url)",
 };
+
+const PATTERN_SENTENCE = /^must have the form its pattern allows \(rule pattern, place ([1-9][0-9]*) in the list\)$/;
 
 const WHITE_SPACE = /\p{White_Space}/u;
 const NOT_WHITE_SPACE = /\P{White_Space}/u;
@@ -107,7 +120,7 @@ function isUrl(value: string): boolean {
   return /^https?:\/\//i.test(value) && !/[\p{White_Space}\p{Cc}]/u.test(value) && URL.canParse(value);
 }
 
-const ALLOWS: Readonly<Record<ValueRule, (value: string, kind: ValueKind) => boolean>> = {
+const ALLOWS: Readonly<Record<ValueRuleName, (value: string, kind: ValueKind) => boolean>> = {
   noEmptyContent: (value, kind) => (kind === "html" ? holdsHtmlContent(value) : NOT_WHITE_SPACE.test(value)),
   email: (value) => EMAIL.test(value),
   url: isUrl,
@@ -115,22 +128,33 @@ const ALLOWS: Readonly<Record<ValueRule, (value: string, kind: ValueKind) => boo
 
 /**
  * The rules out of `rules` that `value` breaks, in the order of `rules`. An empty value ({@link isEmptyValue}) breaks
- * none. `email` and `url` read the value as it stands, markup included. The value is never changed.
+ * none. `email`, `url` and a pattern read the value as it stands, markup included. A pattern rule is judged by
+ * `matches` and not at all without it. The value is never changed.
  *
  * `email` is the valid e-mail address of the WHATWG HTML standard. HTML is read as a browser reads it: `&nbsp` needs no
  * semicolon, and the numeric references 128 to 159 stand for Windows-1252 characters, none of them white space. `url`
  * refuses white space and control characters before the URL parser sees the value, since the parser drops them.
  */
-export function brokenValueRules(value: string, rules: readonly ValueRule[], kind: ValueKind): ValueRule[] {
-  return isEmptyValue(value) ? [] : rules.filter((rule) => !ALLOWS[rule](value, kind));
+export function brokenValueRules(value: string, rules: readonly ValueRule[], kind: ValueKind, matches?: PatternMatcher): ValueRule[] {
+  if (isEmptyValue(value)) return [];
+  return rules.filter((rule) => (typeof rule === "string" ? !ALLOWS[rule](value, kind) : matches !== undefined && !matches(rule.pattern, value)));
 }
 
-/** The English sentence of a broken rule: it names the rule and says what is allowed. */
-export function valueRuleSentence(rule: ValueRule): string {
+/** The English sentence of a broken built-in rule: it names the rule and says what is allowed. */
+export function valueRuleSentence(rule: ValueRuleName): string {
   return SENTENCES[rule];
 }
 
-/** The rule whose {@link valueRuleSentence} this is, or `undefined` for any other text. */
-export function valueRuleOfSentence(sentence: string): ValueRule | undefined {
-  return VALUE_RULES.find((rule) => SENTENCES[rule] === sentence);
+/** The English sentence of a broken pattern rule, with its place in the list of rules, counted from 1. */
+export function patternRuleSentence(place: number): string {
+  return `must have the form its pattern allows (rule pattern, place ${place} in the list)`;
+}
+
+/**
+ * The rule whose {@link valueRuleSentence} this is, `{ place }` for a {@link patternRuleSentence}, or `undefined` for
+ * any other text.
+ */
+export function valueRuleOfSentence(sentence: string): ValueRuleName | { place: number } | undefined {
+  const place = PATTERN_SENTENCE.exec(sentence)?.[1];
+  return place === undefined ? VALUE_RULES.find((rule) => SENTENCES[rule] === sentence) : { place: Number(place) };
 }

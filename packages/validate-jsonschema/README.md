@@ -55,8 +55,9 @@ needs at least two property names, all strings, or the schema fails to compile.
 
 ### Rules on a string value
 
-`"x-kestrel-rules": ["noEmptyContent", "email"]` on a string schema says which existing input is allowed. The list names at
-least one rule, each once. An unknown name, a name twice or any other form stops the boot. Each broken rule is one problem
+`"x-kestrel-rules": ["noEmptyContent", "email"]` on a string schema says which existing input is allowed. The list holds at
+least one rule, each once: a name of the table or `{ "pattern": "<RE2 syntax>" }`, several of which may be listed. An unknown
+name, a rule twice or any other form stops the boot. Each broken rule is one problem
 at the path of the value, with a fixed sentence that names it. A rule never judges an empty value (`""`), so clearing a
 field always passes it, and no rule changes the value. `null` beside a string in `anyOf` has no rule.
 
@@ -65,6 +66,16 @@ field always passes it, and no rule changes the value. `null` beside a string in
 | `noEmptyContent` | at least one character without the Unicode property `White_Space`. With `"format": "html"` next to it: text outside tags and comments that holds such a character, or an `img` element; `&nbsp;` and references to white space count as white space |
 | `email` | exactly one address, a valid e-mail address as the WHATWG HTML standard defines it. Spaces around it make it invalid |
 | `url` | an absolute address that starts with `http://` or `https://` and that the WHATWG URL parser accepts. Any white space or control character makes it invalid. Relative paths, `mailto:`, `javascript:`, `data:` and every other scheme are refused |
+
+A pattern rule allows a value that holds a match of the pattern; anchor it with `^` and `$` to judge the whole value. Its
+sentence names its place in the list (`rule pattern, place 2 in the list`); a project's own explanation of the pattern stays
+in the form that shows the field. A node with a pattern rule needs `maxLength` beside it, and a value above it is matched
+against no pattern: matching takes linear time, so the bound decides how long one request can take. A pattern that does not
+compile and a missing `maxLength` stop the boot with target, place and cause.
+
+```json
+{ "type": "string", "maxLength": 6, "x-kestrel-rules": [{ "pattern": "^[A-Z]{2}[0-9]{4}$" }] }
+```
 
 Characters without width, such as U+200B, are not white space and count as content. `email` accepts ASCII only: an address
 with an umlaut or another non-ASCII letter is refused, in the part before the `@` as well as in the domain; write such a
@@ -75,8 +86,24 @@ holds only what the sanitizer drops is empty; elsewhere they judge the value its
 part of the value, so they belong on plain strings.
 
 The rules and their sentences are exported by `@michaelthielemann/kestrel-contracts/helpers/value-rules`
-(`brokenValueRules`, `valueRuleSentence`, `valueRuleOfSentence`), which a browser can use as well, and
+(`brokenValueRules`, `valueRuleSentence`, `patternRuleSentence`, `valueRuleOfSentence`), which a browser can use as well;
+pass it `matchesPattern` of the subpath `patterns` for pattern rules, which it leaves unjudged without a matcher.
 `@michaelthielemann/kestrel-contracts/testing/valueRuleCases` lists cases to run another check of the same rules against.
+
+### Patterns
+
+Patterns are run by [re2js](https://github.com/le0pard/re2js), the RE2 syntax, and not by JavaScript's `RegExp`, which can
+take minutes for a short value with a pattern such as `(a+)+$`. `@michaelthielemann/kestrel-validate-jsonschema/patterns`
+(`compilePattern`, `matchesPattern`, `PatternError`) is the same engine for a browser; it imports nothing but re2js.
+
+| In a pattern | RE2, as used here | JavaScript `RegExp` |
+|---|---|---|
+| lookahead and lookbehind `(?=…)`, `(?<=…)`, `(?!…)` | do not compile | supported |
+| back references `\1`, `\k<name>` | do not compile | supported |
+| `\u00e9` | does not compile: write the character itself or `\x{e9}` | the character |
+| repeat counts above 1000, also nested ones such as `(a{100}){100}` | do not compile | supported |
+| `\s`, `\S` | tab, line feed, form feed, carriage return and space only | every Unicode white space |
+| `.` | every character but the line feed | also not `\r`, U+2028 and U+2029 |
 
 ### Places that must be filled before content goes live
 

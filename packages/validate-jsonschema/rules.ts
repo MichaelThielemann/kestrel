@@ -1,5 +1,7 @@
 import type { Ajv2020, ErrorObject } from "ajv/dist/2020.js";
-import { brokenValueRules, VALUE_RULES, valueRuleSentence, type ValueRule } from "@michaelthielemann/kestrel-contracts/helpers/value-rules";
+import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
+import { brokenValueRules, patternRuleSentence, VALUE_RULES, valueRuleSentence, type ValueRule } from "@michaelthielemann/kestrel-contracts/helpers/value-rules";
+import { compilePattern, matchesPattern } from "./patterns.ts";
 import { sanitize } from "./sanitize.ts";
 
 const RULES_KEYWORD = "x-kestrel-rules";
@@ -9,28 +11,60 @@ interface RulesValidate {
   errors?: Partial<ErrorObject>[];
 }
 
-function ruleNames(schema: unknown): ValueRule[] {
-  const list: unknown[] = Array.isArray(schema) ? schema : [];
-  const names = list.flatMap((name) => VALUE_RULES.find((rule) => rule === name) ?? []);
-  if (names.length === 0 || names.length !== list.length || new Set(names).size !== names.length) {
-    throw new Error(`${RULES_KEYWORD} must be a non-empty list of unique rule names out of ${VALUE_RULES.join(", ")}, not ${JSON.stringify(schema)}`);
-  }
-  return names;
+function ruleOf(entry: unknown): ValueRule | undefined {
+  if (!isRecord(entry)) return VALUE_RULES.find((name) => name === entry);
+  const { pattern, ...rest } = entry;
+  return typeof pattern === "string" && pattern !== "" && Object.keys(rest).length === 0 ? { pattern } : undefined;
 }
 
-/** Adds the keyword `x-kestrel-rules` to `ajv`. Compiling a schema with a list of the wrong form throws. */
+function rulesOf(schema: unknown, place: string): ValueRule[] {
+  const list: unknown[] = Array.isArray(schema) ? schema : [];
+  const rules = list.flatMap((entry) => ruleOf(entry) ?? []);
+  if (rules.length === 0 || rules.length !== list.length || new Set(rules.map((rule) => JSON.stringify(rule))).size !== rules.length) {
+    throw new Error(`${RULES_KEYWORD} at ${place} must be a non-empty list of unique rules, each ${VALUE_RULES.join(", ")} or {"pattern":"<RE2 syntax>"}, not ${JSON.stringify(schema)}`);
+  }
+  return rules;
+}
+
+function limitOfPatterns(rules: readonly ValueRule[], maxLength: unknown, place: string): number {
+  let patterned = false;
+  for (const [index, rule] of rules.entries()) {
+    if (typeof rule === "string") continue;
+    patterned = true;
+    try {
+      compilePattern(rule.pattern);
+    } catch (err) {
+      throw new Error(`${RULES_KEYWORD} at ${place}: the pattern in place ${index + 1} does not compile: ${err instanceof Error ? err.message : String(err)}; write it in RE2 syntax`, { cause: err });
+    }
+  }
+  if (!patterned) return Number.POSITIVE_INFINITY;
+  if (typeof maxLength !== "number") throw new Error(`${RULES_KEYWORD} at ${place}: a pattern rule needs maxLength beside it, which bounds the time of a match; add maxLength`);
+  return maxLength;
+}
+
+function longerThan(value: string, limit: number): boolean {
+  return value.length > limit && (value.length > 2 * limit || [...value].length > limit);
+}
+
+/** Adds the keyword `x-kestrel-rules` to `ajv`. Compiling a schema with a list of the wrong form, a pattern that does not compile or a pattern without `maxLength` throws. */
 export function addRulesKeyword(ajv: Ajv2020): void {
   ajv.addKeyword({
     keyword: RULES_KEYWORD,
     type: "string",
     errors: true,
-    compile(schema: unknown, parentSchema) {
-      const rules = ruleNames(schema);
+    compile(schema: unknown, parentSchema, it) {
+      const rules = rulesOf(schema, it.errSchemaPath);
+      const limit = limitOfPatterns(rules, parentSchema.maxLength, it.errSchemaPath);
       const kind = parentSchema.format === "html" ? "html" : "text";
       const validate: RulesValidate = (data) => {
         if (typeof data !== "string") return true;
-        const broken = brokenValueRules(kind === "html" ? sanitize(data) : data, rules, kind);
-        validate.errors = broken.map((rule) => ({ keyword: RULES_KEYWORD, params: { rule }, message: valueRuleSentence(rule) }));
+        const matches = longerThan(data, limit) ? undefined : matchesPattern;
+        const broken = brokenValueRules(kind === "html" ? sanitize(data) : data, rules, kind, matches);
+        validate.errors = broken.map((rule) => ({
+          keyword: RULES_KEYWORD,
+          params: { rule },
+          message: typeof rule === "string" ? valueRuleSentence(rule) : patternRuleSentence(rules.indexOf(rule) + 1),
+        }));
         return broken.length === 0;
       };
       return validate;

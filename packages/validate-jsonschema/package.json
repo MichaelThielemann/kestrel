@@ -10,7 +10,8 @@
   },
   "exports": {
     ".": "./module.ts",
-    "./impl": "./impl.ts"
+    "./impl": "./impl.ts",
+    "./patterns": "./patterns.ts"
   },
   "publishConfig": {
     "exports": {
@@ -21,6 +22,10 @@
       "./impl": {
         "types": "./dist/impl.d.ts",
         "default": "./dist/impl.js"
+      },
+      "./patterns": {
+        "types": "./dist/patterns.d.ts",
+        "default": "./dist/patterns.js"
       }
     }
   },
@@ -39,7 +44,8 @@
     "ajv": "^8.17.0",
     "ajv-formats": "^3.0.1",
     "zod": "^4.6.6",
-    "sanitize-html": "^2.18.1"
+    "sanitize-html": "^2.18.1",
+    "re2js": "2.12.0"
   },
   "devDependencies": {
     "@michaelthielemann/kestrel": "workspace:*",

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { valueRuleSentence } from "@michaelthielemann/kestrel-contracts/helpers/value-rules";
-import { VALUE_RULE_CASES } from "@michaelthielemann/kestrel-contracts/testing/valueRuleCases";
+import { patternRuleSentence, valueRuleSentence } from "@michaelthielemann/kestrel-contracts/helpers/value-rules";
+import { PATTERN_RULE_CASES, VALUE_RULE_CASES } from "@michaelthielemann/kestrel-contracts/testing/valueRuleCases";
 import { createValidator } from "./impl.ts";
 
 const logger = { step() {}, info() {}, error() {} };
@@ -78,9 +78,69 @@ describe("x-kestrel-rules", () => {
     ["a single name", "email"],
     ["an object", { email: true }],
     ["a number in the list", [1]],
+    ["a pattern that is no string", [{ pattern: 1 }]],
+    ["an empty pattern", [{ pattern: "" }]],
+    ["a second key beside the pattern", [{ pattern: "a", message: "b" }]],
+    ["a pattern twice", [{ pattern: "a" }, { pattern: "a" }]],
   ])("stops the boot for %s", async (_name, rules) => {
-    await expect(validator({ type: "string", "x-kestrel-rules": rules })).rejects.toThrow(
-      /notes\.field: x-kestrel-rules must be a non-empty list of unique rule names out of noEmptyContent, email, url/,
+    await expect(validator({ type: "string", "x-kestrel-rules": rules, maxLength: 10 })).rejects.toThrow(
+      /notes\.field: x-kestrel-rules at # must be a non-empty list of unique rules, each noEmptyContent, email, url or \{"pattern":"<RE2 syntax>"\}/,
+    );
+  });
+
+  it.each(PATTERN_RULE_CASES)("$rule.pattern on $value: allowed $allowed", async ({ value, rule, allowed }) => {
+    const v = await validator({ type: "string", maxLength: 100, "x-kestrel-rules": [rule] });
+    expect(v.check("notes.field", value).problems).toEqual(allowed ? [] : [{ path: "/", message: patternRuleSentence(1) }]);
+  });
+
+  it("names a broken pattern by its place in the list, one problem per rule", async () => {
+    const v = await validator({
+      type: "object",
+      properties: { code: { type: "string", maxLength: 20, "x-kestrel-rules": [{ pattern: "^a" }, "email", { pattern: "b$" }, { pattern: "x" }] } },
+    });
+    expect(v.check("notes.field", { code: "x" }).problems).toEqual([
+      { path: "/code", message: patternRuleSentence(1) },
+      { path: "/code", message: email },
+      { path: "/code", message: patternRuleSentence(3) },
+    ]);
+  });
+
+  it("judges the sanitized value of an html node against a pattern", async () => {
+    const v = await validator({ type: "string", format: "html", maxLength: 100, "x-kestrel-rules": [{ pattern: "^<p>a</p>$" }] });
+    expect(v.check("notes.field", "<p>a</p><script>b</script>").ok).toBe(true);
+  });
+
+  it("matches no pattern against a value above maxLength, counted in code points", async () => {
+    const v = await validator({ type: "string", maxLength: 2, "x-kestrel-rules": [{ pattern: "^z" }, "email"] });
+    expect(v.check("notes.field", "abc").problems).toEqual([
+      { path: "/", message: "must NOT have more than 2 characters" },
+      { path: "/", message: email },
+    ]);
+    expect(v.check("notes.field", "\u{1f600}\u{1f600}").problems).toContainEqual({ path: "/", message: patternRuleSentence(1) });
+  });
+
+  it.each(["(a+)+$", "(.*a){12}$"])("matches %s against the largest allowed value quickly", async (pattern) => {
+    const v = await validator({ type: "string", maxLength: 5000, "x-kestrel-rules": [{ pattern }] });
+    const value = `${"a".repeat(4999)}!`;
+    v.check("notes.field", value);
+    const times = Array.from({ length: 5 }, () => {
+      const started = performance.now();
+      expect(v.check("notes.field", value).ok).toBe(false);
+      return performance.now() - started;
+    });
+    expect(Math.min(...times)).toBeLessThan(50);
+  });
+
+  it("stops the boot for a pattern that does not compile, with target, place, cause and fix", async () => {
+    const schema = { type: "object", properties: { code: { type: "string", maxLength: 5, "x-kestrel-rules": ["url", { pattern: "(?=a)" }] } } };
+    await expect(validator(schema)).rejects.toThrow(
+      /notes\.field: x-kestrel-rules at #\/properties\/code: the pattern in place 2 does not compile: .*invalid or unsupported Perl syntax.*; write it in RE2 syntax/,
+    );
+  });
+
+  it("stops the boot for a pattern without maxLength beside it", async () => {
+    await expect(validator({ type: "object", properties: { code: { type: "string", "x-kestrel-rules": [{ pattern: "a" }] } } })).rejects.toThrow(
+      /notes\.field: x-kestrel-rules at #\/properties\/code: a pattern rule needs maxLength beside it.*; add maxLength/,
     );
   });
 });

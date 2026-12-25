@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { VALUE_RULE_CASES } from "../testing/valueRuleCases.ts";
-import { brokenValueRules, VALUE_RULES, valueRuleOfSentence, valueRuleSentence } from "./value-rules.ts";
+import { brokenValueRules, patternRuleSentence, VALUE_RULES, valueRuleOfSentence, valueRuleSentence } from "./value-rules.ts";
 
 describe("the built-in value rules", () => {
   it("are noEmptyContent, email and url", () => {
@@ -24,6 +24,22 @@ describe("the built-in value rules", () => {
     }
     expect(valueRuleOfSentence("must be string")).toBeUndefined();
     expect(valueRuleOfSentence("toString")).toBeUndefined();
+  });
+
+  it("judges a pattern rule only with a matcher", () => {
+    const rules = ["email" as const, { pattern: "^x" }];
+    const matches = (pattern: string, value: string) => new RegExp(pattern).test(value);
+    expect(brokenValueRules("a", rules, "text")).toEqual(["email"]);
+    expect(brokenValueRules("a", rules, "text", matches)).toEqual(["email", { pattern: "^x" }]);
+    expect(brokenValueRules("x", rules, "text", matches)).toEqual(["email"]);
+    expect(brokenValueRules("", rules, "text", matches)).toEqual([]);
+  });
+
+  it("has a sentence per place of a pattern rule that leads back to it", () => {
+    expect(patternRuleSentence(12)).toContain("(rule pattern, place 12 in the list)");
+    expect(valueRuleOfSentence(patternRuleSentence(12))).toEqual({ place: 12 });
+    expect(valueRuleOfSentence(patternRuleSentence(0))).toBeUndefined();
+    expect(valueRuleOfSentence(`${patternRuleSentence(1)} `)).toBeUndefined();
   });
 
   const hostile = (part: string) => part.repeat(Math.ceil(100_000 / part.length)).slice(0, 100_000);

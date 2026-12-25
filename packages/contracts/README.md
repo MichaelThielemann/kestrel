@@ -155,9 +155,11 @@ the `details` of the refusal: `{ locale?, gaps: [{ locale?, paths, total }], tot
 has gaps and the limit over all of them. `incompleteCause` says that in words for the message of a failure, `incompleteHint` what to do. The file has
 no runtime imports.
 `helpers/value-rules` holds the built-in rules on a string value, for a server and a browser alike: `VALUE_RULES`
-(`noEmptyContent`, `email`, `url`), `brokenValueRules(value, rules, kind)` with `kind` `"text"` or `"html"`, which names
-the broken rules in the order of `rules`, none for an empty value, `valueRuleSentence(rule)`, the fixed English sentence
-of a broken rule, and `valueRuleOfSentence` for the way back. `testing/valueRuleCases` (`VALUE_RULE_CASES`) lists values
+(`noEmptyContent`, `email`, `url`), `brokenValueRules(value, rules, kind, matches?)` with `kind` `"text"` or `"html"`, which
+names the broken rules in the order of `rules`, none for an empty value. A rule is a name or `{ pattern }`; a pattern rule
+is judged by the `PatternMatcher` `matches` and not at all without it, so the file needs no engine.
+`valueRuleSentence(name)` and `patternRuleSentence(place)` are the fixed English sentences of a broken rule, and
+`valueRuleOfSentence` leads back. `testing/valueRuleCases` (`VALUE_RULE_CASES`, `PATTERN_RULE_CASES`) lists values
 with the rule's answer, to run another check of the same rules against. What each rule allows is in the README of
 `validate-jsonschema`.
 `helpers/blocks` is not a contract either: `HIDDEN_BLOCK_KEY` names the node key `hidden` of the page builder's block
@@ -306,8 +308,8 @@ first `id` and an early end when the visitor answers `"stop"`; a page's error an
 `EXTENSION_BY_TYPE`, `NEUTRAL_TYPE`, `NEUTRAL_EXTENSION`),
 `helpers/completeness` (`isEmptyValue`, `isEmptyMember`, `documentGaps`, `incompleteIn`, `incompleteCause`, `incompleteHint`, `GAP_LIMIT`,
 `GapRules`, `LocaleGaps`, `Incomplete` — the empty required places of a document, with no runtime imports),
-`helpers/value-rules` (`VALUE_RULES`, `ValueRule`, `ValueKind`, `brokenValueRules`, `valueRuleSentence`,
-`valueRuleOfSentence` — the built-in rules on a string value),
+`helpers/value-rules` (`VALUE_RULES`, `ValueRuleName`, `PatternRule`, `ValueRule`, `ValueKind`, `PatternMatcher`,
+`brokenValueRules`, `valueRuleSentence`, `patternRuleSentence`, `valueRuleOfSentence` — the rules on a string value),
 `helpers/blocks` (`HIDDEN_BLOCK_KEY`, `HIDDEN_BLOCK_SCHEMA`, `isHiddenBlock`, `omitHiddenBlocks`, `omitHiddenBlocksIn`, `countHiddenBlocks`, `hiddenBlockCounts`, `blockFieldProblem`, `OMIT_HIDDEN_BLOCKS_STEP`, `hiddenBlockArgument` —
 the rule for block-tree nodes marked `hidden: true`, with no runtime imports),
 `helpers/persistence` (`fieldDefinition`), `helpers/renderer` (`renderFailed`),
