@@ -1,6 +1,6 @@
 import "@michaelthielemann/kestrel-contracts/authn";
 import "@michaelthielemann/kestrel-contracts/transferContext";
-import type { Manifest, ModuleWarningInput } from "@michaelthielemann/kestrel";
+import type { Manifest, ModuleWarningInput, PipelineStepManifest } from "@michaelthielemann/kestrel";
 import { EVENTS } from "@michaelthielemann/kestrel-contracts/events";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 import { parseStepArgument } from "@michaelthielemann/kestrel-contracts/helpers/step-argument";
@@ -10,6 +10,7 @@ import { first, stepFactory, type Context } from "@michaelthielemann/kestrel/con
 import { defineModule } from "@michaelthielemann/kestrel/defineModule";
 import { failure, KestrelBootError } from "@michaelthielemann/kestrel/errors";
 import { isErr, ok } from "@michaelthielemann/kestrel/result";
+import { validateSchema } from "@michaelthielemann/kestrel/schema";
 import { configSchema, type BulkConfig } from "./config.ts";
 import { LOCAL_START, type BulkStart, type Page, type StartedAction } from "./control.ts";
 import { compareWithManifest, factsOf, misplacedSteps, scheduledEvent, type BulkKind } from "./derive.ts";
@@ -23,6 +24,8 @@ export { deriveBulkPipelines, scheduledEvent, type BulkKind, type BulkRoute, typ
 const ACTION = /^[a-z][A-Za-z0-9-]{0,63}$/;
 const SET = "set.";
 const FIELD = /^[^.]+$/;
+const START = "bulk.start";
+const BODY = /^body\b/;
 const BODILESS: readonly BulkKind[] = ["delete", "deleteMedia"];
 
 function setBy(raw: Record<string, string>): Record<string, string> {
@@ -43,6 +46,34 @@ function startOf(arg: string, config: BulkConfig): StartedAction {
     if (BODILESS.includes(route.kind)) throw refused(`"${key}" sets a field of the body, and ${pipeline} deletes its entries, which takes no body; take it out of the argument`);
   }
   return { pipeline, action, set: setBy(raw) };
+}
+
+function refusalOf({ spec, description }: PipelineStepManifest, pipeline: string, field: string, value: string): string | null {
+  const input = description?.input;
+  if (input === undefined) return null;
+  const properties = isRecord(input.properties) ? input.properties : {};
+  const taken = Object.hasOwn(properties, field) ? properties[field] : undefined;
+  if (taken === undefined) {
+    if (input.additionalProperties !== false) return null;
+    const known = Object.keys(properties);
+    return `"${SET}${field}" sets a field the step ${spec} of ${pipeline} does not take, so every entry would be refused; ${known.length === 0 ? "" : `name one it takes (${known.join(", ")}), or `}take it out of the argument`;
+  }
+  if (!isRecord(taken) || validateSchema(taken, value).length === 0) return null;
+  return `"${SET}${field}" sets "${value}", which the step ${spec} of ${pipeline} does not take, so every entry would be refused; write a value that fits ${JSON.stringify(taken)}, or take it out of the argument`;
+}
+
+function refusedSets({ pipelines }: Manifest): string[] {
+  const starts = new Set(pipelines.flatMap((pipeline) => pipeline.steps.filter((step) => step.name === START).map((step) => step.spec)));
+  return [...starts].flatMap((spec) => {
+    const { target, raw } = parseStepArgument(spec.slice(START.length + 1));
+    const steps = pipelines.find((pipeline) => pipeline.name === target)?.steps.slice(1) ?? [];
+    const replaced = steps.findIndex((step) => step.description?.writes.some((path) => BODY.test(path)) === true);
+    const judged = replaced < 0 ? steps : steps.slice(0, replaced + 1);
+    return Object.entries(setBy(raw)).flatMap(([field, value]) => {
+      const why = judged.map((step) => refusalOf(step, target, field, value)).find((refusal) => refusal !== null);
+      return why === undefined ? [] : [`${spec}: ${why}`];
+    });
+  });
 }
 
 function callerOf(ctx: Context, step: string): string {
@@ -110,6 +141,8 @@ export default defineModule({
     if (problems.length > 0) throw new Error(`bulk/default: the bulk pipelines do not match the pipelines of the single entry: ${problems.map((problem) => `${problem.pipeline} ${problem.message}`).join("; ")}`);
     const misplaced = misplacedSteps(manifest, bulk.config.routes);
     if (misplaced.length > 0) throw new Error(`bulk/default: ${misplaced.join("; ")}`);
+    const refused = refusedSets(manifest);
+    if (refused.length > 0) throw new Error(`bulk/default: ${refused.join("; ")}`);
     bulk.attached.facts = factsOf(manifest, bulk.config.routes);
     for (const warning of unwired(manifest, bulk.config)) kestrel.warn?.(warning);
     const unobserve = kestrel.observe({ runEnd: (event) => bulk.runs.runEnded(event) });

@@ -76,7 +76,8 @@ Two actions can share one derived pipeline and differ in what they write. The st
 
 Every entry gets these fields in its body, also when it is tried again, and a client need not send them. A request that names
 another value for one is refused with the reason `body-fixed`. The boot refuses a field without a name, any other key in the
-argument, and `set.` for a route that deletes.
+argument, and `set.` for a route that deletes. It also refuses a field or a value that the declared `input` of a step of the pipeline
+does not take, since every entry would fail. Where a step takes any field, or behind one that replaces the body, nothing is checked.
 
 A start is refused with a `details.reason` of its own per cause (`BULK_REQUEST_REASONS`), among them more than
 `maxEntries` entries and more than `maxOpenJobs` jobs under way for the account.
@@ -114,8 +115,8 @@ page of a deleted one goes with a run that renders every stored output anew, as 
 Some steps behind the write lose nothing when they do not run, because something else does their work later. With `events-queue`
 the worker delivers what `events.relay` did not, and `site.resumePaths` on its cron finishes what `site.announcePaths` left.
 The module cannot know that of a step, so a route names them in `madeUpFor`, written as in the pipeline of the single entry. They
-do not count as steps that may be missing. The boot refuses a name the pipeline does not have and one that does not stand behind the
-change. `events.emit` does not belong there: nothing raises an event later that was never raised.
+do not count as steps that may be missing. The boot refuses a name the pipeline does not have, one that does not stand behind the
+change, and every `events.emit`: nothing raises an event later that was never raised.
 
 Whether an entry is reported is up to the wiring:
 

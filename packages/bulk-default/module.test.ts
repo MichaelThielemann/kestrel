@@ -28,10 +28,29 @@ describe("the boot with bulk/default", () => {
     const says = (pipeline: string, step: string, why: string) => `bulk/default: the route ${pipeline} names "${step}" in madeUpFor, ${why}`;
     const missing = "and its pipeline has no such step; write the step as the pipeline";
     const early = "which runs no later than the change itself, so a run lost behind the change has carried it out; take it out of madeUpFor";
-    await expect(naming("bulkPublishPage", "events.emit")).rejects.toThrow(says("bulkPublishPage", "events.emit", `${missing} "publishPage" does, or take it out of madeUpFor`));
+    await expect(naming("bulkPublishPage", "events.relay")).rejects.toThrow(says("bulkPublishPage", "events.relay", `${missing} "publishPage" does, or take it out of madeUpFor`));
     for (const step of ["authz.requireRole", "workflow.apply:pages?transition=publish"]) await expect(naming("bulkPublishPage", step), step).rejects.toThrow(says("bulkPublishPage", step, early));
     await expect(naming("bulkDeleteMedia", "media.remove")).rejects.toThrow(says("bulkDeleteMedia", "media.remove", early));
     for (const pipeline of ["bulkPublishPage", "bulkDeleteMedia"]) await expect(naming(pipeline, "test.hook:after"), pipeline).resolves.toBeDefined();
+    const lost = "and nothing makes up for an event that was not raised, so the audit entry and the public page would be missing unnoticed; take it out of madeUpFor";
+    for (const step of ["events.emit:page.updated", "events.emit"]) await expect(naming("bulkPublishPage", step), step).rejects.toThrow(says("bulkPublishPage", step, `${lost}, or put the step into the atomic group of "publishPage"`));
+    await expect(naming("bulkDeleteMedia", "events.emit:media.deleted")).rejects.toThrow(new RegExp(`${says("bulkDeleteMedia", "events.emit:media.deleted", lost).replaceAll(".", "\\.")}$`));
+  });
+
+  it("fails for a start that sets what a step of the pipeline refuses, which every entry would fail for", async () => {
+    const starting = (argument: string, options: SiteOptions = {}) => bootSite({ ...options, starts: { startSetting: argument } });
+    const step = "content.update:pages?expectedUpdatedAt=required";
+    await expect(starting("bulkUpdatePage?action=publish&set.statsu=published")).rejects.toThrow(`bulk.start:bulkUpdatePage?action=publish&set.statsu=published: "set.statsu" sets a field the step ${step} of bulkUpdatePage does not take, so every entry would be refused; name one it takes (title, status, parent, locale), or take it out of the argument`);
+    await expect(starting("bulkPublishPage?action=publish&set.status=published")).rejects.toThrow('"set.status" sets a field the step workflow.apply:pages?transition=publish of bulkPublishPage does not take, so every entry would be refused; name one it takes (comment), or take it out of the argument');
+    await expect(starting("bulkUpdatePage?action=publish&set.status=publishd")).rejects.toThrow(`"set.status" sets "publishd", which the step ${step} of bulkUpdatePage does not take, so every entry would be refused; write a value that fits {"anyOf":[{"type":"string","enum":["draft","published"]},{"type":"null"}]}, or take it out of the argument`);
+    await expect(starting("bulkPublishPage?action=publish&set.comment=Autumn")).resolves.toBeDefined();
+  });
+
+  it("does not judge what a start sets where the steps leave it open", async () => {
+    const saved = changed("updatePage", (steps) => ["test.fill", ...steps]);
+    const site = await bootSite({ saved, starts: { startSetting: "bulkUpdatePage?action=fill&set.source=import" } });
+    const { id } = await site.start("startSetting", "owner", await site.addPages(["One"]));
+    expect(await site.until("owner", id, "finished")).toMatchObject({ done: 1, failed: 0 });
   });
 
   it("raises an event per pipeline of the config, and lists them in the manifest", async () => {

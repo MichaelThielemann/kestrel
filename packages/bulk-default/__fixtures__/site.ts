@@ -190,6 +190,7 @@ export async function bootSite(options: SiteOptions = {}): Promise<Site> {
         return refused === undefined ? ok(ctx) : ctx.fail(refused);
       }),
       touch: stepFactory(() => async (ctx: Context) => ok(ctx)),
+      fill: async (ctx: Context) => ok({ ...ctx, body: { title: "Filled" }, payload: { ...ctx.query, title: "Filled" } }),
       note: async (ctx: Context) => {
         delivered.push({ name: ctx.trigger.name, data: ctx.payload });
         return ok(ctx);
@@ -198,6 +199,7 @@ export async function bootSite(options: SiteOptions = {}): Promise<Site> {
     describe: () => ({
       hook: (when: string) => ({ effect: "read" as const, summary: `What the test does ${when} the write`, reads: ["params.id"], writes: [] }),
       touch: (what: string) => ({ effect: "write" as const, summary: `Stands for a step that changes ${what}`, reads: [], writes: [] }),
+      fill: { effect: "read" as const, summary: "Puts another body in place of the one of the request", reads: [], writes: ["body", "payload"], input: { type: "object", additionalProperties: true } },
       note: { effect: "read" as const, summary: "Notes the event that started the run", reads: ["payload"], writes: [] },
     }),
   });

@@ -18,7 +18,7 @@ export interface BulkRoute {
    * The steps behind the change, written as in `source`, whose loss changes nothing because something else makes up for
    * them, such as `events.relay` with `events-queue`, whose worker delivers what the relay did not. An entry whose run was
    * lost behind the change is done when every step that may not have run is one of them. The boot refuses a step that
-   * the pipeline does not run behind the change.
+   * the pipeline does not run behind the change, and every `events.emit`, since nothing raises a lost event.
    */
   madeUpFor?: readonly string[] | undefined;
 }
@@ -149,19 +149,21 @@ function stepsBehind(steps: readonly PipelineStepManifest[]): Record<"record" | 
   };
 }
 
-/** Names every step a route lists in `madeUpFor` that its booted pipeline does not run behind the change. */
+/** Names every step a route lists in `madeUpFor` that its booted pipeline does not run behind the change, and every `events.emit`. */
 export function misplacedSteps(manifest: Manifest, routes: readonly BulkRoute[]): string[] {
   return routes.flatMap(({ pipeline, source, kind, madeUpFor = [] }) => {
     const steps = manifest.pipelines.find(({ name }) => name === pipeline)?.steps ?? [];
     const behind = stepsBehind(steps)[DOCUMENT_KINDS.includes(kind) ? "record" : "action"];
-    return madeUpFor
-      .filter((spec) => !behind.some((step) => step.spec === spec))
-      .map((spec) => {
-        const why = steps.some((step) => step.spec === spec)
-          ? "which runs no later than the change itself, so a run lost behind the change has carried it out; take it out of madeUpFor"
-          : `and its pipeline has no such step; write the step as the pipeline "${source}" does, or take it out of madeUpFor`;
-        return `the route ${pipeline} names "${spec}" in madeUpFor, ${why}`;
-      });
+    const whyNot = (spec: string): string | null => {
+      if (stepNameOf(spec) === EMIT) return `and nothing makes up for an event that was not raised, so the audit entry and the public page would be missing unnoticed; take it out of madeUpFor${DOCUMENT_KINDS.includes(kind) ? `, or put the step into the atomic group of "${source}"` : ""}`;
+      if (behind.some((step) => step.spec === spec)) return null;
+      if (steps.some((step) => step.spec === spec)) return "which runs no later than the change itself, so a run lost behind the change has carried it out; take it out of madeUpFor";
+      return `and its pipeline has no such step; write the step as the pipeline "${source}" does, or take it out of madeUpFor`;
+    };
+    return madeUpFor.flatMap((spec) => {
+      const why = whyNot(spec);
+      return why === null ? [] : [`the route ${pipeline} names "${spec}" in madeUpFor, ${why}`];
+    });
   });
 }
 
