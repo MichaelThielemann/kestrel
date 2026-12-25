@@ -32,8 +32,8 @@ the message and, for a problem at the field's root, in `details.fields`, never s
 marks such an entry `invalid` in the check pass and names the field in its failure.
 A restore from the trash undoes a delete, so there `validate.check:<type>.<field>?origin=trash` passes a value outside a
 bound of its schema. The bounds are `minLength`, `maxLength`, `minimum`, `maximum`, `exclusiveMinimum`,
-`exclusiveMaximum`, `multipleOf`, `minItems`, `maxItems`, `minProperties` and `maxProperties`, at any depth, and
-`integer` accepts any number. Everything else refuses as in a save: another type, a missing or unknown property, an
+`exclusiveMaximum`, `multipleOf`, `minItems`, `maxItems`, `minProperties`, `maxProperties` and the rules of
+`x-kestrel-rules`, at any depth, and `integer` accepts any number. Everything else refuses as in a save: another type, a missing or unknown property, an
 unknown block, `enum`, `const`, `pattern`, `format`, `uniqueItems`, `x-kestrel-ascending`, `maxDepth` and `maxNodes`. A
 bound inside `if`, `not`, `contains` or `propertyNames` decides which rule applies and counts as before. The restored
 value is stored content like any other: the next save that carries the field is judged by its bounds. Boot refuses
@@ -95,7 +95,8 @@ holds only what the sanitizer drops is empty; elsewhere they judge the value its
 part of the value, so they belong on plain strings. No rule judges a value that `maxLength` beside it refuses.
 
 Like the other keywords, the rules apply to every write that runs `validate.check`: restoring a version, an import and a
-migration that writes the field refuse stored content that breaks a rule. Restoring from the trash does not judge rules.
+migration that writes the field refuse stored content that breaks a rule. A restore from the trash does not judge rules,
+with `origin=trash` on its `validate.check`; the next save that carries the field does.
 Before you set a rule on a field that has content, run `kestrel upgrade data`, which reports what the checks of a host
 package find in stored values, and fix those values; kestrel's own data checks do not judge these rules.
 

@@ -1317,9 +1317,10 @@ section and later are checked against the rule reference.
   list on a companion, and the boot warning for a delete without `revisions.remove` accepts `content.trash`; a
   pipeline that runs `content.purgeTrash` for a recorded collection without `revisions.removeTrashed` boots with the
   warning `write-without-revision`.
-- `validate-jsonschema`: `validate.check:<type>.<field>?origin=trash` checks an entry the trash brings back. A value over a
-  bound of its schema passes, such as `maxLength`, `maximum` or `maxItems`, also inside a block, and `integer` accepts any
-  number; type, structure, allowed values, `pattern` and `format` are checked as in a save. Boot refuses it in a pipeline
+- `validate-jsonschema`: `validate.check:<type>.<field>?origin=trash` checks an entry the trash brings back. A value outside a
+  bound of its schema passes, such as `maxLength`, `maximum` or `maxItems`, and so does one that breaks a rule of
+  `x-kestrel-rules`, also inside a block, and `integer` accepts any number; type, structure, allowed values, the keyword
+  `pattern` and `format` are checked as in a save. Boot refuses it in a pipeline
   without `content.loadTrash:<type>` before it. A restore pipeline a project wrote itself needs the argument, see
   `docs/upgrading.md` § Restoring published documents from the trash.
 - `core`, `openapi`: a step description may list in `requiredQuery` the parameters of its `query` a run must carry.

@@ -1,4 +1,8 @@
-import { describe, expect, it } from "vitest";
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { Ajv2020 } from "ajv/dist/2020.js";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { checkBoot } from "@michaelthielemann/kestrel";
 import { stepFactory, type Context } from "@michaelthielemann/kestrel/context";
@@ -7,6 +11,7 @@ import { definePipeline } from "@michaelthielemann/kestrel/definePipeline";
 import { silentLogger } from "@michaelthielemann/kestrel/logger";
 import { ok } from "@michaelthielemann/kestrel/result";
 import { checkArgument } from "./argument.ts";
+import { OWN_KEYWORDS } from "./bounds.ts";
 import { createValidator, type Inspection } from "./impl.ts";
 import module from "./module.ts";
 
@@ -33,6 +38,14 @@ describe("a stored value under the bounds of its schema", () => {
     ["maxProperties", { type: "object", maxProperties: 1 }, { a: 1, b: 2 }],
     ["minProperties", { type: "object", minProperties: 1 }, {}],
     ["a whole number", { type: ["integer", "null"] }, 1.5],
+    ["the rule noEmptyContent", { type: ["string", "null"], "x-kestrel-rules": ["noEmptyContent"] }, " \n"],
+    ["the rule noEmptyContent of rich text", { type: "string", format: "html", "x-kestrel-rules": ["noEmptyContent"] }, "<p>&nbsp;</p>"],
+    ["the rule email", { type: "string", "x-kestrel-rules": ["email"] }, "nobody"],
+    ["the rule url", { type: "string", "x-kestrel-rules": ["url"] }, "/contact"],
+    ["a pattern rule", { type: "string", maxLength: 6, "x-kestrel-rules": [{ pattern: "^[A-Z]{2}[0-9]{4}$" }] }, "ab12"],
+    ["a rule in a row of a list", { type: "array", items: { type: "object", properties: { mail: { type: "string", "x-kestrel-rules": ["email"] } } } }, [{ mail: "nobody" }]],
+    ["a bound behind a $ref into another container", { type: "object", properties: { code: { $ref: "#/shared/code" } }, shared: { code: { type: "string", maxLength: 2 } } }, { code: "long" }],
+    ["a bound on what another property asks for", { type: "object", dependencies: { a: { properties: { b: { type: "string", maxLength: 2 } } } } }, { a: 1, b: "long" }],
     ["a bound in the entries of a list", { type: "array", items: { type: "string", maxLength: 2 } }, ["long"]],
     ["a bound in an object", { type: "object", properties: { a: { type: "object", additionalProperties: { type: "string", maxLength: 2 } } } }, { a: { b: "long" } }],
     ["a bound in allOf", { allOf: [{ type: "string" }, { maxLength: 2 }] }, "long"],
@@ -53,6 +66,9 @@ describe("a stored value under the bounds of its schema", () => {
     ["an unknown type of a union", block, { type: "gone" }],
     ["a value that is not offered", { type: "string", enum: ["a"] }, "b"],
     ["a pattern", { type: "string", pattern: "^https:", maxLength: 2 }, "script:"],
+    ["a pattern beside a rule", { type: "string", pattern: "^https:", "x-kestrel-rules": ["url"] }, "script:"],
+    ["a member another one asks for", { type: "object", dependencies: { a: ["b"] } }, { a: 1 }],
+    ["a rule under not", { type: "string", not: { type: "string", "x-kestrel-rules": ["email"] } }, "nobody@example.com"],
     ["a format", { type: "string", format: "timezone", maxLength: 2 }, "Nowhere"],
     ["entries that are the same", { type: "array", uniqueItems: true, maxItems: 1 }, [1, 1]],
     ["an order", { type: "object", "x-kestrel-ascending": ["from", "to"] }, { from: 2, to: 1 }],
@@ -87,6 +103,26 @@ describe("a stored value under the bounds of its schema", () => {
     const { input, stored } = await judged(schema, 3);
     expect(input.ok).toBe(true);
     expect(stored.ok).toBe(true);
+  });
+});
+
+describe("the x-kestrel keywords", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  function writtenIn(name: string): string[] {
+    const dir = fileURLToPath(new URL(`../${name}/`, import.meta.url));
+    const sources = readdirSync(dir).filter((file) => file.endsWith(".ts") && !file.endsWith(".test.ts")).map((file) => readFileSync(join(dir, file), "utf8"));
+    return sources.flatMap((source) => [...source.matchAll(/"(x-kestrel-[a-z-]+(?::[a-z]+)?)"/g)].map(([, keyword = ""]) => keyword));
+  }
+
+  it("are each decided on as a bound or as structure, so a restore from the trash treats a new one on purpose", async () => {
+    const add = vi.spyOn(Ajv2020.prototype, "addKeyword");
+    await judged({}, "");
+    const registered = add.mock.calls.flatMap(([definition]) => (typeof definition === "string" ? [definition] : definition.keyword)).filter((keyword) => keyword.startsWith("x-"));
+    expect(registered).toEqual(expect.arrayContaining(["x-kestrel-rules", "x-kestrel-filled"]));
+    const known = new Set([...registered, ...writtenIn("validate-jsonschema"), ...writtenIn("references-default")]);
+    expect([...known].filter((keyword) => !Object.hasOwn(OWN_KEYWORDS, keyword)), "decide in OWN_KEYWORDS of bounds.ts whether the keyword is a bound").toEqual([]);
+    expect(Object.keys(OWN_KEYWORDS).filter((keyword) => !known.has(keyword))).toEqual([]);
   });
 });
 

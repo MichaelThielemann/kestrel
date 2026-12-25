@@ -1,37 +1,59 @@
 import { isNode, targetOf, type Node } from "./pointer.ts";
 
-const BOUNDS: ReadonlySet<string> = new Set(["maxLength", "minLength", "maximum", "minimum", "exclusiveMaximum", "exclusiveMinimum", "multipleOf", "maxItems", "minItems", "maxProperties", "minProperties"]);
-const CONDITIONS: ReadonlySet<string> = new Set(["if", "not", "contains", "propertyNames"]);
-const SCHEMAS: ReadonlySet<string> = new Set(["then", "else", "items", "additionalProperties", "unevaluatedItems", "unevaluatedProperties"]);
-const LISTS: ReadonlySet<string> = new Set(["allOf", "anyOf", "oneOf", "prefixItems"]);
-const NAMED: ReadonlySet<string> = new Set(["properties", "patternProperties", "dependentSchemas", "$defs", "definitions"]);
+/** Each keyword kestrel defines itself: a `bound`, which an entry of the trash may break, or `structure`, which it may not. */
+export const OWN_KEYWORDS: Readonly<Record<string, "bound" | "structure">> = {
+  "x-kestrel-accept": "structure",
+  "x-kestrel-ascending": "structure",
+  "x-kestrel-filled": "structure",
+  "x-kestrel-filled-unless": "structure",
+  "x-kestrel-filled-unless:matched": "structure",
+  "x-kestrel-ref": "structure",
+  "x-kestrel-rules": "bound",
+};
 
-function mapSchemas(schema: Node, map: (part: unknown) => unknown): Node {
-  return Object.fromEntries(
-    Object.entries(schema).map(([key, part]) => {
-      if (SCHEMAS.has(key)) return [key, map(part)];
-      if (LISTS.has(key) && Array.isArray(part)) return [key, part.map((entry) => map(entry))];
-      if (NAMED.has(key) && isNode(part)) return [key, Object.fromEntries(Object.entries(part).map(([name, entry]) => [name, map(entry)]))];
-      return [key, part];
-    }),
-  );
+const BOUNDS: ReadonlySet<string> = new Set([
+  "maxLength",
+  "minLength",
+  "maximum",
+  "minimum",
+  "exclusiveMaximum",
+  "exclusiveMinimum",
+  "multipleOf",
+  "maxItems",
+  "minItems",
+  "maxProperties",
+  "minProperties",
+  ...Object.keys(OWN_KEYWORDS).filter((keyword) => OWN_KEYWORDS[keyword] === "bound"),
+]);
+const CONDITIONS = ["if", "not", "contains", "propertyNames"];
+const SCHEMAS = ["then", "else", "items", "additionalProperties", "unevaluatedItems", "unevaluatedProperties"];
+const LISTS = ["allOf", "anyOf", "oneOf", "prefixItems"];
+const NAMED = ["properties", "patternProperties", "dependentSchemas", "dependencies", "$defs", "definitions"];
+
+interface Parts {
+  judging: ReadonlySet<unknown>;
+  deciding: ReadonlySet<unknown>;
 }
 
-function partsOfConditions(root: Node): ReadonlySet<unknown> {
-  const parts = new Set<unknown>();
-  const hold = (part: unknown): void => {
-    if (!isNode(part) || parts.has(part)) return;
-    parts.add(part);
-    if (typeof part.$ref === "string") hold(targetOf(root, part.$ref) ?? root);
-    for (const inner of Object.values(part)) hold(inner);
+function partsOf(root: Node): Parts {
+  const judging = new Set<unknown>();
+  const deciding = new Set<unknown>();
+  const decide = (part: unknown): void => {
+    if (!isNode(part) || deciding.has(part)) return;
+    deciding.add(part);
+    if (typeof part.$ref === "string") decide(targetOf(root, part.$ref) ?? root);
+    Object.values(part).forEach(decide);
   };
-  const seek = (schema: unknown): unknown => {
-    if (!isNode(schema)) return schema;
-    for (const [key, part] of Object.entries(schema)) if (CONDITIONS.has(key)) hold(part);
-    return mapSchemas(schema, seek);
+  const judge = (schema: unknown): void => {
+    if (!isNode(schema) || Array.isArray(schema) || judging.has(schema)) return;
+    judging.add(schema);
+    if (typeof schema.$ref === "string") judge(targetOf(root, schema.$ref));
+    for (const key of CONDITIONS) decide(schema[key]);
+    for (const key of SCHEMAS) judge(schema[key]);
+    for (const key of [...LISTS, ...NAMED]) if (isNode(schema[key])) Object.values(schema[key]).forEach(judge);
   };
-  seek(root);
-  return parts;
+  judge(root);
+  return { judging, deciding };
 }
 
 function withoutWholeNumber(type: unknown): unknown {
@@ -41,16 +63,21 @@ function withoutWholeNumber(type: unknown): unknown {
 
 /**
  * A copy of `root` that says the same of the type, the structure and the allowed values, and nothing of how long, how
- * large or how many: without the bounds, and with `number` for `integer`. A bound in `if`, `not`, `contains` or
- * `propertyNames`, or in a part such a condition refers to, decides which rule applies and stays.
+ * large or how many, nor of the rules of an input: without the bounds, and with `number` for `integer`. A bound in `if`,
+ * `not`, `contains` or `propertyNames`, or in a part such a condition refers to, decides which rule applies and stays.
  */
 export function withoutBounds(root: Node): Node {
-  const held = partsOfConditions(root);
-  const strip = (schema: unknown): unknown => {
-    if (!isNode(schema) || held.has(schema)) return schema;
-    const { type, ...rest } = Object.fromEntries(Object.entries(mapSchemas(schema, strip)).filter(([key]) => !BOUNDS.has(key)));
-    return type === undefined ? rest : { ...rest, type: withoutWholeNumber(type) };
+  const { judging, deciding } = partsOf(root);
+  const copy = (part: unknown): unknown => {
+    if (Array.isArray(part)) return part.map(copy);
+    if (!isNode(part) || deciding.has(part)) return part;
+    const judges = judging.has(part);
+    return Object.fromEntries(
+      Object.entries(part)
+        .filter(([key]) => !judges || !BOUNDS.has(key))
+        .map(([key, value]) => [key, judges && key === "type" ? withoutWholeNumber(value) : copy(value)]),
+    );
   };
-  const stripped = strip(root);
-  return isNode(stripped) ? stripped : root;
+  const copied = copy(root);
+  return isNode(copied) ? copied : root;
 }
