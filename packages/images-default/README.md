@@ -374,6 +374,11 @@ nothing, so an editor that runs in the browser can preview exactly what this mod
 which `framing.width` and `framing.height` carry; `media@1`'s stored `width`/`height` are not
 oriented and give a wrong cut for a rotated photo.
 
+`@michaelthielemann/kestrel-images-default/refit` imports only that subpath and is safe in the browser
+too. `refitFraming(framing, width, height)` fits the crops to another picture, as a replaced original
+does: it answers the framing that can be saved there and a `FramingRefit` with the ratio keys of the
+crops it `limited` and of those it `removed`.
+
 ### Which variants show the same picture
 
 Each entry of `variants[]` carries `crop`, the part of the oriented original that the bytes at its

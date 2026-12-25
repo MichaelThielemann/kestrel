@@ -274,3 +274,16 @@ describe("the framing subpath", () => {
     expect(pkg).toMatchObject({ exports: { "./framing": "./framing.ts" }, publishConfig: { exports: { "./framing": { types: "./dist/framing.d.ts", default: "./dist/framing.js" } } } });
   });
 });
+
+describe("the refit subpath", () => {
+  it("imports the framing subpath and nothing else, so code that also runs in a browser can use it", () => {
+    const source = readFileSync(new URL("./refit.ts", import.meta.url), "utf8");
+    expect([...source.matchAll(/\bfrom\s+"([^"]+)"/g)].map((match) => match[1])).toEqual(["./framing.ts"]);
+    expect(source).not.toMatch(/^\s*import\s+"|\bimport\(|\brequire\(|\bprocess\.|\bBuffer\b/m);
+  });
+
+  it("is published as its own subpath", () => {
+    const pkg: unknown = JSON.parse(readFileSync(new URL("./package.json", import.meta.url), "utf8"));
+    expect(pkg).toMatchObject({ exports: { "./refit": "./refit.ts" }, publishConfig: { exports: { "./refit": { types: "./dist/refit.d.ts", default: "./dist/refit.js" } } } });
+  });
+});
