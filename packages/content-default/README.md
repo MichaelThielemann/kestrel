@@ -58,7 +58,7 @@ single type, `set` on a multi type, a filter on an unknown field).
 | `content.update:<t>` | `params.id` | `result` | VALIDATION, NOT_FOUND, CONFLICT (stale), TRANSIENT |
 | `content.remove:<t>` | `params.id` | `result` | VALIDATION (missing id), TRANSIENT |
 | `content.removeTranslation:<t>` | `params.id` | `result` | VALIDATION, NOT_FOUND, CONFLICT, TRANSIENT |
-| `content.expect:<t>` | `params.id` | – | VALIDATION, NOT_FOUND, CONFLICT (stale), TRANSIENT |
+| `content.expect:<t>[?optional]` | `params.id` | – | VALIDATION, NOT_FOUND, CONFLICT (stale), TRANSIENT |
 | `content.complete:<t>` | `params.id` (when there is one) | `payload`, for an entry from the trash only | VALIDATION (`details.reason` `incomplete`), TRANSIENT |
 
 `set`, `update` and `removeTranslation` take `?expectedUpdatedAt=` in the query: the `updatedAt` of the
@@ -74,7 +74,8 @@ precondition.
 
 `content.expect:<t>` writes nothing: it compares the stored `updatedAt` of the document of `params.id` with
 `?expectedUpdatedAt=`, which it declares required, and answers the stale `CONFLICT` (409) when they differ and
-`NOT_FOUND` when the document is gone. It is for a pipeline whose write is not one of the three steps above, such as a
+`NOT_FOUND` when the document is gone. `content.expect:<t>?optional` compares a value that is sent and lets a run
+without one pass, for a route that scripts call without a version too. It is for a pipeline whose write is not one of the three steps above, such as a
 workflow transition, and for a multi type only; a single type is refused at boot. The check precedes the write by one
 read, so the write itself must still compare (as `workflow.apply` does with the same parameter) to close the gap.
 

@@ -22,7 +22,7 @@ import { planCompleteStep } from "./complete.plan.ts";
 import { completeStep, completeTexts, INCOMPLETE_OUTPUT } from "./complete.step.ts";
 import { checkCompleteWiring } from "./complete.wiring.ts";
 import { refusesEmpty, type Presence } from "./modelRules.ts";
-import { createArgument, EXPECTED, planArgument, writeArgument } from "./writeArguments.ts";
+import { createArgument, EXPECTED, expectArgument, planArgument, writeArgument } from "./writeArguments.ts";
 import { checkRestoreWiring, restoreStep } from "./trash.restore.ts";
 import { expectedOf, idsOf, listOptions, localeOf, payloadOf } from "./request.ts";
 import { assertNoFallbackWithFilter, emptyDocument } from "./stepDefaults.ts";
@@ -295,12 +295,12 @@ function describeContent(content: ContentInstance) {
     }),
     expect: (arg: string) => ({
       effect: "read" as const,
-      summary: `Refuse the run unless the stored ${typeOf(arg)} still has the updatedAt the caller read; writes nothing`,
+      summary: `Refuse the run unless the stored ${typeOf(arg)} still has the updatedAt the caller read${expectArgument(arg).optional ? `; a run without ${EXPECTED} passes` : ""}; writes nothing`,
       reads: ["params.id"],
       writes: [],
       query: { expectedUpdatedAt: { type: "integer", minimum: 0, description: "updatedAt of the document as last read; a different stored value answers 409" } },
-      requiredQuery: [EXPECTED],
-      errors: { 400: `missing id, or missing ${EXPECTED}`, 404: "not found", 409: STALE },
+      requiredQuery: expectArgument(arg).optional ? undefined : [EXPECTED],
+      errors: { 400: expectArgument(arg).optional ? `missing id for a given ${EXPECTED}` : `missing id, or missing ${EXPECTED}`, 404: "not found", 409: STALE },
       atomicSafe: true,
     }),
     complete: (arg: string) => completeTexts(arg).origin === "import" ? ({

@@ -42,6 +42,13 @@ export interface WriteArgument {
   restores: boolean;
 }
 
+/** Reads `<type>[?optional]` of `content.expect`: whether a run without {@link EXPECTED} passes; fails the boot for another argument. */
+export function expectArgument(arg: string): { type: string; optional: boolean } {
+  const { target } = parseStepArgument(arg);
+  const { type, raw } = readArgument("expect", arg, { optional: [""] }, `optional, which lets a run without ${EXPECTED} pass, and nothing else; write content.expect:${target}?optional, or content.expect:${target} to require the parameter`);
+  return { type, optional: raw.optional !== undefined };
+}
+
 /** Reads `<type>[?expectedUpdatedAt=required]`, for `update` also with `origin=trash`; fails the boot for another argument. */
 export function writeArgument(verb: string, arg: string): WriteArgument {
   const updates = verb === "update";

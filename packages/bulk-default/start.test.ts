@@ -155,6 +155,18 @@ describe("starting a bulk job", () => {
     });
   });
 
+  it("requires the version for a delete whose single action compares it only when it is sent, and compares it", async () => {
+    const site = await bootSite({ saved: (pipelines) => pipelines.map((pipeline) => (pipeline.name === "deletePage" ? { ...pipeline, steps: pipeline.steps.map((step) => (typeof step === "string" ? step : { atomic: ["content.expect:pages?optional", ...step.atomic] })) } : pipeline)) });
+    const [alone, stale] = await site.addPages(["Alone", "Stale"]);
+    if (alone === undefined || stale === undefined) throw new Error("two pages");
+    await site.answered("deletePage", "owner", { params: { id: alone.id } });
+    expect(await site.run("startDeletePages", "owner", { body: { requestKey: "key", selection: { kind: "entries", entries: [{ id: stale.id }] } } })).toMatchObject({ status: 400, details: { reason: "version-missing" } });
+    await site.answered("updatePage", "owner", { params: { id: stale.id }, body: { title: "Changed" }, query: { expectedUpdatedAt: String(stale.updatedAt) } });
+    const { id } = await site.start("startDeletePages", "owner", [stale]);
+    expect((await site.until("owner", id, "finished")).failures.items).toMatchObject([{ id: stale.id, code: "CONFLICT", step: "content.expect:pages", details: { reason: "stale" } }]);
+    expect(await site.page(stale.id)).toMatchObject({ title: "Changed" });
+  });
+
   it("runs an entry only for an event of its job", async () => {
     const site = await bootSite();
     const { id } = await site.start("startPublishPages", "owner", await site.addPages(["One"]));

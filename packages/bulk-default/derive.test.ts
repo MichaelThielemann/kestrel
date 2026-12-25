@@ -34,6 +34,10 @@ describe("the pipeline of a bulk action", () => {
     expect(deriveBulkPipelines([DELETE], [remove]).pipelines).toEqual([{ name: "bulkDeletePage", steps }]);
     const versioned: PipelineDefinition = { name: "deletePage", steps: ["authn.requireUser", "authz.require:pages.delete", { atomic: ["content.expect:pages", "references.guard:pages", "content.remove:pages"] }] };
     expect(JSON.stringify(deriveBulkPipelines([versioned], [remove]).pipelines).match(/content\.expect/g)).toHaveLength(1);
+    const group = ["references.guard:pages", "content.trash:pages", "content.remove:pages"];
+    const inside: PipelineDefinition["steps"] = ["authn.requireUser", "authz.require:pages.delete", { atomic: ["content.expect:pages?optional", ...group] }, "events.emit:page.deleted"];
+    const before: PipelineDefinition["steps"] = ["authn.requireUser", "authz.require:pages.delete", "content.expect:pages?optional", { atomic: group }, "events.emit:page.deleted"];
+    for (const optional of [inside, before]) expect(deriveBulkPipelines([{ name: "deletePage", steps: optional }], [remove]).pipelines).toEqual([{ name: "bulkDeletePage", steps }]);
   });
 
   it("runs the steps of a medium unchanged and records behind the event that it was raised, since blobs are in no transaction", () => {

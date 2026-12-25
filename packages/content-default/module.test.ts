@@ -806,6 +806,30 @@ describe("content/default: expect", () => {
     expect(describe("notes").requiredQuery).toEqual(["expectedUpdatedAt"]);
     expect(() => run(["content.expect:settings"], {}, instance)).toThrow("single type");
   });
+
+  it("with optional lets a run without the parameter pass and still refuses a stale or a malformed value", async () => {
+    const { instance } = await boot();
+    const read = await created(instance);
+    const step = "content.expect:notes?optional";
+    expect((await run([step], { params: { id: read.id } }, instance)).status).toBe(200);
+    expect((await run([step], { params: { id: read.id }, query: { expectedUpdatedAt: String(read.updatedAt) } }, instance)).status).toBe(200);
+    const changed = boundaryCast<ContentDocument>((await run(["content.update:notes"], { params: { id: read.id }, body: { title: "B" } }, instance)).result, "host");
+    expect(await run([step], { params: { id: read.id }, query: { expectedUpdatedAt: String(read.updatedAt) } }, instance)).toMatchObject({ status: 409, code: "CONFLICT", details: { reason: "stale", updatedAt: changed.updatedAt } });
+    for (const malformed of ["", "yesterday"]) expect(await run([step], { params: { id: read.id }, query: { expectedUpdatedAt: malformed } }, instance), malformed).toMatchObject({ status: 400, code: "VALIDATION" });
+    expect(await run([step], { params: { id: "00000000-0000-4000-8000-000000000000" }, query: { expectedUpdatedAt: "1" } }, instance)).toMatchObject({ status: 404 });
+  });
+
+  it("declares the parameter with optional and does not require it, and refuses any other argument at boot", async () => {
+    const { instance } = await boot();
+    const describe = module.describe!(instance).expect;
+    if (typeof describe !== "function") throw new Error("expect is not a factory");
+    expect(describe("notes?optional")).toMatchObject({ summary: expect.stringContaining("; a run without expectedUpdatedAt passes;") as unknown, query: { expectedUpdatedAt: { type: "integer" } } });
+    expect(describe("notes?optional").requiredQuery).toBeUndefined();
+    expect(() => run(["content.expect:settings?optional"], {}, instance)).toThrow("single type");
+    for (const argument of ["optional=true", "expectedUpdatedAt=required", "optional&strict", ""]) {
+      expect(() => run([`content.expect:notes?${argument}`], {}, instance), argument).toThrow(`content.expect:notes?${argument}: after the type it takes optional, which lets a run without expectedUpdatedAt pass, and nothing else; write content.expect:notes?optional, or content.expect:notes to require the parameter`);
+    }
+  });
 });
 
 describe("content/default: set with expectedUpdatedAt=0", () => {

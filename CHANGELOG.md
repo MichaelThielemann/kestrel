@@ -1185,8 +1185,8 @@ section and later are checked against the rule reference.
   replaced. A pipeline runs it on `media.replaced`, next to `delivery.markDependents:media`.
 - `content-default`: the step `content.expect:<type>` compares the stored `updatedAt` of the document of `params.id`
   with `?expectedUpdatedAt=`, declared in `requiredQuery`, and answers the stale `CONFLICT` or `NOT_FOUND`, without
-  writing. It is for the pipeline of a write that is not `content.update`, `content.set` or
-  `content.removeTranslation`, and for multi types. `GuardedWrites` gained `expect()`.
+  writing. `content.expect:<type>?optional` compares a value that is sent and lets a run without one pass. It is for the
+  pipeline of a write that is not `content.update`, `content.set` or `content.removeTranslation`, and for multi types. `GuardedWrites` gained `expect()`.
 - `kestrel-ops`: a backup records the `siteId` of `<prefix>replica.json` in its manifest next to `env`. `restore` and
   `update rollback` compare it with the marker of the environment's replica before they stop the app, and
   `update deploy` refuses a marker that holds no readable `siteId` before it stops the app. A marker that names

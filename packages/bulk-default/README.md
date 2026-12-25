@@ -18,8 +18,8 @@ pipeline derived from the one that serves the single entry, and keeps only the l
    moment, so every entry is checked against the rights the user has when it runs. The job stores the account id and nothing
    else: no token, no session.
 3. `bulk.recordWrite` starts the atomic group and notes in the same transaction that the entry is written. A delete also
-   compares the version there (`content.expect:<collection>`). For a medium, whose files are in no transaction, the step stands
-   behind the first `events.emit` and notes that the event was raised.
+   compares the version there (`content.expect:<collection>`, also where the source has it as `?optional`). For a medium,
+   whose files are in no transaction, the step stands behind the first `events.emit` and notes that the event was raised.
 
 The module derives the pipelines again at boot and refuses to start when a booted one differs. It also refuses a source that
 is not booted, that identifies no user, that writes documents outside one atomic group or in several, or that has a step
