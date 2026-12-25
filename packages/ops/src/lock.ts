@@ -24,6 +24,10 @@ export const BEAT_MS = 10 * 60 * 1000;
 
 /** Locks whose trace has no release entry and whose last heartbeat is younger than {@link LOCK_STALE_MS}. */
 export async function heldLocks(store: ObjectStore, location: string, now: number): Promise<HeldLock[]> {
+  return (await lockTrace(store, location, now)).held;
+}
+
+async function lockTrace(store: ObjectStore, location: string, now: number): Promise<{ held: HeldLock[]; released: Set<string> }> {
   const byRun = new Map<string, { start: string | null; released: boolean; since: number; lastBeat: number }>();
   for (const info of await store.list(`${location}locks/`)) {
     const m = /^locks\/([^/]+)\/\d{8}T\d{6}Z-(start|beat|released)-[0-9a-f]{4}\.json$/.exec(info.key.slice(location.length));
@@ -47,7 +51,7 @@ export async function heldLocks(store: ObjectStore, location: string, now: numbe
     const pid = field("pid");
     out.push({ runId, command: typeof command === "string" ? command : "", host: typeof host === "string" ? host : "", pid: typeof pid === "number" ? pid : 0, since: entry.since, lastBeat: entry.lastBeat });
   }
-  return out;
+  return { held: out, released: new Set([...byRun].filter(([, entry]) => entry.released).map(([runId]) => runId)) };
 }
 
 const holder = (lock: HeldLock): string => fixedText`${literal(lock.runId)} (${literal(lock.command)}) on ${lock.host}, pid ${lock.pid}`;
@@ -59,16 +63,19 @@ export interface Lock {
 
 /**
  * Takes the tool's lock for a run. The store offers no conditional write, so the lock is a trace of write-once keys:
- * a start entry, a heartbeat every ten minutes and a release entry. It refuses when another run holds one, also in a second listing after a
- * wait, since a listing that lags can show the start of a lock before its release; the hard
- * serialization of runs belongs to whatever starts them (one operator, or an exclusive CI environment).
+ * a start entry, a heartbeat every ten minutes and a release entry. When another run seems to hold one it lists them a
+ * second time after a wait, since a listing that lags can show the start of a lock before its release, and refuses
+ * unless that listing shows the release of each lock the first one found held; one it lacks altogether counts as held.
+ * The hard serialization of runs belongs to whatever starts them (one operator, or an exclusive CI environment).
  */
 export async function acquireLock(store: ObjectStore, location: string, runId: string, command: string, clock: () => number, poll: PollOptions = {}): Promise<Lock> {
-  const firstOther = async (): Promise<HeldLock | undefined> => (await heldLocks(store, location, clock())).find((l) => l.runId !== runId);
-  let other = await firstOther();
-  if (other !== undefined) {
+  const byOthers = (locks: readonly HeldLock[]): HeldLock[] => locks.filter((lock) => lock.runId !== runId);
+  const seen = byOthers(await heldLocks(store, location, clock()));
+  let other: HeldLock | undefined;
+  if (seen.length > 0) {
     await (poll.sleep ?? ((ms: number) => new Promise<void>((done) => setTimeout(done, ms))))(poll.delayMs ?? 1000);
-    other = await firstOther();
+    const { held, released } = await lockTrace(store, location, clock());
+    other = byOthers(held)[0] ?? seen.find((lock) => !released.has(lock.runId));
   }
   if (other) throw new OpsError(fixedText`another run holds the lock: ${holder(other)}, since ${literal(new Date(other.since).toISOString())}`, 1, "lock", { hint: fixedText`wait until that process has ended; only when it no longer runs, run the command again with --break-lock and the answer "break-lock": "accept", since two runs at once can mix their states in the store` });
   await store.put(location + keys.lock(runId, clock(), "start"), jsonBytes({ runId, command, host: hostname(), pid: process.pid, at: clock() }), { contentType: "application/json" });
