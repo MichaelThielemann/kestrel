@@ -1,6 +1,9 @@
 import type { AttachContext, Introspection, ModuleWarningInput } from "./defineModule.ts";
 import type { Manifest } from "./describe.ts";
 import { logWarn, type Logger } from "./logger.ts";
+import { PLACEHOLDER_ARG, type StepRegistry } from "./registry.ts";
+import type { ResolvedPipeline } from "./runner.ts";
+import { CONTEXT_KEYS, satisfied, stripOptional } from "./writes.ts";
 
 /**
  * A condition boot detects but does not treat as fatal.
@@ -77,6 +80,35 @@ export function hostWarnings(inputs: readonly HostWarningInput[], logger: Logger
     logWarn(logger, message, context);
     return { code: "host-warning", message, ...context };
   });
+}
+
+function allDeclaredWrites(steps: StepRegistry): Set<string> {
+  const keys = new Set<string>();
+  for (const step of steps.list()) {
+    const description = typeof step.describe === "function" ? step.describe(PLACEHOLDER_ARG) : step.describe;
+    for (const write of description.writes) keys.add(stripOptional(write));
+  }
+  return keys;
+}
+
+/** The optional reads of the composed pipelines whose key nothing writes, each logged once per step. */
+export function warnUnwrittenOptionalReads(pipelines: ReadonlyMap<string, ResolvedPipeline>, steps: StepRegistry, logger: Logger): UnwrittenOptionalReadWarning[] {
+  const written = allDeclaredWrites(steps);
+  const triggerProvided = new Set<string>(CONTEXT_KEYS);
+  const warnings: UnwrittenOptionalReadWarning[] = [];
+  for (const pipeline of pipelines.values()) {
+    for (const step of pipeline.steps) {
+      for (const read of step.description.reads) {
+        if (!read.endsWith("?")) continue;
+        const key = stripOptional(read);
+        if (satisfied(key, triggerProvided) || satisfied(key, written)) continue;
+        const text = { message: `step optionally reads "${key}" but no registered step writes it and no trigger provides it`, hint: "correct the key in the reads of the step, or add the module whose step writes it" };
+        logWarn(logger, text.message, { pipeline: pipeline.name, step: step.name, key, hint: text.hint });
+        warnings.push({ code: "unwritten-optional-read", ...text, pipeline: pipeline.name, step: step.name, key });
+      }
+    }
+  }
+  return warnings;
 }
 
 interface WarningChannel {

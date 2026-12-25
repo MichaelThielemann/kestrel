@@ -7,7 +7,7 @@ import { missingMethods, type Contract } from "./defineContract.ts";
 import { checkDataflow, checkDataflowCollecting } from "./dataflow.ts";
 import { configSchema, type KestrelConfig, type KestrelConfigInput } from "./defineConfig.ts";
 import { stepPrefix, type ContractLookup, type Deps, type EventEntry, type InstanceHealth, type Introspection, type ModuleDefinition, type StepDescription, type StepDescriptions } from "./defineModule.ts";
-import { hostWarnings, moduleWarningChannel, type BootWarning, type HostWarningInput, type UnwrittenOptionalReadWarning } from "./bootWarning.ts";
+import { hostWarnings, moduleWarningChannel, type BootWarning, type HostWarningInput, warnUnwrittenOptionalReads } from "./bootWarning.ts";
 import { eventsFromConfig, warnUnemittedEvents } from "./emits.ts";
 import { detachAll, type Stopper } from "./detach.ts";
 import { moduleStateReader } from "./moduleState.ts";
@@ -19,13 +19,13 @@ import { KestrelBootError, isKestrelBootError } from "./errors.ts";
 import { isRecord } from "./guards.ts";
 import { consoleLogger, logWarn, type Logger } from "./logger.ts";
 import { createObserverHub } from "./observer.ts";
-import { PLACEHOLDER_ARG, StepRegistry, type ResolvedStep, type Steps } from "./registry.ts";
+import { StepRegistry, type ResolvedStep, type Steps } from "./registry.ts";
 import { findMissingRequired, resolveOutputSchema } from "./schema.ts";
 import { checkUnsupportedSchemaKeywords } from "./schemaKeywordCheck.ts";
 import { ok } from "./result.ts";
 import { createRunTracker, runPipeline, tornDownResult, type ActiveRunTracker, type ResolvedPipeline, type RunResult } from "./runner.ts";
 import { collectSink, throwSink, type BootProblem, type Sink } from "./sink.ts";
-import { CONTEXT_KEYS, satisfied, stripOptional, writeRoot } from "./writes.ts";
+import { writeRoot } from "./writes.ts";
 import { describeConfigIssue, effectiveModuleConfig, unionIssues, zodSchemaProblem, type ConfigDefaults } from "./zodSchema.ts";
 import { sortModules } from "./sort.ts";
 import { createCronEntry, startCron, type CronEntry } from "./triggers/cron.ts";
@@ -195,34 +195,6 @@ function checkTerminalOutputPlacement(sink: Sink, pipelines: ReadonlyMap<string,
       }
     }
   }
-}
-
-function allDeclaredWrites(steps: StepRegistry): Set<string> {
-  const keys = new Set<string>();
-  for (const step of steps.list()) {
-    const description = typeof step.describe === "function" ? step.describe(PLACEHOLDER_ARG) : step.describe;
-    for (const write of description.writes) keys.add(stripOptional(write));
-  }
-  return keys;
-}
-
-function warnUnwrittenOptionalReads(pipelines: ReadonlyMap<string, ResolvedPipeline>, steps: StepRegistry, logger: Logger): UnwrittenOptionalReadWarning[] {
-  const written = allDeclaredWrites(steps);
-  const triggerProvided = new Set<string>(CONTEXT_KEYS);
-  const warnings: UnwrittenOptionalReadWarning[] = [];
-  for (const pipeline of pipelines.values()) {
-    for (const step of pipeline.steps) {
-      for (const read of step.description.reads) {
-        if (!read.endsWith("?")) continue;
-        const key = stripOptional(read);
-        if (satisfied(key, triggerProvided) || satisfied(key, written)) continue;
-        const text = { message: `step optionally reads "${key}" but no registered step writes it and no trigger provides it`, hint: "correct the key in the reads of the step, or add the module whose step writes it" };
-        logWarn(logger, text.message, { pipeline: pipeline.name, step: step.name, key, hint: text.hint });
-        warnings.push({ code: "unwritten-optional-read", ...text, pipeline: pipeline.name, step: step.name, key });
-      }
-    }
-  }
-  return warnings;
 }
 
 function registerModuleSteps(steps: StepRegistry, mod: ModuleDefinition, instance: unknown, sink: Sink): string | undefined {

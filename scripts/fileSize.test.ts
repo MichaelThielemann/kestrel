@@ -8,7 +8,7 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const MAX_LINES = 600;
 
 const OVER_LIMIT: Readonly<Record<string, number>> = {
-  "packages/core/src/boot.ts": 825,
+  "packages/core/src/boot.ts": 802,
   "packages/core/src/triggers/http.ts": 807,
   "packages/core/src/zodSchema.ts": 749,
   "packages/events-queue/impl.ts": 817,
