@@ -149,13 +149,21 @@ function importedNodes(source: ts.SourceFile, file: string): Map<string, ts.Node
   return nodes;
 }
 
+const helperNodes = new WeakMap<ts.SourceFile, Map<string, ts.Node>>();
+
+function helpersOf(source: ts.SourceFile): Map<string, ts.Node> {
+  const known = helperNodes.get(source) ?? new Map([...importedNodes(source, source.fileName), ...topLevelNodes(source)]);
+  helperNodes.set(source, known);
+  return known;
+}
+
 function isContext(node: ts.Node): boolean {
   return ts.isIdentifier(node) && node.text === "ctx";
 }
 
 const CONTEXT_PASSTHROUGH: ReadonlySet<string> = new Set(["ok"]);
 
-function contextReads(handler: ts.Node, helpers: Map<string, ts.Node>): { keys: Set<string>; passedTo: Set<string> } {
+function contextReads(handler: ts.Node): { keys: Set<string>; passedTo: Set<string> } {
   const keys = new Set<string>();
   const passedTo = new Set<string>();
   const visited = new Set<ts.Node>();
@@ -173,7 +181,7 @@ function contextReads(handler: ts.Node, helpers: Map<string, ts.Node>): { keys: 
   };
   const visitCall = (call: ts.CallExpression): void => {
     const callee = call.expression;
-    const helper = ts.isIdentifier(callee) ? helpers.get(callee.text) : undefined;
+    const helper = ts.isIdentifier(callee) ? helpersOf(callee.getSourceFile()).get(callee.text) : undefined;
     if (helper !== undefined) {
       if (!visited.has(helper)) {
         visited.add(helper);
@@ -238,10 +246,9 @@ function scanSource(file: string, text: string): Scan {
   const steps = objectProperties(props.get("steps"));
   const descriptions = objectProperties(props.get("describe"));
   const helpers = payloadHelpers(source);
-  const nodes = new Map([...importedNodes(source, file), ...topLevelNodes(source)]);
   for (const [name, handler] of steps) {
     const entry = descriptions.get(name);
-    const reads = contextReads(handler, nodes);
+    const reads = contextReads(handler);
     facts.set(name, {
       readsPayload: readsPayload(handler, source, helpers),
       contextReads: reads.keys,
@@ -410,6 +417,19 @@ export default defineModule({
     expect(undeclaredReads(destructured.facts.get("create")!)).toEqual(["identity", "token"]);
     const element = scanSource("element.ts", text('async (ctx: Context) => ok({ ...ctx, result: ctx["identity"] })', ""));
     expect(undeclaredReads(element.facts.get("create")!)).toEqual(["identity"]);
+  });
+
+  it("follows an imported helper to the helpers of its own file", () => {
+    const module = scanSource(join(PACKAGES, "media-default", "module.ts"), `import { expectTexts } from "./texts.steps.ts";
+export default defineModule({
+  name: "a/b",
+  steps: () => ({ create: async (ctx: Context) => expectTexts(ctx) }),
+  describe: () => ({ create: { summary: "create", reads: [], writes: [] } }),
+});
+`);
+    const facts = module.facts.get("create")!;
+    expect([...facts.contextPassedTo]).toEqual([]);
+    expect([...facts.contextReads]).toContain("payload");
   });
 
   it("reports a context that goes to a callee it cannot follow, except ok", () => {
