@@ -14,8 +14,9 @@ import { err, failure } from "@michaelthielemann/kestrel-contracts/errors";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import { trackTempDir, untrackTempDir } from "./cleanup.ts";
 import { countColumn, existingColumns } from "./dataColumns.ts";
-import { columnTypeFindings, storageTypeOf } from "./dataColumnType.ts";
+import { columnTypeFindings, declaredFieldOf } from "./dataColumnType.ts";
 import { jsonBodyLimitFindings } from "./dataJsonBodyLimit.ts";
+import { slugLengthFindings } from "./dataSlugLength.ts";
 import { redirectReservedPathFindings } from "./dataRedirects.ts";
 import { reservedFieldCounts, reservedFieldFindings } from "./dataReservedFields.ts";
 import { undeliveredOutputFindings } from "./dataUndeliveredOutputs.ts";
@@ -129,8 +130,7 @@ function contentDefaultModel(config: unknown): DataContentModel | undefined {
     if (!isRecord(type) || !isRecord(type.fields)) continue;
     const fields: Record<string, DataContentField> = {};
     for (const [field, def] of Object.entries(type.fields)) {
-      const stored = storageTypeOf(isRecord(def) ? def.type : def);
-      fields[field] = { localized: isRecord(def) && def.localized === true, ...(stored === undefined ? {} : { type: stored }) };
+      fields[field] = { localized: isRecord(def) && def.localized === true, ...declaredFieldOf(isRecord(def) ? def.type : def) };
     }
     types[typeName] = { fields };
   }
@@ -649,7 +649,7 @@ export async function runDataStep(dbFile: string, root: string, plugins: readonl
     let queued: { findings: Finding[]; error?: string };
     let counts: Record<string, Record<string, number | null>>;
     let reservedFields: Record<string, Record<string, number | null>>;
-    let bodyLimit: Finding[];
+    let sizeLimits: Finding[];
     let columnTypes: Finding[];
     let accounts: Finding[];
     let mediaLayout: Finding[];
@@ -669,7 +669,7 @@ export async function runDataStep(dbFile: string, root: string, plugins: readonl
       dataModelIssues = [...loadIssuesAsFindings(detectIssues), ...(configs.problem === undefined ? [] : [configLoadFailedFinding(configs.problem, plugin)]), ...issues];
       counts = contentModel === undefined ? {} : await underscoreFieldCounts(copy, db, contentModel);
       reservedFields = contentModel === undefined ? {} : await reservedFieldCounts(copy, db, contentModel);
-      bodyLimit = jsonBodyLimitFindings(copy, contentModel, configs.bodyLimits);
+      sizeLimits = [...jsonBodyLimitFindings(copy, contentModel, configs.bodyLimits), ...slugLengthFindings(copy, contentModel)];
       columnTypes = columnTypeFindings(copy, contentModel);
       accounts = accountFindings(copy);
       mediaLayout = await storageFindings(root, copy, db, plugins, configs);
@@ -682,7 +682,7 @@ export async function runDataStep(dbFile: string, root: string, plugins: readonl
       db.close();
     }
     const blobs = await blobstoreFindings(root, configs, mediaIds);
-    const findings = [...queued.findings, ...underscoreFieldFindings(counts), ...reservedFieldFindings(reservedFields), ...bodyLimit, ...columnTypes, ...accounts, ...mediaLayout, ...translationSlugs, ...redirectRules, ...undelivered, ...blobs, ...dataModelIssues, ...fromPlugin];
+    const findings = [...queued.findings, ...underscoreFieldFindings(counts), ...reservedFieldFindings(reservedFields), ...sizeLimits, ...columnTypes, ...accounts, ...mediaLayout, ...translationSlugs, ...redirectRules, ...undelivered, ...blobs, ...dataModelIssues, ...fromPlugin];
     const report: UpgradeReport = {
       schema: 1,
       tool: { name: "kestrel-upgrade", version: toolVersion() },

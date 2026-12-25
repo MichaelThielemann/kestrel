@@ -1,4 +1,5 @@
 import type { FieldDefinition, FieldType } from "@michaelthielemann/kestrel-contracts/content";
+import { SLUG_MAX_LENGTH } from "@michaelthielemann/kestrel-contracts/helpers/content-schema";
 import type { FieldType as StorageType } from "@michaelthielemann/kestrel-contracts/persistence2";
 
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -19,6 +20,7 @@ export function check(def: FieldDefinition, value: unknown): { ok: true; value: 
       return typeof value === "string" ? { ok: true, value } : { ok: false, message: "expected a string" };
     case "slug":
       if (typeof value !== "string") return { ok: false, message: "expected a string" };
+      if (value.length > SLUG_MAX_LENGTH) return { ok: false, message: `is longer than ${SLUG_MAX_LENGTH} characters; shorten it` };
       return SLUG.test(value) ? { ok: true, value } : { ok: false, message: 'expected a slug like "my-page"' };
     case "ref":
       return typeof value === "string" && value !== "" ? { ok: true, value } : { ok: false, message: "expected a reference id" };

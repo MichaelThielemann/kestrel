@@ -9,6 +9,7 @@ import type { KestrelError } from "@michaelthielemann/kestrel/errors";
 import { err, failure } from "@michaelthielemann/kestrel-contracts/errors";
 import type { Result } from "@michaelthielemann/kestrel/result";
 import { MODEL_COLLECTION } from "./model.ts";
+import { SLUG_MAX_LENGTH } from "@michaelthielemann/kestrel-contracts/helpers/content-schema";
 import { createContentDefault, validateModel } from "./impl.ts";
 import module from "./module.ts";
 
@@ -116,6 +117,13 @@ describe("content/default", () => {
       for (const value of ["2024-02-30", "2023-02-29", "2024-04-31T10:00Z", "2024-13-01"]) expectErr(await stored(value), "VALIDATION");
       expect(expectOk(await stored("2024-02-29"))).toMatchObject({ at: Date.UTC(2024, 1, 29) });
     });
+  });
+
+  it("stores a slug of the greatest length and refuses a longer one, naming the bound", async () => {
+    const content = await createContentDefault({ types: { pages: { kind: "multi", fields: { slug: { type: "slug" } } } } }, createFakePersistence());
+    expectOk(await content.create("pages", { slug: "a".repeat(SLUG_MAX_LENGTH) }));
+    const error = expectErr(await content.create("pages", { slug: "a".repeat(SLUG_MAX_LENGTH + 1) }), "VALIDATION");
+    expect(error.details).toMatchObject({ fields: [{ field: "slug", message: "is longer than 255 characters; shorten it" }] });
   });
 
   it("maps a unique constraint that slips past the pre-check to the same field error", async () => {

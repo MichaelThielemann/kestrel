@@ -54,6 +54,19 @@ async function restore(content: ContentDefault, kind: "document" | "translation"
 
 const JUDGE = ["content.complete:notes?status=published&initial=draft&origin=trash"];
 
+describe("restoring from the trash a slug above the greatest length", () => {
+  it("refuses the entry and keeps it in the trash", async () => {
+    const db = createFakePersistence();
+    const content = await boot(db);
+    expectOk(await db.createOne("notes", { id: "long", slug: "a".repeat(256), owner: "o", title__de: "t", status__de: "draft" }));
+    await remove(content, "long");
+    const res = await restore(content, "document");
+    expect(res.status).toBe(400);
+    expect(await entries(content)).toHaveLength(1);
+    expect(await rowOf(db, "long")).toBeNull();
+  });
+});
+
 describe("restoring from the trash what lacks a required value", () => {
   it.each([
     ["null in a localized required field", { title: null }, {}],

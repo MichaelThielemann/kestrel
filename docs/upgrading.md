@@ -514,8 +514,19 @@ step.
 A `pattern` in `input`, `query`, `output`, `extendsOutput`, `extendsItems` or `terminalOutput` needs a `maxLength` at
 the same node. Without it `boot()` fails with `unsupported-schema-keyword`, and `kestrel check` lists the step and the
 path, such as `$.input.properties.code.pattern`. Add a `maxLength` that no valid value exceeds (with zod: `.max(n)`).
+This also reaches a schema made with `z.toJSONSchema`, which writes a `pattern` without `maxLength` for formats such as
+`z.email()`, `z.uuid()`, `z.iso.date()`, `z.iso.datetime()`, `z.iso.time()`, `z.cidrv4()` and `z.cidrv6()`: add
+`.max(n)` there too.
 
 At run time the length is judged first: a value outside `minLength` or `maxLength` gets only the length problem.
+
+### Slugs have at most 255 characters
+
+A `slug` field takes at most 255 characters, the longest name of one path segment. A write that carries a longer value
+answers `400`, imports and revision restores included. A stored longer value stays readable, and writes that do not
+carry the slug still work; an editor that sends the whole document carries it. A trash entry with such a slug cannot be
+restored. Under `boot({ validateOutput: true })` a result that holds one fails. `kestrel upgrade data --db <copy>` lists
+the stored values as [`data/slug-length`](#data-slug-length): shorten them before the update.
 
 ### Step arguments of the `site.*` reads
 
@@ -1494,6 +1505,7 @@ old entry's `defaults`, because they belong to the module being removed.
 | [`data/underscore-field-stored`](#model-underscore-field) | data | none (warning) | the `data` command counted a stored value under a `_`-prefixed content field |
 | [`data/reserved-field-stored`](#data-reserved-field-stored) | data | none (warning) | the `data` command counted a stored value under a field named `sortable` or `filter` |
 | [`data/json-body-limit`](#data-json-body-limit) | data | none (warning) | a stored document of a content collection whose columns add up to more than the JSON body limit (`http.maxJsonBodyBytes`, 1 MiB by default, or `http.maxBodyBytes` if smaller), which no editor can save from 7.0 on |
+| [`data/slug-length`](#data-slug-length) | data | none (warning) | a stored value of a `slug` field longer than 255 characters, which 7.0 refuses on every write |
 | [`data/column-type`](#data-column-type) | data | none (error) | a field of the content model whose `persistence-sqlite` column is stored as the other kind of type, text against number, which 7.0 refuses to open |
 | [`data/password-hash`](#data-password-hash) | data | none (error / warning) | an `authn-multi` account whose stored password hash checks no password: a `scrypt$` hash with more than three parts, which can no longer sign in from 7.0 (error), or one that already fails on 6.x (warning) |
 | [`data/username-fold`](#data-username-fold) | data | none (error) | `authn-multi` accounts whose names differ only by letter case, Unicode form or surrounding spaces, for which the storage migration `authn-multi:username-key` of 7.0 refuses to run |
@@ -2015,6 +2027,13 @@ zero as a warning. It counts a column whether or not the model still declares th
 rename are reported until they are moved; a column the table does not have is left out. Copy the values to the renamed
 field with a migration before the update; a stored value under the old name is not read by 7.0.
 
+#### data-slug-length
+`data/slug-length` reads, for every `slug` field of the content model, the values longer than 255 characters in its
+column, one column per locale for a localized field. One finding per collection names the number of values and the
+longest ten with their entry `id`, field (the column), length and the bound. There is no fix: shorten the slug before the
+update, and add a redirect if the long path is public. A plugin's `dataModel` marks such a field with `slug: true`. The
+tool reads the verified copy only.
+
 #### data-json-body-limit
 `data/json-body-limit` sums, for every collection of the content model, the stored size of every column of each row
 (`length` of the value as bytes, a localized field counted once per locale column) and reports the collections that hold
@@ -2410,9 +2429,9 @@ classification never imports a plugin.
   the exact built-in search runs for that target instead — a plugin's locator only needs to answer for
   the layouts it actually recognizes.
 - `dataModel?(root): Promise<DataContentModel | undefined>` — supplies the content model the `data`
-  command's underscore-field counter needs (`types`, each with a `fields` map of `{ localized?, type? }`,
+  command's underscore-field counter needs (`types`, each with a `fields` map of `{ localized?, type?, slug? }`,
   plus optional `locales`, `defaultLocale`, `routes`, `mounts`, `use` and `file`; `routes` names the
-  types whose paths come from a slug per locale, with `slugField`, `liveWhen`, `parentField` and
+  types whose paths come from a slug per locale (a field marked `slug: true` is measured by `data/slug-length`), with `slugField`, `liveWhen`, `parentField` and
   `mount`, and `mounts` where the pages of mounted types are assigned, for `data/translation-slug`), for
   a project layout where it cannot be read from a
   `content-default` module's config on `kestrel.config.ts`. Consulted through the same `detect()` used

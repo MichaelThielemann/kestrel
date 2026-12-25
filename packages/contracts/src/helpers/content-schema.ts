@@ -1,15 +1,13 @@
 import type { JsonSchema } from "@michaelthielemann/kestrel/defineModule";
 import type { ContentModel, FieldDefinition, FieldType } from "../content.ts";
 
+/** The most characters a value of a `slug` field has: a slug is one path segment, and 255 is the longest name every shipped store holds as one. */
+export const SLUG_MAX_LENGTH = 255;
+
 export const FIELD_SCHEMA: Record<FieldType, JsonSchema> = {
   text: { type: "string" },
   richtext: { type: "string" },
-  slug: {
-    type: "string",
-    pattern: "^[a-z0-9]+(?:-[a-z0-9]+)*$",
-    /** The longest string Node.js can hold, so that no stored slug is refused. */
-    maxLength: 536870888,
-  },
+  slug: { type: "string", pattern: "^[a-z0-9]+(?:-[a-z0-9]+)*$", maxLength: SLUG_MAX_LENGTH },
   number: { type: "number" },
   boolean: { type: "boolean" },
   date: { type: "number", description: "milliseconds since epoch; ISO-8601 accepted on write" },

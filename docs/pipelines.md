@@ -768,8 +768,9 @@ A `pattern` needs a `maxLength` at the same node (with zod: `.max(n)`), and it i
 holds `minLength` and `maxLength`. It runs on the regular expression engine of JavaScript, where a nested repetition
 such as `(a+)+$` takes exponential time on a text that does not match: do not nest repetitions. For a free pattern,
 such as one an editor or a client writes, check the value with `validate-jsonschema`, which matches in linear time.
-`findNestedRepetition(pattern)` from `@michaelthielemann/kestrel/testing/nestedRepetition` returns the offending
-group, for a test over your own declarations.
+`findNestedRepetition(pattern)` from `@michaelthielemann/kestrel/testing/nestedRepetition` returns such a group, for a
+test over your own declarations. It is a hint, not a proof: `undefined` does not say that a pattern is fast, since
+overlapping alternatives such as `^(a|aa)+$` are not found, and some harmless groups such as `([a-z]+-)*` are reported.
 
 A declaration may also carry annotations: `description`, `title`, `default`, `examples`, `format`,
 `$comment`, `deprecated` and `x-*` anywhere; `writeOnly` only in `input` and `query`; `readOnly` only

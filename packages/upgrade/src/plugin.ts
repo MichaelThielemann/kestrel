@@ -71,6 +71,8 @@ export interface DataContentField {
   localized?: boolean;
   /** The `persistence@2` type the field is stored as; the `data` command compares it with the stored column type of a `persistence-sqlite` collection, and skips a field that names none. */
   type?: FieldType;
+  /** Whether the field is a `slug` field, whose stored length `data/slug-length` judges. */
+  slug?: boolean;
 }
 
 /** One content type the `data` command's underscore-field counter reads; `fields` in the shape stored in `persistence@2`, one column (or one per locale) per field. */

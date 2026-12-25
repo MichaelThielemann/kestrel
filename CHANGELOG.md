@@ -794,9 +794,15 @@ section and later are checked against the rule reference.
   `maxLength` is no longer matched against the pattern, so only the length problem is reported. See `docs/upgrading.md`
   § Patterns in step declarations.
   Upgrade rule: none, by hand
+- `content-default`, `contracts`: a value of a `slug` field has at most 255 characters
+  (`SLUG_MAX_LENGTH` of `contracts/helpers/content-schema`); a write that carries a longer one answers `400`, and a
+  trash entry with such a slug cannot be restored. See `docs/upgrading.md` § Slugs have at most 255 characters.
+  Upgrade rule: `data/slug-length`
 
 ### Added
 
+- `core`: `testing/nestedRepetition` with `findNestedRepetition(pattern)`, which names a nested repetition in the
+  `pattern` of a step declaration, for a test.
 - `validate-jsonschema`: the keyword `x-kestrel-rules` on a string schema lists rules on an existing input,
   `noEmptyContent`, `email` and `url`. Each broken rule is one problem at the path of the value; an empty value is never
   judged and no value is changed. A schema without the keyword behaves as before.

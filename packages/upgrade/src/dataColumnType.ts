@@ -2,7 +2,7 @@ import { localizedColumn } from "@michaelthielemann/kestrel-contracts/helpers/co
 import type { FieldDefinition, FieldType } from "@michaelthielemann/kestrel-contracts/persistence2";
 import { COLUMN_TYPE, incompatibleColumns } from "@michaelthielemann/kestrel-persistence-sqlite/impl";
 import { existingColumnTypes } from "./dataColumns.ts";
-import type { DataContentModel } from "./plugin.ts";
+import type { DataContentField, DataContentModel } from "./plugin.ts";
 import type { Finding } from "./report.ts";
 import { upgradingDocs } from "./ruleHelpers.ts";
 
@@ -12,6 +12,12 @@ export const CONTENT_FIELD_STORAGE: Readonly<Record<string, FieldType>> = { text
 /** The storage type of a `content-default` field given as its type name, or `undefined` for a name the module does not know. */
 export function storageTypeOf(contentType: unknown): FieldType | undefined {
   return typeof contentType === "string" ? CONTENT_FIELD_STORAGE[contentType] : undefined;
+}
+
+/** What a `content-default` field given as its type name adds to its `DataContentField`: the storage type, and the mark of a `slug` field. */
+export function declaredFieldOf(contentType: unknown): DataContentField {
+  const stored = storageTypeOf(contentType);
+  return { ...(stored === undefined ? {} : { type: stored }), ...(contentType === "slug" && { slug: true }) };
 }
 
 interface Declared {

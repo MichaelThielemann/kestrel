@@ -82,6 +82,13 @@ describe("content/default module steps", () => {
     expect(boundaryCast<ContentDocument>(res.result, "host").slug).toBe("a");
   });
 
+  it("answers 400 to a slug as long as a body allows", async () => {
+    const { instance } = await boot();
+    const res = await run(["content.create:notes"], { body: { slug: "a".repeat(10 * 1024 * 1024), title: "A", status: "draft" } }, instance);
+    expect(res.status).toBe(400);
+    expect(res.error).toContain("$.slug longer than maxLength 255");
+  });
+
   it("get reads a document by id", async () => {
     const { instance } = await boot();
     const created = await run(["content.create:notes"], { body: { slug: "a", title: "A", status: "draft" } }, instance);
