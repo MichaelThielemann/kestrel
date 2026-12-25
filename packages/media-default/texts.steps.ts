@@ -51,7 +51,7 @@ export function expectTexts(ctx: Context): StepResult {
   return ctx.fail(failure("VALIDATION", `media/default: the request changes ${named.join(", ")} without expectedUpdatedAt, so it could replace a text nobody has seen, and nothing was stored`, { hint: "send expectedUpdatedAt in the query, the updatedAt of the item as read" }));
 }
 
-/** Runs `media.importTexts`: writes the texts of a transfer file where the item has none and reports the others. */
+/** Runs `media.importTexts`: writes the texts of a transfer file where the item has none and reports each other one with the text the item keeps, which is the same where nothing was left to write. */
 export async function importTexts(media: Pick<Media, "importTexts" | "toPublicItem">, ctx: Context): Promise<StepResult> {
   const { id } = ctx.params;
   if (!id) return ctx.fail("VALIDATION", "missing id");
@@ -60,7 +60,7 @@ export async function importTexts(media: Pick<Media, "importTexts" | "toPublicIt
   const imported = await media.importTexts(id, { ...texts, textOrigin: ctx.payload.textOrigin }, locale);
   if (isErr(imported)) return ctx.fail(imported.error);
   if (imported.value === null) return ctx.fail("NOT_FOUND", `media/${id} not found`);
-  const { item, written, kept } = imported.value;
-  for (const field of kept) ctx.transferJob?.report({ reason: "text-kept", document: id, ...(locale === undefined ? {} : { locale }), field, value: texts[field] ?? "" });
+  const { item, written, kept, same } = imported.value;
+  for (const field of [...kept, ...same]) ctx.transferJob?.report({ reason: "text-kept", document: id, ...(locale === undefined ? {} : { locale }), field, value: texts[field] ?? "", written: item[field] ?? "" });
   return written.length === 0 ? ctx.done({}) : ok({ ...ctx, result: media.toPublicItem(item) });
 }

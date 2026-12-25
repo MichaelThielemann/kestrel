@@ -257,7 +257,7 @@ provenance, a replaced file and the way into the trash and back.
   it in front of `media.update` in a pipeline that serves editors. A rename, a move and a change of the provenance pass.
 - `media.importTexts` is the write of a `transfer-default` import. It fills a text the item does not have in that language,
   with its origin. A text the item holds otherwise stays, and the report of the job names the one of the file that was left
-  out (`text-kept`). A text the file leaves empty empties nothing.
+  out next to the one that stays (`text-kept`). A text the file leaves empty empties nothing.
 
 ## Provides `media@1`
 

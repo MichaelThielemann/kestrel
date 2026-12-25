@@ -132,6 +132,8 @@ export interface ImportedTexts {
   written: TextField[];
   /** The texts of the file it left out, because the item holds another one. */
   kept: TextField[];
+  /** The texts the item already holds as the file does. */
+  same: TextField[];
 }
 
 export interface PublicCopyConfig {

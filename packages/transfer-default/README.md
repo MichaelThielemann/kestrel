@@ -194,8 +194,9 @@ holds what the import wrote. Check the file again to import what was left out.
 
 **The texts of a medium.** Alt text, title and description are written after the file, one entry per language, and only into
 a text the medium does not have. Somebody can have typed one by then, above all when `transfer.retry` repeats an entry that
-failed: that text stays, and the entry gets the note `{ reason: "text-kept", document, locale, field, value }` with the text
-of the file. An entry of which no text was written is `skipped` with the same reason.
+failed: that text stays, and the entry gets the note `{ reason: "text-kept", document, locale, field, value, written }` with
+the text of the file in `value` and the one that stays in `written`. An entry of which no text was written is `skipped`
+with the same reason; a text the medium already holds as the file does needs no writing and gets no note.
 
 **What a refused entry leaves.** An entry whose check run is refused leaves a stored document or medium as it is, and the
 document's other languages and the entries that refer to it are still imported. A medium is found under its id, a stored

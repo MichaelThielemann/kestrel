@@ -91,17 +91,19 @@ export function createUpdating(rt: Runtime) {
   const importTexts: Media["importTexts"] = async (id, texts, locale) => {
     let written: TextField[] = [];
     let kept: TextField[] = [];
+    let same: TextField[] = [];
     const item = await change(id, locale, (stored) => {
       const given = TEXT_FIELDS.filter((field) => texts[field] !== undefined && texts[field] !== null && texts[field] !== "");
       written = given.filter((field) => (stored[field] ?? "") === "");
-      kept = given.filter((field) => !written.includes(field) && stored[field] !== texts[field]);
+      same = given.filter((field) => stored[field] === texts[field]);
+      kept = given.filter((field) => !written.includes(field) && !same.includes(field));
       if (written.length === 0) return null;
       const { textOrigin } = texts;
       const origins = isRecord(textOrigin) ? Object.fromEntries(Object.entries(textOrigin).filter(([field]) => written.some((name) => name === field))) : textOrigin;
       return { ...Object.fromEntries(written.map((field) => [field, texts[field]])), textOrigin: origins };
     });
     if (isErr(item)) return item;
-    return ok(item.value === null ? null : { item: item.value, written, kept });
+    return ok(item.value === null ? null : { item: item.value, written, kept, same });
   };
 
   return { update, importTexts };

@@ -2352,8 +2352,8 @@ section and later are checked against the rule reference.
   a text and a new name, could store the texts of one language only. A change now lands on the version it was made from,
   and is laid over the other one when that was first. Two changes within one millisecond give two values of `updatedAt`.
 - `transfer-default`: an import no longer replaces the alt text, title or description somebody typed after the file was
-  stored, for example before `transfer.retry` repeated the entry. The text stays, the report names the one of the file
-  (`text-kept`), and an entry of which no text was written is `skipped`.
+  stored, for example before `transfer.retry` repeated the entry. The text stays, the report names it next to the
+  one of the file (`text-kept`), and an entry of which no text was written is `skipped`.
 
 ## 6.1.0 – 2026-12-12
 

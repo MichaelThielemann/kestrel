@@ -243,16 +243,17 @@ describe("media/default text versions through the steps", () => {
     expect((await kestrel.run("guardedUpdateMedia", change(id, { alt: "A pond" }, { expectedUpdatedAt: String(updatedAt) }))).status).toBe(409);
   });
 
-  it("media.importTexts reports each text of the file it did not write and ends the run when it wrote none", async () => {
+  it("media.importTexts reports each text of the file it did not write with the one the item keeps and ends the run when it wrote none", async () => {
     const { kestrel, id } = await boot();
     const filled = await kestrel.run("importMediaDetails", change(id, { locale: "en", alt: "A lake" }));
     expect(record(record(filled.result).after)).toMatchObject({ id, alt: "A lake" });
     expect(lines).toEqual([]);
     expect((await kestrel.run("importMediaDetails", change(id, { locale: "en", alt: "A lake" }))).result).toEqual({});
-    expect(lines).toEqual([]);
+    expect(lines).toEqual([{ reason: "text-kept", document: id, locale: "en", field: "alt", value: "A lake", written: "A lake" }]);
+    lines.length = 0;
     const kept = await kestrel.run("importMediaDetails", change(id, { locale: "en", alt: "A pond" }));
     expect(kept).toMatchObject({ status: 200, result: {} });
-    expect(lines).toEqual([{ reason: "text-kept", document: id, locale: "en", field: "alt", value: "A pond" }]);
+    expect(lines).toEqual([{ reason: "text-kept", document: id, locale: "en", field: "alt", value: "A pond", written: "A lake" }]);
     expect((await kestrel.run("importMediaDetails", change("missing", { locale: "en", alt: "A lake" }))).status).toBe(404);
   });
 });

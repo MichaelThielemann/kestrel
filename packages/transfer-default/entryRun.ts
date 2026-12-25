@@ -6,7 +6,6 @@ import type { Persistence } from "@michaelthielemann/kestrel-contracts/persisten
 import type { KestrelError } from "@michaelthielemann/kestrel/errors";
 import { isErr, ok, type Result } from "@michaelthielemann/kestrel/result";
 import { INCOMPLETE } from "./incomplete.ts";
-import type { TransferEntryReason } from "./reasons.ts";
 import { LEFT_ALONE } from "./sinceCheck.ts";
 import { ENTRIES, type EntryRow, type Outcome, type Pass } from "./store.ts";
 
@@ -59,21 +58,24 @@ export function givenUp(row: EntryRow): Partial<EntryRow> {
   return { state: "settled", outcome: null, check: { status: "invalid", reason: verdict, failure }, failure };
 }
 
-/** The notes of an entry with the lines a run reported, each line once. */
-export function withLines(stored: TransferReportLine[] | null, lines: TransferReportLine[]): Partial<Pick<EntryRow, "notes">> {
-  if (lines.length === 0) return {};
-  const known = new Set((stored ?? []).map((line) => JSON.stringify(line)));
-  return { notes: [...(stored ?? []), ...lines.filter((line) => !known.has(JSON.stringify(line)))] };
-}
-
+const TEXT_KEPT = "text-kept";
 const MEDIA_TEXTS = ["alt", "title", "description"] as const;
 
-/** How the texts of a medium end whose run left every text of the file out, because the medium holds another one: `skipped`, with the reason of its `lines`. Nothing for any other run. */
+const isSameText = (line: TransferReportLine): boolean => line.reason === TEXT_KEPT && line.value === line.written;
+
+/** The notes of an entry with the lines a run reported, each line once, without those on a text of a medium that is the one of the file already. */
+export function withLines(stored: TransferReportLine[] | null, lines: TransferReportLine[]): Partial<Pick<EntryRow, "notes">> {
+  const known = new Set((stored ?? []).map((line) => JSON.stringify(line)));
+  const added = lines.filter((line) => !isSameText(line) && !known.has(JSON.stringify(line)));
+  return added.length === 0 ? {} : { notes: [...(stored ?? []), ...added] };
+}
+
+/** How the texts of a medium end whose run wrote none of the texts of the file and left at least one out, because the medium holds another one: `skipped`, with the reason of its `lines`. Nothing for any other run. */
 export function textsKept(row: EntryRow, lines: readonly TransferReportLine[]): Partial<Pick<EntryRow, "outcome" | "reason">> {
-  const reason = "text-kept" satisfies TransferEntryReason;
-  const kept = new Set(lines.filter((line) => line.reason === reason).map((line) => line.field));
+  const about = lines.filter((line) => line.reason === TEXT_KEPT);
+  const unwritten = new Set(about.map((line) => line.field));
   const given = MEDIA_TEXTS.filter((field) => typeof row.data[field] === "string" && row.data[field] !== "");
-  return row.area === "details" && kept.size > 0 && given.every((field) => kept.has(field)) ? { outcome: "skipped", reason } : {};
+  return row.area === "details" && !about.every(isSameText) && given.every((field) => unwritten.has(field)) ? { outcome: "skipped", reason: TEXT_KEPT } : {};
 }
 
 /**
