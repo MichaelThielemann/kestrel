@@ -25,13 +25,13 @@ other targets come as their own packages.
 
 | Command | What it does |
 |---|---|
-| `status` | Target state, newest replica generation, its seal and age, backups, open runs, held locks, clock skew against the store, and whether the app's own credentials can delete backups. Exit 1 when it finds a problem: see below for what counts. |
+| `status` | Target state, newest replica generation, its seal and age, where the site keeps its files and what the store holds besides them, backups, open runs, held locks, clock skew against the store, and whether the app's own credentials can delete backups. Exit 1 when it finds a problem: see below for what counts. |
 | `backup create [--freeze] [--kind manual\|scheduled\|cutover]` | Writes a backup and verifies it. `--freeze` stops the app first and starts it again afterwards; without it the database comes from the replica of the running app, and a stale replica of a running app is reported after the backup is written (see below). |
 | `backup list` | Every backup of the environment, with its verification state and pins. |
 | `backup verify <id>` | Verifies a backup again from what the backup location holds and records the result next to it. Exit 1 names the failing part or key; an id the location holds nothing under is reported, and nothing is written under that id (the run leaves its journal entries and lock trace like every writing command). |
 | `backup prune [--dry-run]` | Removes backups beyond the retention of their kind, the objects nothing refers to any more and the saved code and recorded configuration of earlier releases that no rollback of an update needs any more. |
 | `restore --backup <id> [--no-safety-backup]` | Restores a backup over the environment. |
-| `restore (--at <time> \| --generation <name>) [--no-safety-backup]` | Restores the database the replica held at a time, or a whole replica generation, over the environment; originals and the delivery prefix stay as they are (see [Restore from the replica](#restore-from-the-replica)). `<time>` is ISO 8601 with its offset, such as `2026-11-27T14:59:00Z`, or epoch milliseconds. |
+| `restore (--at <time> \| --generation <name>) [--no-safety-backup]` | Restores the database the replica held at a time, or a whole replica generation, over the environment; originals, the public site and every other stored file stay as they are (see [Restore from the replica](#restore-from-the-replica)). `<time>` is ISO 8601 with its offset, such as `2026-11-27T14:59:00Z`, or epoch milliseconds. |
 | `restore --to local <dir> (--backup <id> [--with-media] \| --latest \| --at <time> \| --generation <name>) [--keep-sessions \| --scrub-accounts]` | Writes a backup's database, the newest replica generation, the replica's state at a time or a whole generation to `<dir>/kestrel.db` without login sessions. The copy holds the user accounts with their password hashes, the second factors and the audit entries with client addresses, so keep it as private as the database. `--scrub-accounts` empties `authn_users`, `mfa_factors`, `audit_entries` and `events_queue` (every queued event, pending ones included, whose payloads carry client addresses and usernames) before the file is written, so no deleted row stays readable in it, and cannot be combined with `--keep-sessions`; nobody can then sign in except through the `bootstrap` user of a local `authn-multi` configuration, which the start creates in the empty `authn_users`, and an event the copy had not delivered yet is gone. The rows of applied lockout recoveries (`authn_recoveries`, `mfa_recoveries`) stay without their account id, and no event is sent for them. The copy still holds the names other tables keep as a snapshot, which can be sign-in names: the author names in `revisions_entries` and, with `workflow-default`, `actorName` and `scheduledByName` in `workflow_history` and `byName` in `workflow_schedules`. With `--keep` the working directory's `local-source.db` still holds the deleted rows in its free pages; the directory is created with mode 0700, and the file is not vacuumed again. The JSON result names the removed rows per table in `scrubbed`. `--with-media` needs `--backup`; `--latest` skips an unfinished placement of a failed restore on top of the replica, names it, and copies the generation before it; `--with-media` adds the originals under `<dir>/blobs/` after the `confirm` answer, asked before anything is written, directories included, and refuses first, naming `blobs.jsonl`, when that list holds another number of entries than the manifest counts; when the backup holds originals whose keys differ only in case (as 5.x media keys can) and `<dir>` lies on a file system that does not tell such names apart (macOS by default), it refuses first, naming both keys. Files are written with mode 0600, new directories with 0700; a run that fails removes the files and the directories it created. |
 
 Every command takes `--env <name>` (optional when the file names one environment), `--json` (one JSON
@@ -42,7 +42,7 @@ invalid `kestrel.environments.json`, or a project `package.json` that is not JSO
 `restore` records the project's package versions in a manifest. An option the
 command does not take, a malformed backup id, or one of another environment ends the run with exit 2 before
 it resolves credentials, loads the target or writes anything. With `--json`, a failure prints
-`kestrel-ops/error@1` (`message`, `element`, and `backupId` when a backup was written and verified before the
+`kestrel-ops/error@1` (`message`, `element`, `code` when the cause has one of its own, and `backupId` when a backup was written and verified before the
 failure, such as a frozen backup whose app does not become ready again), usage errors included; a journal
 entry that cannot be written after the work is done is a warning on stderr and changes neither the document
 nor the exit code.
@@ -80,11 +80,7 @@ from.
         "credentials": { "accessKeyId": { "env": "OPS_ACCESS_KEY" }, "secretAccessKey": { "command": ["pass", "show", "example/ops"] } }
       },
       "app": {
-        "replicaPrefix": "database/",
         "replicaMaxAgeHours": 26,
-        "mediaPrefix": "media/",
-        "deliveryPrefix": "public/",
-        "derivedPrefixes": ["media-variants/"],
         "credentials": { "accessKeyId": { "env": "APP_ACCESS_KEY" }, "secretAccessKey": { "env": "APP_SECRET_KEY" } }
       },
       "backups": { "prefix": "kestrel-backups/", "maxAgeHours": 25, "retention": { "cutover": 5, "scheduled": 14, "manual": 10, "pre-restore": 5, "maxAgeDays": 90 } }
@@ -103,8 +99,10 @@ from.
   command with exit 1 instead of holding it; a transfer that keeps moving data, such as a large droplet, is never
   cut off. A store that answers a server-side copy only once the copy is done (AWS S3 answers early) therefore
   fails the copy of an object that takes longer than 60 s.
-- `app` names the prefixes the app writes: the replica, the originals, the public output and derived output
-  (image variants), which a backup only lists. `media` (default `{ "collection": "media_items", "keyField":
+- `app` describes what the app writes. Where the files are comes from the modules of the project, and
+  `replicaPrefix`, `mediaPrefix`, `deliveryPrefix` and `derivedPrefixes` are only needed when no module names a
+  place; see [Where the files are](#where-the-files-are). `foreignPrefixes` (default `[]`) lists prefixes of the same
+  store that another system writes: no command reads, backs up or changes what lies there. `media` (default `{ "collection": "media_items", "keyField":
   "key", "checksumField": "checksum" }`) says where the rows keep an original's key and its sha256.
   `app.credentials`, when given, are only used by `status` to prove that the app cannot delete backups.
   `app.replicaMaxAgeHours` (a positive whole number) is how old the newest replica generation of a running app may
@@ -178,6 +176,54 @@ from.
   of `restore --backup` and `backup create --freeze`, waits up to `readyTimeoutSeconds` for the app to become
   ready.
 
+### Where the files are
+A module that stores files names the parts of the blob store it writes, from its own configuration. The project's host
+plugin collects them in `blobAreas` of its `ops` hook, each with a prefix, a role and the module:
+
+| Role | Files | In a backup | `restore --backup` | `update rollback` | `update cleanup` |
+|---|---|---|---|---|---|
+| `replica` | the database | rebuilt into `db.sqlite` | a new generation | a new generation | untouched |
+| `originals` | uploaded files | those a media row references | puts back what is missing or differs | the same | deletes those only the cutover backup references |
+| `delivery` | the public site | all | sets the public site to the backup's | the same | untouched |
+| `derived` | files the app writes again, such as image variants | listed, not copied | untouched | untouched | untouched |
+| `transient` | files of running work, such as an import that waits for its confirmation | left out | untouched | untouched | untouched |
+| any other role, and every file in no area | stored content | all | puts back what is missing or differs, deletes nothing | puts back what is missing, deletes nothing | untouched |
+
+A file belongs to the longest area that holds its key. Files in no area are never dropped in silence: `status` and
+`backup create` name their number, size and place, a backup holds them, and no command deletes them. When they belong to
+a module of the project, name its area; when another system writes them, add the prefix to `app.foreignPrefixes`. The
+backup location and the clock probes are never part of a backup. `restore` replaces a stored file that changed since the
+backup only when its `pre-restore` backup holds the present version; otherwise, also with `--no-safety-backup`, the file
+stays and a warning names it.
+
+The settings of `kestrel.environments.json` and the areas of the modules work together per place (`replicaPrefix`,
+`mediaPrefix`, `deliveryPrefix`):
+
+| Setting | Modules | What happens |
+|---|---|---|
+| absent | name one place | that place applies |
+| set | name the same place, or none | the setting applies |
+| set | name another place (`area-differs`) | a command that writes ends with exit 2 before it changes anything; the message names both prefixes and the module, the hint the line to remove. `status` reports it as a problem |
+| absent | name several places (`area-several`) | the same; set the one that applies |
+| absent | name none (`area-unnamed`) | the same; the message says which place is missing and why the modules did not name it |
+
+A module whose prefix is empty (`area-whole-store`) is refused the same way, since its files cannot be told from every
+other file of the store. The code stands in `code` of `kestrel-ops/error@1`. `derivedPrefixes` adds to the derived areas
+of the modules.
+
+A project whose configuration does not load cannot name its areas. The settings then apply, a warning names the reason,
+and a place without a setting ends the command. So an emergency restore works from a broken project: enter the three
+prefixes, which `areas` in the `manifest.json` of the newest backup names. `update rollback`, `abort`, `accept`, `resume`
+and `cleanup` ask neither the modules nor the settings: they take the places the gate of the deploy recorded in the
+journal, and the settings only for a run of a release that recorded none.
+
+`backup create` and the gate of a deploy warn when a place differs from the newest backup's, which happens when the
+project they run in is of another release than the app. After a module moves to another prefix the files under the
+earlier one are stored content, and backups keep holding them until you delete them.
+
+Credentials that may list only parts of the store work as well: the areas are listed one by one, and a warning says that
+files outside them are unknown.
+
 ## Targets
 A target stops, starts and describes the app. `local` runs it on this machine: `command` is started in `dir`
 in the background as its own process group with only the variables in `env` (and `PATH`), its pid kept in
@@ -205,10 +251,12 @@ is the directory that holds `kestrel.environments.json`; in a bundle that is `.k
 <location>backups/<id>/db.sqlite          VACUUM INTO, integrity-checked
 <location>backups/<id>/blobs.jsonl        per original: key, size, etag, sha256 of its row, object, objectEtag
 <location>backups/<id>/site.jsonl         per key of the delivery prefix: key, size, etag, object, objectEtag
+<location>backups/<id>/stored.jsonl       per stored file outside both: key, size, etag, object, objectEtag
 <location>backups/<id>/derived.jsonl      per key of a derived prefix: key, size, etag (not copied)
 <location>backups/<id>/verify/<time>.json each verification result
 <location>backups/<id>/pins/<run>.json    a run that keeps the backup from prune until it ends
 <location>objects/<key>@<etag>            the bytes, shared by every backup that has this version
+<location>stored/<key>@<etag>             the same for the files of stored.jsonl
 <location>runs/<run>/…                    the journal, one object per step
 <location>locks/<run>/…                   the lock trace
 <location>recent/<yyyymmdd>/<n>.json      the id of each backup written that day, numbered from 0
@@ -239,7 +287,10 @@ store is recorded in `missingAtBackup`. A `pre-restore` backup takes a damaged o
 instead of stopping: it hashes the originals that verification samples, records every original whose bytes do not
 match the checksum of its row in `mismatchAtBackup` with the sha256 it found, warns about each, and verification
 accepts that sha256 for them. So a restore that repairs an overwritten original still writes its undo backup.
-With `--freeze` the originals and the delivery prefix are copied once while the app runs and only the
+Stored files outside the originals and the public site are copied the same way, into `stored/`. One that changes each
+time it is copied does not stop the backup: a warning names it, and `stored.changing` of the manifest lists it.
+`manifest.json` records in `areas` where the files were and in `stored` how many other files the backup holds, by place.
+With `--freeze` all of them are copied once while the app runs and only the
 difference after the stop. While an instance runs, the newest generation of the replica is rebuilt and checked before
 that: when it cannot be, the backup could not be written and an app on an empty disk could not start again, so the
 command ends with exit 1 and `nothing was stopped or changed`. Take a new snapshot of the running app with
@@ -269,10 +320,10 @@ again, and a gap that stays stops the backup with exit 1, naming the missing num
 the packages the app resolves, also when it gets `replication-sqlite` through another package.
 
 Verification works only from what the backup location holds: it downloads `db.sqlite`, compares its sha256
-with the manifest, runs a full `integrity_check`, counts the rows of every table, checks that `blobs.jsonl` and
-`site.jsonl` hold as many entries as the manifest counts and that the delivery keys hash to its `pathsSha256`
+with the manifest, runs a full `integrity_check`, counts the rows of every table, checks that `blobs.jsonl`,
+`site.jsonl` and `stored.jsonl` hold as many entries as the manifest counts and that the delivery keys hash to its `pathsSha256`
 (a list cut at a line boundary still parses, so only the manifest tells it is short), checks that every original
-a row references has an entry and an object of the recorded size and that every delivery key has one, and
+a row references has an entry and an object of the recorded size and that every delivery key and stored file has one, and
 hashes a sample of originals (25 or 2 %, whichever is more, at most 200) against the checksum of their row.
 Listings may lag behind writes: an object the listing does not show yet is looked up with a HEAD before it
 counts as missing, a backup copies a key only after a HEAD found no object under it (an object there whose size differs from
@@ -293,7 +344,7 @@ admin). More than one can stand there at a time:
 | the note `sync-behind`, a `lastSyncAt` that is old or null (also without a note, when no sync runs at all), or no answer from the server | the sync stands still | uploads and publishes still work, but a start on an empty disk loses what was written since, and every backup taken from the replica lacks it too | the last error that the note or the log of the app names |
 | the note `write-back-failed`, also beside `sync-behind` | the disk of the database takes no write, mostly because it is full, so snapshots pause | the replica is complete up to the time the note names, and a start on an empty disk loses the rest | free space on that disk, or fix the reason the note names |
 | the note `lock-lost`, or a server before 7.0 | `lock-lost` hides the two notes above, and a server before 7.0 shows them without these codes, if at all | open until `lastSyncAt` and the log of the app tell | as the log of the app says |
-| a `lastSyncAt` of the last minutes and none of these notes | `snapshotSeconds` of the app is above the limit, or `app.replicaPrefix` is not the prefix the app writes to | with a wrong prefix, `backup create` backs up the wrong replica | raise `app.replicaMaxAgeHours`, or correct `app.replicaPrefix` |
+| a `lastSyncAt` of the last minutes and none of these notes | `snapshotSeconds` of the app is above the limit, or the place of the replica (`files:` in `status`) is not the prefix the app writes to | with a wrong prefix, `backup create` backs up the wrong replica | raise `app.replicaMaxAgeHours`, or correct the place (see [Where the files are](#where-the-files-are)) |
 
 Raise the limit only in the last case: in every other one it silences the finding while the replica falls behind.
 
@@ -326,7 +377,7 @@ backup exists. A running scheduled backup or update, whose lock beats, is no pro
    with the changes it lists. A new snapshot with `replication.snapshot` makes the replica readable first. When such a
    restore fails after the stop and the app cannot start from the replica, run the same restore again: it brings back
    the chosen state without that replica. A target that reports no instance for a running app gets these questions
-   after the stop. A backup taken under another delivery prefix than the environment names is refused before the stop,
+   after the stop. A backup taken while the public site was under another prefix is refused before the stop,
    and so is a backup
    of another Kestrel major than the environment runs, unless the answer `other-major` accepts it. The backup's
    major is the one the versions in its manifest name, else its recorded `major`; the running one is the one the
@@ -339,7 +390,9 @@ backup exists. A running scheduled backup or update, whose lock beats, is no pro
    known devices of every account stop working then, and a single administrator is locked out; put the earlier value
    back first. Any other differing variable is a warning. A backup without fingerprints, or a target that cannot
    compare them, is reported as not checkable; a target that cannot read the app's variables, such as `local`,
-   records and compares nothing. `update rollback` reports a secret it cannot put back the same way, as an error for
+   records and compares nothing. When the host plugin gives no facts, because it is refused, fails or is built for
+   another kestrel, it is unknown which variables the stored data depends on, so every differing one needs the
+   answer; the message names the reason. `update rollback` reports a secret it cannot put back the same way, as an error for
    a name in `storedDataSecretEnvNames`, and goes on without a question.
 2. The stopped replica is rebuilt and compared with the backup. The report counts, per table, the rows the
    restore drops, reverts and brings back, the audit entries the backup does not hold, and the access changes: users
@@ -361,25 +414,27 @@ backup exists. A running scheduled backup or update, whose lock beats, is no pro
 3. A `pre-restore` backup of the stopped state is written and verified, so the restore itself can be undone
    with `restore --backup <that id>`. Only `--no-safety-backup` skips it; when the `pre-restore` backup fails,
    the restore ends before it changed anything and its error names that flag. Over an unreadable replica it holds
-   every original under the media prefix and the delivery keys but no database (`db` is null in its
-   manifest); `restore` refuses such a backup, and its `blobs.jsonl` and `site.jsonl` name the objects.
+   every original under the media prefix, the delivery keys and the stored files but no database (`db` is null in its
+   manifest); `restore` refuses such a backup, and its `blobs.jsonl`, `site.jsonl` and `stored.jsonl` name the objects.
 4. Every original of the backup whose key is missing or holds other bytes is copied back. No original is
    deleted; ones uploaded after the backup stay and are listed. A copy back over a key is a single CopyObject
    request (or a write, across buckets) that never removes the key when it fails or reads back late.
-5. The delivery prefix is set to the backup's: keys that differ are written, then keys the backup does not
-   know are removed. This and `backup prune` are the only places the tool deletes data.
+5. The public site is set to the backup's: keys that differ are written, then keys the backup does not
+   know are removed. This, `update cleanup` and `backup prune` are the only places the tool deletes data.
    A key whose size matches but whose ETag is neither the recorded one nor the copy's (a store that encrypts
    with KMS gives every write a new ETag) is compared by its sha256, so a second restore stays a no-op there
    too; a written delivery key counts as read back once a HEAD shows its size with an ETag other than the one before.
-6. The login sessions of the restored database are emptied: everyone signs in again.
-7. The database is promoted as the newest replica generation, or placed as `<database>.restore`, and the app
+6. Every other stored file of the backup that is missing is copied back, and one that differs is replaced when the
+   `pre-restore` backup holds its present version. None is deleted; see [Where the files are](#where-the-files-are).
+7. The login sessions of the restored database are emptied: everyone signs in again.
+8. The database is promoted as the newest replica generation, or placed as `<database>.restore`, and the app
    is started. `<database>.restore` is copied under a temporary name next to it, flushed and then renamed, so a
    start never finds a partial file.
 
 When nothing differs from the backup apart from login sessions, the restore asks nothing more, starts the app
 again and changes nothing; the sessions stay. When it stops
-before its first write to the app's store (a copy or removal in step 4 or 5, or the promotion or placement in
-step 7), it says the store is unchanged and starts the app again; after that write, until step 7 started the app,
+before its first write to the app's store (a copy or removal in step 4 to 6, or the promotion or placement in
+step 8), it says the store is unchanged and starts the app again; after that write, until step 8 started the app,
 the app stays stopped and the output says so, naming the `pre-restore` backup when there is one. Once the app was started, the output says
 that instead: an app that does not become ready ends the restore with exit 1, while a check that fails once the
 app runs again, such as reading its acknowledgement or writing a journal entry, is a warning: the restore ends
@@ -544,13 +599,13 @@ migration pending pins nothing: its cutover backup is then kept by the `cutover`
 objects they refer to stay.
 The `pre-restore` backup of a failed restore stays pinned in `backup list`, but once that run ended it counts
 towards the retention of its kind like any other. Nothing younger than a day is removed. A backup reuses an object it finds
-under `objects/` without writing it again, so the object's age does not protect it; a backup the listing does
+under `objects/` or `stored/` without writing it again, so the object's age does not protect it; a backup the listing does
 not show yet still counts, since prune reads the backups of today and yesterday from `recent/`, which it finds
 by key, not by listing, and forgets older days there. It refuses while another run is open (a journal
-without an end entry, active in the last two hours) or holds the lock, and when the `blobs.jsonl` or `site.jsonl`
+without an end entry, active in the last two hours) or holds the lock, and when the `blobs.jsonl`, `site.jsonl` or `stored.jsonl`
 of a backup it keeps cannot be parsed or holds another number of entries than its manifest counts, since the
 objects that backup refers to are then unknown. A backup's
-verification state is the result of its newest verification; a `manifest.json`, `blobs.jsonl` or `site.jsonl`
+verification state is the result of its newest verification; a `manifest.json`, `blobs.jsonl`, `site.jsonl` or `stored.jsonl`
 that cannot be parsed fails it. Interactive runs ask before deleting;
 `--dry-run` only lists. Prune deletes a backup's `manifest.json` before its other keys, so a prune that stops
 halfway leaves a backup that `backup list` shows as `incomplete` and the next prune removes. A run that deletes also removes, after the backups and objects that are due, the clock and
@@ -576,7 +631,8 @@ recognises.
 
 ## Lock and journal
 A writing command takes the lock: a start entry under `locks/<run>/`, a heartbeat every ten minutes and a
-release entry. A lock without a heartbeat for two hours is stale, and `status` reports one without a heartbeat for
+release entry. When a lock of another run stands there, the command looks once more after a short wait before it
+refuses, since a store can list the start of a lock before its release. A lock without a heartbeat for two hours is stale, and `status` reports one without a heartbeat for
 thirty minutes as a problem; `--break-lock` releases a lock whose run
 ended without releasing it, after the answer `break-lock`. Without a conditional write the trace
 cannot exclude a second operator who starts at the same moment, so serialize runs where they are started

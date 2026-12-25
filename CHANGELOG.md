@@ -515,10 +515,23 @@ section and later are checked against the rule reference.
   fingerprints, and a target that cannot compare them (`UpdateTarget.compareSecrets`), are reported as not checkable.
   `update rollback` reports a secret it cannot put back as an error when the host names it. `backup create --json`
   lists the names in `manifest.secretNames` and leaves the salt and the fingerprints out. `kestrel backup create` and
-  `kestrel restore --backup` load the project's host plugin to get that list and end with exit 2 when it is refused;
-  an outdated one (built for another kestrel) ends `restore --backup` with exit 2 as well, because the stored-data keys
-  are then unknown, while `backup create` names it and goes on. `backup list`, `verify` and `prune`, `restore --at`
-  and `restore --to local` load no host plugin, so a broken plugin never blocks the way back.
+  `kestrel restore --backup` load the project's host plugin to get that list. When it is refused or fails, `backup
+  create` ends with exit 2; one built for another kestrel it names and goes on. `restore --backup` goes on in each of
+  these cases, names the reason and needs the answer `secrets-changed` for every differing variable, because it is then
+  unknown which of them the stored data depends on. So a broken plugin never blocks the way back.
+
+  Upgrade rule: none, by hand
+- `kestrel-ops`: **a prefix in `kestrel.environments.json` that contradicts the modules of the project ends the command
+  with exit 2.** When the host plugin names the areas of the blob store (`blobAreas`, see Added) and `app.replicaPrefix`,
+  `app.mediaPrefix` or `app.deliveryPrefix` names another place, every command that writes, except those that continue an
+  update run, stops before it changes anything; the message names both prefixes and the module, the hint the line to
+  remove. `status` reports it as a problem with exit 1. An entry that names the same place, and every entry of a project
+  whose plugin names no areas, works as before.
+
+  Upgrade rule: none, by hand
+- `kestrel-ops`: `precopy(ctx)` takes no list of prefixes any more, and `OpsContext.env` is an `OpsEnvironment`, which holds
+  the resolved places of the files; `resolveEnvironment()` makes it from an entry of `kestrel.environments.json`.
+  `RestoreResult`, `RollbackResult`, `StatusReport` and the `checked` part of a verification have a new member `stored`.
 
   Upgrade rule: none, by hand
 
@@ -781,6 +794,22 @@ section and later are checked against the rule reference.
   `images-default/refit`. After the original of a picture was replaced, `images.refresh`
   and the new step `images.reframe` narrow each stored crop that does not fit the new picture, or remove it, name them
   in `framingRefit` and raise the version.
+- `kestrel-ops`, `kestrel-upgrade`, `kestrel-cli`: backup, status, restore and update learn from the modules of the project
+  where the site keeps its files. A host plugin names the parts of the blob store in the new `blobAreas` of its `ops` hook,
+  each with its prefix, its role (`replica`, `originals`, `delivery`, `derived` or `transient`) and the module, or in
+  `blobAreasProblem` why it could not. `replicaPrefix`, `mediaPrefix`, `deliveryPrefix` and `derivedPrefixes` in
+  `kestrel.environments.json` are optional now, and a file that lets the modules name them needs this version or later. A
+  place that nobody names ends the command with exit 2; the message names the setting and the reason.
+- `kestrel-ops`: a backup also holds the files under `storage.prefix` that no setting and no module names. They were missing in
+  every backup without a word. Files of a role the tool does not know and files in no area count as stored
+  content: `status` and `backup create` name their number, size and place, the manifest lists them in `stored`, their copies
+  lie under `stored/` of the backup location, `restore --backup` and a rollback put missing ones back, and no command
+  deletes one. A restore replaces a changed one only when its `pre-restore` backup holds the present version. The new
+  `app.foreignPrefixes` names what another system writes into the same bucket, which every command leaves alone.
+- `kestrel-ops`: `status` prints where the replica, the originals and the public site are, and `status --json` has them in
+  `areas` and the other stored files in `stored`. The manifest of a backup records `areas`, and `backup create` and the gate of
+  a deploy warn when a place differs from the newest backup's. `kestrel-ops/error@1` and the error documents of `update`
+  carry the `code` of a cause that has one: `area-differs`, `area-unnamed`, `area-several`, `area-whole-store`.
 - `contracts`: the helpers `helpers/jobs.steps`, `helpers/jobs.advancing`, `helpers/jobs.hold`, `helpers/jobs.entries` and
   `helpers/jobs.pipelines`, for a module that works through the entries of stored jobs, each entry in a run of its own: one
   pass over the running jobs at a time, a job held by one process, an entry raised, claimed, ended and released, and
@@ -1613,6 +1642,12 @@ section and later are checked against the rule reference.
 
 ### Changed
 
+- `kestrel-ops`: the gate of a deploy records the places of the files in the journal, and `update rollback`, `abort`, `accept`,
+  `resume`, `verify` and `cleanup` take them from there, whatever `kestrel.environments.json` or the modules name by then. A run
+  whose journal has none uses the settings.
+- `kestrel-cli`: `kestrel status`, `backup prune` and every form of `restore` load the project's host plugin. When it is
+  refused, fails or is built for another kestrel, they go on with the prefixes of `kestrel.environments.json` and name the
+  reason.
 - `core`: a pipeline with a cron or event trigger may run a step that lists a query parameter in `requiredQuery` when an earlier
   step declares that it writes that parameter (`query.<name>`) or the whole `query`. The boot refused every such pipeline, although
   the runner judges the query the step gets. The message names only the parameters that no earlier step writes.
@@ -1840,6 +1875,8 @@ section and later are checked against the rule reference.
 
 ### Fixed
 
+- `kestrel-ops`: a command refused with `another run holds the lock` when the listing of the store showed the start of a
+  finished run before its release. It looks a second time after a short wait before it refuses.
 - `blobstore-filesystem`: `remove` and `move` keep an emptied directory directly below the root, such as `media/`,
   so the owner and the permissions somebody set on it stay. It was deleted with its last file, and the next
   upload created it with the user mask, open to the group or everybody again. Emptied directories further down are

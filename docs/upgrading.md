@@ -1033,6 +1033,52 @@ gate of a deploy refuse the media library, the accounts, the second factors, the
 recorded in the database; a release before 7 records none. They cannot check a table of your own module. A host that names
 nothing changes nothing: every table but the login sessions and added audit entries holds the rollback.
 
+### kestrel-ops: the modules name where their files are
+
+`kestrel.environments.json` no longer has to repeat the prefixes of the modules, and a file no entry mentions is no longer
+missing in a backup. A host plugin collects the parts of the blob store in the new `blobAreas` of its `ops` hook from
+the `blobAreas(config)` functions the module packages export:
+
+```ts
+import { blobAreas as deliveryAreas } from "@michaelthielemann/kestrel-delivery-static";
+import { blobAreas as mediaAreas } from "@michaelthielemann/kestrel-media-default";
+
+ops: () => ({
+  blobAreas: [
+    ...mediaAreas(mediaConfig).map((area) => ({ ...area, module: "media" })),
+    ...deliveryAreas(deliveryConfig).map((area) => ({ ...area, module: "delivery" })),
+  ],
+});
+```
+
+`backup-blobstore`, `delivery-static`, `images-default`, `media-default`, `redirects-default`, `replication-sqlite` and
+`transfer-default` export the function. A module of your own that stores files gets an entry with its prefix and a role:
+`delivery` for files of the public site, `derived` for files it writes again, `transient` for files of running work. With
+any other role its files are backed up and put back, and no command deletes them. When the configuration cannot be read,
+return the reason in `blobAreasProblem` instead of throwing.
+
+An existing `kestrel.environments.json` keeps working. Before the first backup or deploy with 7.0:
+
+1. Run `kestrel status --env <name>`. Its line `files:` shows where the replica, the originals and the public site are.
+2. When it reports that `app.replicaPrefix`, `app.mediaPrefix` or `app.deliveryPrefix` names another place than the
+   modules, remove that line. Until then every command that writes ends with exit 2. If the app runs with
+   this configuration, the entry was wrong before too, and the backups so far lack the files it should have named.
+3. When it warns about files in no area, decide whose they are. Those of your project belong in a backup and need
+   nothing, or a named area to end the warning. Those of another system in the same bucket would be copied into every
+   backup: list their prefixes in `app.foreignPrefixes`.
+
+Backups now also hold the stored files outside the originals and the public site, under `stored/` of the backup location,
+so the first one copies them and takes longer. `kestrel restore` and an update rollback put missing ones back and delete
+none. Backups of 6.x restore as before; a 6.x kestrel-ops ignores these files in a backup of 7.0.
+
+`kestrel status`, `backup prune` and every form of `restore` load the host plugin now. A plugin that is refused, fails or is
+built for another kestrel no longer ends `kestrel restore --backup` with exit 2: the prefixes of
+`kestrel.environments.json` apply, the output names the reason, and every secret variable that differs from the backup's
+needs the answer `secrets-changed`, since it is unknown which of them the stored data depends on.
+
+Code that calls `@michaelthielemann/kestrel-ops`: `precopy(ctx)` takes no prefixes any more, and `OpsContext.env` is an
+`OpsEnvironment`, which `resolveEnvironment(environment, facts)` makes from an entry of `kestrel.environments.json`.
+
 ### Restores need a checksum
 
 From 7.0, `replication-sqlite` and `backup-blobstore` refuse to restore a snapshot, WAL segment or backup that has no
@@ -2387,8 +2433,10 @@ classification never imports a plugin.
   `process.env`), `secretEnvNames` (variables the tooling never prints, logs or puts on a command line),
   `migrationSwitches` (the variables that switch content and storage migrations at start-up),
   `contentMigrations` (the ids of the content migrations the project's release brings, which an update
-  rehearses and applies) and `instanceStateTables` (the tables that hold only instance state, which a
-  rollback discards without a question).
+  rehearses and applies), `instanceStateTables` (the tables that hold only instance state, which a
+  rollback discards without a question), `blobAreas` (the parts of the blob store the project's modules
+  write, each with its prefix, its role in a backup and the module) and `blobAreasProblem` (why they could
+  not be collected).
   `readyPath`, `exportChecks` and `migrationSwitches` are deprecated: the operations tooling passes them on
   and reads none of them. The readiness path of a local start is `update.localBoot.readyPath` of the
   environment file.
