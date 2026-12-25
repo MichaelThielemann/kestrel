@@ -10,6 +10,8 @@ import { SAMPLE_MS } from "./load.ts";
 import module from "./module.ts";
 
 let gate: Promise<void> = Promise.resolve();
+let scopeFailure: "begin" | "timeout" | undefined;
+let timedOutCalls = 0;
 
 const probe = defineModule({
   name: "probe/test",
@@ -19,7 +21,13 @@ const probe = defineModule({
   async setup() {
     return {};
   },
-  atomicScope: async (_instance, _info, body) => ({ kind: "settled", verdict: await body() }),
+  atomicScope: async (_instance, _info, body) => {
+    const phase = scopeFailure;
+    if (phase === undefined) return { kind: "settled", verdict: await body() };
+    if (phase === "timeout") await body();
+    return { kind: "failed", phase, error: failure("TRANSIENT", "the store is busy") };
+  },
+  usage: () => ({ busyMs: 0, waits: { count: timedOutCalls, over10Ms: timedOutCalls, timedOut: timedOutCalls, totalMs: 0, maxMs: 0 } }),
   steps: () => ({
     keep: async (ctx: Context) => (ctx.query.refuse === "yes" ? ctx.fail("CONFLICT", "no") : ok(ctx)),
     pass: async (ctx: Context) => ok({ ...ctx, result: "ok" }),
@@ -69,14 +77,20 @@ beforeEach(() => void vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"
 afterEach(() => void vi.useRealTimers());
 
 insightsContractTests(async () => {
+  timedOutCalls = 0;
   const kestrel = await booted();
   return {
     insights: boundaryCast<ReturnType<typeof createInsights>>(kestrel.contracts.get(module.provides[0]!), "host"),
     run: async () => void (await kestrel.run("pass", { trigger: http })),
     pipeline: "pass",
     fail: async (requestId, reason) => void (await kestrel.run("full", { trigger: http, query: reason === undefined ? {} : { reason }, ...(requestId === undefined ? {} : { headers: { "x-request-id": requestId } }) })),
-    group: async (verdict) => void (await kestrel.run("grouped", { trigger: http, query: verdict === "rollback" ? { refuse: "yes" } : {}, headers: { "x-request-id": "probe-secret" } })),
+    group: async (end) => {
+      scopeFailure = end === "begin" || end === "timeout" ? end : undefined;
+      await kestrel.run("grouped", { trigger: http, query: end === "rollback" ? { refuse: "yes" } : {}, headers: { "x-request-id": "probe-secret" } });
+      scopeFailure = undefined;
+    },
     groupPipeline: "grouped",
+    timeOutCall: () => void (timedOutCalls += 1),
     endSample: () => void vi.advanceTimersByTime(SAMPLE_MS),
   };
 });

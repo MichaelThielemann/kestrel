@@ -13,11 +13,13 @@ export interface InsightsFixture {
    */
   fail(requestId?: string, reason?: string): Promise<void>;
   /**
-   * Runs the pipeline `groupPipeline` once, whose only atomic group the store ends with `verdict`, for the request
-   * `probe-secret` and with an identity of that id.
+   * Runs the pipeline `groupPipeline` once, for the request `probe-secret` and with an identity of that id. The store ends
+   * its only atomic group with the verdict `commit` or `rollback`, does not `begin` it, or aborts it at the time limit.
    */
-  group(verdict: "commit" | "rollback"): Promise<void>;
+  group(end: "commit" | "rollback" | "begin" | "timeout"): Promise<void>;
   groupPipeline: string;
+  /** Lets one call outside an atomic group give up waiting for its turn, in a module that reports its `usage()`. */
+  timeOutCall(): void;
   /** Lets the time of the running load sample pass, so that it ends. */
   endSample(): void;
 }
@@ -131,6 +133,26 @@ export function insightsContractTests(make: () => Promise<InsightsFixture>) {
       await f.group("rollback");
       f.endSample();
       expect(f.insights.load().recent).toMatchObject([{ timedOutCalls: 0, abortedGroups: 0 }]);
+    });
+
+    it("counts in the sample it happened in the calls that gave up and the groups the store did not begin or aborted", async () => {
+      f.endSample();
+      f.timeOutCall();
+      f.timeOutCall();
+      f.timeOutCall();
+      await f.group("begin");
+      await f.group("commit");
+      await f.group("timeout");
+      f.endSample();
+      f.timeOutCall();
+      f.endSample();
+      f.endSample();
+      const { recent, sinceStart, waits } = f.insights.load();
+      const counts = (samples: typeof recent) => samples.map((sample) => [sample.timedOutCalls, sample.abortedGroups]);
+      expect(counts(recent)).toEqual([[0, 0], [3, 2], [1, 0], [0, 0]]);
+      expect(counts(sinceStart)).toEqual(counts(recent));
+      expect(waits.timedOut).toBe(4);
+      expect(f.insights.stats().groups).toMatchObject([{ count: 3, failed: { begin: 1, commit: 0, rollback: 0, timeout: 1 } }]);
     });
 
     it("names no run, no pipeline, no request and no user in the load, and has no further member", async () => {
