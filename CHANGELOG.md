@@ -1601,6 +1601,9 @@ section and later are checked against the rule reference.
 - `workflow-default`: in a pipeline without a route the boot accepts `authn.identifyActor` in place of `authn.requireUser` in front
   of `workflow.apply`, `workflow.schedule` and `workflow.unschedule`, so that an event run may take a transition for the user it acts
   for. That step refuses a run without a user just the same. When neither runs, the message names the one that fits the trigger.
+- `content-default`: every content collection has an index on `updatedAt`, so that reading the latest change of a type,
+  which `delivery-static` does for its data files after a save, no longer sorts the whole collection. It is built once,
+  at the first start, and each write of a document updates it.
 - `transfer-default`: the queries of an import for one entry or one batch of entries search an index of
   `transfer_entries` instead of reading the entries of the job, so that the cost per entry grows far less with the size
   of the file. The indexes are built at the first start, and each write of an entry updates them.

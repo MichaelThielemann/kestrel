@@ -98,7 +98,7 @@ export type ContentDefault = Content & TrashRestores & { guarded: GuardedWrites;
 export interface ContentDefaultOptions extends TrashOptions {
   /** An update that sets a required field to an explicit `null` is refused for fields that are not localized. Default `false`. */
   rejectNullRequired?: boolean;
-  /** Secondary indexes per type, as lists of field names of the model (or `createdAt`, `updatedAt`). An index on a localized field is built for every locale. */
+  /** Secondary indexes per type, as lists of field names of the model (or `createdAt`, `updatedAt`). An index on a localized field is built for every locale. Every type has an index on `updatedAt` besides. */
   indexes?: TypeIndexes;
   /** What the project gave up on purpose: renamed and dropped fields, dropped types and locales. Keeps the comparison with the stored content model quiet about them. */
   acknowledged?: Partial<Acknowledgements>;
@@ -143,7 +143,7 @@ export async function createContentDefault(model: ContentModel, db: Persistence,
       }
     }
     const retiredFields = (plan.retired.get(name) ?? []).filter((column) => !Object.hasOwn(schema, column));
-    const prepared = await db.ensureCollection(name, schema, { indexes: collectionIndexes(model, name, options.indexes ?? {}), retiredFields });
+    const prepared = await db.ensureCollection(name, schema, { indexes: [["updatedAt"], ...collectionIndexes(model, name, options.indexes ?? {})], retiredFields });
     if (isErr(prepared)) throw new Error(`content/default: cannot prepare collection "${name}": ${prepared.error.message}`);
   }
   await refuseStoredValues(db, plan);

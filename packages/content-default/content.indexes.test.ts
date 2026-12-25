@@ -83,6 +83,15 @@ describe("content/default creates the configured indexes", () => {
     for (const statement of probe.serving("pages", '"slug" = ?')) expect(statement.indexes).toContain(declaredIndexName("pages", ["slug"]));
   });
 
+  it("lists the latest change of every type through the index on updatedAt, without sorting", async () => {
+    const content = await seeded();
+    for (const type of ["pages", "settings"]) {
+      expectOk(await content.list(type, {}, { sort: { updatedAt: "desc" }, limit: 1 }));
+      const [latest] = probe.serving(type, "SELECT *", 'ORDER BY "updatedAt" DESC');
+      expect(latest?.plan).toEqual([`SCAN ${type} USING INDEX ${declaredIndexName(type, ["updatedAt"])}`]);
+    }
+  });
+
   it("lists a filter on a localized indexed field through the index of that locale", async () => {
     const content = await seeded();
     expect(expectOk(await content.list("pages", { title: "About" }, { locale: "en", sort: { updatedAt: "desc" } })).items).toHaveLength(1);
@@ -95,7 +104,7 @@ describe("content/default creates the configured indexes", () => {
 });
 
 describe("content/default indexes of a stored database", () => {
-  it("drops the indexes when a later start configures none", async () => {
+  it("keeps the index on updatedAt and drops the configured ones when a later start configures none", async () => {
     const dir = tempDir("content-indexes-");
     const file = join(dir, "db.sqlite");
     const indexNames = (): string[] => {
@@ -110,11 +119,11 @@ describe("content/default indexes of a stored database", () => {
       const first = createPersistenceSqlite({ file });
       await createContentDefault(MODEL, first, () => 1_000, { indexes: { pages: [["slug"], ["title", "updatedAt"]] } });
       first.close();
-      expect(indexNames()).toEqual([declaredIndexName("pages", ["slug"]), declaredIndexName("pages", ["title__de", "updatedAt"]), declaredIndexName("pages", ["title__en", "updatedAt"])].sort());
+      expect(indexNames()).toEqual([declaredIndexName("pages", ["updatedAt"]), declaredIndexName("pages", ["slug"]), declaredIndexName("pages", ["title__de", "updatedAt"]), declaredIndexName("pages", ["title__en", "updatedAt"])].sort());
       const second = createPersistenceSqlite({ file });
       await createContentDefault(MODEL, second, () => 1_000);
       second.close();
-      expect(indexNames()).toEqual([]);
+      expect(indexNames()).toEqual([declaredIndexName("pages", ["updatedAt"])]);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
