@@ -429,12 +429,12 @@ section and later are checked against the rule reference.
   `createContentDefault` still takes the option with `false` as its default.
 
   Upgrade rule: none, by hand
-- `content-default`: **a `date` value written as a string is accepted only as a plain date or an ISO date-time with an
-  offset.** `2024-05-01`, which is read as midnight UTC, and `2024-05-01T10:00:00Z` or `2024-05-01T12:00:00+02:00`
+- `content-default`: **a `date` value a direct call of the content module writes as a string is accepted only as a
+  plain date or an ISO date-time with an offset.** `2024-05-01`, which is read as midnight UTC, and `2024-05-01T10:00:00Z` or `2024-05-01T12:00:00+02:00`
   (seconds and fractions optional, `Z` or `±hh:mm` required) are accepted, as are milliseconds. Every other string,
   such as `2024-05-01T10:00`, `2024-05-01 10:00:00`, `2024/05/01 10:00`, `May 1, 2024` or `Wed May 01 2024`, answers
   `400` `VALIDATION` with `expected an ISO date with offset or milliseconds`; 6.x read it in the time zone of the
-  server. A client that writes such a value sends the ISO form with the offset it means, or milliseconds.
+  server. A caller that writes such a value sends the ISO form with the offset it means, or milliseconds.
 
   Upgrade rule: none, by hand
 
@@ -1927,7 +1927,11 @@ section and later are checked against the rule reference.
 
 - `content-default`: a `date` field written over HTTP as an ISO date or date-time is accepted, as documented; the
   declared input of the write steps refused every string with `expected number, got string`. The answer stays
-  milliseconds.
+  milliseconds. A step of a project's own behind `content.validate`, `content.planImport` or a write step now sees the
+  ISO text in `ctx.payload`, where 6.x over HTTP guaranteed a number: read `ctx.result` behind a write, or accept both
+  forms.
+- `revisions-default`: `revisions.saveCopy` keeps a `date` written as an ISO string as milliseconds, so a working copy
+  answers it as a document does.
 - `backup-blobstore`: a file of somebody else whose name begins with the backup key and a dot, such as
   `kestrel.db.old`, no longer counts as a version. It used to take the place of a real version in the rotation, could be
   removed by it, was listed by `backup.listVersions`, and alone refused the first start of an app with

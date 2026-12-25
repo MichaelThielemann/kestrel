@@ -1,5 +1,6 @@
 import { isErr, ok, type Result } from "@michaelthielemann/kestrel-contracts/errors";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
+import { contentFieldDefinition } from "@michaelthielemann/kestrel-contracts/helpers/content-schema";
 import { parseStepArgument } from "@michaelthielemann/kestrel-contracts/helpers/step-argument";
 import type { ContentDocument, ContentError } from "@michaelthielemann/kestrel-contracts/content";
 import type { RevisionsError } from "@michaelthielemann/kestrel-contracts/revisions";
@@ -119,6 +120,16 @@ function copyStep(revisions: Instance, verb: string, build: (collection: string,
   });
 }
 
+function datesAsStored(revisions: Instance, collection: string, fields: Record<string, unknown>): Record<string, unknown> {
+  const stored = { ...fields };
+  for (const [name, raw] of Object.entries(revisions.content?.model().types[collection]?.fields ?? {})) {
+    if (contentFieldDefinition(raw).type !== "date" || typeof stored[name] !== "string") continue;
+    const checked = revisions.content?.validate(collection, { [name]: stored[name] }, "update");
+    if (checked?.ok) stored[name] = checked.data[name];
+  }
+  return stored;
+}
+
 export function saveCopyStep(revisions: Instance) {
   return copyStep(
     revisions,
@@ -139,7 +150,7 @@ export function saveCopyStep(revisions: Instance) {
         collection,
         documentId: id,
         locale: where,
-        fields: payloadFields(ctx.payload, ctx.query, ctx.body),
+        fields: datesAsStored(revisions, collection, payloadFields(ctx.payload, ctx.query, ctx.body)),
         actorId: ctx.identity?.id ?? null,
         expectedUpdatedAt: expected.value,
         documentUpdatedAt: current.value === null || typeof current.value.updatedAt !== "number" ? null : current.value.updatedAt,

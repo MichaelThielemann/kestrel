@@ -108,7 +108,8 @@ it would take their revisions away.
 **Working copies.** A project that lists a collection under `workingCopies` keeps the edits to a live locale apart
 from the page. The copy lives in `revisions_working_copies`, at most one per collection, document and locale, with
 the snapshot, the `updatedAt` it was last saved at, and the `updatedAt` and revision head of the page it began from,
-which a three-way merge needs as its base. `revisions.saveCopy:<c>` stores the request's fields; `readCopy` answers
+which a three-way merge needs as its base. `revisions.saveCopy:<c>` stores the request's fields, a `date` the content
+check takes as milliseconds; `readCopy` answers
 the copy or `null`; `applyCopy` puts the copy into the body as `restore` does and sets the `expectedUpdatedAt` of
 the update behind it to the page's `updatedAt` at the time the copy began, so an update of the page in between
 answers `409`; `dropCopy` deletes it, in the apply pipeline inside the atomic group after the update. The update
