@@ -7,7 +7,7 @@ import { createEntryRuns, isSuperseded } from "@michaelthielemann/kestrel-contra
 import { advanceInSteps, RESTS, stepOf, WAITS, type JobStep } from "@michaelthielemann/kestrel-contracts/helpers/jobs.steps";
 import type { MediaFiles } from "@michaelthielemann/kestrel-contracts/media";
 import type { BulkConfig } from "./config.ts";
-import { DOCUMENT_KINDS, scheduledEvent, type BulkRoute, type PipelineFacts } from "./derive.ts";
+import { DOCUMENT_KINDS, RECORD_WRITE, scheduledEvent, type BulkRoute, type PipelineFacts } from "./derive.ts";
 import type { Lifecycle, LifecycleDeps } from "./lifecycle.ts";
 import { actionGone, carriedOut, failureOf, givenUp, madeAlready, putBack, referringIds, stopOf, versionMissing } from "./outcome.ts";
 import { ENTRIES, JOBS, OPEN_PHASES, OPEN_STATES, type EntryRow, type JobRow } from "./store.ts";
@@ -41,7 +41,7 @@ export function folderOf(value: unknown): string | null {
 export function createRuns(config: BulkConfig, { db, events, logger, now, media, lifecycle, facts, rests }: RunsDeps) {
   const routes = new Map(config.routes.map((route): [string, BulkRoute] => [route.pipeline, route]));
   const recordsWrites = (pipeline: string): boolean => DOCUMENT_KINDS.includes(routes.get(pipeline)?.kind ?? "change");
-  const endWritten = (pipeline: string): Partial<EntryRow> => carriedOut(recordsWrites(pipeline) ? facts().get(pipeline)?.unsure ?? [] : [], routes.get(pipeline)?.kind ?? "change");
+  const endWritten = (pipeline: string): Partial<EntryRow> => carriedOut(facts().get(pipeline)?.behindRecord ?? [], routes.get(pipeline) ?? { kind: "change" });
   const stuckMs = config.stuckAfterSeconds * 1000;
   const entries = createEntryRuns<EntryRow>(db, ENTRIES);
   const recordings = new Set<Promise<void>>();
@@ -139,12 +139,12 @@ export function createRuns(config: BulkConfig, { db, events, logger, now, media,
 
   const endBefore = async (row: EntryRow, job: JobRow): Promise<Result<Partial<EntryRow> | null, KestrelError>> => {
     if (row.written) return ok(endWritten(job.pipeline));
-    const kind = routes.get(job.pipeline)?.kind;
-    if (!row.started || media === undefined || (kind !== "deleteMedia" && kind !== "moveMedia")) return ok(null);
+    const route = routes.get(job.pipeline);
+    if (!row.started || media === undefined || route === undefined || recordsWrites(job.pipeline)) return ok(null);
     const file = await media.file(row.targetId);
     if (isErr(file)) return file;
-    const carried = kind === "deleteMedia" ? file.value === null : file.value !== null && file.value.folder === folderOf(job.body.folder);
-    return ok(carried ? carriedOut(facts().get(job.pipeline)?.unsure ?? [], kind) : null);
+    const carried = route.kind === "deleteMedia" ? file.value === null : file.value !== null && file.value.folder === folderOf(job.body.folder);
+    return ok(carried ? carriedOut(facts().get(job.pipeline)?.behindAction ?? [], route) : null);
   };
 
   const toTheEnd = async (row: EntryRow, job: JobRow, referring: readonly string[]): Promise<Result<Partial<EntryRow> | null, KestrelError>> => {
@@ -189,6 +189,10 @@ export function createRuns(config: BulkConfig, { db, events, logger, now, media,
     }
     const retryable = event.retryable === true;
     if (row.written) return settle({ state: "failed", retryable: false, failure: madeAlready(event) });
+    if (event.step === RECORD_WRITE && !recordsWrites(job.pipeline)) {
+      const left = facts().get(job.pipeline)?.behindRecord ?? [];
+      return settle(left.length === 0 ? { state: "done", written: true, failure: null } : { state: "failed", written: true, retryable: false, failure: madeAlready(event, left.join(", ")) });
+    }
     const known = recordsWrites(job.pipeline) ? {} : { started: false };
     if (retryable && row.attempts < config.maxAttempts) return settle({ ...known, state: "retrying", failure: failureOf(event) });
     return settle({ ...known, state: "failed", retryable, failure: failureOf(event) });

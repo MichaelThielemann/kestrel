@@ -32,7 +32,8 @@ async function endsAt(site: Site, moment: "before" | "after" | "end", id: string
   return next;
 }
 
-const lostBehindTheWrite = (id: string | undefined, step: string) => ({ id, code: "TRANSIENT", message: expect.stringMatching(new RegExp(`the change is stored.*whether ${step} ran is not known`)) as unknown, details: { reason: "written-before-lost-outcome", steps: [step] }, fix: expect.any(String) as unknown, retryable: false });
+const lostBehindTheWrite = (id: string | undefined, steps: readonly string[], fix: string) => ({ id, code: "TRANSIENT", message: expect.stringContaining(`the change is stored, and its run ended before it reported an outcome, as when the server ends during it; whether ${steps.join(", ")} ran is not known`) as unknown, details: { reason: "written-before-lost-outcome", steps }, fix: expect.stringContaining(fix) as unknown, retryable: false });
+const SAVE_AGAIN = "save the entry once more";
 
 describe.each(["direct", "queue"] as const)("a bulk job and the end of the process with events-%s", (delivery) => {
   it("goes on after a restart, writes an entry only once whose write was stored, and reports that its event may be missing", async () => {
@@ -46,7 +47,7 @@ describe.each(["direct", "queue"] as const)("a bulk job and the end of the proce
     expect((await second.entryRows(id))[1]).toMatchObject({ state: "running", written: true });
     const job = await second.until("owner", id, "finished");
     expect(job).toMatchObject({ done: 2, failed: 1, retryable: 0 });
-    expect(job.failures.items).toEqual([lostBehindTheWrite(pages[1]?.id, "events.emit:page.updated")]);
+    expect(job.failures.items).toEqual([lostBehindTheWrite(pages[1]?.id, ["events.emit:page.updated"], SAVE_AGAIN)]);
     expect((await second.page(pages[1]?.id ?? ""))?.updatedAt).toBe(written?.updatedAt);
     expect(await statuses(second, pages)).toEqual(["published", "published", "published"]);
     await expect.poll(async () => (await second.audited()).sort()).toEqual([pages[0], pages[2]].map((page) => `page.updated ${page?.id ?? ""}`).sort());
@@ -61,7 +62,7 @@ describe.each(["direct", "queue"] as const)("a bulk job and the end of the proce
     const second = await endsAt(first, "after", pages[0]?.id, boot);
     const job = await second.until("owner", id, "finished");
     expect(job).toMatchObject({ done: 1, failed: 1, retryable: 0 });
-    expect(job.failures.items).toEqual([lostBehindTheWrite(pages[0]?.id, "events.emit:page.deleted")]);
+    expect(job.failures.items).toEqual([lostBehindTheWrite(pages[0]?.id, ["events.emit:page.deleted"], "delivery.markAll:pages")]);
     expect(await Promise.all(pages.map((page) => second.page(page.id)))).toEqual([null, null]);
   });
 
@@ -83,7 +84,7 @@ describe.each(["direct", "queue"] as const)("a bulk job and the end of the proce
     const { id } = await first.start("startPublishPages", "owner", pages);
     const second = await endsAt(first, "after", pages[0]?.id, boot);
     const job = await second.until("owner", id, "finished");
-    expect(job.failures.items).toEqual([lostBehindTheWrite(pages[0]?.id, "events.emit:page.updated")]);
+    expect(job.failures.items).toEqual([lostBehindTheWrite(pages[0]?.id, ["events.emit:page.updated"], SAVE_AGAIN)]);
   });
 
   it("gives an entry up whose every run was lost, and says what is known of it", async () => {
@@ -99,9 +100,9 @@ describe.each(["direct", "queue"] as const)("a bulk job and the end of the proce
   });
 
   it.each([
-    { pipeline: "startDeleteMedias", event: "media.deleted", body: {}, folder: null },
-    { pipeline: "startMoveMedias", event: "media.updated", body: { folder: "brochures/2026" }, folder: "brochures/2026" },
-  ])("carries an action on a medium out once and tells whether its event is certain ($event)", async ({ pipeline, event, body, folder }) => {
+    { pipeline: "startDeleteMedias", event: "media.deleted", body: {}, folder: null, fix: "the medium itself is gone" },
+    { pipeline: "startMoveMedias", event: "media.updated", body: { folder: "brochures/2026" }, folder: "brochures/2026", fix: "save the medium once more" },
+  ])("carries an action on a medium out once and tells whether its event is certain ($event)", async ({ pipeline, event, body, folder, fix }) => {
     for (const moment of ["after", "end"] as const) {
       const boot = server({ delivery });
       const first = await boot();
@@ -111,11 +112,51 @@ describe.each(["direct", "queue"] as const)("a bulk job and the end of the proce
       expect(await second.folder(media[0] ?? "")).toBe(folder);
       expect((await second.entryRows(id))[0]).toMatchObject({ state: "running", written: moment === "end" });
       const job = await second.until("owner", id, "finished");
-      expect(job.failures.items).toEqual(moment === "end" ? [] : [lostBehindTheWrite(media[0], `events.emit:${event}`)]);
+      expect(job.failures.items).toEqual(moment === "end" ? [] : [lostBehindTheWrite(media[0], [`events.emit:${event}`], fix)]);
       expect(job).toMatchObject({ done: moment === "end" ? 2 : 1, retryable: 0 });
       expect(await second.folder(media[1] ?? "")).toBe(folder);
       const audited = moment === "end" ? media : [media[1]];
       await expect.poll(async () => (await second.audited()).sort()).toEqual(audited.map((medium) => `${event} ${medium ?? ""}`).sort());
+      await second.stop();
+    }
+  });
+
+  it.each([
+    { pipeline: "startDeleteMedias", source: "deleteMedia", event: "media.deleted", body: {} },
+    { pipeline: "startMoveMedias", source: "updateMedia", event: "media.updated", body: { folder: "brochures" } },
+  ])("does not repeat an action on a medium whose event was raised when only the record of it failed ($event)", async ({ pipeline, source, event, body }) => {
+    for (const behind of [[], ["test.touch:index"]]) {
+      const site = await bootSite({ delivery, saved: (pipelines) => pipelines.map((saved) => (saved.name === source ? { ...saved, steps: [...saved.steps, ...behind] } : saved)) });
+      const medium = await site.addMedia("one.pdf");
+      const db = site.kestrel.contracts.get(PERSISTENCE);
+      const updateMany = db.updateMany.bind(db);
+      let refusals = 0;
+      db.updateMany = async (collection, filter, patch) => {
+        if (collection !== "bulk_entries" || filter.state !== "running" || patch.written !== true || refusals > 0) return updateMany(collection, filter, patch);
+        refusals += 1;
+        return err(failure("TRANSIENT", "the store is busy"));
+      };
+      const { id } = await site.start(pipeline, "owner", [{ id: medium }], { body });
+      const job = await site.until("owner", id, "finished");
+      expect(refusals).toBe(1);
+      expect(job.failures.items).toEqual(behind.length === 0 ? [] : [{ id: medium, code: "TRANSIENT", message: "the store is busy", fix: expect.stringMatching(/the change is stored.*test\.touch:index/) as unknown, retryable: false, runId: expect.any(String) as unknown }]);
+      expect(job).toMatchObject({ done: 1 - behind.length, retryable: 0 });
+      expect((await site.entryRows(id))[0]?.attempts).toBe(1);
+      await expect.poll(() => site.audited()).toEqual([`${event} ${medium}`]);
+      await site.stop();
+    }
+  });
+
+  it("names every step behind the action on a medium that may not have run", async () => {
+    const saved = (pipelines: PipelineDefinition[]): PipelineDefinition[] => pipelines.map((pipeline) => (pipeline.name === "deleteMedia" ? { ...pipeline, steps: [...pipeline.steps.flatMap((step) => (step === "events.emit:media.deleted" ? ["test.touch:variants", step] : [step])), "test.touch:index"] } : pipeline));
+    for (const [moment, steps] of [["after", ["test.touch:variants", "events.emit:media.deleted", "test.touch:index"]], ["end", ["test.touch:index"]]] as const) {
+      const boot = server({ delivery, saved });
+      const first = await boot();
+      const medium = await first.addMedia("one.pdf");
+      const { id } = await first.start("startDeleteMedias", "owner", [{ id: medium }]);
+      const second = await endsAt(first, moment, medium, boot);
+      const job = await second.until("owner", id, "finished");
+      expect(job.failures.items).toEqual([lostBehindTheWrite(medium, steps, "the medium itself is gone")]);
       await second.stop();
     }
   });

@@ -95,7 +95,9 @@ A document is never written twice: the note of `bulk.recordWrite` is stored in t
 still end between that transaction and the steps behind it, above all `events.emit`. The document is then stored, and nobody
 knows whether the event was raised, on which the public page and the audit entry depend. Such an entry is listed as failed with
 the reason `written-before-lost-outcome` and, in `details.steps`, the steps it is not known of whether they ran. The change is not
-made again and the event is not raised again, so the entry is not offered for a retry; its `fix` says how to catch up.
+made again and the event is not raised again, so the entry is not offered for a retry; its `fix` says how to catch up. A changed entry is saved once more. The public
+page of a deleted one goes with a run that renders every stored output anew, as `delivery.markAll:<type>` does;
+`delivery.publishAll:<type>` visits the documents that exist and does not reach it.
 
 Whether this can happen is up to the wiring:
 
@@ -110,8 +112,10 @@ A step counts as one that writes unless it declares `effect: "read"` or `"none"`
 Media have no transaction, since files are not in the database. They run **at least once, with the same result**: before an
 entry runs again whose first run was lost, `media@1` is asked whether the medium is gone (delete) or lies in the target
 folder (move). If so, the action is not carried out again, and no second event and no second audit entry is written. The entry is
-done when the run noted that it had raised the event, and `written-before-lost-outcome` when it had not. A medium whose removal has
-begun counts as gone; `media-default` finishes such a removal at its start. A run that answered a failure is repeated in full,
+`written-before-lost-outcome` with the steps that write behind the action, `events.emit` included. When the run had noted that it
+raised the event, only the steps behind that note count, and without any the entry is done. When the note itself fails, the event is
+raised already, so the entry does not run again: it is done, or, with steps behind the note, listed as failed with the error of the
+store and the steps to make up for. A medium whose removal has begun counts as gone; `media-default` finishes such a removal at its start. A run that answered a failure is repeated in full,
 so files the store refused to remove are removed on the next try.
 
 A step that fails behind the write, or for a medium behind the event, is reported as the single action reports it. The change

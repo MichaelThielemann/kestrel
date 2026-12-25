@@ -183,6 +183,7 @@ export async function bootSite(options: SiteOptions = {}): Promise<Site> {
         const refused = await (when === "before" ? hooks.before : when === "after" ? hooks.after : hooks.end)?.(ctx.params.id ?? "");
         return refused === undefined ? ok(ctx) : ctx.fail(refused);
       }),
+      touch: stepFactory(() => async (ctx: Context) => ok(ctx)),
       note: async (ctx: Context) => {
         delivered.push({ name: ctx.trigger.name, data: ctx.payload });
         return ok(ctx);
@@ -190,6 +191,7 @@ export async function bootSite(options: SiteOptions = {}): Promise<Site> {
     }),
     describe: () => ({
       hook: (when: string) => ({ effect: "read" as const, summary: `What the test does ${when} the write`, reads: ["params.id"], writes: [] }),
+      touch: (what: string) => ({ effect: "write" as const, summary: `Stands for a step that changes ${what}`, reads: [], writes: [] }),
       note: { effect: "read" as const, summary: "Notes the event that started the run", reads: ["payload"], writes: [] },
     }),
   });

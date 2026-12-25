@@ -1,6 +1,6 @@
 import type { RunEndEvent } from "@michaelthielemann/kestrel";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
-import type { BulkKind, PipelineFacts } from "./derive.ts";
+import type { BulkRoute, PipelineFacts } from "./derive.ts";
 import type { BulkEntryReason } from "./reasons.ts";
 import type { BulkStop, EntryFailure, EntryRow, JobRow } from "./store.ts";
 
@@ -30,9 +30,9 @@ export function failureOf(event: RunEndEvent): EntryFailure {
   return { code: event.code ?? String(event.status), message: event.message ?? `the run ended with status ${event.status} and named no cause`, ...(event.details === undefined ? {} : { details: event.details }), ...(event.status >= 500 ? { runId: event.runId } : {}) };
 }
 
-/** The failure of an entry whose change was made before a later step failed, so that it is not made again. */
-export function madeAlready(event: RunEndEvent): EntryFailure {
-  return { ...failureOf(event), fix: `the change is stored and is not made again; look for the run in the log and make up for what ${event.step ?? "the failed step"} left open`, runId: event.runId };
+/** The failure of an entry whose change was made before a later step failed, so that it is not made again; `left` names what that run did not carry out. */
+export function madeAlready(event: RunEndEvent, left = event.step ?? "the failed step"): EntryFailure {
+  return { ...failureOf(event), fix: `the change is stored and is not made again; look for the run in the log and make up for what ${left} left open`, runId: event.runId };
 }
 
 /** The failure of an entry whose job was stored without the version its action compares now. */
@@ -57,15 +57,21 @@ export function putBack(row: EntryRow): Partial<EntryRow> {
   return { state: "pending", generation: row.generation + 1, runId: null };
 }
 
+function catchUp({ kind, collection }: Pick<BulkRoute, "kind" | "collection">): string {
+  if (kind === "delete") return `have every output of the collection rendered anew, those of deleted entries included, as delivery.markAll:${collection ?? "<collection>"} does; a run over the entries that are left does not reach the page of a deleted one`;
+  if (kind === "deleteMedia") return "clean up what the site made from the medium, such as image variants; the medium itself is gone";
+  return `save the ${kind === "moveMedia" ? "medium" : "entry"} once more, so that its event is raised`;
+}
+
 /** How an entry ends that a run carried out before it was lost: done when nothing that follows from the change is unsure, else failed with the steps `unsure`, and it is not carried out again. */
-export function carriedOut(unsure: readonly string[], kind: BulkKind): Partial<EntryRow> {
+export function carriedOut(unsure: readonly string[], route: Pick<BulkRoute, "kind" | "collection">): Partial<EntryRow> {
   if (unsure.length === 0) return { state: "done", failure: null };
   const reason: BulkEntryReason = "written-before-lost-outcome";
   const failure: EntryFailure = {
     code: "TRANSIENT",
     message: `the change is stored, and its run ended before it reported an outcome, as when the server ends during it; whether ${unsure.join(", ")} ran is not known, so what follows from the change, such as the public page or the audit entry, may be missing`,
     details: { reason, steps: [...unsure] },
-    fix: kind === "delete" || kind === "deleteMedia" ? "publish the site anew, so that what was deleted leaves it" : "save the entry once more, so that its event is raised",
+    fix: catchUp(route),
   };
   return { state: "failed", retryable: false, failure };
 }

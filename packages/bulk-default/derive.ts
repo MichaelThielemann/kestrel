@@ -1,4 +1,4 @@
-import type { Manifest } from "@michaelthielemann/kestrel";
+import type { Manifest, PipelineStepManifest } from "@michaelthielemann/kestrel";
 import type { StepDescription } from "@michaelthielemann/kestrel/defineModule";
 import { isAtomicGroup, pipelineSteps, type PipelineDefinition, type PipelineEntry } from "@michaelthielemann/kestrel/definePipeline";
 import { compareWithBooted, IDENTIFYING_STEPS, manifestPipelines, mapSteps, requestBoundSteps, stepNameOf, stepTargetOf, type PipelineProblem } from "@michaelthielemann/kestrel-contracts/helpers/jobs.pipelines";
@@ -32,7 +32,8 @@ export interface DeriveLookup {
 /** The kinds whose entries are documents of a content collection. */
 export const DOCUMENT_KINDS: readonly BulkKind[] = ["change", "delete"];
 
-const RECORD_WRITE = "bulk.recordWrite";
+/** The step that records the write of an entry, and for a medium that its event was raised. */
+export const RECORD_WRITE = "bulk.recordWrite";
 const EMIT = "events.emit";
 
 /** The event that runs the pipeline `pipeline` for one entry. */
@@ -124,9 +125,13 @@ export interface PipelineFacts {
   needsVersion: boolean;
   /** The steps that judge the user alone and not the entry: a refusal of theirs holds for every entry of the job. */
   userOnly: ReadonlySet<string>;
-  /** The steps nobody can tell of whether they ran when a run was lost behind the write: those that write behind the atomic group; for a medium, the `events.emit` in front of the record. */
-  unsure: readonly string[];
+  /** The steps that write behind the record: a run that wrote the record and was lost may not have reached them. */
+  behindRecord: readonly string[];
+  /** For a medium, the steps that write behind the action on it, `events.emit` included: a run that acted and was lost before the record may not have reached them. */
+  behindAction: readonly string[];
 }
+
+const changes = ({ description }: PipelineStepManifest): boolean => description?.effect !== "read" && description?.effect !== "none";
 
 /** The {@link PipelineFacts} of the pipelines `names` of a booted manifest. */
 export function factsOf(manifest: Manifest, names: readonly string[]): Map<string, PipelineFacts> {
@@ -135,9 +140,11 @@ export function factsOf(manifest: Manifest, names: readonly string[]): Map<strin
       .filter((pipeline) => names.includes(pipeline.name))
       .map(({ name, steps }) => {
         const userOnly = steps.filter(({ description }) => description !== undefined && description.reads.length > 0 && description.reads.every((read) => /^identity\b/.test(read)) && description.errors !== undefined && "403" in description.errors);
-        const recorded = steps.findIndex((step) => step.name === RECORD_WRITE);
-        const behind = steps[recorded]?.atomic === undefined ? steps.slice(0, Math.max(recorded, 0)).filter((step) => step.name === EMIT) : steps.slice(recorded).filter(({ atomic, description }) => atomic === undefined && description?.effect !== "read" && description?.effect !== "none");
-        return [name, { needsVersion: steps.some(({ description }) => description?.query?.expectedUpdatedAt !== undefined || description?.requiredQuery?.includes("expectedUpdatedAt") === true), userOnly: new Set(userOnly.map((step) => step.spec)), unsure: behind.map((step) => step.spec) }];
+        const recorded = steps.find((step) => step.name === RECORD_WRITE);
+        const acted = steps.findIndex((step) => step.name === EMIT || (step.name.startsWith("media.") && changes(step)));
+        const behindRecord = recorded === undefined ? [] : steps.slice(steps.indexOf(recorded) + 1).filter((step) => changes(step) && (step.atomic === undefined || step.atomic !== recorded.atomic));
+        const behindAction = acted < 0 ? [] : steps.slice(acted).filter((step, index) => changes(step) && step !== recorded && (index > 0 || step.name === EMIT));
+        return [name, { needsVersion: steps.some(({ description }) => description?.query?.expectedUpdatedAt !== undefined || description?.requiredQuery?.includes("expectedUpdatedAt") === true), userOnly: new Set(userOnly.map((step) => step.spec)), behindRecord: behindRecord.map((step) => step.spec), behindAction: behindAction.map((step) => step.spec) }];
       }),
   );
 }
