@@ -39,8 +39,18 @@ export function versionKey(key: string, at: number): string {
   return `${key}.${new Date(at).toISOString().replace(/[:.]/g, "-")}`;
 }
 
+const VERSION_REST = String.raw`\.\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}-\d{3}Z`;
+
 /** What follows the backup key in the keys this module writes, as a regular expression: nothing, `-sha256` of a checksum, and the time of a version. */
-export const KEY_REST = String.raw`(-sha256)?(\.\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}-\d{3}Z)?`;
+export const KEY_REST = `(-sha256)?(${VERSION_REST})?`;
+
+const VERSION = new RegExp(`^${VERSION_REST}$`);
+
+async function versionsOf(blobs: Blobstore, key: string): Promise<Result<string[], BlobstoreError>> {
+  const listed = await blobs.list(`${key}.`);
+  if (isErr(listed)) return listed;
+  return ok(listed.value.map((blob) => blob.key).filter((found) => VERSION.test(found.slice(key.length))).sort().reverse());
+}
 
 /**
  * The key of the checksum of `objectKey`, the backup key `key` itself or one of its versions: `<key>-sha256` followed
@@ -113,24 +123,20 @@ const isDatabaseContent = (data: Uint8Array): boolean => Buffer.from(data.subarr
 
 /** The time in the name of the newest kept copy of `key`, when that copy holds what `key` holds; null otherwise. */
 export async function backupTime(blobs: Blobstore, key: string): Promise<string | null> {
-  const listed = await blobs.list(`${key}.`);
+  const listed = await versionsOf(blobs, key);
   if (isErr(listed)) return null;
   const digestOf = async (objectKey: string): Promise<string | null> => {
     const stored = await blobs.get(checksumKey(key, objectKey));
     return isErr(stored) || stored.value === null ? null : (readChecksum(stored.value)?.sha256 ?? null);
   };
-  const newest = listed.value.map((blob) => blob.key).sort().at(-1);
+  const newest = listed.value[0];
   if (newest === undefined || (await digestOf(newest)) !== (await digestOf(key))) return null;
   return newest.slice(key.length + 1).replace(/T(\d\d)-(\d\d)-(\d\d)-/, "T$1:$2:$3.");
 }
 
 export function createBackupBlobstore(config: Config, blobs: Blobstore, now: () => number = Date.now, logger: Logger = silentLogger): Backup {
   const signingKey = config.signingKey;
-  const versions = async (): Promise<Result<string[], BlobstoreError>> => {
-    const list = await blobs.list(`${config.key}.`);
-    if (isErr(list)) return list;
-    return ok(list.value.map((b) => b.key).sort().reverse());
-  };
+  const versions = (): Promise<Result<string[], BlobstoreError>> => versionsOf(blobs, config.key);
 
   const assertOwnKey = (key: string): void => {
     if (key !== config.key && !key.startsWith(`${config.key}.`)) throw new Error(`backup/blobstore: key ${JSON.stringify(key)} is not a backup of ${config.key}`);

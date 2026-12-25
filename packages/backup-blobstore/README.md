@@ -48,7 +48,8 @@ carries a note, and `backup.run`, `backup.restore` and `backup.listVersions` ans
 
 `versions` (default 24) keeps timestamped copies `<key>.<iso-time>` next to the latest one and
 prunes older ones; `backup.restore` takes an optional `key` from the payload to restore a specific
-version, `backup.listVersions` lists them.
+version, `backup.listVersions` lists them. Only names of this form count as versions: another file whose name
+begins with `<key>.` is neither listed nor removed.
 
 **Checksums.** Every backup and every version gets a checksum next to it, `<key>-sha256` for `<key>` and
 `<key>-sha256.<iso-time>` for `<key>.<iso-time>`, holding `{ "sha256": <hex>, "size": <bytes> }`; they sit outside

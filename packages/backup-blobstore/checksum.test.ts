@@ -10,7 +10,7 @@ import type { Deps } from "@michaelthielemann/kestrel/defineModule";
 import { failure } from "@michaelthielemann/kestrel/errors";
 import { silentLogger, type Logger } from "@michaelthielemann/kestrel/logger";
 import { err, ok } from "@michaelthielemann/kestrel/result";
-import { checksumKey, createBackupBlobstore, exists, pendingRestoreFile, restoreMarker, versionKey } from "./impl.ts";
+import { backupTime, checksumKey, createBackupBlobstore, exists, pendingRestoreFile, restoreMarker, versionKey } from "./impl.ts";
 import module, { configSchema } from "./module.ts";
 import { tempDir } from "../../test-fixtures/tempDir.ts";
 
@@ -87,6 +87,21 @@ describe("backup/blobstore checksums", () => {
     const kept = expectOk(await backup.versions());
     expect(kept).toHaveLength(2);
     expect([...blobs.blobs.keys()].sort()).toEqual([KEY, checksumKey(KEY, KEY), ...kept.map((version) => checksumKey(KEY, version)), ...kept].sort());
+  });
+
+  it("neither lists nor removes a file of somebody else whose name begins with the key, and keeps as many versions", async () => {
+    const dir = await workDir();
+    await writeFile(join(dir, "src.db"), "hello");
+    const blobs = store();
+    const foreign = [`${KEY}.old`, `${KEY}.0-notes`, `${KEY}.2026-01-01`, `${KEY}.2026-01-01T00-00-00-000Z.txt`];
+    for (const key of foreign) blobs.blobs.set(key, encode("theirs"));
+    const start = Date.UTC(2026, 0, 1);
+    let clock = start;
+    const backup = createBackupBlobstore({ file: join(dir, "src.db"), key: KEY, restoreOnStart: false, versions: 2 }, blobs, () => (clock += 1000));
+    for (let i = 0; i < 4; i++) expectOk(await backup.backup());
+    expect(expectOk(await backup.versions())).toEqual([versionKey(KEY, start + 4000), versionKey(KEY, start + 3000)]);
+    expect(await backupTime(blobs, KEY)).toBe("2026-01-01T00:00:04.000Z");
+    expect(foreign.filter((key) => !blobs.blobs.has(key))).toEqual([]);
   });
 
   it("refuses to restore a missing file from a backup that does not match its checksum and leaves no file", async () => {
