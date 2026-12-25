@@ -1,3 +1,4 @@
+import { join } from "node:path";
 import { z } from "zod";
 import { boot, defineModule, type Kestrel, type Logger, type ModuleDefinition } from "@michaelthielemann/kestrel";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
@@ -23,6 +24,7 @@ import mediaModule from "@michaelthielemann/kestrel-media-default";
 import persistenceModule from "@michaelthielemann/kestrel-persistence-sqlite";
 import referencesModule from "@michaelthielemann/kestrel-references-default";
 import workflowModule from "@michaelthielemann/kestrel-workflow-default";
+import { tempDir } from "../../../test-fixtures/tempDir.ts";
 import type { BulkJob, BulkJobDetail } from "../control.ts";
 import { deriveBulkPipelines, type BulkRoute } from "../derive.ts";
 import bulkModule from "../module.ts";
@@ -40,6 +42,9 @@ export const SAVE: PipelineDefinition[] = [
   definePipeline({ name: "deletePage", steps: [...SIGNED, "authz.require:pages.delete", "test.hook:before", { atomic: ["references.guard:pages", "content.remove:pages", "references.unindex:pages", "workflow.remove:pages"] }, "test.hook:after", "events.emit:page.deleted"] }),
   definePipeline({ name: "uploadMedia", steps: [...SIGNED, "authz.require:media.write", "media.upload"] }),
   definePipeline({ name: "updateMedia", steps: [...SIGNED, "authz.require:media.write", "test.hook:before", "media.update", "test.hook:after", "events.emit:media.updated", "test.hook:end"] }),
+  definePipeline({ name: "trashMedia", steps: [...SIGNED, "authz.require:media.delete", "media.trash"] }),
+  definePipeline({ name: "restoreMedia", steps: [...SIGNED, "authz.require:media.write", "media.restore"] }),
+  definePipeline({ name: "deleteTrashedMedia", steps: [...SIGNED, "authz.require:media.delete", "test.hook:before", "media.removeTrashed", "test.hook:after", "events.emit:media.deleted", "test.hook:end"] }),
   definePipeline({ name: "deleteMedia", steps: [...SIGNED, "authz.require:media.delete", "test.hook:before", "media.remove", "test.hook:after", "events.emit:media.deleted", "test.hook:end"] }),
 ];
 
@@ -51,6 +56,7 @@ export const ROUTES: BulkRoute[] = [
   { pipeline: "bulkDeletePage", source: "deletePage", kind: "delete", collection: "pages" },
   { pipeline: "bulkMoveMedia", source: "updateMedia", kind: "moveMedia" },
   { pipeline: "bulkDeleteMedia", source: "deleteMedia", kind: "deleteMedia" },
+  { pipeline: "bulkDeleteTrashedMedia", source: "deleteTrashedMedia", kind: "deleteMedia" },
 ];
 
 const CONTROL: PipelineDefinition[] = [
@@ -312,4 +318,25 @@ export async function bootSite(options: SiteOptions = {}): Promise<Site> {
   };
   open.add(site);
   return site;
+}
+
+/** Boots servers after each other on one database file and one blob store, as a restart does. */
+export function server(options: SiteOptions = {}): (more?: SiteOptions) => Promise<Site> {
+  const kept = { file: join(tempDir("kestrel-bulk-"), "site.db"), blobs: createFakeBlobstore(), ...options };
+  return (more = {}) => bootSite({ ...kept, ...more });
+}
+
+/** Ends the process of `site` once the entry `id` reaches `moment`, and answers the server that starts next, on which every job looks as if nothing had moved it for a day. */
+export async function endsAt(site: Site, moment: keyof Hooks, id: string | undefined, boot: () => Promise<Site>): Promise<Site> {
+  await new Promise<void>((resolve) => {
+    site.hooks[moment] = (entry) => {
+      if (entry !== id) return;
+      site.kill();
+      resolve();
+    };
+  });
+  await site.stop();
+  const next = await boot();
+  await next.age();
+  return next;
 }

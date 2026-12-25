@@ -1,6 +1,6 @@
 import type { RunEndEvent } from "@michaelthielemann/kestrel";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
-import type { BulkRoute, PipelineFacts } from "./derive.ts";
+import type { BulkRoute, MediumSteps, PipelineFacts } from "./derive.ts";
 import type { BulkEntryReason } from "./reasons.ts";
 import type { BulkStop, EntryFailure, EntryRow, JobRow } from "./store.ts";
 
@@ -33,6 +33,18 @@ export function failureOf(event: RunEndEvent): EntryFailure {
 /** The failure of an entry whose change was made before a later step failed, so that it is not made again; `left` names what that run did not carry out. */
 export function madeAlready(event: RunEndEvent, left = event.step ?? "the failed step"): EntryFailure {
   return { ...failureOf(event), fix: `the change is stored and is not made again; look for the run in the log and make up for what ${left} left open`, written: true, runId: event.runId };
+}
+
+/** The failure of an entry that is a medium, with what the run and the `earlier` ones say about its change: files are in no transaction, so a failed run may have made it. */
+export function mediumFailure(event: RunEndEvent, { ahead, change, behind }: MediumSteps, earlier: EntryFailure | null): EntryFailure {
+  const failed = failureOf(event);
+  const { step = "" } = event;
+  if (behind.has(step) || earlier?.written === true) {
+    const fix = event.retryable === true ? "the change is stored; try the entry again, so that the steps behind it run" : `the change is stored; remove the cause and make up for what ${event.step ?? "the failed step"} and the steps behind it left open`;
+    return { ...failed, fix, written: true };
+  }
+  const unchanged = ahead.has(step) || (step === change && event.status < 500);
+  return unchanged && earlier?.writtenUnknown !== true ? failed : { ...failed, writtenUnknown: true };
 }
 
 /** The failure of an entry whose job was stored without the version its action compares now. */
@@ -77,14 +89,17 @@ export function carriedOut(unsure: readonly string[], route: Pick<BulkRoute, "ki
   return { state: "failed", retryable: false, failure };
 }
 
-/** How an entry ends whose runs were all lost before one of them recorded a write: failed, and it may be tried again. `recorded` when a write is recorded in its transaction, so that it is certain that none took place. */
+/** How an entry ends whose last run was lost before it recorded a write: failed, and it may be tried again. `recorded` when a write is recorded in its transaction, so that it is certain that none took place; for a medium an earlier run may have told that the change is stored. */
 export function givenUp(row: EntryRow, recorded: boolean): Partial<EntryRow> {
   const reason: BulkEntryReason = "run-lost";
+  const stored = !recorded && row.failure?.written === true;
+  const known = recorded ? "nothing was written" : stored ? "the change is stored, and the steps behind it are not finished" : "whether it was carried out is not known";
   const failure: EntryFailure = {
     code: "TRANSIENT",
-    message: `the entry was started and no run reported an outcome (attempts: ${row.attempts}), as when the server ends during it; ${recorded ? "nothing was written" : "whether it was carried out is not known"}`,
+    message: `the entry was started and no run reported an outcome (attempts: ${row.attempts}), as when the server ends during it; ${known}`,
     details: { reason, attempts: row.attempts },
     fix: `try the entry again${recorded ? "" : ", what is done already is recognised"}; when it fails like this again, look in the log for a restart of the server`,
+    ...(recorded ? {} : stored ? { written: true } : { writtenUnknown: true }),
   };
   return { state: "failed", retryable: true, failure };
 }

@@ -64,7 +64,7 @@ export function createLifecycle(config: Pick<BulkConfig, "retentionDays">, { db,
       return running.value > 0 ? ok(false) : end(job, "cancelled");
     },
     resume: async (job) => {
-      const again = await db.updateMany<EntryRow>(ENTRIES, { jobId: job.id, state: "failed", retryable: true }, { state: "pending", attempts: 0, retryable: false, failure: null, runId: null });
+      const again = await db.updateMany<EntryRow>(ENTRIES, { jobId: job.id, state: "failed", retryable: true }, { state: "pending", attempts: 0, retryable: false, runId: null });
       if (isErr(again)) return again;
       const taken = await takeBack(job.id);
       if (isErr(taken)) return taken;

@@ -137,6 +137,18 @@ export interface PipelineFacts {
   behindRecord: readonly string[];
   /** For a medium, the steps that write behind the action on it, `events.emit` included and those of `madeUpFor` left out: a run that acted and was lost before the record may not have reached them. */
   behindAction: readonly string[];
+  /** For a medium, what the step that failed says about the change of it; a step in none of the lists leaves it open. */
+  medium: MediumSteps;
+}
+
+/** The steps of the pipeline of a medium around the `media.*` step that changes it. */
+export interface MediumSteps {
+  /** The steps in front of it, or, without such a step, in front of the first one that writes: a failure of one leaves the medium as it is. */
+  ahead: ReadonlySet<string>;
+  /** The step itself: a refusal leaves the medium as it is, any other failure leaves it open. */
+  change: string | undefined;
+  /** The steps behind it: when one of them fails, the change is stored. */
+  behind: ReadonlySet<string>;
 }
 
 const changes = ({ description }: PipelineStepManifest): boolean => description?.effect !== "read" && description?.effect !== "none";
@@ -148,6 +160,15 @@ function stepsBehind(steps: readonly PipelineStepManifest[]): Record<"record" | 
     record: recorded === undefined ? [] : steps.slice(steps.indexOf(recorded) + 1).filter((step) => step.atomic === undefined || step.atomic !== recorded.atomic),
     action: acted < 0 ? [] : steps.slice(acted).filter((step, index) => step !== recorded && (index > 0 || step.name === EMIT)),
   };
+}
+
+function mediumSteps(steps: readonly PipelineStepManifest[]): MediumSteps {
+  const own = (step: PipelineStepManifest): boolean => step.name.startsWith("bulk.");
+  const acted = steps.findIndex((step) => step.name.startsWith("media.") && changes(step));
+  const first = steps.findIndex((step) => !own(step) && changes(step));
+  const at = acted >= 0 ? acted : first >= 0 ? first : steps.length;
+  const specs = (part: readonly PipelineStepManifest[], rest: readonly PipelineStepManifest[]): ReadonlySet<string> => new Set(part.map((step) => step.spec).filter((spec) => !rest.some((other) => other.spec === spec)));
+  return { ahead: specs(steps.slice(0, at), steps.slice(at)), change: steps[acted]?.spec, behind: acted < 0 ? new Set() : specs(steps.slice(acted + 1), steps.slice(0, acted + 1)) };
 }
 
 /** Names every step a route lists in `madeUpFor` that its booted pipeline does not run behind the change, and every `events.emit`. */
@@ -176,7 +197,7 @@ export function factsOf(manifest: Manifest, routes: readonly BulkRoute[]): Map<s
         const userOnly = steps.filter(({ description }) => description !== undefined && description.reads.length > 0 && description.reads.every((read) => /^identity\b/.test(read)) && description.errors !== undefined && "403" in description.errors);
         const behind = stepsBehind(steps);
         const missed = (left: readonly PipelineStepManifest[]): string[] => left.filter((step) => changes(step) && !madeUpFor.includes(step.spec)).map((step) => step.spec);
-        return [name, { needsVersion: steps.some(({ description }) => description?.query?.expectedUpdatedAt !== undefined || description?.requiredQuery?.includes("expectedUpdatedAt") === true), userOnly: new Set(userOnly.map((step) => step.spec)), behindRecord: missed(behind.record), behindAction: missed(behind.action) }];
+        return [name, { needsVersion: steps.some(({ description }) => description?.query?.expectedUpdatedAt !== undefined || description?.requiredQuery?.includes("expectedUpdatedAt") === true), userOnly: new Set(userOnly.map((step) => step.spec)), behindRecord: missed(behind.record), behindAction: missed(behind.action), medium: mediumSteps(steps) }];
       }),
     ),
   );

@@ -1366,7 +1366,8 @@ section and later are checked against the rule reference.
   is tried three times, a right withdrawn meanwhile stops the job, and documents that refer to each other are deleted in the order
   that works. An entry whose run ended between its write and its event is reported and not written again; a route names in `madeUpFor` the
   steps behind the write whose loss changes nothing, such as `events.relay` with `events-queue`. A failed entry names the `step` that
-  refused it and says with `written` that its change is stored all the same. `bulk.finished` tells of a
+  refused it and says with `written` that its change is stored all the same, or, for a medium, with `writtenUnknown` that nobody
+  knows whether it is. `bulk.finished` tells of a
   job that ended with failures or stopped. The collections `bulk_jobs` and
   `bulk_entries` hold no title and no time per entry; a job is removed seven days after its end. See
   `packages/bulk-default/README.md`.

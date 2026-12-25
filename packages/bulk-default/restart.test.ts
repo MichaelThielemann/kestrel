@@ -1,4 +1,3 @@
-import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import type { PipelineDefinition, PipelineEntry } from "@michaelthielemann/kestrel/definePipeline";
 import { failure } from "@michaelthielemann/kestrel/errors";
@@ -6,31 +5,11 @@ import { err } from "@michaelthielemann/kestrel/result";
 import { PERSISTENCE } from "@michaelthielemann/kestrel-contracts/persistence2";
 import { createFakeBlobstore } from "@michaelthielemann/kestrel-contracts/testing/fakeBlobstore";
 import { expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
-import { tempDir } from "../../test-fixtures/tempDir.ts";
-import { bootSite, ROUTES, stopSites, type Site, type SiteOptions } from "./__fixtures__/site.ts";
+import { bootSite, endsAt, ROUTES, server, stopSites, type Site } from "./__fixtures__/site.ts";
 
 afterEach(stopSites);
 
 const statuses = (site: Site, pages: ReadonlyArray<{ id: string }>): Promise<unknown[]> => Promise.all(pages.map(async ({ id }) => (await site.page(id))?.status));
-
-function server(options: SiteOptions = {}): (more?: SiteOptions) => Promise<Site> {
-  const kept = { file: join(tempDir("kestrel-bulk-"), "site.db"), blobs: createFakeBlobstore(), ...options };
-  return (more = {}) => bootSite({ ...kept, ...more });
-}
-
-async function endsAt(site: Site, moment: "before" | "after" | "end", id: string | undefined, boot: () => Promise<Site>): Promise<Site> {
-  await new Promise<void>((resolve) => {
-    site.hooks[moment] = (entry) => {
-      if (entry !== id) return;
-      site.kill();
-      resolve();
-    };
-  });
-  await site.stop();
-  const next = await boot();
-  await next.age();
-  return next;
-}
 
 const lostBehindTheWrite = (id: string | undefined, steps: readonly string[], fix: string) => ({ id, code: "TRANSIENT", message: expect.stringContaining(`the change is stored, and its run ended before it reported an outcome, as when the server ends during it; whether ${steps.join(", ")} ran is not known`) as unknown, details: { reason: "written-before-lost-outcome", steps }, fix: expect.stringContaining(fix) as unknown, retryable: false, written: true });
 const SAVE_AGAIN = "save the entry once more";

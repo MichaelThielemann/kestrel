@@ -9,7 +9,7 @@ import type { MediaFiles } from "@michaelthielemann/kestrel-contracts/media";
 import type { BulkConfig } from "./config.ts";
 import { DOCUMENT_KINDS, RECORD_WRITE, scheduledEvent, type BulkRoute, type PipelineFacts } from "./derive.ts";
 import type { Lifecycle, LifecycleDeps } from "./lifecycle.ts";
-import { actionGone, carriedOut, failureOf, givenUp, madeAlready, putBack, referringIds, stopOf, versionMissing } from "./outcome.ts";
+import { actionGone, carriedOut, failureOf, givenUp, madeAlready, mediumFailure, putBack, referringIds, stopOf, versionMissing } from "./outcome.ts";
 import { ENTRIES, JOBS, OPEN_PHASES, OPEN_STATES, type EntryRow, type JobRow } from "./store.ts";
 
 const JOBS_IN_TURN = 20;
@@ -207,9 +207,10 @@ export function createRuns(config: BulkConfig, { db, events, logger, now, media,
       const left = facts().get(job.pipeline)?.behindRecord ?? [];
       return settle(left.length === 0 ? { state: "done", written: true, failure: null } : { state: "failed", written: true, retryable: false, failure: madeAlready(event, left.join(", ")) });
     }
-    const known = recordsWrites(job.pipeline) ? {} : { started: false };
-    if (retryable && row.attempts < config.maxAttempts) return settle({ ...known, state: "retrying", failure: failureOf(event) });
-    return settle({ ...known, state: "failed", retryable, failure: failureOf(event) });
+    const around = recordsWrites(job.pipeline) ? undefined : facts().get(job.pipeline)?.medium;
+    const refused = around === undefined ? { failure: failureOf(event) } : { failure: mediumFailure(event, around, row.failure), started: false };
+    if (retryable && row.attempts < config.maxAttempts) return settle({ ...refused, state: "retrying" });
+    return settle({ ...refused, state: "failed", retryable });
   };
 
   const nudge = (jobId?: string): void => {

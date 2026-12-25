@@ -90,9 +90,10 @@ entries without an outcome. A failed entry carries the `code`, the `message`, th
 have answered; `step` is absent when no step refused it, such as for a lost run. It names the step of the derived pipeline: a stale
 delete reads `content.expect:<collection>` also where the single action answers `content.expect:<collection>?optional`.
 `written: true` says that the change is stored although the entry is listed as failed: a step behind the write failed, or the
-run was lost there. Without it nothing was written; only for a medium it is also absent when that is not known, since a step between the action and its event failed or
-every run was lost. `state`, `action`, `selection.kind` and the codes are open lists: a client treats a value it does not know
-as neutral.
+run was lost there. `writtenUnknown: true` says of a medium that nobody knows whether the change is stored: the step that makes
+it failed halfway, such as a delete the file store broke off, or every run was lost. An entry with neither is as it was; no
+entry has both. `state`, `action`, `selection.kind` and the codes are open lists: a client treats a value it does not know as
+neutral.
 
 Every answer about a job, those of `bulk.start`, `bulk.list`, `bulk.cancel` and `bulk.retry` included, carries the `body` and
 the `query` its entries run with: those the start was sent, and in the body also the fields the action sets. A client can so
@@ -147,6 +148,16 @@ When the note itself fails, the event is
 raised already, so the entry does not run again: it is done, or, with steps behind the note, listed as failed with the error of the
 store and the steps to make up for. A medium whose removal has begun counts as gone; `media-default` finishes such a removal at its start. A run that answered a failure is repeated in full,
 so files the store refused to remove are removed on the next try.
+
+A failed run says what became of the medium. When the step that failed stands in front of the `media.*` step that changes it, or
+when that step refused the entry, the medium is as it was. When a step behind it failed, the entry carries `written: true`, also
+after later runs that failed earlier. It may still be tried again after a passing failure, since its event was not raised.
+Everything else is `writtenUnknown: true`, and so is every failure in a pipeline without a `media.*` step that writes, from its
+first step that writes on.
+
+To delete media from the trash for good, take a source with `media.removeTrashed` as a `deleteMedia` route. It refuses a medium
+somebody restored after it was selected, with the reason `not-trashed`; `media.remove` would delete it. A move into a folder that
+holds a file of the same name fails with the reason `name-taken`, and the other entries go on.
 
 A repeated move compares the version of the medium as the first one did, so a change somebody made in between is refused as
 `stale`. Only when the medium lies in the target folder by then, and `body` names nothing but `folder`, does the entry run without
