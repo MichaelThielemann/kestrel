@@ -229,6 +229,36 @@ describe("the places of the files during an update", { timeout: 120_000 }, () =>
     expect((await s.update(["status"], { app: {}, json: false })).stdout).toContain("derived keys after the rollback: not compared, ");
   });
 
+  it("says before the stop which stored files the cutover backup lacks, once, with all of them in the journal", async () => {
+    const { s, runId } = await deployed({}, NAMED);
+    const key = RUN_LOCATION + keys.manifest(await cutoverOf(s, runId));
+    const manifest = boundaryCast<Manifest>(parseJsonOrNull((await s.store.get(key)) ?? new Uint8Array()), "json");
+    const changing = Array.from({ length: 7 }, (_, i) => `inbox/busy-${i}.txt`);
+    if (manifest.stored === undefined) throw new Error("the cutover backup records no stored files");
+    await s.store.put(key, encode(JSON.stringify({ ...manifest, stored: { ...manifest.stored, changing } })));
+    const rolled = await s.update(["rollback"], { app: {} });
+    await expectRolledBack(s, rolled);
+    expect(rolled.stderr.split(`backup ${manifest.id} lacks 7 stored file(s), so the rollback does not bring them back: ${changing.slice(0, 5).join(", ")}, …`)).toHaveLength(2);
+    const { records } = await s.run(runId);
+    const lacks = changing.map((element) => ({ element }));
+    expect(records.find((r) => r.step === "rollback-guard" && r.state === "started")?.data).toMatchObject({ lacks });
+    expect(records.find((r) => r.step === "rollback" && r.state === "started")?.data).toMatchObject({ lacks });
+  });
+
+  it("says so as well when a deploy goes back before the new release started", async () => {
+    const s = await CloudFoundryRun.create(memoryStore(new MemoryBucket("kestrel-test")), { version: "6.0.0" });
+    runs.push(s);
+    s.addRelease({ version: "6.0.1" });
+    expect((await s.update(["prepare"], { app: {}, host: NAMED })).code).toBe(0);
+    let refused = 0;
+    const deploy = await s.update(["deploy"], { app: {}, host: NAMED, ...denying(({ call, key }) => (call === "list" && key === "") || (call === "put" && key.startsWith(`${RUN_PREFIXES.replica}gen/`) && refused++ === 0)) });
+    expect(deploy.code, deploy.stderr).toBe(UPDATE_EXIT.rolledBack);
+    const { records, cutoverBackup } = await s.run(runIdOf(deploy));
+    expect(records.some((r) => r.step === "rollback-guard")).toBe(false);
+    expect(deploy.stderr.split(`the whole store could not be listed when backup ${cutoverBackup ?? ""} was taken`)).toHaveLength(2);
+    expect(records.find((r) => r.step === "rollback" && r.state === "started")?.data).toMatchObject({ lacks: [{ element: "stored.jsonl" }] });
+  });
+
   it("starts the previous release again when the store stops answering for the stored files after the stop of a deploy", async () => {
     const s = await CloudFoundryRun.create(memoryStore(new MemoryBucket("kestrel-test")), { version: "6.0.0" });
     runs.push(s);

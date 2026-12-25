@@ -138,14 +138,37 @@ export async function backUpStored(ctx: OpsContext, listing: StoreListing, held:
 
 const unlistedStore = (reason: string): string => fixedText`the whole store could not be listed, so files outside the areas the environment and the modules name are unknown, and the backup lacks them: ${reason}`;
 
-/** What backup `manifest` is known to lack among the stored files, each with its key, or `stored.jsonl` for files nobody could name, and the reason. */
-export function lackingStored({ stored }: Pick<Manifest, "stored">): Array<{ element: string; message: string }> {
+const UNNAMED = "stored.jsonl";
+
+/** What a backup is known to lack: `element` is the key of a stored file, or `stored.jsonl` for files nobody could name, and `message` the reason. */
+export interface Lack {
+  element: string;
+  message: string;
+}
+
+/** What backup `manifest` is known to lack among the stored files. */
+export function lackingStored({ stored }: Pick<Manifest, "stored">): Lack[] {
   if (stored === undefined) return [];
   return [
-    ...(stored.incomplete === undefined ? [] : [{ element: "stored.jsonl", message: unlistedStore(stored.incomplete) }]),
+    ...(stored.incomplete === undefined ? [] : [{ element: UNNAMED, message: unlistedStore(stored.incomplete) }]),
     ...(stored.unreadable ?? []).map(({ key, reason }) => ({ element: key, message: fixedText`it could not be copied and is not in the backup: ${reason}` })),
     ...(stored.changing ?? []).map((key) => ({ element: key, message: "it changed each time it was copied and is not in the backup" })),
   ];
+}
+
+/** Warns that `what`, such as `the restore`, does not bring back the stored files backup `manifest` lacks. */
+export function warnLacking(ctx: Pick<OpsContext, "out">, manifest: Pick<Manifest, "id" | "stored">, what: string): void {
+  const lacks = lackingStored(manifest);
+  const named = lacks.filter(({ element }) => element !== UNNAMED).map(({ element }) => element);
+  const hint = fixedText`backup verify ${literal(manifest.id)} names each with its reason; when one of them is gone from the store, look for it in another backup`;
+  if (named.length > 0) ctx.out.warn(fixedText`backup ${literal(manifest.id)} lacks ${named.length} stored file(s), so ${literal(what)} does not bring them back: ${firstOf(named)}`, { hint });
+  if (named.length < lacks.length) ctx.out.warn(fixedText`the whole store could not be listed when backup ${literal(manifest.id)} was taken, so the files it lacks outside the areas of that time are unknown, and ${literal(what)} does not bring them back`, { hint });
+}
+
+/** What backup `manifest` lacks as a journal record names it; empty when it is not known to lack anything. */
+export function lackingRecord(manifest: Pick<Manifest, "stored">): { lacks?: Lack[] } {
+  const lacks = lackingStored(manifest);
+  return lacks.length === 0 ? {} : { lacks };
 }
 
 /** The fix for {@link unnamedFiles}. */

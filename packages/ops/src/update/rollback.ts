@@ -12,10 +12,10 @@ import { appClock, checkClockForPromotion, waitUntilStartable, type ServerClock 
 import { deleteSessions, sha256 } from "../sqlite.ts";
 import { stopTarget } from "../stop.ts";
 import { stableList, type ObjectInfo } from "../store.ts";
-import { deliveryFiles, readableEntries, restoreStored, sortBackedUp, warnFailed, warnKept, type BackedUpFiles } from "../stored.ts";
+import { deliveryFiles, lackingRecord, readableEntries, restoreStored, sortBackedUp, warnFailed, warnKept, warnLacking, type BackedUpFiles } from "../stored.ts";
 import { releaseUnfinishedBackups, releaseUpdatePin } from "./cleanup.ts";
 import { cutoverDatabase, cutoverEntries, recordedConfiguration } from "./cutover.ts";
-import { guardRollback, reasonData } from "./guard.ts";
+import { guardedSince, guardRollback, reasonData } from "./guard.ts";
 import { abortStartedPrevious } from "./resumeAction.ts";
 import { holdsUpdatePin } from "./savedCode.ts";
 import { readUpdateRun, reportOf } from "./journal.ts";
@@ -306,7 +306,9 @@ export async function rollback(ctx: UpdateContext, run: UpdateRun, reason: Rollb
   const manifest = await readManifest(ctx, run.cutoverBackup);
   if (manifest === null) throw new OpsError(fixedText`the cutover backup ${literal(run.cutoverBackup)} of run ${literal(run.runId)} does not exist or is incomplete`, 1, run.cutoverBackup);
   await checkBackupSite(ctx, manifest);
-  await record(ctx, "rollback", "started", { phase: "rollback", ...reasonData(reason), cutoverBackup: manifest.id });
+  const lacking = lackingRecord(manifest);
+  if (lacking.lacks !== undefined && !(await guardedSince(ctx, run))) warnLacking(ctx, manifest, "the rollback");
+  await record(ctx, "rollback", "started", { phase: "rollback", ...reasonData(reason), cutoverBackup: manifest.id, ...lacking });
   const progress = { started: false };
   try {
     await checkClockForPromotion(ctx);

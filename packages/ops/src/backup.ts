@@ -378,6 +378,8 @@ export interface BackupSummary {
   at: number;
   complete: boolean;
   verified: boolean | null;
+  /** True when its newest verification names stored files it lacks. */
+  lacksFiles: boolean;
   pinnedBy: string[];
   newestWrite: number;
 }
@@ -391,7 +393,7 @@ export async function listBackups(ctx: Pick<OpsContext, "backups" | "location" |
     if (!m || !parsed || parsed.env !== ctx.envName) continue;
     const id = m[1] ?? "";
     const rest = m[2] ?? "";
-    const entry = byId.get(id) ?? { id, kind: parsed.kind, at: parsed.at, complete: false, verified: null, pinnedBy: [], newestWrite: 0, verifyKeys: [], verifyStamp: "", pins: new Set<string>(), released: new Set<string>() };
+    const entry = byId.get(id) ?? { id, kind: parsed.kind, at: parsed.at, complete: false, verified: null, lacksFiles: false, pinnedBy: [], newestWrite: 0, verifyKeys: [], verifyStamp: "", pins: new Set<string>(), released: new Set<string>() };
     entry.newestWrite = Math.max(entry.newestWrite, info.lastModified);
     if (rest === "manifest.json") entry.complete = true;
     const verifyStamp = /^verify\/(\d{8}T\d{6}Z)-/.exec(rest)?.[1];
@@ -405,16 +407,17 @@ export async function listBackups(ctx: Pick<OpsContext, "backups" | "location" |
   }
   const out: BackupSummary[] = [];
   for (const entry of byId.values()) {
-    let newest: { at: number; ok: boolean } | null = null;
+    let newest: { at: number; ok: boolean; lacks: unknown } | null = null;
     for (const key of entry.verifyKeys) {
       const data = await ctx.backups.get(key);
       const value: unknown = data === null ? null : parseJsonOrNull(data);
       const at: unknown = typeof value === "object" && value !== null ? Reflect.get(value, "at") : null;
-      const record = { at: typeof at === "number" ? at : 0, ok: typeof value === "object" && value !== null && Reflect.get(value, "ok") === true };
+      const lacks: unknown = typeof value === "object" && value !== null ? Reflect.get(value, "lacks") : null;
+      const record = { at: typeof at === "number" ? at : 0, ok: typeof value === "object" && value !== null && Reflect.get(value, "ok") === true, lacks };
       if (newest === null || record.at > newest.at || (record.at === newest.at && !record.ok)) newest = record;
     }
     if (newest !== null) entry.verified = newest.ok;
-    out.push({ id: entry.id, kind: entry.kind, at: entry.at, complete: entry.complete, verified: entry.verified, newestWrite: entry.newestWrite, pinnedBy: [...entry.pins].filter((p) => !entry.released.has(p)) });
+    out.push({ id: entry.id, kind: entry.kind, at: entry.at, complete: entry.complete, verified: entry.verified, lacksFiles: Array.isArray(newest?.lacks) && newest.lacks.length > 0, newestWrite: entry.newestWrite, pinnedBy: [...entry.pins].filter((p) => !entry.released.has(p)) });
   }
   return out.sort((a, b) => a.at - b.at || (a.id < b.id ? -1 : 1));
 }

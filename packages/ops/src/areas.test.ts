@@ -428,10 +428,11 @@ describe("a stored file the store refuses", () => {
     expect((await h.app.status()).state).toBe("started");
   });
 
-  const recordOf = async (h: Harness, step: string): Promise<unknown> => {
-    const found = (await h.store.list(`${LOCATION}runs/`)).map((info) => info.key).filter((key) => key.endsWith(`-${step}-done.json`)).sort().at(-1);
-    return found === undefined ? null : Reflect.get(Object(JSON.parse((await textOf(h, found)) ?? "{}")), "data");
+  const recordsOf = async (h: Harness, step: string, state = "done"): Promise<unknown[]> => {
+    const found = (await h.store.list(`${LOCATION}runs/`)).filter((info) => info.key.endsWith(`-${step}-${state}.json`));
+    return Promise.all(found.map(async ({ key }): Promise<unknown> => Reflect.get(Object(JSON.parse((await textOf(h, key)) ?? "{}")), "data")));
   };
+  const recordOf = async (h: Harness, step: string): Promise<unknown> => (await recordsOf(h, step)).at(-1);
 
   it("keeps a restore from saying that nothing differs when it is the only file and cannot be compared", async () => {
     const { h, deny } = await guardedProject();
@@ -480,6 +481,31 @@ describe("a stored file the store refuses", () => {
     expect(restored.json).toMatchObject({ stored: { written: [GONE], left: foreign } });
     expect(await recordOf(h, "blobs")).toMatchObject({ storedWritten: 1, storedLeft: foreign });
     expect(await textOf(h, "drop/0.txt")).toBeNull();
+    const again = await restore(h, backup);
+    expect(again.json, again.stderr).toMatchObject({ noop: false, promoted: null, stored: { written: [], left: foreign } });
+    const told = await h.run(["restore", "--backup", backup, "--yes"]);
+    expect(told.code, told.stderr).toBe(0);
+    expect(told.stdout).not.toMatch(/nothing differs|nothing to do/);
+  });
+
+  it("is marked in backup list for a backup that lacks it, and a restore from that backup says so before it starts", async () => {
+    const { h, deny } = await guardedProject();
+    const locked = Array.from({ length: 7 }, (_, i) => `inbox/locked-${i}.txt`);
+    for (const key of locked) await h.store.put(key, encode("first"));
+    const backup = idOf(await h.run(["backup", "create", "--json"]));
+    await h.store.delete(GONE);
+    for (const key of locked) await h.store.put(key, encode("second version"));
+    deny(({ call, key }) => call === "copy" && locked.includes(key));
+    const lacking = String((await restore(h, backup)).json.safetyBackup);
+    deny(null);
+    expect((await h.run(["backup", "list", "--json"])).json).toMatchObject({ backups: [{ id: backup, verified: true, lacksFiles: false }, { id: lacking, verified: true, lacksFiles: true }] });
+    const lines = (await h.run(["backup", "list"])).stdout.split("\n");
+    expect(lines.find((line) => line.startsWith(backup))).toMatch(/ {2}verified$/);
+    expect(lines.find((line) => line.startsWith(lacking))).toContain("  verified, but it lacks stored files");
+    const restored = await restore(h, lacking);
+    expect(restored.code, restored.stderr).toBe(0);
+    expect(restored.stderr).toContain(`warning: backup ${lacking} lacks 7 stored file(s), so the restore does not bring them back: ${locked.slice(0, 5).join(", ")}, …`);
+    expect((await recordsOf(h, "restore", "started")).find((data) => Reflect.get(Object(data), "backupId") === lacking)).toMatchObject({ lacks: locked.map((element) => ({ element })) });
   });
 
   it("is named by backup verify as missing in the pre-restore backup, and so is a store that could not be listed", async () => {

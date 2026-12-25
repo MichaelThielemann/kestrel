@@ -24,7 +24,7 @@ import { describeLoss } from "./lossText.ts";
 import { prepareStop, stopTarget, type BeforeStop, type Stopped } from "./stop.ts";
 import { deleteSessions, hasAccessChanges, integrityProblem, lossReport, scrubAccounts, sha256, vacuumInto, type LossReport, type ScrubbedRows } from "./sqlite.ts";
 import { listMap, transfer, type ObjectStore } from "./store.ts";
-import { deliveryFiles, heldVersions, restoreStored, sortBackedUp, storedEntries, warnFailed, warnKept, type BackedUpFiles, type StoredRestore } from "./stored.ts";
+import { deliveryFiles, heldVersions, lackingRecord, restoreStored, sortBackedUp, storedEntries, warnFailed, warnKept, warnLacking, type BackedUpFiles, type StoredRestore } from "./stored.ts";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 
 /** Options of {@link restoreBackup}. */
@@ -37,7 +37,7 @@ export interface RestoreOptions {
 /** What a restore did. */
 export interface RestoreResult {
   backupId: string;
-  /** Nothing differed from the backup: the app was started again without promoting or copying anything. False as well when nothing was promoted or copied, but `stored` names files that differ and stay or could not be compared. */
+  /** Nothing differed from the backup: the app was started again without promoting or copying anything. False as well when nothing was promoted or copied, but `stored` names files that differ and stay, could not be compared or are left out. */
   noop: boolean;
   /** Null when the current replica could not be read, after the `unreadable-current` answer. */
   loss: LossReport | null;
@@ -168,13 +168,14 @@ async function prepareBackup(ctx: OpsContext, backupId: string): Promise<Prepare
   const secrets = await checkSecrets(ctx, manifest);
   const check = await verifyBackup(ctx, manifest.id);
   if (!check.ok) throw new OpsError(`backup ${manifest.id} failed verification: ${check.problems.map((p) => `${p.element}: ${p.message}`).join("; ")}`, 1, check.problems[0]?.element, { hint: OTHER_BACKUP_HINT });
+  warnLacking(ctx, manifest, "the restore");
   await checkTransport(ctx);
   const restoredDb = ctx.workspace.path("backup.db");
   await downloadDb(ctx, manifest, restoredDb);
   const blobs = await entries<BlobEntry>(ctx, ctx.location + keys.blobs(manifest.id));
   const files = sortBackedUp(ctx, manifest, await entries<SiteEntry>(ctx, ctx.location + keys.site(manifest.id)), await storedEntries(ctx, manifest));
   const unreadableAccepted = await acceptUnreadableReplica(ctx);
-  await ctx.journal.record("restore", "started", { backupId: manifest.id });
+  await ctx.journal.record("restore", "started", { backupId: manifest.id, ...lackingRecord(manifest) });
   await confirm(ctx.answers, "confirm", fixedText`restore ${literal(manifest.id)} (${literal(new Date(manifest.createdAt).toISOString())}) over ${literal(ctx.envName)}: the app stops now`);
   return { manifest, secrets, restoredDb, blobs, files, unreadableAccepted, before: await prepareStop(ctx) };
 }
@@ -265,7 +266,7 @@ async function restoreStopped(ctx: OpsContext, { manifest, restoredDb, blobs, fi
   if (newerOriginals.length > 0) ctx.out.info(`${newerOriginals.length} original(s) in the store are not in the backup and stay: ${newerOriginals.slice(0, 10).join(", ")}${newerOriginals.length > 10 ? ", …" : ""}`);
   const base: Omit<RestoreResult, "secrets"> = { backupId: manifest.id, noop: false, loss, safetyBackup: null, sessionsDeleted: 0, originalsRestored: originals, newerOriginals, delivery, stored: planned, promoted: null, acknowledgement: null };
   if (loss?.identical === true && unchangedStore && startable) {
-    const noop = planned.kept.length === 0 && planned.failed.length === 0;
+    const noop = [planned.kept, planned.failed, planned.left].every((files) => files.length === 0);
     ctx.out.info(noop ? "nothing differs from the backup apart from login sessions, which stay; starting the app again" : "the database, the originals and the public site are those of the backup apart from login sessions, which stay; starting the app again");
     const from = current.kind === "readable" && ctx.target.transport === "promote" && (await isUnacknowledgedPromotion(ctx.app, ctx.env.app.replicaPrefix, current.seal.listed)) ? current.seal.listed : null;
     if (current.kind === "readable" && current.seal.state === "placed") await recordPlacement(ctx, current.seal.generation);

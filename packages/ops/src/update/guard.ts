@@ -12,8 +12,9 @@ import { completeGeneration, markerKey, namedByTimeAlone, readAcknowledgement, s
 import { checkClockForPromotion } from "../serverTime.ts";
 import { hasAccessChanges, integrityProblem, type LossReport } from "../sqlite.ts";
 import { prepareStop, stopTarget, type Stopped } from "../stop.ts";
+import { lackingRecord, warnLacking } from "../stored.ts";
 import { cutoverDatabase, cutoverEntries, recordedConfiguration } from "./cutover.ts";
-import { ROLLBACK_GUARD_STEP, RUN_STEP } from "./journal.ts";
+import { readUpdateRun, ROLLBACK_GUARD_STEP, RUN_STEP } from "./journal.ts";
 import { sealedBeforeStops, startedPrevious, stoppedVersions } from "./previousStart.ts";
 import { replicaLag, type StartedOn } from "./replicaLag.ts";
 import { byHandText, startedByHand, type StartedByHand } from "./startedByHand.ts";
@@ -296,8 +297,9 @@ export async function guardRollback(ctx: UpdateContext, run: UpdateRun, manifest
   };
   try {
     const { replica, before } = await beforeStop(ctx, "the rollback", async () => {
+      warnLacking(ctx, manifest, "the rollback");
       const checked = await checkRollback(ctx, run, manifest, discard, mode);
-      await ctx.journal.record(ROLLBACK_GUARD_STEP, "started", { phase: "rollback", mode });
+      await ctx.journal.record(ROLLBACK_GUARD_STEP, "started", { phase: "rollback", mode, ...lackingRecord(manifest) });
       opened = true;
       return { replica: checked, before: await prepareStop(ctx) };
     });
@@ -334,6 +336,16 @@ export async function guardRollback(ctx: UpdateContext, run: UpdateRun, manifest
 export const reasonData = (reason: RollbackReason): Record<string, string> => (reason.kind === "automatic" ? { reason: reason.kind, failure: reason.failure } : { reason: reason.kind });
 
 const finishedGuards = (records: readonly UpdateRecord[]): UpdateRecord[] => records.filter((r) => r.step === ROLLBACK_GUARD_STEP && r.state === "done");
+
+/** Whether a {@link guardRollback} ended `done` since `run` was read, so it already said before the stop what the rollback cannot bring back; false when the journal cannot be read. */
+export async function guardedSince(ctx: UpdateContext, run: UpdateRun): Promise<boolean> {
+  try {
+    return finishedGuards((await readUpdateRun(ctx, run.runId)).records).some((r) => r.seq > run.lastSeq);
+  } catch (cause) {
+    if (cause instanceof Interrupted) throw cause;
+    return false;
+  }
+}
 
 /**
  * The stopped app as every attempt in `records` to roll back found it, oldest first: what a {@link guardRollback} that

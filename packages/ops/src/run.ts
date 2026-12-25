@@ -488,7 +488,7 @@ export async function runOps(argv: readonly string[], options: RunOptions = {}):
       }
       case "backup-list": {
         const list = await listBackups(ctx);
-        for (const b of list) out.info(`${b.id}  ${b.complete ? (b.verified === true ? "verified" : b.verified === false ? "FAILED verification" : "unverified") : "incomplete"}${b.pinnedBy.length > 0 ? `  pinned by ${b.pinnedBy.join(", ")}` : ""}`);
+        for (const b of list) out.info(`${b.id}  ${b.complete ? (b.verified === true ? `verified${b.lacksFiles ? ", but it lacks stored files (backup verify names them)" : ""}` : b.verified === false ? "FAILED verification" : "unverified") : "incomplete"}${b.pinnedBy.length > 0 ? `  pinned by ${b.pinnedBy.join(", ")}` : ""}`);
         emit("backup-list", { ok: true, backups: list });
         return 0;
       }

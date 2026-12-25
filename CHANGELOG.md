@@ -808,7 +808,8 @@ section and later are checked against the rule reference.
   deletes one. A restore replaces a changed one only when its `pre-restore` backup holds the present version. One that
   cannot be read ends `backup create` and a deploy (`stored-file-uncopied`), but never a restore or a rollback: these go on, and
   a warning, the journal and the manifest of the `pre-restore` backup name it. `backup verify` names the stored files a backup
-  lacks, and `update status` those a rollback did not bring back. The new
+  lacks, `backup list` marks such a backup, a restore or rollback from it warns before the stop, and `update status` names the
+  files a rollback did not bring back. The new
   `app.foreignPrefixes` names what another system writes into the same bucket, which every command leaves alone.
 - `kestrel-ops`: `status` prints where the replica, the originals and the public site are, and `status --json` has them in
   `areas` and the other stored files in `stored`. The manifest of a backup records `areas`, and `backup create` and the gate of
