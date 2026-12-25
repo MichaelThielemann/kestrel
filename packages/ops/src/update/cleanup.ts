@@ -1,4 +1,5 @@
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
+import { AreaMap } from "../areas.ts";
 import { readManifest } from "../backup.ts";
 import { describeFailure, messageOf, notesOf, OpsError } from "../errors.ts";
 import { recordQuietly, reportUnchecked } from "../context.ts";
@@ -37,7 +38,7 @@ async function orphans(ctx: UpdateContext, cutover: string): Promise<BlobEntry[]
   const data = await ctx.backups.get(ctx.location + keys.blobs(cutover));
   if (data === null) throw new OpsError(`blobs.jsonl of the cutover backup ${cutover} is missing, so the originals it holds are unknown`, 1, "blobs.jsonl");
   const held = boundaryCast<BlobEntry[]>(fromJsonl(data), "json");
-  const live = new Map((await stableList(ctx.app, ctx.env.app.mediaPrefix, ctx.poll)).map((info) => [info.key, info]));
+  const live = new Map(AreaMap.of(ctx.env).only("originals", await stableList(ctx.app, ctx.env.app.mediaPrefix, ctx.poll)).map((info) => [info.key, info]));
   const objects = new Map((await stableList(ctx.backups, `${ctx.location}objects/`, ctx.poll)).map((info) => [info.key, info]));
   return held.filter((entry) => {
     const info = live.get(entry.key);

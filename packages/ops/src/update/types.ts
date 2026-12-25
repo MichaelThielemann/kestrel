@@ -1,4 +1,5 @@
 import type { ModuleRun } from "@michaelthielemann/kestrel-contracts/helpers/shape-migrations";
+import type { BlobArea, SiteAreas } from "../areas.ts";
 import type { OpsContext } from "../context.ts";
 import type { UpdateSettings } from "../environments.ts";
 import type { Journal } from "../journal.ts";
@@ -108,6 +109,8 @@ export interface UpdateRun {
   versions: VersionChange | null;
   /** The tables that hold only instance state, as the gate recorded them from {@link HostFacts.instanceStateTables}; empty when the host names none. */
   instanceState: readonly string[];
+  /** Where the site keeps its files, as the gate recorded it; null for a run of a release before 7. */
+  areas: SiteAreas | null;
   startedAt: number;
   lastAt: number;
 }
@@ -204,8 +207,8 @@ export interface ReleaseFacts {
 /**
  * Facts the host project contributes through its upgrade plugin, written into `bundle.json`: environment names
  * whose values are secrets, those among them the stored data depends on, environment values (no secrets) of a local start,
- * the variables the release does not start without, the ids of its content migrations and the tables that hold only
- * instance state.
+ * the variables the release does not start without, the ids of its content migrations, the tables that hold only
+ * instance state and the areas of the blob store.
  */
 export interface HostFacts {
   secretEnvNames?: readonly string[];
@@ -218,6 +221,12 @@ export interface HostFacts {
   contentMigrations?: readonly string[];
   /** Tables in which the release keeps nothing but instance state: each row is derived from other stored data, the configuration or the build, and the app writes it again after a start on an earlier state. A rollback may discard them without a question; a table that is not listed counts as stored content. An update refuses the tables it knows to hold stored content, but cannot check those of other modules. */
   instanceStateTables?: readonly string[];
+  /** The parts of the blob store the modules of the release name for themselves, and those the project names. Files in none of them count as stored content. */
+  blobAreas?: readonly BlobArea[];
+  /** Why the host could not name `blobAreas`, such as a configuration that does not load; the prefixes of `kestrel.environments.json` then apply alone. */
+  blobAreasProblem?: string;
+  /** Why the host gives no facts at all, such as a plugin that does not load. A restore then asks about every secret variable that differs, since any of them may be one the stored data depends on. */
+  unavailable?: string;
 }
 
 /** A condition a check of a database copy found that stops a deploy: the module that reported it, its stable check name and its text. */
@@ -324,6 +333,8 @@ export interface RollbackResult {
   generation: string;
   seal: SealState;
   delivery: { written: string[]; removed: string[]; relisted: number };
+  /** Files outside the originals and the public site: those that were gone and are back, and those that differ from the cutover backup and stay; absent when there was no cutover backup to compare with. */
+  stored?: { written: string[]; kept: string[] };
   originalsRestored: string[];
   configuration: { set: string[]; removed: string[]; unrestorable: string[] };
   /** Keys of the derived prefixes compared with the cutover backup's ETag listing: live but not in the listing, with another ETag or size, and listed but gone. */

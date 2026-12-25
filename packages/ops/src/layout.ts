@@ -1,4 +1,5 @@
 import { randomBytes } from "node:crypto";
+import type { SiteAreas, StoredGroup } from "./areas.ts";
 import type { ObjectStore } from "./store.ts";
 
 /** The four kinds of backup, each with its own retention count. */
@@ -53,10 +54,13 @@ export const keys = {
   blobs: (id: string) => `backups/${id}/blobs.jsonl`,
   site: (id: string) => `backups/${id}/site.jsonl`,
   derived: (id: string) => `backups/${id}/derived.jsonl`,
+  stored: (id: string) => `backups/${id}/stored.jsonl`,
   verification: (id: string, at: number) => `backups/${id}/verify/${stamp(at)}-${hex(2)}.json`,
   pin: (id: string, runId: string) => `backups/${id}/pins/${runId}.json`,
   unpin: (id: string, runId: string) => `backups/${id}/pins/${runId}.released.json`,
   object: (sourceKey: string, etag: string) => `objects/${sourceKey}@${etag}`,
+  /** Copies of the files `stored.jsonl` lists. They are not under `objects/`, where a kestrel-ops before 7 removes what neither `blobs.jsonl` nor `site.jsonl` lists. */
+  storedObject: (sourceKey: string, etag: string) => `stored/${sourceKey}@${etag}`,
   journal: (runId: string, seq: number, step: string, state: string) => `runs/${runId}/${String(seq).padStart(6, "0")}-${step}-${state}.json`,
   lock: (runId: string, at: number, what: "start" | "beat" | "released") => `locks/${runId}/${stamp(at)}-${what}-${hex(2)}.json`,
   probe: (runId: string) => `probes/${runId}-${hex(4)}`,
@@ -89,6 +93,9 @@ export interface SiteEntry {
   object: string;
   objectEtag: string;
 }
+
+/** One stored file outside the originals and the public site as `stored.jsonl` records it. */
+export type StoredEntry = SiteEntry;
 
 /** One key of a derived prefix as `derived.jsonl` records it; derived output is listed, not copied. */
 export interface DerivedEntry {
@@ -129,6 +136,10 @@ export interface Manifest {
   blobs: { count: number; bytes: number; missingAtBackup: string[]; mismatchAtBackup?: Array<{ key: string; sha256: string }> };
   site: { prefix: string; count: number; bytes: number; pathsSha256: string };
   derived: Record<string, { count: number; bytes: number }>;
+  /** Files outside the originals, the public site and the derived prefixes, listed in `stored.jsonl`, by where they are; `changing` names files that changed each time they were copied, which the backup lacks. Absent in a backup of a release before 7. */
+  stored?: { count: number; bytes: number; groups: StoredGroup[]; changing?: string[] };
+  /** The areas the backup was taken with; absent in a backup of a release before 7. */
+  areas?: SiteAreas;
   target: Record<string, unknown>;
 }
 

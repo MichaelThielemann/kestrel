@@ -1,4 +1,5 @@
-import type { Environment, UpdateSettings } from "./environments.ts";
+import type { AreaFinding, OpsEnvironment } from "./areas.ts";
+import type { UpdateSettings } from "./environments.ts";
 import { messageOf, notesOf, OpsError } from "./errors.ts";
 import type { Interrupt } from "./interrupt.ts";
 import type { Journal } from "./journal.ts";
@@ -17,7 +18,10 @@ export const REPLICATION_PACKAGE = "@michaelthielemann/kestrel-replication-sqlit
 /** Everything a backup, restore or status run works with. */
 export interface OpsContext {
   envName: string;
-  env: Environment;
+  /** The environment with the places of its files, as its settings and {@link HostFacts.blobAreas} name them together. */
+  env: OpsEnvironment;
+  /** What `status` reports about the places of the files: what keeps a writing command from running, prefixes inside each other, and why the modules could not name their areas. */
+  areaState?: { findings: readonly AreaFinding[]; overlaps: readonly string[]; notice: string | null };
   /** The app's bucket, reached with the tool's own credentials. */
   app: ObjectStore;
   /** The bucket of the backup location (often the app's), with the tool's credentials. */

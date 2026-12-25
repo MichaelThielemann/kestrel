@@ -3,6 +3,7 @@ import { createInterface } from "node:readline/promises";
 import { resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
+import { amountOf, AREAS_NOTICE_HINT, areaError, describeAreas, resolveEnvironment } from "./areas.ts";
 import { createBackup, listBackups, prune, unpin, verifyBackup } from "./backup.ts";
 import { projectFacts } from "./bundle.ts";
 import { failureOf, type OpsContext, type UncheckedRebuild } from "./context.ts";
@@ -23,6 +24,7 @@ import { restoreBackup, restoreToLocal } from "./restore.ts";
 import { restoreAt } from "./restoreAt.ts";
 import { s3Store } from "./s3Store.ts";
 import { status } from "./status.ts";
+import { warnMovedAreas } from "./stored.ts";
 import type { ObjectStore } from "./store.ts";
 import { localTarget, type TargetFactory } from "./target.ts";
 import type { UpdateCommands } from "./update/command.ts";
@@ -307,6 +309,13 @@ export interface ContextRequest {
   runId: string;
   /** A writing command has its environment's prefixes checked and listens for SIGINT and SIGTERM. */
   writing: boolean;
+  /**
+   * How the settings of the environment and the areas of the host name the places of the files together. `checked`:
+   * a contradiction or a place nobody names ends the command with exit 2. `settings`: a setting applies whatever the
+   * host names, and a missing place ends the command only when it is needed, for a command that reads the places from
+   * the journal of an update run. `reported`: a missing place ends the command only when it is needed.
+   */
+  areas: "checked" | "settings" | "reported";
   answersFile: string | null;
   yes: boolean;
   keep: boolean;
@@ -338,6 +347,13 @@ export async function openContext(options: RunOptions, request: ContextRequest):
   const env = options.env ?? process.env;
   const problems = request.writing ? environmentProblems(environment) : [];
   if (problems.length > 0) throw new OpsError(`${ENVIRONMENTS_FILE}: ${problems.join("; ")}`, 2, ENVIRONMENTS_FILE);
+  const { env: placed, findings, notice } = request.areas === "settings" ? resolveEnvironment(environment, { unavailable: "this command does not ask them, and the journal names no place", ...options.host }, true) : resolveEnvironment(environment, options.host ?? {});
+  const overlaps = environmentProblems(environment, placed.app.areas);
+  if (request.areas === "checked") {
+    if (findings.length > 0) throw areaError(findings);
+    if (overlaps.length > 0) throw new OpsError(`${ENVIRONMENTS_FILE}: ${overlaps.join("; ")}`, 2, ENVIRONMENTS_FILE);
+    if (notice !== null) request.out.warn(notice, { hint: AREAS_NOTICE_HINT });
+  }
   const interrupt = new Interrupt();
   const stopListening = request.writing ? interrupt.listen(options.signals ?? process) : () => undefined;
   let workspace: Workspace | null = null;
@@ -355,7 +371,8 @@ export async function openContext(options: RunOptions, request: ContextRequest):
     const prompt: Prompt | undefined = ask && ((question) => interrupt.race(ask(redactor.apply(question))));
     const ctx: OpsContext = {
       envName,
-      env: environment,
+      env: placed,
+      areaState: { findings, overlaps, notice },
       app: interruptible(app, interrupt),
       backups: interruptible(backups, interrupt),
       location: environment.backups.prefix,
@@ -437,6 +454,7 @@ export async function runOps(argv: readonly string[], options: RunOptions = {}):
       root,
       runId,
       writing,
+      areas: writing && name !== "backup-verify" ? "checked" : "reported",
       answersFile: flagValue(parsed, "--answers"),
       yes: parsed.flags.has("--yes"),
       keep: parsed.flags.has("--keep"),
@@ -455,13 +473,14 @@ export async function runOps(argv: readonly string[], options: RunOptions = {}):
     if (writes) {
       await journal.record("run", "started", { command: name, env: envName });
       if (parsed.flags.has("--break-lock")) await breakLocks(ctx, runId);
-      lock = await acquireLock(opened.lockStore, ctx.location, runId, name, ctx.clock);
+      lock = await acquireLock(opened.lockStore, ctx.location, runId, name, ctx.clock, ctx.poll);
     }
     switch (cmd.name) {
       case "status": {
         const report = await status(ctx, await appStore());
         out.info(`${envName}: target ${report.target.state} (${report.target.instances} instance(s)), replica ${report.replica.newest ?? "empty"}${report.replica.sealed ? " sealed" : ""}, runtime ${report.replica.runtime ?? "unknown"}`);
         out.info(`backups: ${report.backups.length}, open runs: ${report.openRuns.length}, held locks: ${report.locks.length}, clock skew ${Math.round(report.clockSkewMs / 1000)} s, protected from the app: ${report.protectedFromApp}`);
+        out.info(fixedText`files: ${describeAreas(report.areas)}; other stored files: ${amountOf(report.stored)}`);
         for (const warning of report.warnings) out.warn(warning);
         for (const problem of report.problems) out.warn(problem);
         emit("status", { ok: report.problems.length === 0, ...report });
@@ -474,8 +493,9 @@ export async function runOps(argv: readonly string[], options: RunOptions = {}):
         return 0;
       }
       case "backup-create": {
+        await warnMovedAreas(ctx);
         const result = await createBackup(ctx, { kind: cmd.kind, mode: cmd.freeze ? { kind: "freeze" } : { kind: "live" } });
-        out.info(`backup ${result.id}: db ${result.manifest.db?.bytes ?? 0} bytes, ${result.manifest.blobs.count} original(s), ${result.manifest.site.count} delivery key(s), seal ${result.manifest.source.seal}, verified`);
+        out.info(`backup ${result.id}: db ${result.manifest.db?.bytes ?? 0} bytes, ${result.manifest.blobs.count} original(s), ${result.manifest.site.count} delivery key(s), ${result.manifest.stored?.count ?? 0} other stored file(s), seal ${result.manifest.source.seal}, verified`);
         const { secrets, ...manifest } = result.manifest;
         const stale = result.replica?.stale === true;
         if (stale) out.warn(result.replica?.message ?? "");
@@ -487,7 +507,7 @@ export async function runOps(argv: readonly string[], options: RunOptions = {}):
       case "backup-verify": {
         const result = await verifyBackup(ctx, cmd.id);
         for (const p of result.problems) out.error(`${p.element}: ${p.message}`);
-        out.info(`backup ${cmd.id}: ${result.ok ? "verified" : "FAILED"} (${result.checked.tables} tables, ${result.checked.blobs} originals, ${result.checked.site} delivery keys, ${result.checked.sampled} hashed)`);
+        out.info(`backup ${cmd.id}: ${result.ok ? "verified" : "FAILED"} (${result.checked.tables} tables, ${result.checked.blobs} originals, ${result.checked.site} delivery keys, ${result.checked.stored} other stored files, ${result.checked.sampled} hashed)`);
         await finish(result.ok, { backupId: cmd.id });
         emit("backup-verify", { ok: result.ok, verification: result });
         return result.ok ? 0 : 1;
@@ -511,7 +531,7 @@ export async function runOps(argv: readonly string[], options: RunOptions = {}):
       case "restore": {
         const result = await restoreBackup(ctx, { backupId: cmd.backupId, noSafetyBackup: cmd.noSafetyBackup });
         if (result.safetyBackup !== null) await unpin(ctx, result.safetyBackup, runId).catch((cause: unknown) => out.warn(`the pre-restore backup ${result.safetyBackup ?? ""} could not be released, so backup prune keeps it until this run no longer counts as open: ${messageOf(cause)}`, notesOf(cause)));
-        out.info(result.noop ? `restore of ${cmd.backupId}: nothing to do` : `restored ${cmd.backupId}: ${result.originalsRestored.length} original(s) copied back, delivery ${result.delivery.written.length} written / ${result.delivery.removed.length} removed, ${result.sessionsDeleted} session(s) ended${result.promoted ? `, generation ${result.promoted.generation} (${result.acknowledgement ?? "unconfirmed"})` : ""}`);
+        out.info(result.noop ? `restore of ${cmd.backupId}: nothing to do` : `restored ${cmd.backupId}: ${result.originalsRestored.length} original(s) copied back, delivery ${result.delivery.written.length} written / ${result.delivery.removed.length} removed, ${result.stored.written.length} other stored file(s) copied back, ${result.sessionsDeleted} session(s) ended${result.promoted ? `, generation ${result.promoted.generation} (${result.acknowledgement ?? "unconfirmed"})` : ""}`);
         await finish(true, { backupId: cmd.backupId });
         emit("restore", { ok: true, ...result });
         return 0;
@@ -528,9 +548,9 @@ export async function runOps(argv: readonly string[], options: RunOptions = {}):
     throw usage("unknown command");
   } catch (caught) {
     const error = ctx === null ? caught : await failureOf(ctx, caught);
-    const { message, element, backupId, exitCode } = reportFailure(out, error, COMMANDS[cmd.name].label);
+    const { message, code, element, backupId, exitCode } = reportFailure(out, error, COMMANDS[cmd.name].label);
     if (ctx !== null && writes) await ctx.journal.finish(false, { message }).catch(() => undefined);
-    emit("error", { ok: false, message, element, ...(backupId === undefined ? {} : { backupId }) });
+    emit("error", { ok: false, message, ...(code === undefined ? {} : { code }), element, ...(backupId === undefined ? {} : { backupId }) });
     return exitCode;
   } finally {
     await lock?.release().catch(() => undefined);

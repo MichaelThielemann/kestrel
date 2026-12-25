@@ -1,5 +1,5 @@
 import { copyFileSync } from "node:fs";
-import { acceptSeal, createBackup, precopy, readManifest } from "../backup.ts";
+import { acceptSeal, createBackup, readManifest } from "../backup.ts";
 import { failureOf } from "../context.ts";
 import { describeFailure, messageOf, notesOf, OpsError } from "../errors.ts";
 import { Interrupted } from "../interrupt.ts";
@@ -12,6 +12,7 @@ import { checkReadableSite, majorOf, promote, refuseRuntimeBefore6, stableGenera
 import { appClock, checkClockForPromotion, waitUntilStartable } from "../serverTime.ts";
 import { sha256File } from "../sqlite.ts";
 import { prepareStop, stopTarget } from "../stop.ts";
+import { precopy, warnMovedAreas } from "../stored.ts";
 import { rollBackAutomatically } from "./automaticRollback.ts";
 import { releaseUnfinishedBackups } from "./cleanup.ts";
 import { checkAtCutover, checkAtGate, gateAccepted } from "./databaseCheck.ts";
@@ -118,9 +119,10 @@ export async function deploy(ctx: UpdateContext): Promise<UpdateOutcome> {
   let stopBegun = false;
   let flow: Flow;
   try {
-    await record(ctx, "gate", "started");
+    await record(ctx, "gate", "started", { areas: ctx.env.app.areas });
     const planned = await computePlan(ctx, await replicaCopy(ctx, ctx.workspace.path("plan.db")));
     refuseNamedContent(ctx, ctx.workspace.path("plan.db"));
+    await warnMovedAreas(ctx);
     const gate = await checkGate(ctx, planned, await earlierDeploys(ctx));
     await checkClockForPromotion(ctx);
     const plan = withReceiptVersions(planned, gate.receipt);
@@ -145,7 +147,7 @@ export async function deploy(ctx: UpdateContext): Promise<UpdateOutcome> {
 
     step = "precopy";
     await record(ctx, "precopy", "started");
-    const copied = await precopy(ctx, [ctx.env.app.mediaPrefix, ctx.env.app.deliveryPrefix]);
+    const copied = await precopy(ctx);
     await record(ctx, "precopy", "done", { copied });
 
     step = "stop";

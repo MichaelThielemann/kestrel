@@ -72,7 +72,7 @@ describe("secrets", () => {
     const store = {
       ...inner,
       list: async (prefix: string) => {
-        if (failing && prefix === "media/") throw new Error(`listing refused for ${commandSecret}`);
+        if (failing && prefix === "") throw new Error(`listing refused for ${commandSecret}`);
         return inner.list(prefix);
       },
     };

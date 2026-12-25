@@ -1,4 +1,5 @@
 import { copyFileSync, writeFileSync } from "node:fs";
+import { AreaMap } from "../areas.ts";
 import { readManifest, readSeal } from "../backup.ts";
 import { failureOf, READY_HINT, recordQuietly, startTarget } from "../context.ts";
 import { messageOf, notesOf, OpsError } from "../errors.ts";
@@ -11,6 +12,7 @@ import { appClock, checkClockForPromotion, waitUntilStartable, type ServerClock 
 import { deleteSessions, sha256 } from "../sqlite.ts";
 import { stopTarget } from "../stop.ts";
 import { stableList, type ObjectInfo } from "../store.ts";
+import { deliveryFiles, restoreStored, sortBackedUp, warnKept, type BackedUpFiles } from "../stored.ts";
 import { releaseUnfinishedBackups, releaseUpdatePin } from "./cleanup.ts";
 import { cutoverDatabase, cutoverEntries, recordedConfiguration } from "./cutover.ts";
 import { guardRollback, reasonData } from "./guard.ts";
@@ -48,16 +50,17 @@ async function holdsEntry(ctx: UpdateContext, info: ObjectInfo, entry: SiteEntry
   return live !== null && copy !== null && sha256(live) === sha256(copy);
 }
 
-async function replaceDelivery(ctx: UpdateContext, site: readonly SiteEntry[], clock: ServerClock): Promise<RollbackResult["delivery"]> {
+async function replaceDelivery(ctx: UpdateContext, files: BackedUpFiles, clock: ServerClock): Promise<RollbackResult["delivery"]> {
   const written = new Set<string>();
   const removed = new Set<string>();
+  const { site } = files;
   const wanted = new Map(site.map((entry) => [entry.key, entry]));
   for (let pass = 1; ; pass++) {
     const startedAt = clock.now();
-    const done = await restoreDelivery(ctx, site, false);
+    const done = await restoreDelivery(ctx, files, false);
     done.written.forEach((key) => written.add(key));
     done.removed.forEach((key) => removed.add(key));
-    const live = await stableList(ctx.app, ctx.env.app.deliveryPrefix, ctx.poll);
+    const live = (await deliveryFiles(ctx)).filter((info) => wanted.has(info.key) || files.removable(info.key));
     const stray: string[] = [];
     for (const info of live) {
       const entry = wanted.get(info.key);
@@ -79,8 +82,9 @@ async function compareDerived(ctx: UpdateContext, manifest: Manifest): Promise<R
   const added = new Set<string>();
   const changed = new Set<string>();
   const seen = new Set<string>();
+  const areas = AreaMap.of(ctx.env);
   for (const prefix of ctx.env.app.derivedPrefixes) {
-    for (const info of await stableList(ctx.app, prefix, ctx.poll)) {
+    for (const info of areas.only("derived", await stableList(ctx.app, prefix, ctx.poll))) {
       seen.add(info.key);
       const entry = recorded.get(info.key);
       if (entry === undefined) added.add(info.key);
@@ -209,11 +213,14 @@ async function rollBackStopped(ctx: UpdateContext, run: UpdateRun, manifest: Man
   const originalsRestored = await restoreOriginals(ctx, blobs, false);
   await record(ctx, "restore-originals", "done", { restored: originalsRestored });
 
-  const delivery = await replaceDelivery(ctx, await cutoverEntries(ctx, manifest, "site"), clock);
+  const files = sortBackedUp(ctx, manifest, await cutoverEntries(ctx, manifest, "site"), await cutoverEntries(ctx, manifest, "stored"));
+  const delivery = await replaceDelivery(ctx, files, clock);
+  const stored = await restoreStored(ctx, files.stored, { replaces: () => false });
+  warnKept(ctx, manifest.id, stored.kept);
   const derived = await compareDerived(ctx, manifest);
-  await record(ctx, "restore-delivery", "done", { written: delivery.written.length, removed: delivery.removed.length, relisted: delivery.relisted, derived: derivedRecord(derived) });
+  await record(ctx, "restore-delivery", "done", { written: delivery.written.length, removed: delivery.removed.length, relisted: delivery.relisted, stored: { written: stored.written.length, kept: stored.kept.length }, derived: derivedRecord(derived) });
   const differing = [...derived.added, ...derived.changed, ...derived.missing];
-  if (differing.length > 0) ctx.out.warn(fixedText`derived keys differ from the cutover backup ${literal(manifest.id)}: ${derived.added.length} added, ${derived.changed.length} changed, ${derived.missing.length} missing, such as ${differing.slice(0, 5).join(", ")}; the release renders them again`);
+  if (differing.length > 0) ctx.out.warn(fixedText`derived keys differ from the cutover backup ${literal(manifest.id)}: ${derived.added.length} added, ${derived.changed.length} changed, ${derived.missing.length} missing, such as ${differing.slice(0, 5).join(", ")}; the release writes them again`);
 
   const recorded = await recordedConfiguration(ctx, run.runId);
   let configuration: ConfigurationRestore = { set: [], removed: [], unchanged: [], unrestorable: [] };
@@ -225,7 +232,7 @@ async function rollBackStopped(ctx: UpdateContext, run: UpdateRun, manifest: Man
     await record(ctx, "restore-configuration", "done", { ...configuration });
   }
 
-  const result: RollbackResult = { ended: "stopped", generation: promoted.generation, seal, delivery, originalsRestored, configuration: { set: configuration.set, removed: configuration.removed, unrestorable: configuration.unrestorable }, derived };
+  const result: RollbackResult = { ended: "stopped", generation: promoted.generation, seal, delivery, stored, originalsRestored, configuration: { set: configuration.set, removed: configuration.removed, unrestorable: configuration.unrestorable }, derived };
   if (!(await restoreDroplet(ctx, run, recorded))) {
     await record(ctx, "start", "skipped", { reason: "no previous droplet to start" });
     if (await releaseUpdatePin(ctx, manifest.id, run.runId)) await record(ctx, "unpin", "done", { backupId: manifest.id });
@@ -264,7 +271,8 @@ async function concludeRollback(ctx: UpdateContext, run: UpdateRun, generation: 
  * shows what an app that was started by hand saved and no guard asked about ({@link endedOnlyBy}, or a generation
  * after {@link guardedUpTo} and after the last whole placement since, about which `update resume` asks); promotes the cutover
  * backup's database again (before any old droplet can start); copies back originals whose key holds other bytes; sets
- * the delivery prefix to the backup's and lists it again until no key is newer than the start of the replacement;
+ * the public site to the backup's and lists it again until no key is newer than the start of the replacement; puts
+ * back stored files that are gone, and neither replaces nor deletes any;
  * checks the derived prefixes against the backup's ETag listing; restores the recorded configuration verbatim, without
  * a question; makes the previous droplet current (uploading its saved bits when it was deleted); starts it and verifies
  * it: readiness, and provenance through `applied.json`. Without a previous droplet or its bits the rollback ends with the app stopped on the cutover state

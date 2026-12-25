@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
+import type { SiteAreas } from "./areas.ts";
 import { messageOf, OpsError } from "./errors.ts";
 import { fixedText } from "./redact.ts";
 import { isEnvName } from "./layout.ts";
@@ -63,11 +64,12 @@ const environment = z
     storage,
     app: z
       .object({
-        replicaPrefix: prefix,
+        replicaPrefix: prefix.optional(),
         replicaMaxAgeHours: z.number().int().min(1).optional(),
-        mediaPrefix: prefix,
-        deliveryPrefix: prefix,
-        derivedPrefixes: z.array(prefix).default([]),
+        mediaPrefix: prefix.optional(),
+        deliveryPrefix: prefix.optional(),
+        derivedPrefixes: z.array(prefix).optional(),
+        foreignPrefixes: z.array(prefix).default([]),
         media: z.object({ collection: z.string().default("media_items"), keyField: z.string().default("key"), checksumField: z.string().default("checksum") }).strict().default({ collection: "media_items", keyField: "key", checksumField: "checksum" }),
         credentials: z.object({ accessKeyId: credential, secretAccessKey: credential }).strict().optional(),
         replicaSigningKey: credential.optional(),
@@ -132,14 +134,16 @@ export function overlaps(a: string, b: string): boolean {
   return a.startsWith(b) || b.startsWith(a);
 }
 
-/** Problems with an environment that the schema cannot see: a backup location inside an app prefix, or app prefixes (derived ones included) inside each other. */
-export function environmentProblems(env: Environment): string[] {
+type Places = Pick<SiteAreas, "replica" | "originals" | "delivery">;
+
+/** Problems with an environment that the schema cannot see: a backup location inside an app prefix, or app prefixes (the derived ones of its settings included) inside each other. `places` are the prefixes that apply, by default those of its settings. */
+export function environmentProblems(env: Environment, places: Places = { replica: env.app.replicaPrefix ?? null, originals: env.app.mediaPrefix ?? null, delivery: env.app.deliveryPrefix ?? null }): string[] {
   const problems: string[] = [];
   const backupStorage = env.backups.storage ?? env.storage;
   const sameBucket = backupStorage.bucket === env.storage.bucket && backupStorage.endpoint === env.storage.endpoint;
-  const appPrefixes = [env.app.replicaPrefix, env.app.mediaPrefix, env.app.deliveryPrefix, ...env.app.derivedPrefixes].map((p) => env.storage.prefix + p);
-  if (sameBucket) for (const p of appPrefixes) if (overlaps(backupStorage.prefix + env.backups.prefix, p)) problems.push(`the backup location ${env.backups.prefix} overlaps the app prefix ${p}`);
-  const named: Array<[string, string]> = [["replica", env.app.replicaPrefix], ["delivery", env.app.deliveryPrefix], ["media", env.app.mediaPrefix], ...env.app.derivedPrefixes.map((p): [string, string] => ["derived", p])];
+  const applying: Array<[string, string | null]> = [["replica", places.replica], ["delivery", places.delivery], ["media", places.originals], ...(env.app.derivedPrefixes ?? []).map((p): [string, string] => ["derived", p])];
+  const named = applying.flatMap(([name, p]): Array<[string, string]> => (p === null ? [] : [[name, p]]));
+  if (sameBucket) for (const [, p] of named) if (overlaps(backupStorage.prefix + env.backups.prefix, env.storage.prefix + p)) problems.push(`the backup location ${env.backups.prefix} overlaps the app prefix ${env.storage.prefix + p}`);
   named.forEach(([name, p], i) => {
     for (const [otherName, other] of named.slice(i + 1)) if (overlaps(p, other)) problems.push(`the ${name} prefix ${p} overlaps the ${otherName} prefix ${other}`);
   });

@@ -486,7 +486,7 @@ describe("restore --backup", () => {
       await h.app.sync();
       const restored = await h.run(["restore", "--backup", String(backup.json.id), ...accept(h)]);
       expect(restored.code).toBe(0);
-      expect(Object.keys(restored.json)).toEqual(["schema", "ok", "backupId", "noop", "loss", "safetyBackup", "sessionsDeleted", "originalsRestored", "newerOriginals", "delivery", "promoted", "acknowledgement", "secrets"]);
+      expect(Object.keys(restored.json)).toEqual(["schema", "ok", "backupId", "noop", "loss", "safetyBackup", "sessionsDeleted", "originalsRestored", "newerOriginals", "delivery", "stored", "promoted", "acknowledgement", "secrets"]);
     } finally {
       await h.dispose();
     }

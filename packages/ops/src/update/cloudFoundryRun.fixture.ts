@@ -29,6 +29,9 @@ export const RUN_LOCATION = "kestrel-backups/";
 /** The prefixes of the scenario's app, those of the checked-in upgrade fixtures. */
 export const RUN_PREFIXES = { replica: "replica/", media: "media/", delivery: "site/", derived: "media-variants/" };
 
+/** The `app` block that names {@link RUN_PREFIXES}. */
+export const RUN_SETTINGS = { replicaPrefix: RUN_PREFIXES.replica, mediaPrefix: RUN_PREFIXES.media, deliveryPrefix: RUN_PREFIXES.delivery, derivedPrefixes: [RUN_PREFIXES.derived] };
+
 const APP = { name: "site-api", guid: "6f0c2a8e-1b7d-4c3e-9a51-0d2e8f4b7a10" };
 const MODULES = { "kestrel-media-default": "media-default", "kestrel-images-default": "images-default", "kestrel-persistence-sqlite": "persistence-sqlite", "kestrel-sanitize-svg": "sanitize-svg" };
 
@@ -102,6 +105,8 @@ export interface CommandOptions {
   update?: Record<string, unknown>;
   /** Extra entries of the environment's `target` block, such as a `manifest` and its `vars`. */
   target?: Record<string, unknown>;
+  /** The environment's `app` block; default the four prefixes of the stand-in app. */
+  app?: Record<string, unknown>;
   /** Credentials of the tool, read from environment variables of the command, so its redactor knows them. */
   credentials?: { accessKeyId: string; secretAccessKey: string };
   /** True runs the command with the check of the stored data `update.localBoot` gives, instead of one that finds nothing. */
@@ -341,12 +346,12 @@ export class CloudFoundryRun {
     await instance?.stop();
   }
 
-  private environments(release: string, update: Record<string, unknown>, target: Record<string, unknown>, credentials: boolean): void {
+  private environments(release: string, update: Record<string, unknown>, target: Record<string, unknown>, credentials: boolean, app: Record<string, unknown> = RUN_SETTINGS): void {
     const environment = {
       production: true,
       target: { adapter: "@michaelthielemann/kestrel-target-cloudfoundry", app: APP.name, org: "example-org", space: "dev", dir: "target", readyUrl: this.readyUrl, stopGraceSeconds: 0, ...target },
       storage: { bucket: "kestrel-test", ...(credentials ? { credentials: { accessKeyId: { env: "RUN_ACCESS_KEY" }, secretAccessKey: { env: "RUN_SECRET_KEY" } } } : {}) },
-      app: { replicaPrefix: RUN_PREFIXES.replica, mediaPrefix: RUN_PREFIXES.media, deliveryPrefix: RUN_PREFIXES.delivery, derivedPrefixes: [RUN_PREFIXES.derived] },
+      app,
       backups: { prefix: RUN_LOCATION },
       update: { release: { dir: `releases/${release}` }, sealTimeoutSeconds: 2, syncWindowSeconds: 30, renderTimeoutSeconds: 3, readyTimeoutSeconds: 4, ...update },
     };
@@ -376,7 +381,7 @@ export class CloudFoundryRun {
     const version = options.release ?? this.newest;
     const release = this.releases.get(`release ${version}`);
     if (release === undefined) throw new Error(`no release ${version}`);
-    this.environments(version, options.update ?? {}, options.target ?? {}, options.credentials !== undefined);
+    this.environments(version, options.update ?? {}, options.target ?? {}, options.credentials !== undefined, options.app);
     const answers = join(this.root, `answers-${String(Date.now())}-${String(Math.random()).slice(2, 8)}.json`);
     writeFileSync(answers, JSON.stringify({ "unsealed-stop": "accept", ...options.answers }));
     const store = options.store?.(this.store) ?? this.store;

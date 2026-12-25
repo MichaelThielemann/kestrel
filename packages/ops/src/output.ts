@@ -35,9 +35,9 @@ export function createOutput(redactor: Redactor, stdout: (text: string) => void,
  * Prints the failure that ended `command`, with its hint and program output, and returns what the journal and the
  * `--json` document say about it. An error no part of the tool described is named with the command it ended.
  */
-export function reportFailure(out: Output, error: unknown, command: string): { message: string; element: string | null; backupId: string | undefined; exitCode: 1 | 2 } {
+export function reportFailure(out: Output, error: unknown, command: string): { message: string; code: string | undefined; element: string | null; backupId: string | undefined; exitCode: 1 | 2 } {
   const opsError = error instanceof OpsError ? error : null;
   const message = describeFailure(error, command);
   out.error(opsError?.element !== undefined && !message.includes(opsError.element) ? fixedText`${opsError.element}: ${message}` : message, notesOf(error));
-  return { message, element: opsError?.element ?? null, backupId: opsError?.backupId, exitCode: opsError?.exitCode ?? 1 };
+  return { message, code: opsError?.code, element: opsError?.element ?? null, backupId: opsError?.backupId, exitCode: opsError?.exitCode ?? 1 };
 }

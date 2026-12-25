@@ -1,4 +1,5 @@
 import { resolve } from "node:path";
+import { requirePlaces, withAreas } from "../areas.ts";
 import { failureOf, type UncheckedRebuild } from "../context.ts";
 import { projectFacts, releaseVersions, writeBundle } from "../bundle.ts";
 import { updateSettings } from "../environments.ts";
@@ -173,7 +174,7 @@ export async function runUpdate(argv: readonly string[], options: RunOptions = {
     }
     const { envName, environment } = selectEnvironment(root, flagValue(parsed, "--env"));
     const project = options.project ?? projectFacts(root);
-    opened = await openContext(options, { envName, environment, root, runId, writing: sub !== "status", answersFile: flagValue(parsed, "--answers"), yes: parsed.flags.has("--yes"), keep: parsed.flags.has("--keep"), project, redactor, out, uncheckedRebuilds });
+    opened = await openContext(options, { envName, environment, root, runId, writing: sub !== "status", areas: sub === "prepare" || sub === "deploy" ? "checked" : "settings", answersFile: flagValue(parsed, "--answers"), yes: parsed.flags.has("--yes"), keep: parsed.flags.has("--keep"), project, redactor, out, uncheckedRebuilds });
     const base = opened.ctx;
     const target = base.target;
     if (!isUpdateTarget(target)) throw new OpsError(fixedText`the target adapter ${environment.target.adapter} of ${literal(envName)} cannot run an update: it does not stage, swap and verify a release`, 2, "target");
@@ -193,6 +194,8 @@ export async function runUpdate(argv: readonly string[], options: RunOptions = {
       steps: { ...defaultSteps(), ...options.updateSteps },
     };
     if (sub === "status") {
+      const recorded = (await latestDeployRun(ctx, envName))?.areas ?? null;
+      if (recorded !== null) ctx = { ...ctx, env: withAreas(environment, recorded) };
       const report = await updateStatus(ctx, flagValue(parsed, "--run"));
       for (const line of renderStatus(report)) out.info(line);
       emit(schema, { ok: true, exitCode: 0, ...report });
@@ -205,10 +208,11 @@ export async function runUpdate(argv: readonly string[], options: RunOptions = {
       journaled = true;
     }
     if (parsed.flags.has("--break-lock")) await breakLocks(ctx, runId);
-    lock = await acquireLock(opened.lockStore, ctx.location, runId, `update ${sub}`, clock);
+    lock = await acquireLock(opened.lockStore, ctx.location, runId, `update ${sub}`, clock, ctx.poll);
     const continued = fresh ? null : await openRun(ctx, flagValue(parsed, "--run"));
     if (continued !== null) {
-      ctx = { ...ctx, journal: continueJournal(ctx, continued), run: { id: continued.runId } };
+      if (continued.areas === null && sub !== "accept") requirePlaces(ctx.env);
+      ctx = { ...ctx, journal: continueJournal(ctx, continued), run: { id: continued.runId }, ...(continued.areas === null ? {} : { env: withAreas(environment, continued.areas) }) };
       await ctx.journal.record(RUN_STEP, "started", opening);
       journaled = true;
     }
@@ -240,10 +244,10 @@ export async function runUpdate(argv: readonly string[], options: RunOptions = {
     return outcome.exitCode;
   } catch (caught) {
     const error = ctx === null ? caught : await endedBy(ctx, caught, journaled);
-    const { message, element, exitCode } = reportFailure(out, error, `update ${sub}`);
+    const { message, code, element, exitCode } = reportFailure(out, error, `update ${sub}`);
     if (ctx !== null && journaled) await ctx.journal.finish(false, { message }).catch(() => undefined);
     const report = ctx !== null && journaled ? await readUpdateRun(ctx, ctx.run.id).then(reportOf).catch(() => null) : null;
-    emit(schema, { ok: false, exitCode, message, element, runId: ctx?.run.id ?? null, ...(report === null ? {} : { report }) });
+    emit(schema, { ok: false, exitCode, message, ...(code === undefined ? {} : { code }), element, runId: ctx?.run.id ?? null, ...(report === null ? {} : { report }) });
     return exitCode;
   } finally {
     await lock?.release().catch(() => undefined);

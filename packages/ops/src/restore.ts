@@ -1,8 +1,10 @@
 import { closeSync, existsSync, openSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { createDirectorySync } from "@michaelthielemann/kestrel-contracts/helpers/directory";
+import { amountOf, AreaMap, describeGroups } from "./areas.ts";
 import { acceptUnreadableReplica, beforeStop, checkTransport, confirmUnreadable, noTransport } from "./beforeStop.ts";
 import { acceptSeal, createBackup, entryCountMismatch, verifyBackup, type BackupMode } from "./backup.ts";
+import { holdsVersion, isVersionOf } from "./copies.ts";
 import { OTHER_BACKUP_HINT, readManifest } from "./manifest.ts";
 import { failureOf, recordQuietly, reportUnchecked, runtimeVersion, startAfterFailure, startTarget, type OpsContext } from "./context.ts";
 import { describeFailure, messageOf, notesOf, OpsError } from "./errors.ts";
@@ -21,7 +23,8 @@ import { appClock, waitUntilStartable, type ServerClock } from "./serverTime.ts"
 import { describeLoss } from "./lossText.ts";
 import { prepareStop, stopTarget, type BeforeStop, type Stopped } from "./stop.ts";
 import { deleteSessions, hasAccessChanges, integrityProblem, lossReport, scrubAccounts, sha256, vacuumInto, type LossReport, type ScrubbedRows } from "./sqlite.ts";
-import { listMap, stableList, transfer, type ObjectInfo, type ObjectStore } from "./store.ts";
+import { listMap, transfer, type ObjectStore } from "./store.ts";
+import { deliveryFiles, heldVersions, restoreStored, sortBackedUp, storedEntries, warnKept, type BackedUpFiles, type StoredRestore } from "./stored.ts";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 
 /** Options of {@link restoreBackup}. */
@@ -44,6 +47,8 @@ export interface RestoreResult {
   /** Originals the store holds that the backup's rows do not reference, such as uploads made after it; they stay. */
   newerOriginals: string[];
   delivery: { written: string[]; removed: string[] };
+  /** Files outside the originals and the public site: those put back, and those that differ from the backup and stay, since no backup holds their present version. None is deleted. */
+  stored: StoredRestore;
   promoted: Promoted | null;
   acknowledgement: Acknowledgement | null;
   /** The secret variables whose value differs from the backup's: `bound` ones the stored data depends on, `other` ones. */
@@ -73,19 +78,6 @@ export async function downloadDb(ctx: OpsContext, manifest: Manifest, file: stri
   writeFileSync(file, data);
 }
 
-const isVersionOf = (info: ObjectInfo | null | undefined, entry: BlobEntry | SiteEntry): boolean => info !== null && info !== undefined && info.size === entry.size && (info.etag === entry.etag || info.etag === entry.objectEtag);
-
-async function holdsVersion(ctx: OpsContext, info: ObjectInfo | null | undefined, entry: BlobEntry | SiteEntry): Promise<boolean> {
-  if (info === null || info === undefined || info.size !== entry.size) return false;
-  if (isVersionOf(info, entry)) return true;
-  const live = await ctx.app.get(entry.key);
-  if (live === null) return false;
-  const recorded = "sha256" in entry ? entry.sha256 : null;
-  if (recorded !== null) return sha256(live) === recorded;
-  const copy = await ctx.backups.get(ctx.location + entry.object);
-  return copy !== null && sha256(live) === sha256(copy);
-}
-
 async function waitForVersion(ctx: OpsContext, entry: SiteEntry, before: string | null): Promise<boolean> {
   const sleep = ctx.poll.sleep ?? ((ms: number) => new Promise<void>((done) => setTimeout(done, ms)));
   for (let i = 0; i < (ctx.poll.attempts ?? 30); i++) {
@@ -111,9 +103,9 @@ export async function restoreOriginals(ctx: OpsContext, blobs: readonly BlobEntr
   return restored;
 }
 
-/** Sets the delivery prefix to `site`: writes every key that differs, waits until each reads back, then removes the keys `site` does not know. */
-export async function restoreDelivery(ctx: OpsContext, site: readonly SiteEntry[], dryRun: boolean, beforeWrite: () => void = () => undefined): Promise<{ written: string[]; removed: string[] }> {
-  const live = new Map((await stableList(ctx.app, ctx.env.app.deliveryPrefix, ctx.poll)).map((info) => [info.key, info]));
+/** Sets the public site to `site`: writes every key that differs, waits until each reads back, then removes the keys `site` does not know, as far as they are `removable`. */
+export async function restoreDelivery(ctx: OpsContext, { site, removable }: Pick<BackedUpFiles, "site" | "removable">, dryRun: boolean, beforeWrite: () => void = () => undefined): Promise<{ written: string[]; removed: string[] }> {
+  const live = new Map((await deliveryFiles(ctx)).map((info) => [info.key, info]));
   const wanted = new Map(site.map((s) => [s.key, s]));
   const written: string[] = [];
   for (const entry of site) {
@@ -127,7 +119,7 @@ export async function restoreDelivery(ctx: OpsContext, site: readonly SiteEntry[
     const entry = wanted.get(key);
     if (entry && !(await waitForVersion(ctx, entry, live.get(key)?.etag ?? null))) ctx.out.warn(`${key} does not read back with the restored version yet, so visitors may still see the replaced one`, { hint: fixedText`look at the page again later; when it stays as it was, publish the document again` });
   }
-  const removed = [...live.keys()].filter((key) => !wanted.has(key));
+  const removed = [...live.keys()].filter((key) => !wanted.has(key) && removable(key));
   if (!dryRun) for (const key of removed) {
     beforeWrite();
     await ctx.app.delete(key);
@@ -143,7 +135,7 @@ export async function restoreDelivery(ctx: OpsContext, site: readonly SiteEntry[
  * verifies the backup and downloads its database, asks `unreadable-current` when the replica of the running app
  * cannot be rebuilt ({@link acceptUnreadableReplica}), stops the app, reports what the restore discards
  * (with explicit consent for access changes), takes a `pre-restore` backup of the stopped state, copies originals
- * back without deleting any, replaces the delivery prefix, empties the login sessions of the restored database,
+ * back without deleting any, replaces the public site, puts back the stored files without deleting any, empties the login sessions of the restored database,
  * promotes it as the newest replica generation (or places it for a target that keeps its disk) and starts the app.
  * A failure after the `pre-restore` backup was written is an {@link OpsError} whose `backupId` names that backup.
  */
@@ -159,7 +151,7 @@ interface PreparedBackup {
   secrets: RestoreResult["secrets"];
   restoredDb: string;
   blobs: BlobEntry[];
-  site: SiteEntry[];
+  files: BackedUpFiles;
   unreadableAccepted: boolean;
   before: BeforeStop;
 }
@@ -170,7 +162,7 @@ async function prepareBackup(ctx: OpsContext, backupId: string): Promise<Prepare
   if (manifest.env !== ctx.envName) throw new OpsError(`backup ${backupId} belongs to environment ${manifest.env}, not ${ctx.envName}`, 1, backupId, { hint: OTHER_BACKUP_HINT });
   await checkBackupSite(ctx, manifest);
   if (manifest.db === null) throw noDatabase(manifest);
-  if (manifest.site.prefix !== ctx.env.app.deliveryPrefix) throw new OpsError(`backup ${manifest.id} holds the delivery prefix ${manifest.site.prefix}, the environment names ${ctx.env.app.deliveryPrefix}; restoring it would write under the old prefix and empty the current one`, 1, "deliveryPrefix", { hint: fixedText`choose a backup taken since the prefix changed, or set the prefix back in the app and in app.deliveryPrefix` });
+  if (manifest.site.prefix !== ctx.env.app.deliveryPrefix) throw new OpsError(`backup ${manifest.id} holds the delivery prefix ${manifest.site.prefix}, the public site is now under ${ctx.env.app.deliveryPrefix}; restoring it would write under the old prefix and empty the current one`, 1, "deliveryPrefix", { hint: fixedText`choose a backup taken since the prefix changed, or set the prefix back in the configuration of the app, and in app.deliveryPrefix when the environment sets it` });
   refuseRuntimeBefore6(runtimeVersion(await ctx.target.describe()));
   await checkMajor(ctx, manifest);
   const secrets = await checkSecrets(ctx, manifest);
@@ -180,11 +172,11 @@ async function prepareBackup(ctx: OpsContext, backupId: string): Promise<Prepare
   const restoredDb = ctx.workspace.path("backup.db");
   await downloadDb(ctx, manifest, restoredDb);
   const blobs = await entries<BlobEntry>(ctx, ctx.location + keys.blobs(manifest.id));
-  const site = await entries<SiteEntry>(ctx, ctx.location + keys.site(manifest.id));
+  const files = sortBackedUp(ctx, manifest, await entries<SiteEntry>(ctx, ctx.location + keys.site(manifest.id)), await storedEntries(ctx, manifest));
   const unreadableAccepted = await acceptUnreadableReplica(ctx);
   await ctx.journal.record("restore", "started", { backupId: manifest.id });
   await confirm(ctx.answers, "confirm", fixedText`restore ${literal(manifest.id)} (${literal(new Date(manifest.createdAt).toISOString())}) over ${literal(ctx.envName)}: the app stops now`);
-  return { manifest, secrets, restoredDb, blobs, site, unreadableAccepted, before: await prepareStop(ctx) };
+  return { manifest, secrets, restoredDb, blobs, files, unreadableAccepted, before: await prepareStop(ctx) };
 }
 
 /** The way out of a restore that failed after it was accepted over a replica nobody can read, so the app may not start from it. */
@@ -251,18 +243,19 @@ export async function readCurrent(ctx: OpsContext, stop: Stopped, accepted: bool
   return { kind: "readable", seal, file, unfinished };
 }
 
-async function restoreStopped(ctx: OpsContext, { manifest, restoredDb, blobs, site, unreadableAccepted }: PreparedBackup, stop: Stopped, state: RestoreState, options: RestoreOptions): Promise<Omit<RestoreResult, "secrets">> {
+async function restoreStopped(ctx: OpsContext, { manifest, restoredDb, blobs, files, unreadableAccepted }: PreparedBackup, stop: Stopped, state: RestoreState, options: RestoreOptions): Promise<Omit<RestoreResult, "secrets">> {
   const current = await readCurrent(ctx, stop, unreadableAccepted);
   const originals = await restoreOriginals(ctx, blobs, true);
-  const delivery = await restoreDelivery(ctx, site, true);
-  const unchangedStore = originals.length === 0 && delivery.written.length === 0 && delivery.removed.length === 0;
+  const delivery = await restoreDelivery(ctx, files, true);
+  const planned = await restoreStored(ctx, files.stored, { replaces: () => options.noSafetyBackup !== true, dryRun: true });
+  const unchangedStore = originals.length === 0 && delivery.written.length === 0 && delivery.removed.length === 0 && planned.written.length === 0;
   const startable = current.unfinished.length === 0 && (current.kind === "unreadable" || !namedByTimeAlone(current.seal.generation) || current.seal.listed.files["origin.json"] !== undefined);
   const loss = await reportLoss(ctx, current, restoredDb, manifest.source.lastFrameAt ?? manifest.createdAt, "the backup", (report) => !(report.identical && unchangedStore && startable));
 
   const referenced = new Set(blobs.map((b) => b.key));
-  const newerOriginals = [...(await listMap(ctx.app, ctx.env.app.mediaPrefix)).keys()].filter((k) => !referenced.has(k));
+  const newerOriginals = AreaMap.of(ctx.env).only("originals", await ctx.app.list(ctx.env.app.mediaPrefix)).map((info) => info.key).filter((k) => !referenced.has(k));
   if (newerOriginals.length > 0) ctx.out.info(`${newerOriginals.length} original(s) in the store are not in the backup and stay: ${newerOriginals.slice(0, 10).join(", ")}${newerOriginals.length > 10 ? ", …" : ""}`);
-  const base: Omit<RestoreResult, "secrets"> = { backupId: manifest.id, noop: false, loss, safetyBackup: null, sessionsDeleted: 0, originalsRestored: originals, newerOriginals, delivery, promoted: null, acknowledgement: null };
+  const base: Omit<RestoreResult, "secrets"> = { backupId: manifest.id, noop: false, loss, safetyBackup: null, sessionsDeleted: 0, originalsRestored: originals, newerOriginals, delivery, stored: planned, promoted: null, acknowledgement: null };
   if (loss?.identical === true && unchangedStore && startable) {
     ctx.out.info("nothing differs from the backup apart from login sessions, which stay; starting the app again");
     const from = current.kind === "readable" && ctx.target.transport === "promote" && (await isUnacknowledgedPromotion(ctx.app, ctx.env.app.replicaPrefix, current.seal.listed)) ? current.seal.listed : null;
@@ -273,6 +266,7 @@ async function restoreStopped(ctx: OpsContext, { manifest, restoredDb, blobs, si
       state.started = true;
     });
     await recordQuietly(ctx, "restore", "done", { backupId: manifest.id, noop: true });
+    warnKept(ctx, manifest.id, planned.kept);
     return { ...base, noop: true };
   }
 
@@ -282,12 +276,15 @@ async function restoreStopped(ctx: OpsContext, { manifest, restoredDb, blobs, si
     state.changed = true;
   };
   await restoreOriginals(ctx, blobs, false, beforeWrite);
-  await restoreDelivery(ctx, site, false, beforeWrite);
-  await ctx.journal.record("blobs", "done", { originals: originals.length, deliveryWritten: delivery.written.length, deliveryRemoved: delivery.removed.length });
+  await restoreDelivery(ctx, files, false, beforeWrite);
+  const held = safetyBackup === null || files.stored.length === 0 ? new Map<string, string>() : await heldVersions(ctx, safetyBackup);
+  const stored = await restoreStored(ctx, files.stored, { replaces: (current) => held.get(current.key) === current.etag, beforeWrite });
+  warnKept(ctx, manifest.id, stored.kept);
+  await ctx.journal.record("blobs", "done", { originals: originals.length, deliveryWritten: delivery.written.length, deliveryRemoved: delivery.removed.length, storedWritten: stored.written.length, storedKept: stored.kept.length });
 
   const placed = await placeAndStart(ctx, restoredDb, clock, manifest.id, state);
   await recordQuietly(ctx, "restore", "done", { backupId: manifest.id, safetyBackup, acknowledgement: placed.acknowledgement });
-  return { ...base, safetyBackup, ...placed };
+  return { ...base, stored, safetyBackup, ...placed };
 }
 
 /**
@@ -497,6 +494,7 @@ export async function restoreToLocal(ctx: OpsContext, options: LocalRestoreOptio
     await downloadDb(ctx, manifest, source);
     blobs = await entries<BlobEntry>(ctx, ctx.location + keys.blobs(manifest.id));
     if (options.withMedia && blobs.length !== manifest.blobs.count) throw new OpsError(`blobs.jsonl of backup ${manifest.id} ${entryCountMismatch(blobs.length, manifest.blobs.count)}, so the originals it lists are incomplete; the backup fails verification`, 1, "blobs.jsonl", { hint: OTHER_BACKUP_HINT });
+    if (options.withMedia && manifest.stored !== undefined && manifest.stored.count > 0) ctx.out.info(fixedText`the backup also holds ${amountOf([manifest.stored])} outside the originals, which a local copy leaves out: ${describeGroups(manifest.stored.groups)}`);
   }
   const sessionsDeleted = options.keepSessions ? 0 : deleteSessions(source);
   const scrubbed = options.scrubAccounts === true ? scrubAccounts(source) : null;

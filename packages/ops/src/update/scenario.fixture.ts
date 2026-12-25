@@ -125,7 +125,7 @@ async function runSteps(ctx: UpdateContext, scenario: Scenario, run: UpdateRun |
       await ctx.journal.record("configuration", "done", { ...deploy, droplet: recorded.droplet });
     },
     precopy: async () => {
-      const copied = await precopy(ctx, [ctx.env.app.mediaPrefix, ctx.env.app.deliveryPrefix]);
+      const copied = await precopy(ctx);
       await ctx.journal.record("precopy", "done", { ...deploy, copied });
     },
     stop: async () => {

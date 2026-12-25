@@ -1,3 +1,4 @@
+import { isSiteAreas } from "../areas.ts";
 import type { OpsContext } from "../context.ts";
 import { OpsError } from "../errors.ts";
 import { fixedText } from "../redact.ts";
@@ -99,7 +100,7 @@ export async function readUpdateRun(ctx: Pick<OpsContext, "backups" | "location"
 function summarize(runId: string, env: string, firstCommand: string | null, records: UpdateRecord[]): UpdateRun {
   const prepare = phaseOfCommand(firstCommand) === "prepare";
   let state: UpdateRunState = prepare ? "untouched" : "deploying";
-  const run: UpdateRun = { runId, env, records, state, lastDone: null, lastSeq: records.at(-1)?.seq ?? 0, receipt: null, stagedDroplet: null, previousDroplet: null, cutoverBackup: null, promoted: null, versions: null, instanceState: [], startedAt: records[0]?.at ?? 0, lastAt: records.at(-1)?.at ?? 0 };
+  const run: UpdateRun = { runId, env, records, state, lastDone: null, lastSeq: records.at(-1)?.seq ?? 0, receipt: null, stagedDroplet: null, previousDroplet: null, cutoverBackup: null, promoted: null, versions: null, instanceState: [], areas: null, startedAt: records[0]?.at ?? 0, lastAt: records.at(-1)?.at ?? 0 };
   let stopping = false;
   let beforeGuard: UpdateRunState | null = null;
   for (const r of records) {
@@ -113,6 +114,10 @@ function summarize(runId: string, env: string, firstCommand: string | null, reco
         beforeGuard = null;
       }
       continue;
+    }
+    if (r.step === "gate") {
+      const areas = field(r.data, "areas");
+      if (isSiteAreas(areas)) run.areas = areas;
     }
     if (r.phase === "prepare") {
       if (r.step === "receipt" && r.state === "done") state = "prepared";

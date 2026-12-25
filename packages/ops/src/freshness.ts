@@ -1,3 +1,4 @@
+import type { OpsEnvironment } from "./areas.ts";
 import type { Environment } from "./environments.ts";
 import { fixedLines, fixedText, literal } from "./redact.ts";
 
@@ -40,7 +41,7 @@ function staleMessage({ generation, lastFrameAt, hours, limit, configured, repli
  * apart, so the message names each with its sign in the server's status; only a recent `lastSyncAt` without a note
  * speaks for the limit or the prefix. Without `app.replicaMaxAgeHours` the limit is {@link DEFAULT_REPLICA_MAX_AGE_HOURS} and the finding is a warning only.
  */
-export function replicaAge(env: Pick<Environment, "app">, generation: string, lastFrameAt: number, now: number): ReplicaAge {
+export function replicaAge(env: Pick<OpsEnvironment, "app">, generation: string, lastFrameAt: number, now: number): ReplicaAge {
   const ageMs = now - lastFrameAt;
   const configured = env.app.replicaMaxAgeHours !== undefined;
   const limit = env.app.replicaMaxAgeHours ?? DEFAULT_REPLICA_MAX_AGE_HOURS;

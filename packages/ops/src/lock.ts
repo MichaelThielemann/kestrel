@@ -4,6 +4,7 @@ import { OpsError } from "./errors.ts";
 import { confirm } from "./questions.ts";
 import { jsonBytes, keys } from "./layout.ts";
 import { fixedText, literal } from "./redact.ts";
+import type { PollOptions } from "./replica.ts";
 import type { ObjectStore } from "./store.ts";
 
 /** A held lock as the trace in the backup location shows it. */
@@ -58,12 +59,17 @@ export interface Lock {
 
 /**
  * Takes the tool's lock for a run. The store offers no conditional write, so the lock is a trace of write-once keys:
- * a start entry, a heartbeat every ten minutes and a release entry. It refuses when another run holds one; the hard
+ * a start entry, a heartbeat every ten minutes and a release entry. It refuses when another run holds one, also in a second listing after a
+ * wait, since a listing that lags can show the start of a lock before its release; the hard
  * serialization of runs belongs to whatever starts them (one operator, or an exclusive CI environment).
  */
-export async function acquireLock(store: ObjectStore, location: string, runId: string, command: string, clock: () => number): Promise<Lock> {
-  const others = (await heldLocks(store, location, clock())).filter((l) => l.runId !== runId);
-  const other = others[0];
+export async function acquireLock(store: ObjectStore, location: string, runId: string, command: string, clock: () => number, poll: PollOptions = {}): Promise<Lock> {
+  const firstOther = async (): Promise<HeldLock | undefined> => (await heldLocks(store, location, clock())).find((l) => l.runId !== runId);
+  let other = await firstOther();
+  if (other !== undefined) {
+    await (poll.sleep ?? ((ms: number) => new Promise<void>((done) => setTimeout(done, ms))))(poll.delayMs ?? 1000);
+    other = await firstOther();
+  }
   if (other) throw new OpsError(fixedText`another run holds the lock: ${holder(other)}, since ${literal(new Date(other.since).toISOString())}`, 1, "lock", { hint: fixedText`wait until that process has ended; only when it no longer runs, run the command again with --break-lock and the answer "break-lock": "accept", since two runs at once can mix their states in the store` });
   await store.put(location + keys.lock(runId, clock(), "start"), jsonBytes({ runId, command, host: hostname(), pid: process.pid, at: clock() }), { contentType: "application/json" });
   const timer = setInterval(() => {

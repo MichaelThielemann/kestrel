@@ -1,7 +1,7 @@
 import { storageReasonOf } from "@michaelthielemann/kestrel-contracts/helpers/storage-reason";
+import { AREAS_NOTICE_HINT, AreaMap, type SiteAreas, type StoredGroup } from "./areas.ts";
 import { listBackups, type BackupSummary } from "./backup.ts";
 import { runtimeVersion, type OpsContext } from "./context.ts";
-import { environmentProblems } from "./environments.ts";
 import { listRuns, openRuns, type RunSummary } from "./journal.ts";
 import { keys } from "./layout.ts";
 import { Interrupted } from "./interrupt.ts";
@@ -12,7 +12,8 @@ import { backupAgeProblem, replicaAge } from "./freshness.ts";
 import { fixedText, literal } from "./redact.ts";
 import { listGenerations, MAX_SKEW_MS } from "./replica.ts";
 import { stalledUpdateRuns } from "./stalledUpdates.ts";
-import { appClock, leftoverProbe } from "./serverTime.ts";
+import { appClock, leftoverProbe, serverClock } from "./serverTime.ts";
+import { listStore, PARTIAL_LISTING, PARTIAL_LISTING_HINT, UNNAMED_HINT, unnamedFiles } from "./stored.ts";
 import type { ObjectStore } from "./store.ts";
 import type { TargetFacts, TargetStatus } from "./target.ts";
 
@@ -30,6 +31,10 @@ export interface StatusReport {
   locks: HeldLock[];
   clockSkewMs: number;
   protectedFromApp: Protection;
+  /** Where the site keeps its files; `replica`, `originals` or `delivery` is null while nobody names it. */
+  areas: SiteAreas;
+  /** Files outside the originals, the public site and the files the app writes again, by where they are; a `module` of null marks files in no area. */
+  stored: StoredGroup[];
   /** Findings that do not make `status` end with exit 1, such as a stale replica while `app.replicaMaxAgeHours` is not set. */
   warnings: string[];
   problems: string[];
@@ -62,27 +67,37 @@ export async function probeProtection(tool: ObjectStore, app: ObjectStore | null
 
 /**
  * Reads the state of an environment without changing anything but short-lived probe objects. A problem ends `status`
- * with exit 1: a backup location the app can delete in or that overlaps an app prefix, an unfinished placement, more
+ * with exit 1: a setting that names another place than the modules do or a place nobody names, a backup location the
+ * app can delete in or that overlaps an app prefix, an unfinished placement, more
  * than one instance, a store clock more than 30 s off this machine's, a held lock without a recent heartbeat, an
  * update run in an open state that no live process continues, a newest replica generation older than
  * `app.replicaMaxAgeHours` while the app runs, and a newest verified backup older than `backups.maxAgeHours`. A
  * running backup or update with a live lock is none. Without `app.replicaMaxAgeHours`, a replica older than 26 hours
- * is a warning.
+ * is a warning, and so are files in no area.
  */
 export async function status(ctx: OpsContext, appCredentialStore: ObjectStore | null): Promise<StatusReport> {
   const now = ctx.clock();
   const facts = await ctx.target.describe();
   const targetStatus = await ctx.target.status();
-  const gens = await listGenerations(ctx.app, ctx.env.app.replicaPrefix);
+  const { areas } = ctx.env.app;
+  const gens = areas.replica === null ? [] : await listGenerations(ctx.app, areas.replica);
   const newest = gens.at(-1) ?? null;
-  const clock = await appClock(ctx);
-  const problems = environmentProblems(ctx.env);
+  const clock = areas.replica === null ? await serverClock(ctx.backups, ctx.location, ctx.runId, ctx.clock, ctx.poll, ctx.out) : await appClock(ctx);
+  const problems = [...(ctx.areaState?.findings ?? []).map((finding) => fixedText`${finding.message}; ${finding.hint}`), ...(ctx.areaState?.overlaps ?? [])];
   const protectedFromApp = await probeProtection(ctx.backups, appCredentialStore, ctx.location, ctx.runId, ctx.out);
   if (protectedFromApp === "no") problems.push(fixedText`the app's credentials can delete backups, so whoever takes over the app can remove every way back; app.credentials need no right to delete below ${literal(ctx.location)}`);
   const unfinished = (await unfinishedPlacements(ctx, gens)).at(-1);
   if (unfinished !== undefined) problems.push(unfinishedMessage(unfinished));
   if (targetStatus.instances > 1) problems.push(`the target runs ${targetStatus.instances} instances; backup and restore need exactly one writer`);
-  const warnings: string[] = [];
+  const listing = await listStore(ctx);
+  const stored = AreaMap.of(ctx.env).storedGroups(listing.files);
+  const unnamed = stored.filter((group) => group.module === null);
+  const notice = ctx.areaState?.notice ?? null;
+  const warnings: string[] = [
+    ...(notice === null ? [] : [fixedText`${notice}; ${AREAS_NOTICE_HINT}`]),
+    ...(unnamed.length === 0 ? [] : [fixedText`${unnamedFiles(unnamed)}; ${UNNAMED_HINT}`]),
+    ...(listing.complete ? [] : [fixedText`${PARTIAL_LISTING}; ${PARTIAL_LISTING_HINT}`]),
+  ];
   const ageMs = newest === null ? undefined : clock.now() - newest.lastFrameAt;
   if (newest !== null && targetStatus.state === "started") {
     const age = replicaAge(ctx.env, newest.name, newest.lastFrameAt, clock.now());
@@ -109,6 +124,8 @@ export async function status(ctx: OpsContext, appCredentialStore: ObjectStore | 
     locks,
     clockSkewMs: clock.skewMs,
     protectedFromApp,
+    areas,
+    stored,
     warnings,
     problems,
   };

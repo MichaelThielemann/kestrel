@@ -12,7 +12,7 @@ const env = (app: Partial<Environment["app"]>, backups = "kestrel-backups/"): En
   production: true,
   target: { adapter: "fake" },
   storage: { bucket: "b", prefix: "" },
-  app: { replicaPrefix: "database/", mediaPrefix: "media/", deliveryPrefix: "www/", derivedPrefixes: ["media-variants/"], media: { collection: "media_items", keyField: "key", checksumField: "checksum" }, ...app },
+  app: { replicaPrefix: "database/", mediaPrefix: "media/", deliveryPrefix: "www/", derivedPrefixes: ["media-variants/"], foreignPrefixes: [], media: { collection: "media_items", keyField: "key", checksumField: "checksum" }, ...app },
   backups: { prefix: backups, retention: { cutover: 5, scheduled: 14, manual: 10, "pre-restore": 5 } },
 });
 

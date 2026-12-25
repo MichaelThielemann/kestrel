@@ -1,13 +1,15 @@
 import { readFileSync, statSync, writeFileSync } from "node:fs";
 import { failureOf, REPLICATION_PACKAGE, runtimeVersion, startAfterFailure, startTarget, type OpsContext } from "./context.ts";
 import { beforeStop, checkFreeze, liveSeal, refuseDamaged, refuseLiveReplica } from "./beforeStop.ts";
+import { AreaMap } from "./areas.ts";
+import { copyInto } from "./copies.ts";
 import { messageOf, OpsError } from "./errors.ts";
 import { fixedLines, fixedText, literal } from "./redact.ts";
 import { openRuns, listRuns, RUN_STALE_MS } from "./journal.ts";
 import { heldLocks } from "./lock.ts";
 import { problemOf, readJsonl, readManifest } from "./manifest.ts";
 import { replicaAge, type ReplicaAge } from "./freshness.ts";
-import { BACKUP_KINDS, jsonBytes, keys, parseBackupId, parseJson, parseJsonOrNull, stamp, toJsonl, unusedBackupId, type BackupKind, type BlobEntry, type DerivedEntry, type Manifest, type SiteEntry } from "./layout.ts";
+import { BACKUP_KINDS, jsonBytes, keys, parseBackupId, parseJson, parseJsonOrNull, stamp, toJsonl, unusedBackupId, type BackupKind, type BlobEntry, type DerivedEntry, type Manifest, type SiteEntry, type StoredEntry } from "./layout.ts";
 import { placedUnstarted, refuseUnfinishedPlacement } from "./placements.ts";
 import { removeStaleProbes } from "./probes.ts";
 import { expiredRunTrails } from "./runTrails.ts";
@@ -16,17 +18,19 @@ import { recordSecrets } from "./secrets.ts";
 import { rebuildOnce } from "./rebuilt.ts";
 import { kestrelMajor, majorOf, noGeneration, readReplicaSite, refuseRuntimeBefore6, sealOf, sealOfStop, stableGenerations, type SealReport } from "./replica.ts";
 import { prepareStop, stopTarget } from "./stop.ts";
+import { backUpStored, deliveryFiles, listStore, precopy } from "./stored.ts";
 import { UPDATE_PIN_PREFIX } from "./update/layout.ts";
 import { obsoleteSavedCode } from "./update/savedCode.ts";
 import { integrityCheck, referencedBlobs, sha256, sha256File, tableCounts, vacuumInto } from "./sqlite.ts";
-import { ObjectMissing, PreconditionFailed, listMap, stableList, transfer, type ObjectInfo, type ObjectStore } from "./store.ts";
+import { listMap, type ObjectStore } from "./store.ts";
 
 export { readManifest } from "./manifest.ts";
+export { precopy } from "./stored.ts";
 
 /**
  * How a backup gets its database: from the replica of a running app, after stopping it, or from a stop the caller
  * already made. `unreadable` is a stop whose replica cannot be read: the backup holds every original under the media
- * prefix and the delivery keys, but no database.
+ * prefix, the delivery keys and the stored files, but no database.
  */
 export type BackupMode = { kind: "live" } | { kind: "freeze" } | { kind: "stopped"; seal: SealReport; stoppedAt: number } | { kind: "unreadable"; reason: string; stoppedAt: number };
 
@@ -58,7 +62,6 @@ export interface BackupResult {
   replica?: ReplicaAge;
 }
 
-const COPY_ATTEMPTS = 3;
 const UNLISTED_HINT = fixedText`repair the file, or remove the whole backup, which ends every restore to it`;
 
 /** Asks for the `unsealed-stop` answer when a stopped replica carries no seal, showing the evidence the target has. */
@@ -91,52 +94,6 @@ export async function readSeal(ctx: OpsContext, runtime?: string | null, sealedB
   return sealOfStop(await sealOf(ctx.app, ctx.env.app.replicaPrefix, newest, known, ctx.poll, (generation) => placedUnstarted(ctx, generation)), sealedBefore);
 }
 
-type CopiedEntry = { key: string; size: number; etag: string; object: string; objectEtag: string };
-
-async function copyIntoObjects(ctx: OpsContext, info: ObjectInfo, existing: Map<string, ObjectInfo>, checksum: string | null = null, mismatch?: (found: string) => void): Promise<{ entry: CopiedEntry; copied: boolean } | null> {
-  let current: ObjectInfo | null = info;
-  for (let attempt = 0; attempt < COPY_ATTEMPTS && current !== null; attempt++) {
-    const source: ObjectInfo = current;
-    const objectKey = keys.object(source.key, source.etag);
-    const object = ctx.location + objectKey;
-    const entry = (objectEtag: string): CopiedEntry => ({ key: source.key, size: source.size, etag: source.etag, object: objectKey, objectEtag });
-    const known = existing.get(object) ?? (await ctx.backups.head(object));
-    if (known && known.size === source.size) return { entry: entry(known.etag), copied: false };
-    if (known) throw new OpsError(`${objectKey} holds ${known.size} bytes where ${source.key} has ${source.size}: the backup copy is damaged, every backup that lists it is incomplete, and a key of the backup location is never overwritten`, 1, objectKey, { hint: fixedText`remove that object, which the next backup copies again, then run backup verify for the backups that list it` });
-    let streamed: Uint8Array | null;
-    try {
-      streamed = await transfer(ctx.app, source.key, ctx.backups, object, source.etag);
-    } catch (cause) {
-      if (cause instanceof ObjectMissing) return null;
-      if (!(cause instanceof PreconditionFailed)) throw cause;
-      current = await ctx.app.head(source.key);
-      continue;
-    }
-    const written = await ctx.backups.head(object);
-    const now = written !== null && written.size === source.size && streamed === null && written.etag !== source.etag ? await ctx.app.head(source.key) : source;
-    if (written !== null && written.size === source.size && now !== null && now.etag === source.etag) {
-      if (streamed !== null && checksum !== null && sha256(streamed) !== checksum) {
-        if (mismatch === undefined) throw new OpsError(`original ${source.key} does not hash to the checksum of its media row: the file in the store is damaged or was replaced from outside`, 1, source.key, { hint: fixedText`put back the file of an earlier backup, or upload it again in place of this one` });
-        mismatch(sha256(streamed));
-      }
-      existing.set(object, written);
-      return { entry: entry(written.etag), copied: true };
-    }
-    await ctx.backups.delete(object);
-    current = now === source ? await ctx.app.head(source.key) : now;
-  }
-  if (current === null) return null;
-  throw new OpsError(`${info.key} kept changing while it was copied, ${COPY_ATTEMPTS} times in a row`, 1, info.key, { hint: fixedText`run the command again once nothing writes that key` });
-}
-
-/** Copies every key the app lists under `prefixes` into `objects/`, skipping what is already there; run before a stop to keep the frozen phase short. */
-export async function precopy(ctx: OpsContext, prefixes: readonly string[]): Promise<number> {
-  const existing = await listMap(ctx.backups, `${ctx.location}objects/`);
-  let copied = 0;
-  for (const prefix of prefixes) for (const info of await ctx.app.list(prefix)) if ((await copyIntoObjects(ctx, info, existing))?.copied) copied += 1;
-  return copied;
-}
-
 async function putNew(store: ObjectStore, key: string, data: Uint8Array, contentType: string): Promise<void> {
   if ((await store.head(key)) !== null) throw new OpsError(`refusing to overwrite ${key}: it exists already, and a backup is never changed`, 1, key, { hint: fixedText`run the command again, which takes a new backup id` });
   await store.put(key, data, { contentType });
@@ -150,7 +107,7 @@ export async function createBackup(ctx: OpsContext, options: BackupOptions): Pro
     await checkFreeze(ctx);
   });
   const before = await beforeStop(ctx, "the backup", async () => {
-    const pre = await precopy(ctx, [ctx.env.app.mediaPrefix, ctx.env.app.deliveryPrefix]);
+    const pre = await precopy(ctx);
     ctx.out.info(`precopied ${pre} object(s) while the app runs`);
     return prepareStop(ctx);
   }, fixedText`the app was not stopped`);
@@ -199,7 +156,9 @@ async function writeBackup(ctx: OpsContext, options: BackupOptions, mode: Exclud
   }
 
   const existing = await listMap(ctx.backups, `${ctx.location}objects/`);
-  const live = await listMap(ctx.app, app.mediaPrefix);
+  const listing = await listStore(ctx);
+  const areas = AreaMap.of(ctx.env);
+  const live = new Map(areas.only("originals", listing.files).map((info) => [info.key, info]));
   const blobs: BlobEntry[] = [];
   const missing: string[] = [];
   const mismatched = new Map<string, string>();
@@ -207,7 +166,7 @@ async function writeBackup(ctx: OpsContext, options: BackupOptions, mode: Exclud
   const refs = dbFile === null ? [...live.keys()].map((key) => ({ key, sha256: null })) : referencedBlobs(dbFile, app.media);
   for (const ref of refs) {
     const info = live.get(ref.key) ?? (await ctx.app.head(ref.key));
-    const copied = info === null ? null : await copyIntoObjects(ctx, info, existing, ref.sha256, keepMismatch ? (found) => mismatched.set(ref.key, found) : undefined);
+    const copied = info === null ? null : await copyInto(ctx, info, existing, { checksum: ref.sha256, mismatch: keepMismatch ? (found) => mismatched.set(ref.key, found) : undefined });
     if (copied === null) missing.push(ref.key);
     else blobs.push({ ...copied.entry, sha256: ref.sha256 });
   }
@@ -219,22 +178,24 @@ async function writeBackup(ctx: OpsContext, options: BackupOptions, mode: Exclud
     }
   }
   const site: SiteEntry[] = [];
-  for (const info of await stableList(ctx.app, app.deliveryPrefix, ctx.poll)) {
-    const copied = await copyIntoObjects(ctx, info, existing);
+  for (const info of await deliveryFiles(ctx)) {
+    const copied = await copyInto(ctx, info, existing);
     if (copied !== null) site.push(copied.entry);
   }
   const derived: DerivedEntry[] = [];
   const derivedTotals: Manifest["derived"] = {};
   for (const prefix of app.derivedPrefixes) {
-    const listed = await ctx.app.list(prefix);
+    const listed = areas.only("derived", listing.files).filter((info) => info.key.startsWith(prefix));
     derivedTotals[prefix] = { count: listed.length, bytes: listed.reduce((n, i) => n + i.size, 0) };
     for (const info of listed) derived.push({ key: info.key, size: info.size, etag: info.etag });
   }
+  const stored = await backUpStored(ctx, listing, new Set(blobs.map((entry) => entry.key)));
 
   if (dbFile !== null) await putNew(ctx.backups, ctx.location + keys.db(id), new Uint8Array(readFileSync(dbFile)), "application/vnd.sqlite3");
   await putNew(ctx.backups, ctx.location + keys.blobs(id), toJsonl(blobs), "application/x-ndjson");
   await putNew(ctx.backups, ctx.location + keys.site(id), toJsonl(site), "application/x-ndjson");
   await putNew(ctx.backups, ctx.location + keys.derived(id), toJsonl(derived), "application/x-ndjson");
+  await putNew(ctx.backups, ctx.location + keys.stored(id), toJsonl(stored.entries), "application/x-ndjson");
   await recordRecent(ctx, id);
   const versions = options.versions ?? { ...ctx.project.versions, ...facts.packages };
   const major = options.major ?? (kestrelMajor(versions) === null && seal?.seal != null ? (majorOf(seal.seal.kestrelVersion ?? null) ?? 6) : null);
@@ -258,6 +219,8 @@ async function writeBackup(ctx: OpsContext, options: BackupOptions, mode: Exclud
     blobs: { count: blobs.length, bytes: blobs.reduce((n, b) => n + b.size, 0), missingAtBackup: missing, mismatchAtBackup: [...mismatched].map(([key, found]) => ({ key, sha256: found })) },
     site: { prefix: app.deliveryPrefix, count: site.length, bytes: site.reduce((n, s) => n + s.size, 0), pathsSha256: sha256(site.map((s) => s.key).join("\n")) },
     derived: derivedTotals,
+    stored: stored.section,
+    areas: app.areas,
     target: facts,
   };
   await putNew(ctx.backups, ctx.location + keys.manifest(id), new TextEncoder().encode(ctx.redactor.document(manifest, 2) + "\n"), "application/json");
@@ -280,7 +243,7 @@ export interface Verification {
   id: string;
   at: number;
   ok: boolean;
-  checked: { tables: number; blobs: number; site: number; sampled: number };
+  checked: { tables: number; blobs: number; site: number; stored: number; sampled: number };
   problems: Problem[];
 }
 
@@ -300,12 +263,12 @@ function sampledOriginals<T extends { sha256: string | null }>(entries: readonly
   return out;
 }
 
-/** How a `blobs.jsonl` or `site.jsonl` whose length differs from its manifest's count is named. */
+/** How a `blobs.jsonl`, `site.jsonl` or `stored.jsonl` whose length differs from its manifest's count is named. */
 export function entryCountMismatch(entries: number, count: number): string {
   return `holds ${entries} ${entries === 1 ? "entry" : "entries"}, the manifest counts ${count}`;
 }
 
-function countedEntries(manifest: Manifest | null, part: "blobs" | "site"): number | null {
+function countedEntries(manifest: Manifest | null, part: "blobs" | "site" | "stored"): number | null {
   const section: unknown = manifest === null ? undefined : Reflect.get(manifest, part);
   const count: unknown = typeof section === "object" && section !== null ? Reflect.get(section, "count") : undefined;
   return typeof count === "number" ? count : null;
@@ -313,14 +276,14 @@ function countedEntries(manifest: Manifest | null, part: "blobs" | "site"): numb
 
 /**
  * Verifies a backup from what the backup location holds: the database (when the backup has one) is read back, hashed and fully
- * integrity-checked, its rows are counted against the manifest, `blobs.jsonl` and `site.jsonl` hold as many entries as
- * the manifest counts and the delivery keys hash to its `pathsSha256`, every referenced original and every delivery key
- * has its entry and an object of the recorded size, and a sample of originals hashes to the checksum of its row. An
+ * integrity-checked, its rows are counted against the manifest, `blobs.jsonl`, `site.jsonl` and `stored.jsonl` hold as many
+ * entries as the manifest counts and the delivery keys hash to its `pathsSha256`, every referenced original, every
+ * delivery key and every stored file has its entry and an object of the recorded size, and a sample of originals hashes to the checksum of its row. An
  * object the listing does not show yet is looked up by a HEAD before it counts as missing.
  */
 export async function verifyBackup(ctx: OpsContext, id: string): Promise<Verification> {
   const problems: Problem[] = [];
-  const checked = { tables: 0, blobs: 0, site: 0, sampled: 0 };
+  const checked = { tables: 0, blobs: 0, site: 0, stored: 0, sampled: 0 };
   const finish = async (): Promise<Verification> => {
     const result: Verification = { id, at: ctx.clock(), ok: problems.length === 0, checked, problems };
     await ctx.backups.put(ctx.location + keys.verification(id, result.at), new TextEncoder().encode(ctx.redactor.document(result, 2) + "\n"), { contentType: "application/json" });
@@ -359,15 +322,18 @@ export async function verifyBackup(ctx: OpsContext, id: string): Promise<Verific
       }
     }
   }
-  const objects = await listMap(ctx.backups, `${ctx.location}objects/`);
+  const objects = new Map([...(await listMap(ctx.backups, `${ctx.location}objects/`)), ...(await listMap(ctx.backups, `${ctx.location}stored/`))]);
   const blobList = await readJsonl<BlobEntry>(ctx, ctx.location + keys.blobs(id));
   const siteList = await readJsonl<SiteEntry>(ctx, ctx.location + keys.site(id));
-  for (const [list, element] of [[blobList, "blobs.jsonl"], [siteList, "site.jsonl"]] as const) {
+  const storedList = manifest.stored === undefined ? { entries: [] } : await readJsonl<StoredEntry>(ctx, ctx.location + keys.stored(id));
+  for (const [list, element] of [[blobList, "blobs.jsonl"], [siteList, "site.jsonl"], [storedList, "stored.jsonl"]] as const) {
     const problem = problemOf(list);
     if (problem !== null) problems.push({ element, message: problem });
   }
   const blobs = "entries" in blobList ? blobList.entries : null;
   const site = "entries" in siteList ? siteList.entries : null;
+  const stored = "entries" in storedList ? storedList.entries : null;
+  if (stored !== null && manifest.stored !== undefined && stored.length !== manifest.stored.count) problems.push({ element: "stored.jsonl", message: entryCountMismatch(stored.length, manifest.stored.count) });
   if (blobs !== null && blobs.length !== manifest.blobs.count) problems.push({ element: "blobs.jsonl", message: entryCountMismatch(blobs.length, manifest.blobs.count) });
   if (site !== null && site.length !== manifest.site.count) problems.push({ element: "site.jsonl", message: entryCountMismatch(site.length, manifest.site.count) });
   else if (site !== null && sha256(site.map((s) => s.key).join("\n")) !== manifest.site.pathsSha256) problems.push({ element: "site.jsonl", message: "its keys do not hash to the manifest's pathsSha256" });
@@ -378,7 +344,7 @@ export async function verifyBackup(ctx: OpsContext, id: string): Promise<Verific
       if (!byKey.has(ref.key)) problems.push({ element: ref.key, message: "referenced by a media row but not in blobs.jsonl" });
     }
   }
-  for (const [list, kind] of [[blobs ?? [], "blobs"], [site ?? [], "site"]] as const) {
+  for (const [list, kind] of [[blobs ?? [], "blobs"], [site ?? [], "site"], [stored ?? [], "stored"]] as const) {
     for (const entry of list) {
       checked[kind] += 1;
       const key = ctx.location + entry.object;
@@ -582,7 +548,7 @@ export async function prune(ctx: OpsContext, dryRun: boolean): Promise<PruneResu
   for (const id of new Set([...(await backupIdsAtLocation(ctx)), ...recent])) {
     if (removing.has(id) && !recent.includes(id)) continue;
     const manifest = manifests.has(id) ? (manifests.get(id) ?? null) : await parsedManifest(id);
-    for (const [list, file, part] of [[await readJsonl<BlobEntry>(ctx, ctx.location + keys.blobs(id)), "blobs.jsonl", "blobs"], [await readJsonl<SiteEntry>(ctx, ctx.location + keys.site(id)), "site.jsonl", "site"]] as const) {
+    for (const [list, file, part] of [[await readJsonl<BlobEntry>(ctx, ctx.location + keys.blobs(id)), "blobs.jsonl", "blobs"], [await readJsonl<SiteEntry>(ctx, ctx.location + keys.site(id)), "site.jsonl", "site"], [await readJsonl<StoredEntry>(ctx, ctx.location + keys.stored(id)), "stored.jsonl", "stored"]] as const) {
       if ("unreadable" in list) throw new OpsError(`refusing to prune: ${file} of backup ${id} holds ${list.unreadable}, so the objects it refers to are unknown`, 1, file, { hint: UNLISTED_HINT });
       if (!("entries" in list)) continue;
       const count = countedEntries(manifest, part);
@@ -590,7 +556,8 @@ export async function prune(ctx: OpsContext, dryRun: boolean): Promise<PruneResu
       for (const entry of list.entries) referenced.add(ctx.location + entry.object);
     }
   }
-  const objects = (await ctx.backups.list(`${ctx.location}objects/`)).filter((o) => !referenced.has(o.key) && now - o.lastModified >= PRUNE_MIN_AGE_MS).map((o) => o.key);
+  const copies = [...(await ctx.backups.list(`${ctx.location}objects/`)), ...(await ctx.backups.list(`${ctx.location}stored/`))];
+  const objects = copies.filter((o) => !referenced.has(o.key) && now - o.lastModified >= PRUNE_MIN_AGE_MS).map((o) => o.key);
   const savedCode = (await obsoleteSavedCode(ctx)).filter((info) => now - info.lastModified >= PRUNE_MIN_AGE_MS).map((info) => info.key);
   const trails = await expiredRunTrails(ctx, runs, now, all.filter((b) => !removing.has(b.id)));
   const result: PruneResult = { dryRun, backups: remove, objects, savedCode, runs: trails.runs, kept: [...keep].sort() };

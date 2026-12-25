@@ -1,7 +1,7 @@
 import { existsSync, writeFileSync } from "node:fs";
 import { entryCountMismatch } from "../backup.ts";
 import { OpsError } from "../errors.ts";
-import { keys, parseJsonOrNull, type BlobEntry, type DerivedEntry, type Manifest, type SiteEntry } from "../layout.ts";
+import { keys, parseJsonOrNull, type BlobEntry, type DerivedEntry, type Manifest, type SiteEntry, type StoredEntry } from "../layout.ts";
 import { problemOf, readJsonl } from "../manifest.ts";
 import { fixedText, literal } from "../redact.ts";
 import { sha256, sha256File } from "../sqlite.ts";
@@ -32,10 +32,12 @@ interface CutoverLists {
   blobs: BlobEntry;
   site: SiteEntry;
   derived: DerivedEntry;
+  stored: StoredEntry;
 }
 
-/** The originals, delivery keys or derived keys the cutover backup `manifest` lists; refused when the list is missing, cannot be parsed or differs from what the manifest counts. */
+/** The originals, delivery keys, derived keys or stored files the cutover backup `manifest` lists, no stored files for a backup of a release before 7; refused when the list is missing, cannot be parsed or differs from what the manifest counts. */
 export async function cutoverEntries<K extends keyof CutoverLists>(ctx: Pick<UpdateContext, "backups" | "location">, manifest: Manifest, list: K): Promise<Array<CutoverLists[K]>> {
+  if (list === "stored" && manifest.stored === undefined) return [];
   const key = ctx.location + keys[list](manifest.id);
   const read = await readJsonl<CutoverLists[K]>(ctx, key);
   const refuse = (problem: string): never => {
@@ -43,7 +45,7 @@ export async function cutoverEntries<K extends keyof CutoverLists>(ctx: Pick<Upd
   };
   if (!("entries" in read)) return refuse("missing" in read ? "missing" : `damaged: ${problemOf(read) ?? ""}`);
   const { entries } = read;
-  const count = list === "derived" ? Object.values(manifest.derived).reduce((sum, prefix) => sum + prefix.count, 0) : manifest[list === "blobs" ? "blobs" : "site"].count;
+  const count = list === "derived" ? Object.values(manifest.derived).reduce((sum, prefix) => sum + prefix.count, 0) : list === "stored" ? (manifest.stored?.count ?? 0) : manifest[list === "blobs" ? "blobs" : "site"].count;
   if (entries.length !== count) return refuse(`damaged: it ${entryCountMismatch(entries.length, count)}`);
   if (list === "site" && sha256(entries.map((entry) => entry.key).join("\n")) !== manifest.site.pathsSha256) return refuse("damaged: its keys do not hash to the manifest's pathsSha256");
   return entries;

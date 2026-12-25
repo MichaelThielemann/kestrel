@@ -89,12 +89,13 @@ export async function checkSecrets(ctx: OpsContext, manifest: Pick<Manifest, "id
     ctx.out.warn(fixedText`the secret variables of the app could not be compared with backup ${id}, so the restore cannot check that they still match: ${messageOf(cause)}`, notesOf(cause));
     return none;
   }
-  const bound = new Set(ctx.host?.storedDataSecretEnvNames ?? []);
+  const unavailable = ctx.host?.unavailable;
+  const bound = new Set(unavailable === undefined ? (ctx.host?.storedDataSecretEnvNames ?? []) : comparison.differing);
   const mismatch: SecretMismatch = { bound: comparison.differing.filter((name) => bound.has(name)), other: comparison.differing.filter((name) => !bound.has(name)) };
   if (mismatch.other.length > 0) ctx.out.warn(fixedText`${literal(mismatch.other.join(", "))} hold(s) another value than when backup ${id} was taken, or none; whatever the old value protects stays unreadable after the restore`, { hint: fixedText`set the old value again before restoring if the app still needs it` });
   if (mismatch.bound.length === 0) return mismatch;
   const names = literal(mismatch.bound.join(", "));
-  const question = fixedText`${names} hold(s) another value than when backup ${id} was taken, or none, and the stored data depends on it: after the restore the second factors and known devices of every account stop working, and a single administrator is locked out. Put the earlier value back first, then restore. The values are not shown`;
+  const question = fixedText`${names} hold(s) another value than when backup ${id} was taken, or none, and ${unavailable === undefined ? literal("the stored data depends on it: after") : fixedText`whether the stored data depends on it is unknown, since the host plugin gives no facts (${unavailable}); if it does, after`} the restore the second factors and known devices of every account stop working, and a single administrator is locked out. Put the earlier value back first, then restore. The values are not shown`;
   await confirm(ctx.answers, "secrets-changed", question);
   return mismatch;
 }

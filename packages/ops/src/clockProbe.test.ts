@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
+import { resolveEnvironment } from "./areas.ts";
 import { loadEnvironments } from "./environments.ts";
 import { createHarness, LOCATION, PREFIXES, type Harness } from "./harness.fixture.ts";
 import { backupId, jsonBytes, keys } from "./layout.ts";
@@ -61,9 +62,10 @@ describe("the clock probe of a key that may not delete it", () => {
     const store = refusingProbeDeletes(memoryStore(bucket));
     const { out, warnings, hints } = collecting();
     const h = createHarness({ store });
-    const env = loadEnvironments(h.root).prod;
+    const environment = loadEnvironments(h.root).prod;
     await h.dispose();
-    if (env === undefined) throw new Error("the harness environment is missing");
+    if (environment === undefined) throw new Error("the harness environment is missing");
+    const { env } = resolveEnvironment(environment, {});
     const ctx = { app: store, env, location: LOCATION, runId: "a1b2c3", clock: Date.now, poll: { delayMs: 5, attempts: 50 }, out };
     const first = await appClock(ctx);
     const second = await appClock(ctx);

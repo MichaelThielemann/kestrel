@@ -1,3 +1,4 @@
+export { AreaMap, resolveEnvironment, withAreas, type AreaFinding, type AreaFacts, type BlobArea, type KeyRole, type OpsEnvironment, type SiteAreas, type StoredGroup } from "./areas.ts";
 export { acceptSeal, createBackup, listBackups, precopy, prune, readManifest, readSeal, sampleSize, unpin, verifyBackup, PRUNE_MIN_AGE_MS, type BackupMode, type BackupOptions, type BackupResult, type BackupSummary, type Problem, type PruneResult, type Verification } from "./backup.ts";
 export { writeBundle, OPS_PACKAGE, type BundleInfo } from "./bundle.ts";
 export { REPLICATION_PACKAGE, runtimeVersion, startTarget, type OpsContext, type UncheckedRebuild } from "./context.ts";
@@ -6,7 +7,7 @@ export { ENVIRONMENTS_FILE, environmentProblems, loadEnvironments, overlaps, UPD
 export { OpsError, type OpsErrorOptions } from "./errors.ts";
 export { Interrupt, interruptible, Interrupted, type SignalSource } from "./interrupt.ts";
 export { Journal, listRuns, openRuns, RUN_STALE_MS, type JournalEntry, type RunSummary } from "./journal.ts";
-export { BACKUP_KINDS, backupId, keys, parseBackupId, stamp, unstamp, type BackupKind, type BlobEntry, type DerivedEntry, type Manifest, type SealState, type SiteEntry } from "./layout.ts";
+export { BACKUP_KINDS, backupId, keys, parseBackupId, stamp, unstamp, type BackupKind, type BlobEntry, type DerivedEntry, type Manifest, type SealState, type SiteEntry, type StoredEntry } from "./layout.ts";
 export { acquireLock, breakLocks, heldLocks, LOCK_STALE_MS, type HeldLock, type Lock } from "./lock.ts";
 export { createOutput, type Output } from "./output.ts";
 export { confirm, QUESTIONS, type AnswerSource, type Prompt, type QuestionId } from "./questions.ts";

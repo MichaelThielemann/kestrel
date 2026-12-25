@@ -4,6 +4,8 @@ import { fixedText, literal } from "./redact.ts";
 
 /** What stands beside the message of an {@link OpsError}. */
 export interface OpsErrorOptions {
+  /** Names the cause among those that end a command for the same element, such as `area-differs`; a `--json` document holds it. */
+  code?: string | undefined;
   /** A backup the command wrote and verified before it failed, so a caller can still use it. */
   backupId?: string | undefined;
   /** The fix alone, in short; the terminal shows it as a line of its own, and neither the journal nor a `--json` document holds it. */
@@ -24,6 +26,8 @@ export class OpsError extends Error {
 
   readonly exitCode: 1 | 2;
   readonly element?: string | undefined;
+  /** See {@link OpsErrorOptions.code}. */
+  readonly code?: string | undefined;
   /** See {@link OpsErrorOptions.backupId}. */
   readonly backupId?: string | undefined;
   /** See {@link OpsErrorOptions.hint}. */
@@ -37,10 +41,11 @@ export class OpsError extends Error {
     element?: string,
     options: OpsErrorOptions | string = {},
   ) {
-    const { backupId, hint, output, cause } = typeof options === "string" ? { backupId: options } : options;
+    const { code, backupId, hint, output, cause } = typeof options === "string" ? { code: undefined, backupId: options } : options;
     super(message, cause === undefined ? undefined : { cause });
     this.exitCode = exitCode;
     this.element = element;
+    this.code = code;
     this.backupId = backupId;
     this.hint = hint;
     this.output = output;

@@ -1,6 +1,7 @@
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, vi } from "vitest";
+import { resolveEnvironment } from "../areas.ts";
 import { updateSettings, loadEnvironments, type UpdateSettings } from "../environments.ts";
 import { LOCATION, PREFIXES } from "../harness.fixture.ts";
 import { Journal } from "../journal.ts";
@@ -15,7 +16,7 @@ import { createWorkspace } from "../workspace.ts";
 import { fakeRelease, FakeUpdateTarget, type FakeRelease } from "./fakeUpdateTarget.fixture.ts";
 import { RUN_STEP } from "./journal.ts";
 import { defaultSteps } from "./steps.ts";
-import type { DatabaseCheck, UpdateContext, UpdateRun, UpdateSteps } from "./types.ts";
+import type { DatabaseCheck, HostFacts, UpdateContext, UpdateRun, UpdateSteps } from "./types.ts";
 import { tempDir } from "../../../../test-fixtures/tempDir.ts";
 
 /** Options of {@link createUpdateHarness}. */
@@ -73,6 +74,8 @@ export interface ContextOptions {
   /** The command the run's opening record names, such as `update deploy`; written only for a new run. */
   command?: string;
   steps?: Partial<UpdateSteps>;
+  /** The facts of the host; default none. */
+  host?: HostFacts;
   answers?: Record<string, string>;
   yes?: boolean;
   /** The check of a database copy; default: one that finds nothing. */
@@ -139,8 +142,9 @@ export function createUpdateHarness(options: UpdateHarnessOptions = {}): UpdateH
     output,
     poll,
     async context(ctxOptions = {}) {
-      const env = loadEnvironments(root).prod;
-      if (env === undefined) throw new Error("the harness environment is missing");
+      const environment = loadEnvironments(root).prod;
+      if (environment === undefined) throw new Error("the harness environment is missing");
+      const { env } = resolveEnvironment(environment, ctxOptions.host ?? {});
       const runId = hex(6);
       const redactor = new Redactor();
       const workspace = createWorkspace(join(root, "state"), runId);
@@ -170,9 +174,9 @@ export function createUpdateHarness(options: UpdateHarnessOptions = {}): UpdateH
         project: { versions: {}, lockfileSha256: null },
         poll,
         readyTimeoutMs: 1000,
-        update: updateSettings(env),
+        update: updateSettings(environment),
         release: { dir: releaseDir, projectDir: root, versions: toRelease.versions, lockfileSha256: null },
-        host: {},
+        host: ctxOptions.host ?? {},
         checkDatabase: ctxOptions.checkDatabase ?? (async () => ({ problems: [], refusal: null })),
         run: { id: run.runId },
         steps: { ...defaultSteps(), ...ctxOptions.steps },
