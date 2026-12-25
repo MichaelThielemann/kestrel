@@ -11,7 +11,7 @@ import { cancelEntries, hasUndone, prepareEntries, type HeldJob } from "./claims
 import { changedMeanwhile, wrongPhase } from "./phase.ts";
 import type { TransferReportLine } from "@michaelthielemann/kestrel-contracts/transferContext";
 import type { OverwritePlan } from "./plan.ts";
-import { ENTRIES, JOBS, type ConflictMode, type EntryCheck, type EntryFailure, type EntryRow, type JobKind, type JobRow, type Mode, type Outcome, type Pass, type Summary } from "./store.ts";
+import { ENTRIES, JOBS, OPEN, type ConflictMode, type EntryCheck, type EntryFailure, type EntryRow, type JobKind, type JobRow, type Mode, type Outcome, type Pass, type Summary } from "./store.ts";
 
 const DAY_MS = 86_400_000;
 
@@ -62,7 +62,19 @@ export function createControl(config: TransferConfig, deps: { db: Persistence; n
     if (after.value === null || (!started && after.value.phase === "cancelled")) return changedMeanwhile(db, job.id, notStarted);
     return ok(after.value);
   };
+  const discardUpload = async (jobId: string): Promise<Result<boolean, KestrelError>> => {
+    const at = now();
+    const updated = await db.updateMany<JobRow>(JOBS, { id: jobId, phase: { in: OPEN } }, { phase: "cancelled", finishedAt: at, updatedAt: at, busyAt: 0, expiresAt: at, parts: [] });
+    if (isErr(updated)) return updated;
+    if (updated.value !== 1) return ok(false);
+    const left = await deps.removeParts(jobId);
+    if (left !== null) deps.logger?.error("transfer/default: the upload was cancelled, and removing its parts failed; the next transfer.sweep removes them", { jobId, ...errorData(left) });
+    return ok(true);
+  };
   return {
+    /** Cancels an upload that is still open and removes its parts; `false`, with nothing changed, for a job in any other phase. */
+    discardUpload,
+
     /** Starts the check pass of a staged or checked job of `userId` in `mode`; `omitHiddenBlocks` drops the hidden blocks of the incoming documents from the block fields their export routes name. A reset of the entries that is cut off here is finished by `transfer.advance` before it checks one. */
     async check(jobId: string, userId: string, mode: Mode, omitHiddenBlocks = false): Promise<Result<JobRow, KestrelError>> {
       const job = await db.findOne<JobRow>(JOBS, { id: jobId });
@@ -108,16 +120,19 @@ export function createControl(config: TransferConfig, deps: { db: Persistence; n
       if (isErr(job)) return job;
       if (job.value === null || (kind !== undefined && job.value.kind !== kind)) return err(failure("NOT_FOUND", "transfer/default: no such job"));
       const phase = job.value.phase;
-      const uploading = phase === "uploading" || phase === "uploaded";
-      if (!uploading && phase !== "staged" && phase !== "checking" && phase !== "checked" && phase !== "importing" && phase !== "relinking" && phase !== "exporting" && phase !== "packing") return err(wrongPhase(job.value, `a job in phase ${phase} cannot be cancelled`));
+      if (OPEN.includes(phase)) {
+        const discarded = await discardUpload(jobId);
+        if (isErr(discarded)) return discarded;
+        if (!discarded.value) return changedMeanwhile(db, jobId, "this request changed nothing");
+        const upload = await db.findOne<JobRow>(JOBS, { id: jobId });
+        return isErr(upload) ? upload : upload.value === null ? err(failure("NOT_FOUND", "transfer/default: no such job")) : ok(upload.value);
+      }
+      if (phase !== "staged" && phase !== "checking" && phase !== "checked" && phase !== "importing" && phase !== "relinking" && phase !== "exporting" && phase !== "packing") return err(wrongPhase(job.value, `a job in phase ${phase} cannot be cancelled`));
       const at = now();
       const importing = phase === "importing" || phase === "relinking";
-      const from = uploading ? { in: ["uploading", "uploaded"] } : phase;
-      const updated = await db.updateMany<JobRow>(JOBS, { id: jobId, phase: from }, { phase: "cancelled", finishedAt: at, updatedAt: at, busyAt: importing ? at : 0, ...(uploading ? { expiresAt: at, parts: [] } : {}), ...(job.value.kind === "export" ? { expiresAt: at, runId: null, exportLock: null } : {}) });
+      const updated = await db.updateMany<JobRow>(JOBS, { id: jobId, phase }, { phase: "cancelled", finishedAt: at, updatedAt: at, busyAt: importing ? at : 0, ...(job.value.kind === "export" ? { expiresAt: at, runId: null, exportLock: null } : {}) });
       if (isErr(updated)) return updated;
       if (updated.value !== 1) return changedMeanwhile(db, jobId, "this request changed nothing");
-      const left = uploading ? await deps.removeParts(jobId) : null;
-      if (left !== null) deps.logger?.error("transfer/default: the upload was cancelled, and removing its parts failed; the next transfer.sweep removes them", { jobId, ...errorData(left) });
       const unsettled = importing ? await cancelEntries(db, jobId, now).catch((thrown: unknown) => thrown) : null;
       if (unsettled !== null) deps.logger?.error("transfer/default: the import was cancelled, and settling its entries failed; the next transfer.advance settles them", { jobId, ...errorData(unsettled) });
       const after = await db.findOne<JobRow>(JOBS, { id: jobId });

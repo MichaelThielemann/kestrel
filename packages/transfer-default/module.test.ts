@@ -3,7 +3,7 @@ import { zipSync } from "fflate";
 import { describe, expect, it } from "vitest";
 import { createFakeBlobstore } from "@michaelthielemann/kestrel-contracts/testing/fakeBlobstore";
 import { createFakePersistence } from "@michaelthielemann/kestrel-contracts/testing/fakePersistence";
-import { expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
+import { expectErr, expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
 import type { Step } from "@michaelthielemann/kestrel/context";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import { failure, KestrelBootError } from "@michaelthielemann/kestrel/errors";
@@ -156,6 +156,16 @@ describe("transfer/default kind-scoped steps", () => {
     expect((await run("transfer.readReport:import", { params: { id: imported }, query: { limit: "0" } })).status).toBe(400);
     expect((await run("transfer.cancelJob:import", { params: { id: imported } }, "user-ben")).result).toMatchObject({ id: imported, phase: "cancelled" });
     expect((await run("transfer.cancelJob:export", { params: { id: exported } }, "user-ben")).result).toMatchObject({ id: exported, phase: "cancelled" });
+  });
+
+  it("cancel an open upload of another user, as a staged job", async () => {
+    const { run, instance } = await boot();
+    const data = encode("0123456789");
+    const upload = expectOk(await instance.createUpload("user-anna", data.length, sha(data)));
+    expectOk(await instance.appendPart(upload.id, "user-anna", 0, data.subarray(0, 4)));
+    expect((await run("transfer.cancelJob:import", { params: { id: upload.id } }, "user-ben")).result).toMatchObject({ id: upload.id, phase: "cancelled", parts: 0 });
+    expect(await phaseOf(instance, upload.id)).toBe("cancelled");
+    expect(expectErr(await instance.appendPart(upload.id, "user-anna", 1, data.subarray(4)), "CONFLICT").details).toMatchObject({ reason: "phase", phase: "cancelled" });
   });
 
   it("refuse to boot without a kind or with any other argument", async () => {

@@ -93,6 +93,9 @@ export const ENTRIES_SCHEMA: Schema = {
  */
 export type Phase = "uploading" | "uploaded" | "staging" | "staged" | "failed" | "checking" | "checked" | "importing" | "relinking" | "exporting" | "packing" | "finished" | "cancelled";
 
+/** The phases of an upload that is still open: it takes parts, or waits to be staged. */
+export const OPEN: Phase[] = ["uploading", "uploaded"];
+
 /** Whether a job takes a file in or writes one out. */
 export type JobKind = "import" | "export";
 

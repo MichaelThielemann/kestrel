@@ -381,6 +381,36 @@ describe("an upload that was left before its end", () => {
     expect(await keys("transfer/uploads/")).toEqual([]);
   });
 
+  it.each(["while it is staged", "once it is staged"])("keeps the job, and opens another upload, when its parts are gone because it is used %s", async (when) => {
+    const { transfer, upload, blobs, rows } = await harness({ maxOpenUploads: 1 });
+    const file = archive(members());
+    const id = await upload(file);
+    const list = blobs.list.bind(blobs);
+    const remove = blobs.remove.bind(blobs);
+    let again: ReturnType<typeof transfer.createUpload> | null = null;
+    Object.assign(blobs, { list: async (prefix: string) => {
+      Object.assign(blobs, { list });
+      if (when === "once it is staged") expectOk(await transfer.stage(id, ANNA));
+      else {
+        await new Promise<void>((removed) => {
+          Object.assign(blobs, { remove: async (key: string) => {
+            const answer = await remove(key);
+            removed();
+            await again;
+            return answer;
+          } });
+          void transfer.stage(id, ANNA);
+        });
+      }
+      return list(prefix);
+    } });
+    again = transfer.createUpload(ANNA, file.length, sha(file));
+    const other = expectOk(await again);
+    expect([other.id === id, other.phase, other.received]).toEqual([false, "uploading", 0]);
+    await expect.poll(async () => expectOk(await transfer.job(id))?.phase).toBe("staged");
+    expect((await rows(id)).length).toBeGreaterThan(0);
+  });
+
   it("is compared with its SHA-256 when it is taken up again with every byte, but not yet compared", async () => {
     const { transfer, db } = await harness();
     const opened = expectOk(await transfer.createUpload(ANNA, DATA.length, sha(DATA)));

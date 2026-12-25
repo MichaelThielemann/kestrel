@@ -16,7 +16,7 @@ import { LIMIT_HINTS, OPEN_UPLOADS_HINT, UPLOAD_AGAIN_HINT } from "./hints.ts";
 import { changedMeanwhile, notStageable, wrongPhase } from "./phase.ts";
 import { brokenPart, partSource, type Part } from "./source.ts";
 import { stageArchive, stagedPrefix, stageJson, type StageOutcome } from "./staging.ts";
-import { COLLECTIONS, ENTRIES, ENTRIES_INDEXES, ENTRIES_SCHEMA, JOBS, JOBS_SCHEMA, UNCHECKED, type ConflictMode, type Counts, type JobKind, type JobRow, type Mode, type Phase, type Refusal, type Summary } from "./store.ts";
+import { COLLECTIONS, ENTRIES, ENTRIES_INDEXES, ENTRIES_SCHEMA, JOBS, OPEN, JOBS_SCHEMA, UNCHECKED, type ConflictMode, type Counts, type JobKind, type JobRow, type Mode, type Phase, type Refusal, type Summary } from "./store.ts";
 import { raiseFailed } from "./failed-event.ts";
 
 /** A job as a caller sees it: never the storage keys of its parts. */
@@ -131,7 +131,6 @@ export interface TransferDefault {
 const SHA256 = /^[0-9a-f]{64}$/;
 const ZIP_MAGIC = [0x50, 0x4b, 0x03, 0x04];
 const DAY_MS = 86_400_000;
-const OPEN: Phase[] = ["uploading", "uploaded"];
 const SWEPT: Phase[] = [...OPEN, "staging", "staged", "failed", "checked", "finished", "cancelled"];
 const RUNNING: Phase[] = [...OPEN, "staging", "staged", "checking", "checked", "importing", "relinking", "exporting", "packing"];
 
@@ -302,7 +301,7 @@ export async function createTransferDefault(config: TransferConfig, deps: Omit<S
       const whole = await hasEveryPart(row);
       if (isErr(whole)) return whole;
       if (!whole.value) {
-        const dropped = await control.cancel(row.id);
+        const dropped = await control.discardUpload(row.id);
         if (isErr(dropped)) return dropped;
         continue;
       }
