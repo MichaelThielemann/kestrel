@@ -1643,6 +1643,12 @@ section and later are checked against the rule reference.
   `./impl` entry takes `{ expectedUpdatedAt }` as its third argument and answers `framing` with `updatedAt`,
   `framingsOf` answers `updatedAt` too, and `Images` gains `reframe`. A reset keeps the row in `images_framing`, empty.
   Upgrade rule: none, by hand
+- `media-default`: the new step `media.removeTrashed` deletes the one trashed item of `params.id` for good, for a route or a
+  job that deletes trashed items one by one. It refuses an item that is not in the trash with `409` and `details.reason`
+  `not-trashed`, such as one somebody restored meanwhile, and answers for one that is gone as `media.remove` does.
+- `media-default`: the `CONFLICT` for a name the folder already holds carries `details.reason: "name-taken"` beside
+  `details.field: "location"`, for an upload, a rename and a move, also when another file takes the name between the check and
+  the write.
 - `media-default`: the new step `media.importTexts` writes the texts of a transfer file only where the item has none and
   reports every other one as `text-kept`.
 

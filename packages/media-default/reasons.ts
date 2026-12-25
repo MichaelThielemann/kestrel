@@ -12,6 +12,8 @@ export const MEDIA_REASONS = {
   unreadable: "the stored original cannot be read to its end or is of a type whose metadata cannot be removed",
   "copy-write": "the metadata of the original is removed, but its public copy could not be written",
   exists: "the id or the folder is taken",
+  "name-taken": "the folder holds another file with this name",
+  "not-trashed": "the item is not in the trash, so it is not deleted for good",
   "into-itself": "a folder cannot be moved into itself",
   "not-empty": "the folder still holds files or folders",
   unknown: "the failure names no reason of this list",

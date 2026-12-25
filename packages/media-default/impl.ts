@@ -48,6 +48,7 @@ export async function createMediaDefault(config: Config, blobs: Blobstore, db: P
     trashIds: rt.trash.trashIds,
     selectTrash: rt.trash.selectTrash,
     purge: rt.trash.purge,
+    removeTrashed: rt.trash.removeTrashed,
     stripStored: rt.maintenance.stripStored,
     metadataStatus: rt.maintenance.metadataStatus,
     reconcile: rt.maintenance.reconcile,

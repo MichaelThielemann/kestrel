@@ -80,7 +80,7 @@ export function createUpdating(rt: Runtime) {
       const fields = await fieldsOf(existing, patch, key.value);
       if (isErr(fields)) return fields;
       const written = await db.updateMany<Document>(COLLECTION, { id, ...LIVE, updatedAt: { eq: existing.updatedAt ?? null } }, fields.value);
-      if (isErr(written)) return written;
+      if (isErr(written)) return written.error.details?.field === "location" ? err(rt.locations.locationConflict(String(fields.value.location))) : written;
       if (written.value > 0) return ok(rt.rows.resolveWith({ ...existing, ...fields.value }, key.value));
     }
     return err(failure("TRANSIENT", `media/default: ${id} was not changed, because other calls changed it during each of ${UPDATE_ATTEMPTS} attempts`));

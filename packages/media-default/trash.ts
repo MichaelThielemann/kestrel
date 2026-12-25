@@ -1,10 +1,11 @@
-import { err, isErr, ok, type Result } from "@michaelthielemann/kestrel-contracts/errors";
+import { err, failure, isErr, ok, type Result } from "@michaelthielemann/kestrel-contracts/errors";
 import { createEntryLoop } from "@michaelthielemann/kestrel-contracts/helpers/entry-failure";
 import { errorData } from "@michaelthielemann/kestrel/logger";
 import type { Runtime } from "./runtime.ts";
 import type { Media, MediaError, MediaItem, MoveOutcome, PurgeFailure, PurgeOutcome, RestoreOutcome, TrashedItem, TrashOutcome, TrashSkipReason } from "./types.ts";
 import { isLive, isReady, safeFolder } from "./helpers.ts";
 import { COLLECTION, FOLDERS, REMOVING, TRASHED } from "./constants.ts";
+import type { MediaReason } from "./reasons.ts";
 import { searchMatches } from "./searchTexts.ts";
 
 export function createTrash(rt: Runtime) {
@@ -213,5 +214,13 @@ export function createTrash(rt: Runtime) {
     return outcome.ids.length === 0 && first !== undefined ? err({ ...first, details: { ...first.details, failed, skipped: outcome.skipped } }) : ok(outcome);
   };
 
-  return { trash, trashFolder, restore, listTrash, trashIds, selectTrash, purge };
+  const removeTrashed: Media["removeTrashed"] = async (id) => {
+    const outcome: PurgeOutcome = { ids: [], skipped: [] };
+    const purged = await purgeOne(id, outcome);
+    if (isErr(purged)) return purged;
+    if (outcome.skipped[0]?.reason !== "not_trashed") return ok();
+    return err(failure("CONFLICT", `media/${id} is not in the trash, as after somebody restored it, so it was not deleted`, { details: { reason: "not-trashed" satisfies MediaReason }, hint: "move the item to the trash first, or leave it in the library" }));
+  };
+
+  return { trash, trashFolder, restore, listTrash, trashIds, selectTrash, purge, removeTrashed };
 }

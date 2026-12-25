@@ -909,6 +909,7 @@
         "media.download",
         "media.serve",
         "media.remove",
+        "media.removeTrashed",
         "media.trash",
         "media.trashFolder",
         "media.restore",
@@ -7761,7 +7762,7 @@
         },
         "errors": {
           "400": "no file, invalid folder/provenance, or an image with more pixels than maxPixels (`details.reason` `too-many-pixels` with `width`, `height` and `maxPixels`) (per-file for a multi-file request)",
-          "409": "the folder already has a file with that name, `details.field: \"location\"` (per-file for a multi-file request); the same bytes again are idempotent, not a conflict",
+          "409": "the folder already has a file with that name (`details.reason` `name-taken`, `details.field: \"location\"`) (per-file for a multi-file request); the same bytes again are idempotent, not a conflict",
           "413": "file exceeds maxBytes (per-file for a multi-file request)",
           "415": "type not allowed, or an image whose metadata cannot be removed while stripImageMetadata is on and unstrippableImages is \"reject\" (per-file for a multi-file request)"
         }
@@ -9200,7 +9201,7 @@
         "errors": {
           "400": "invalid name, folder, expectedUpdatedAt, text (texts are plain text, max 2000 chars) or text origin (kind ai or mixed, tool and model of 1 to 200 characters, only for a text sent in the same change)",
           "404": "not found",
-          "409": "the folder already has a file with that name, `details.field: \"location\"`; or expectedUpdatedAt is stale (`details.reason` `stale`, `details.updatedAt`)"
+          "409": "the folder already has a file with that name (`details.reason` `name-taken`, `details.field: \"location\"`); or expectedUpdatedAt is stale (`details.reason` `stale`, `details.updatedAt`)"
         }
       }
     },
@@ -10453,6 +10454,36 @@
         },
         "errors": {
           "400": "missing id"
+        }
+      }
+    },
+    {
+      "name": "media.removeTrashed",
+      "module": "media/default",
+      "factory": false,
+      "description": {
+        "effect": "write",
+        "summary": "Delete one trashed item for good, as media.remove does, and finish a delete that stopped halfway; an item that is not in the trash, such as one restored meanwhile, is refused and stays as it is, and one that is gone counts as deleted",
+        "reads": [
+          "params.id"
+        ],
+        "writes": [
+          "result"
+        ],
+        "output": {
+          "type": "object",
+          "properties": {
+            "ok": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "ok"
+          ]
+        },
+        "errors": {
+          "400": "missing id",
+          "409": "the item is not in the trash (`details.reason` `not-trashed`)"
         }
       }
     },
@@ -53708,7 +53739,7 @@
             "errors": {
               "400": "invalid name, folder, expectedUpdatedAt, text (texts are plain text, max 2000 chars) or text origin (kind ai or mixed, tool and model of 1 to 200 characters, only for a text sent in the same change)",
               "404": "not found",
-              "409": "the folder already has a file with that name, `details.field: \"location\"`; or expectedUpdatedAt is stale (`details.reason` `stale`, `details.updatedAt`)"
+              "409": "the folder already has a file with that name (`details.reason` `name-taken`, `details.field: \"location\"`); or expectedUpdatedAt is stale (`details.reason` `stale`, `details.updatedAt`)"
             }
           }
         },
@@ -56168,7 +56199,7 @@
             },
             "errors": {
               "400": "no file, invalid folder/provenance, or an image with more pixels than maxPixels (`details.reason` `too-many-pixels` with `width`, `height` and `maxPixels`) (per-file for a multi-file request)",
-              "409": "the folder already has a file with that name, `details.field: \"location\"` (per-file for a multi-file request); the same bytes again are idempotent, not a conflict",
+              "409": "the folder already has a file with that name (`details.reason` `name-taken`, `details.field: \"location\"`) (per-file for a multi-file request); the same bytes again are idempotent, not a conflict",
               "413": "file exceeds maxBytes (per-file for a multi-file request)",
               "415": "type not allowed, or an image whose metadata cannot be removed while stripImageMetadata is on and unstrippableImages is \"reject\" (per-file for a multi-file request)"
             }

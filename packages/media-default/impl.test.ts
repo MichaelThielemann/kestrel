@@ -722,6 +722,19 @@ describe("media/default", () => {
       expect(expectOk(await db.count(COLLECTION, {}))).toBe(1);
     });
 
+    it("names the taken name as the reason also when another file takes it between the check and the write", async () => {
+      const { media, db } = await make();
+      const moved = expectOk(await media.upload(png)).item;
+      const updateMany = db.updateMany.bind(db);
+      db.updateMany = async (collection, filter, patch) => {
+        db.updateMany = updateMany;
+        expectOk(await media.upload({ ...png, data: new Uint8Array([9]) }, "brochures"));
+        return updateMany(collection, filter, patch);
+      };
+      expect(expectErr(await media.update(moved.id, { folder: "brochures" }), "CONFLICT").details).toMatchObject({ reason: "name-taken", field: "location" });
+      expect(expectOk(await media.get(moved.id))).toMatchObject({ folder: "" });
+    });
+
     it("returns the stored item for the same folder, filename and bytes, without a second row or blob write", async () => {
       const blobs = fakeBlobstore();
       const db = createFakePersistence();

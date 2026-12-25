@@ -17285,7 +17285,7 @@
             }
           },
           "409": {
-            "description": "the session belongs to another account than the one the request names; the folder already has a file with that name, `details.field: \"location\"` (per-file for a multi-file request); the same bytes again are idempotent, not a conflict",
+            "description": "the session belongs to another account than the one the request names; the folder already has a file with that name (`details.reason` `name-taken`, `details.field: \"location\"`) (per-file for a multi-file request); the same bytes again are idempotent, not a conflict",
             "content": {
               "application/json": {
                 "schema": {
@@ -18079,7 +18079,7 @@
             }
           },
           "409": {
-            "description": "the session belongs to another account than the one the request names; the folder already has a file with that name, `details.field: \"location\"`; or expectedUpdatedAt is stale (`details.reason` `stale`, `details.updatedAt`)",
+            "description": "the session belongs to another account than the one the request names; the folder already has a file with that name (`details.reason` `name-taken`, `details.field: \"location\"`); or expectedUpdatedAt is stale (`details.reason` `stale`, `details.updatedAt`)",
             "content": {
               "application/json": {
                 "schema": {

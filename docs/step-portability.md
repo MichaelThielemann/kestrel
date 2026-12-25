@@ -45,6 +45,7 @@ prefix).
 | `media.download` | none |
 | `media.serve` | none |
 | `media.remove` | none |
+| `media.removeTrashed` | none |
 | `media.trash` | none |
 | `media.trashFolder` | none |
 | `media.restore` | none |

@@ -170,6 +170,37 @@ describe("media/default purge steps", () => {
   });
 });
 
+describe("media/default media.removeTrashed", () => {
+  const remove = (media: Media, id: string) => run(media, ["media.removeTrashed"], { params: { id } });
+
+  it("deletes the trashed item of params.id for good", async () => {
+    const media = await instance();
+    const id = await put(media, "a.png");
+    expectOk(await media.trash([id]));
+    expect(await remove(media, id)).toMatchObject({ status: 200, result: { ok: true } });
+    expect(expectOk(await media.file(id))).toBeNull();
+  });
+
+  it("refuses an item that is not in the trash with a reason of its own and leaves it as it is", async () => {
+    const media = await instance();
+    const id = await put(media, "a.png");
+    expect(await remove(media, id)).toMatchObject({ status: 409, code: "CONFLICT", step: "media.removeTrashed", details: { reason: "not-trashed" } });
+    expect(expectOk(await media.get(id))).toMatchObject({ filename: "a.png" });
+  });
+
+  it("answers as media.remove does for an item that is gone, so a repeated run reaches the steps behind it", async () => {
+    const media = await instance();
+    const id = await put(media, "a.png");
+    expectOk(await media.trash([id]));
+    await remove(media, id);
+    expect(await remove(media, id)).toMatchObject({ status: 200, result: { ok: true } });
+  });
+
+  it("refuses a request without an id", async () => {
+    expect(await run(await instance(), ["media.removeTrashed"], {})).toMatchObject({ status: 400, code: "VALIDATION" });
+  });
+});
+
 describe("media/default describe: remove stays the final delete", () => {
   it("keeps the summaries of remove and removeFolder", () => {
     const described = module.describe!({ publicCopyEnabled: () => false, listLimits: () => ({ max: 200, fallback: 200 }) });

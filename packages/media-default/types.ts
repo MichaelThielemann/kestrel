@@ -339,6 +339,8 @@ export interface Media extends MediaFiles, MediaView {
   read(id: string): Promise<Result<{ item: MediaItem; data: Uint8Array } | null, MediaError>>;
   serveFile(id: string, name: string): Promise<Result<{ item: MediaItem; data: Uint8Array } | null, MediaError>>;
   remove(id: string): Promise<Result<void, MediaError>>;
+  /** Like {@link Media.remove} for an item in the trash, or one whose delete stopped halfway; `CONFLICT` with `details.reason: "not-trashed"` for an item that is not in the trash, such as one restored meanwhile. */
+  removeTrashed(id: string): Promise<Result<void, MediaError>>;
   exportTo(dir: string): Promise<Result<{ written: number; skipped: number; missing: number; conflicts: number }, MediaError>>;
   createFolder(path: string): Promise<Result<{ folder: string; count: number }, MediaError>>;
   renameFolder(from: string, to: string): Promise<Result<{ folder: string; moved: number } | null, MediaError>>;

@@ -474,6 +474,16 @@ describe("media/default steps via runPipeline", () => {
     expect(res.error).toMatch(/a\.png already exists/);
   });
 
+  it("names the taken name as the reason when a file is moved into a folder that holds one of its name", async () => {
+    const { media } = await makeInstance();
+    const upload = async (folder: string, byte: number) => boundaryCast<{ id: string }>((await runPipeline(pipeline("media.upload"), { files: [file("a.png", new Uint8Array([byte]))], body: { folder }, payload: { folder } }, { modules: [{ module, instance: media }] })).result, "host").id;
+    await upload("brochures", 1);
+    const id = await upload("", 2);
+    const res = await runPipeline(pipeline("media.update"), { params: { id }, body: { folder: "brochures" }, payload: { folder: "brochures" } }, { modules: [{ module, instance: media }] });
+    expect(res).toMatchObject({ status: 409, code: "CONFLICT", step: "media.update", details: { reason: "name-taken", field: "location" } });
+    expect(expectOk(await media.get(id))).toMatchObject({ folder: "" });
+  });
+
   it("upload's terminalOutput requires ids on the list-result branch", () => {
     const description = module.describe!({ publicCopyEnabled: () => false, listLimits: () => ({ max: 200, fallback: 200 }) }).upload;
     const schema = description.terminalOutput;

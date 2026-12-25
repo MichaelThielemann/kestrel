@@ -7,6 +7,7 @@ import type { MediaError, MediaItem } from "./types.ts";
 import { COLLECTION, FOLDERS, REMOVING, SVG } from "./constants.ts";
 import { isReady } from "./helpers.ts";
 import { copyKeyOf, publishedFileOf } from "./names.ts";
+import type { MediaReason } from "./reasons.ts";
 
 export function createLocations(rt: Runtime) {
   const { config, blobs, db, logger, now, fallbackLocale } = rt.env;
@@ -29,7 +30,7 @@ export function createLocations(rt: Runtime) {
     return isErr(finished) ? finished : ok(false);
   };
 
-  const locationConflict = (location: string): MediaError => failure("CONFLICT", `media/default: ${location} already exists`, { details: { collection: COLLECTION, field: "location" } });
+  const locationConflict = (location: string): MediaError => failure("CONFLICT", `media/default: ${location} already exists`, { details: { reason: "name-taken" satisfies MediaReason, collection: COLLECTION, field: "location" }, hint: "rename one of the two files, or choose another folder" });
 
   const assertFreeLocation = async (location: string, exceptId?: string): Promise<Result<void, MediaError>> => {
     const taken = await locationTaken(location, exceptId);

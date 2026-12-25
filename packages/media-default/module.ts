@@ -15,6 +15,7 @@ import { guardStorage } from "@michaelthielemann/kestrel-contracts/helpers/shape
 import { MEDIA_ITEM_SCHEMA, PROVENANCE, PUBLIC_SYNC_SCHEMA, RECONCILE_SCHEMA, STRIP_STORED_SCHEMA, TEXTS_INPUT, TEXTS_REFUSED } from "./schemas.ts";
 import { SEARCHED_TEXT_FIELDS } from "./searchTexts.ts";
 import { storage } from "./storage.ts";
+import { removeItem } from "./removal.steps.ts";
 import { expectTexts, importTexts, localeOf, updateItem } from "./texts.steps.ts";
 import { areasOf, type BlobArea } from "./blobAreas.ts";
 import { createMediaDefault, MEDIA_KINDS, publishedFileOf, SORTABLE, type ListOptions, type Media, type MediaItem, type MediaKind, type MetadataStatus, type SortField, type TrashListOptions } from "./impl.ts";
@@ -396,12 +397,8 @@ export default defineModule({
       result.headers = headers;
       return ok({ ...ctx, result });
     },
-    remove: async (ctx: Context): Promise<StepResult> => {
-      if (!ctx.params.id) return ctx.fail("VALIDATION", "missing id");
-      const removed = await media.remove(ctx.params.id);
-      if (isErr(removed)) return ctx.fail(removed.error);
-      return ok({ ...ctx, result: { ok: true } });
-    },
+    remove: (ctx: Context) => removeItem(media, "remove", ctx),
+    removeTrashed: (ctx: Context) => removeItem(media, "removeTrashed", ctx),
     trash: async (ctx: Context): Promise<StepResult> => {
       const ids = requestedIds(ctx);
       if (ids === null) return ctx.fail("VALIDATION", IDS_REFUSAL);
@@ -495,7 +492,7 @@ export default defineModule({
       input: { type: "object", properties: { folder: { type: "string" }, provenance: { type: "string", description: "origin (human|ai|mixed|unknown) or JSON of the provenance object, applied to every file; omitted means unknown" } }, additionalProperties: false },
       output: UPLOAD_RESULT_SCHEMA,
       terminalOutput: UPLOAD_RESULT_SCHEMA,
-      errors: { 400: "no file, invalid folder/provenance, or an image with more pixels than maxPixels (`details.reason` `too-many-pixels` with `width`, `height` and `maxPixels`) (per-file for a multi-file request)", 409: "the folder already has a file with that name, `details.field: \"location\"` (per-file for a multi-file request); the same bytes again are idempotent, not a conflict", 413: "file exceeds maxBytes (per-file for a multi-file request)", 415: "type not allowed, or an image whose metadata cannot be removed while stripImageMetadata is on and unstrippableImages is \"reject\" (per-file for a multi-file request)" },
+      errors: { 400: "no file, invalid folder/provenance, or an image with more pixels than maxPixels (`details.reason` `too-many-pixels` with `width`, `height` and `maxPixels`) (per-file for a multi-file request)", 409: "the folder already has a file with that name (`details.reason` `name-taken`, `details.field: \"location\"`) (per-file for a multi-file request); the same bytes again are idempotent, not a conflict", 413: "file exceeds maxBytes (per-file for a multi-file request)", 415: "type not allowed, or an image whose metadata cannot be removed while stripImageMetadata is on and unstrippableImages is \"reject\" (per-file for a multi-file request)" },
     },
     uploadWithId: {
       effect: "write",
@@ -558,11 +555,12 @@ export default defineModule({
       input: { type: "object", properties: { filename: { type: "string" }, folder: { type: "string" }, provenance: PROVENANCE, ...TEXTS_INPUT }, additionalProperties: false },
       query: { locale: { type: "string" }, expectedUpdatedAt: { type: "integer", minimum: 0, description: "updatedAt of the item as last read; a different stored value answers 409" } },
       output: MEDIA_ITEM_SCHEMA,
-      errors: { 400: `invalid name, folder, expectedUpdatedAt, ${TEXTS_REFUSED}`, 404: "not found", 409: "the folder already has a file with that name, `details.field: \"location\"`; or expectedUpdatedAt is stale (`details.reason` `stale`, `details.updatedAt`)" },
+      errors: { 400: `invalid name, folder, expectedUpdatedAt, ${TEXTS_REFUSED}`, 404: "not found", 409: "the folder already has a file with that name (`details.reason` `name-taken`, `details.field: \"location\"`); or expectedUpdatedAt is stale (`details.reason` `stale`, `details.updatedAt`)" },
     },
     expectTexts: { effect: "read", summary: "Refuse a request that changes alt, title or description without expectedUpdatedAt, the updatedAt of the item as read, which a following media.update compares; a request that changes no text needs none. Place it before media.update in a pipeline served over HTTP", reads: ["payload"], writes: [], query: { expectedUpdatedAt: { type: "integer", minimum: 0, description: "updatedAt of the item as last read, required for a change of alt, title or description; a different stored value answers 409" } }, errors: { 400: "a text without expectedUpdatedAt" } },
     importTexts: { effect: "write", summary: "Write the texts a transfer file holds for the item params.id in one locale, with their origins, only where the item has none; a text the item holds otherwise stays and is named in the job's report (text-kept). When it writes none, the step ends the pipeline itself (200) with an empty answer, so no following step – notably events.emit:media.updated – runs", reads: ["params.id", "transferJob?"], writes: ["result"], input: { type: "object", properties: TEXTS_INPUT, additionalProperties: false }, query: { locale: { type: "string" } }, output: MEDIA_ITEM_SCHEMA, terminalOutput: { type: "object", properties: {}, required: [], additionalProperties: false }, errors: { 400: `unknown locale, ${TEXTS_REFUSED}`, 404: "not found" } },
     remove: { effect: "write", summary: "Delete file and metadata: end the item's readiness, then remove copy, blob and row, then a final sweep", reads: ["params.id"], writes: ["result"], output: { type: "object", properties: { ok: { type: "boolean" } }, required: ["ok"] }, errors: { 400: "missing id" } },
+    removeTrashed: { effect: "write", summary: "Delete one trashed item for good, as media.remove does, and finish a delete that stopped halfway; an item that is not in the trash, such as one restored meanwhile, is refused and stays as it is, and one that is gone counts as deleted", reads: ["params.id"], writes: ["result"], output: { type: "object", properties: { ok: { type: "boolean" } }, required: ["ok"] }, errors: { 400: "missing id", 409: "the item is not in the trash (`details.reason` `not-trashed`)" } },
     reconcile: { effect: "write", summary: "Compare the blobs under the media prefix with the media_items rows; with `delete` also removes blobs that no row points at (rows are never deleted, nor the 5.x-layout blobs listed in legacyKeys); when the blobstore refuses to remove one, it goes on with the others and then fails with the keys it could not remove in `details.keys` and the number of files it did not try in `details.untried`", reads: [], writes: ["result"], input: { type: "object", properties: { delete: { type: "boolean" } }, additionalProperties: false }, output: RECONCILE_SCHEMA },
     reconcileDelete: { effect: "write", summary: "Like media.reconcile, but always deletes the orphan blobs – the deletion is in the pipeline, not in the request", reads: [], writes: ["result"], output: RECONCILE_SCHEMA },
     stripStored: {
