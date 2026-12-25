@@ -37,7 +37,8 @@ section and later are checked against the rule reference.
   write (`transfer.recordCheck:importCheck,foundRefs`), `content.planImport` takes `origin=new` for a create and
   `completeWhen=true` where the save pipeline runs neither `workflow.guard` nor `content.complete`, and an import creates
   with `content.createWithId:<type>?origin=import`. `transfer.recordWrite` follows every `content.createWithId`,
-  `content.update` and `content.set` of an import pipeline. A project that calls `deriveTransferPipelines` changes nothing;
+  `content.update` and `content.set` of an import pipeline. `media.importTexts` takes the place of `media.update`, and
+  `media.expectTexts` is left out. A project that calls `deriveTransferPipelines` changes nothing;
   one that does not calls it, or copies the derived list out of the boot message. See `docs/upgrading.md` § Import
   pipelines written by hand.
   Upgrade rule: none, by hand
@@ -1584,6 +1585,13 @@ section and later are checked against the rule reference.
   `delayMs: { refreshRedirects: 1000 }` in `events-queue` the file follows a moved page about one second later.
   A pipeline with `redirects.export` right after `redirects.recordMoves` works as before. See the README of
   `redirects-default` § Writing redirects.json in the background.
+- `media-default`: `media.update` takes `?expectedUpdatedAt=`, the `updatedAt` of the item as read. An item changed since
+  answers 409 with `details: { reason: "stale", updatedAt }` and stays as it is. The new step `media.expectTexts` in front
+  of it refuses a change of `alt`, `title` or `description` without the parameter, so that no editor replaces a text
+  nobody has seen; a rename, a move and a change of the provenance pass. `update` of the `./impl` entry takes
+  `{ expectedUpdatedAt }` as its fourth argument.
+- `media-default`: the new step `media.importTexts` writes the texts of a transfer file only where the item has none and
+  reports every other one as `text-kept`.
 
 ### Changed
 
@@ -2340,6 +2348,12 @@ section and later are checked against the rule reference.
   another user was created while the export ran, or because the store was busy. The second read added an empty `locales`
   to a user it already had, and packing refused the file with `invalid-entry` (`Unrecognized key: "locales"`). The file
   now has each user as last read.
+- `media-default`: two changes of an item at the same time no longer lose one of them. Saving the texts of two languages, or
+  a text and a new name, could store the texts of one language only. A change now lands on the version it was made from,
+  and is laid over the other one when that was first. Two changes within one millisecond give two values of `updatedAt`.
+- `transfer-default`: an import no longer replaces the alt text, title or description somebody typed after the file was
+  stored, for example before `transfer.retry` repeated the entry. The text stays, the report names the one of the file
+  (`text-kept`), and an entry of which no text was written is `skipped`.
 
 ## 6.1.0 – 2026-12-12
 

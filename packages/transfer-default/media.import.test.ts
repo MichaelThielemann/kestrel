@@ -33,6 +33,7 @@ const blobstore = defineModule({
 });
 
 const framed = new Set<string>();
+const refused = new Set<string>();
 
 const helpers = defineModule({
   name: "test/helpers",
@@ -44,6 +45,12 @@ const helpers = defineModule({
   },
   steps: () => ({
     as: async (ctx: Context) => ok({ ...ctx, identity: { id: ctx.headers["x-user-id"] ?? "", claims: { roles: ["admin"] } } }),
+    refuseOnce: async (ctx: Context) => {
+      const key = `${ctx.params.id ?? ""}:${String(ctx.payload.locale)}`;
+      if (refused.has(key)) return ok(ctx);
+      refused.add(key);
+      return ctx.fail(failure("VALIDATION", "not now"));
+    },
     notYet: async (ctx: Context) => {
       const id = ctx.params.id ?? "";
       if (framed.has(id)) return ok(ctx);
@@ -52,6 +59,7 @@ const helpers = defineModule({
     },
   }),
   describe: () => ({
+    refuseOnce: { summary: "refuses the first write of the texts of a medium in a locale", reads: ["params.id", "payload"], writes: [] },
     as: { summary: "the caller named by the x-user-id header", reads: [], writes: ["identity"] },
     notYet: { summary: "answers 404 the first time it sees a medium", reads: ["params.id"], writes: [] },
   }),
@@ -59,7 +67,7 @@ const helpers = defineModule({
 
 const SAVE: PipelineDefinition[] = [
   definePipeline({ name: "uploadMedia", steps: ["authn.requireUser", "authz.requireRole", "authz.require:media.write", "media.upload"] }),
-  definePipeline({ name: "updateMedia", steps: ["authn.requireUser", "authz.requireRole", "authz.require:media.write", "media.update"] }),
+  definePipeline({ name: "updateMedia", steps: ["authn.requireUser", "authz.requireRole", "authz.require:media.write", "media.expectTexts", "media.update"] }),
   definePipeline({ name: "frameMedia", steps: ["authn.requireUser", "authz.requireRole", "authz.require:media.write", "test.notYet", "images.setFraming"] }),
 ];
 
@@ -74,11 +82,13 @@ const DERIVED = deriveTransferPipelines(SAVE, ROUTES, { moduleOf: moduleOfSteps(
 const TRANSFER: PipelineDefinition[] = [
   definePipeline({ name: "seedUser", steps: ["authn.createUser"] }),
   definePipeline({ name: "readMedia", steps: ["media.get"] }),
+  definePipeline({ name: "typeTexts", steps: ["media.update"] }),
   definePipeline({ name: "createUpload", steps: ["test.as", "transfer.createUpload"] }),
   definePipeline({ name: "uploadPart", steps: ["test.as", "transfer.uploadPart"] }),
   definePipeline({ name: "stage", steps: ["test.as", "transfer.stage"] }),
   definePipeline({ name: "checkTransfer", steps: ["test.as", "transfer.check"] }),
   definePipeline({ name: "confirmTransfer", steps: ["test.as", "transfer.confirm"] }),
+  definePipeline({ name: "retryTransfer", steps: ["test.as", "transfer.retry"] }),
   definePipeline({ name: "readJob", steps: ["test.as", "transfer.job"] }),
   definePipeline({ name: "readReport", steps: ["test.as", "transfer.report"] }),
   definePipeline({ name: "advanceTransfers", steps: ["transfer.advance"] }),
@@ -88,6 +98,7 @@ const booted: Kestrel[] = [];
 
 afterEach(async () => {
   framed.clear();
+  refused.clear();
   for (const kestrel of booted.splice(0)) await kestrel.stop();
 });
 
@@ -97,6 +108,8 @@ const FRAMING_CUT: PipelineDefinition[] = [
 ];
 
 const FRAMING_CUT_ROUTES: TransferRoute[] = [...ROUTES.filter((route) => route.kind !== "framing"), { pipeline: "importMediaFraming", save: "setMediaFraming", kind: "framing" }];
+
+const DETAILS_REFUSED: PipelineDefinition[] = SAVE.map((pipeline) => (pipeline.name === "updateMedia" ? definePipeline({ name: "updateMedia", steps: ["authn.requireUser", "authz.requireRole", "authz.require:media.write", "test.refuseOnce", "media.expectTexts", "media.update"] }) : pipeline));
 
 interface Setup {
   save: PipelineDefinition[];
@@ -163,7 +176,11 @@ async function until(kestrel: Kestrel, as: Record<string, string>, id: string, p
   throw new Error(`the job never reached ${phase}: ${JSON.stringify(report.result)}`);
 }
 
-async function importFile(kestrel: Kestrel): Promise<ReportEntry[]> {
+async function reportOf(kestrel: Kestrel, as: Record<string, string>, id: string): Promise<ReportEntry[]> {
+  return boundaryCast<{ items: ReportEntry[] }>((await kestrel.run("readReport", { trigger: http, headers: as, params: { id }, query: { limit: "50" } })).result, "json").items;
+}
+
+async function importFile(kestrel: Kestrel): Promise<{ report: ReportEntry[]; as: Record<string, string>; id: string }> {
   const seeded = await kestrel.run("seedUser", { trigger: http, body: { username: "admin", password: "a long enough password", roles: ["admin"] } });
   const as = { "x-user-id": String(record(seeded.result).id) };
   const file = transferFile();
@@ -175,13 +192,13 @@ async function importFile(kestrel: Kestrel): Promise<ReportEntry[]> {
   await until(kestrel, as, id, "checked");
   expect((await kestrel.run("confirmTransfer", { trigger: http, headers: as, params: { id }, body: {} })).status).toBe(200);
   await until(kestrel, as, id, "finished");
-  return boundaryCast<{ items: ReportEntry[] }>((await kestrel.run("readReport", { trigger: http, headers: as, params: { id }, query: { limit: "50" } })).result, "json").items;
+  return { report: await reportOf(kestrel, as, id), as, id };
 }
 
 describe("transfer/default media import", () => {
   it("uploads a medium with its provenance under its id, writes its texts per locale and retries its framing until the image is ready", async () => {
     const kestrel = await boot();
-    const report = await importFile(kestrel);
+    const { report } = await importFile(kestrel);
     expect(report.find((entry) => entry.area === "media")).toMatchObject({ outcome: "created", targetId: IMAGE, failure: null });
     expect(report.filter((entry) => entry.area === "details").map((entry) => [entry.locale, entry.outcome])).toEqual([["de", "updated"], ["en", "updated"]]);
     expect(report.find((entry) => entry.area === "framing")).toMatchObject({ outcome: "updated", attempts: 2, failure: null });
@@ -191,9 +208,26 @@ describe("transfer/default media import", () => {
     expect(en).toMatchObject({ alt: "Garden" });
   });
 
+  it("keeps a text somebody typed before the texts of the file are written again, and says so in the report", async () => {
+    const kestrel = await boot({ ...PLAIN, save: DETAILS_REFUSED });
+    const { report, as, id } = await importFile(kestrel);
+    expect(report.filter((entry) => entry.area === "details").map((entry) => entry.outcome)).toEqual(["failed", "failed"]);
+    const typed = { locale: "de", alt: "Beet im Sommer" };
+    expect((await kestrel.run("typeTexts", { trigger: http, params: { id: IMAGE }, body: typed, payload: typed })).status).toBe(200);
+    expect((await kestrel.run("retryTransfer", { trigger: http, headers: as, params: { id } })).status).toBe(200);
+    await until(kestrel, as, id, "finished");
+    const again = (await reportOf(kestrel, as, id)).filter((entry) => entry.area === "details");
+    expect(again.map(({ locale, outcome, reason, notes, failure: failed }) => ({ locale, outcome, reason, notes, failed }))).toEqual([
+      { locale: "de", outcome: "skipped", reason: "text-kept", notes: [{ reason: "text-kept", document: IMAGE, locale: "de", field: "alt", value: "Garten" }], failed: null },
+      { locale: "en", outcome: "updated", reason: null, notes: [], failed: null },
+    ]);
+    expect(record((await kestrel.run("readMedia", { trigger: http, params: { id: IMAGE }, query: { locale: "de" } })).result)).toMatchObject({ alt: "Beet im Sommer" });
+    expect(record((await kestrel.run("readMedia", { trigger: http, params: { id: IMAGE }, query: { locale: "en" } })).result)).toMatchObject({ alt: "Garden" });
+  });
+
   it("boots and runs a framing import whose save pipeline cuts the answer to the media field grants", async () => {
     const kestrel = await boot({ save: FRAMING_CUT, routes: FRAMING_CUT_ROUTES, authz: { roles: { admin: ["media.*", "users.*"] }, anonymous: ["media.read"], anonymousFields: { media: ["id"] }, fields: { admin: { media: ["id", "framing"] } } } });
-    const report = await importFile(kestrel);
+    const { report } = await importFile(kestrel);
     expect(report.find((entry) => entry.area === "framing")).toMatchObject({ outcome: "updated", targetId: IMAGE, failure: null });
   });
 });

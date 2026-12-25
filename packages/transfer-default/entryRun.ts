@@ -6,6 +6,7 @@ import type { Persistence } from "@michaelthielemann/kestrel-contracts/persisten
 import type { KestrelError } from "@michaelthielemann/kestrel/errors";
 import { isErr, ok, type Result } from "@michaelthielemann/kestrel/result";
 import { INCOMPLETE } from "./incomplete.ts";
+import type { TransferEntryReason } from "./reasons.ts";
 import { LEFT_ALONE } from "./sinceCheck.ts";
 import { ENTRIES, type EntryRow, type Outcome, type Pass } from "./store.ts";
 
@@ -63,6 +64,16 @@ export function withLines(stored: TransferReportLine[] | null, lines: TransferRe
   if (lines.length === 0) return {};
   const known = new Set((stored ?? []).map((line) => JSON.stringify(line)));
   return { notes: [...(stored ?? []), ...lines.filter((line) => !known.has(JSON.stringify(line)))] };
+}
+
+const MEDIA_TEXTS = ["alt", "title", "description"] as const;
+
+/** How the texts of a medium end whose run left every text of the file out, because the medium holds another one: `skipped`, with the reason of its `lines`. Nothing for any other run. */
+export function textsKept(row: EntryRow, lines: readonly TransferReportLine[]): Partial<Pick<EntryRow, "outcome" | "reason">> {
+  const reason = "text-kept" satisfies TransferEntryReason;
+  const kept = new Set(lines.filter((line) => line.reason === reason).map((line) => line.field));
+  const given = MEDIA_TEXTS.filter((field) => typeof row.data[field] === "string" && row.data[field] !== "");
+  return row.area === "details" && kept.size > 0 && given.every((field) => kept.has(field)) ? { outcome: "skipped", reason } : {};
 }
 
 /**

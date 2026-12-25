@@ -192,6 +192,11 @@ An entry without a noted version, as in a job that an older release checked, is 
 `version-not-noted` where it would replace something; its relink pass fills the references in when the document otherwise
 holds what the import wrote. Check the file again to import what was left out.
 
+**The texts of a medium.** Alt text, title and description are written after the file, one entry per language, and only into
+a text the medium does not have. Somebody can have typed one by then, above all when `transfer.retry` repeats an entry that
+failed: that text stays, and the entry gets the note `{ reason: "text-kept", document, locale, field, value }` with the text
+of the file. An entry of which no text was written is `skipped` with the same reason.
+
 **What a refused entry leaves.** An entry whose check run is refused leaves a stored document or medium as it is, and the
 document's other languages and the entries that refer to it are still imported. A medium is found under its id, a stored
 document under the entry's id or by the text or number in a unique field. Where nothing is stored, or two unique fields lead
@@ -481,6 +486,7 @@ of this list.
 | `target-not-imported` | the entry is written without a reference, because the import did not write the entry it refers to |
 | `exists-possibly-written-by-this-job` | an entry with this id is stored, and an earlier run of this job may have written it |
 | `written-before-lost-outcome` | an earlier run of this job wrote the entry, and its outcome was lost |
+| `text-kept` | a note, and the reason of an entry of which no text was written: the media item holds another text in this language, so the text of the file was left out |
 | `state-not-kept` | a note: the workflow state of the file was not kept |
 | `differs` | the site holds the entry with other content |
 | `unique` | another stored entry holds a value that must be unique |

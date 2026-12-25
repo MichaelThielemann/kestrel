@@ -1165,7 +1165,9 @@ import pipeline that differs only where the origin differs: it starts with `tran
 one staged entry into `body`, `payload`, `params` and `files` and claims it for the run; `authn.identifyActor` takes
 the place of the sign-in steps and identifies the user who created the job, with that user's current roles;
 `authn.requireRecentAuth` is dropped; and the write steps that take a given id (`content.createWithId`,
-`media.uploadWithId`, `authn.importUser`) stand in for the ones that generate it. The argument
+`media.uploadWithId`, `authn.importUser`) stand in for the ones that generate it. `media.importTexts` takes the place of
+`media.update`: it writes the texts of a medium only where there are none, and the report names each text it left out
+(`text-kept`); `media.expectTexts` in front of it is dropped. The argument
 `expectedUpdatedAt=required` of `content.update`, `content.set` and `content.removeTranslation` is dropped, since
 `transfer.loadEntry` itself puts the version the entry was checked against into `query.expectedUpdatedAt` where a document is
 stored. `transfer.recordWrite` follows every `content.createWithId`, `content.update` and `content.set` and notes the version

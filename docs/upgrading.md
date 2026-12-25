@@ -640,7 +640,8 @@ Only for a project that lists the pipelines of `transfer-default` itself: their 
 lists match. Best call `deriveTransferPipelines` with the save pipelines and the routes and boot what it returns. To keep a
 list, write `transfer.recordCheck:importCheck` where `transfer.recordCheck` stood and start once: the boot error names each
 pipeline that differs and its derived steps, which you copy. Among them is `transfer.recordWrite` behind every write of a
-document, without which an import would take its own writes for changes somebody made after the check.
+document, without which an import would take its own writes for changes somebody made after the check, and
+`media.importTexts` in place of `media.update`, without which an import would replace a text somebody typed meanwhile.
 
 ### Uploads of transfer files
 
@@ -833,6 +834,13 @@ it for example, therefore belongs in the renderer.
 
 ### Media and images
 
+- **Texts of a file are written against the version that was read** (`media-default`). `media.update` takes
+  `?expectedUpdatedAt=`, the `updatedAt` of the item as the client read it, and answers `409` with
+  `details: { reason: "stale", updatedAt }` when the item changed since; read it again and compare. Without the
+  parameter nothing changes for a client, except that two changes at the same time, such as the texts of two
+  languages, are both kept. To refuse a change of `alt`, `title` or `description` without it, put the new step
+  `media.expectTexts` in front of `media.update` in the pipeline behind `PATCH /media/:id`; a rename, a move and a
+  change of the provenance pass without it.
 - **`unstrippableImages` defaults to `"reject"`** (`media-default`). While `stripImageMetadata` is on, an upload of an
   AVIF, HEIC, HEIF, TIFF or JPEG XL image, or of a JPEG, PNG, WebP or GIF that cannot be read to its end, is refused
   with `UNSUPPORTED` (415), so a phone's HEIC that was stored before is now an error for the editor who uploads it.

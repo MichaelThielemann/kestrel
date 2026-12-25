@@ -15,7 +15,7 @@ import type { FoundRef, TransferReportLine } from "@michaelthielemann/kestrel-co
 import { cancelledImports, closeCancelled, isClaimed, resumeClaim, stopEntries, UNLINKED_YET } from "./claims.ts";
 import type { TransferConfig } from "./config.ts";
 import { checkPipelineOf, CONTENT_KINDS, scheduledEvent, type RouteKind, type TransferRoute, isCompletenessStep } from "./derive.ts";
-import { documentOf, dropSettledNotes, eventData, givenUp, isStored, isSuperseded, LANDED, putBack, withLines, withoutLostRun } from "./entryRun.ts";
+import { documentOf, dropSettledNotes, eventData, givenUp, isStored, isSuperseded, LANDED, putBack, textsKept, withLines, withoutLostRun } from "./entryRun.ts";
 import { omittedFields, storedHiddenBlocks } from "./hidden-blocks.ts";
 import { createAdvancing } from "./advancing.ts";
 import { whileHeld } from "./hold.ts";
@@ -444,7 +444,7 @@ export function createScheduler(config: TransferConfig, deps: SchedulerDeps, inf
     if (stale.value !== null) {
       patch = stale.value;
     } else if (event.status < 400) {
-      patch = row.pass === "check" ? { state: "settled", check: row.check ?? { status: "new" }, failure: null } : { state: "settled", outcome: row.pass === "import" && row.relink ? "deferred" : written, ...withoutLostRun(row), failure: null, passes, ...withLines(row.notes, lines) };
+      patch = row.pass === "check" ? { state: "settled", check: row.check ?? { status: "new" }, failure: null } : { state: "settled", outcome: row.pass === "import" && row.relink ? "deferred" : written, ...withoutLostRun(row), failure: null, passes, ...withLines(row.notes, lines), ...textsKept(row, lines) };
     } else if (row.pass === "import" && route !== undefined && CREATES.includes(route.kind) && row.claims > 1 && event.status === 409 && event.details?.reason === "exists") {
       const job = await db.findOne<JobRow>(JOBS, { id: row.jobId });
       if (isErr(job)) return job.error;

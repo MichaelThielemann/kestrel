@@ -108,6 +108,12 @@ describe("deriveTransferPipelines", () => {
     expect(of("checkSetSettings")).toContain("content.planImport:settings?completeWhen=true");
   });
 
+  it("imports the texts of a medium with media.importTexts, which keeps what somebody typed, and without the step that asks for a version", () => {
+    const save = [definePipeline({ name: "updateMedia", steps: ["authn.requireUser", "authz.require:media.write", "media.expectTexts", "media.update", "events.emit:media.updated"] })];
+    const derived = deriveTransferPipelines(save, [{ pipeline: "importMediaDetails", save: "updateMedia", kind: "details" }], { moduleOf }).pipelines;
+    expect(derived.find((pipeline) => pipeline.name === "importMediaDetails")?.steps).toEqual(["transfer.loadEntry:importMediaDetails", "authn.identifyActor", "authz.require:media.write", "media.importTexts", "events.emit:media.updated"]);
+  });
+
   const UPDATE_WITH_COPIES = [definePipeline({ name: "updatePage", steps: ["authn.requireUser", { atomic: ["workflow.guard:pages", "revisions.keepLive:pages", "content.update:pages?expectedUpdatedAt=required", "revisions.dropCopy:pages?absorb=true"] }] })];
   const importUpdate = () => deriveTransferPipelines(UPDATE_WITH_COPIES, [{ pipeline: "importUpdatePage", save: "updatePage", kind: "update", collection: "pages" }], { moduleOf }).pipelines.find((pipeline) => pipeline.name === "importUpdatePage")?.steps;
 

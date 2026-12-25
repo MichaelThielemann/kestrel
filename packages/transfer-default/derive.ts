@@ -113,9 +113,10 @@ function substitute(spec: string): string | null {
   const name = stepNameOf(spec);
   if (GUARDED_WRITES.has(name)) return withoutPrecondition(spec);
   if (IDENTIFYING_STEPS.has(name)) return "authn.identifyActor";
-  if (name === "authn.requireRecentAuth" || name === "revisions.dropCopy") return null;
+  if (name === "authn.requireRecentAuth" || name === "revisions.dropCopy" || name === "media.expectTexts") return null;
   if (name === "content.create") return withOriginImport(`content.createWithId${spec.slice(name.length)}`);
   if (name === "media.upload") return `media.uploadWithId${spec.slice(name.length)}`;
+  if (name === "media.update") return `media.importTexts${spec.slice(name.length)}`;
   if (name === "authn.createUser") return `authn.importUser${spec.slice(name.length)}`;
   if (name === "workflow.guard" || name === "revisions.keepLive") return withOriginImport(spec);
   if (name === "content.complete") return withOriginImport(withoutOrigin(spec));
@@ -179,7 +180,8 @@ function refuseRequestBound(derived: DerivedTransfer, source: string, steps: rea
  * export pipeline per export route, and the event trigger that runs each. An import pipeline is its save pipeline with the entry's origin changed: it starts with
  * `transfer.loadEntry:<pipeline>`, identifies the job's user with `authn.identifyActor` in place of `authn.requireUser`
  * and `authn.identifyUser`, drops `authn.requireRecentAuth` and `revisions.dropCopy`, so that an import never deletes a working copy, writes under the fixed id with `content.createWithId` and `origin=import`,
- * `media.uploadWithId` and `authn.importUser`, runs `workflow.guard`, `revisions.keepLive` and `content.complete` with `origin=import`, drops the argument
+ * `media.uploadWithId` and `authn.importUser`, writes the texts of a medium with `media.importTexts` in place of `media.update`,
+ * which leaves a text alone that the medium holds otherwise, and drops the `media.expectTexts` before it, runs `workflow.guard`, `revisions.keepLive` and `content.complete` with `origin=import`, drops the argument
  * `expectedUpdatedAt=required` of `content.update`, `content.set` and `content.removeTranslation`, since `transfer.loadEntry`
  * names the version the entry was checked against, notes with `transfer.recordWrite` after each write of a document the
  * version it left, and, for content whose save pipeline checks references, rewrites ids with `references.remap`. A check pipeline runs the same prefix, the steps
