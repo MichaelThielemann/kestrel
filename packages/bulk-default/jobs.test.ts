@@ -69,6 +69,20 @@ describe.each(["direct", "queue"] as const)("a bulk job with events-%s", (delive
     expect(await Promise.all(pages.map((page) => site.page(page.id)))).toEqual([null, null, null, null]);
   });
 
+  it("goes on through a chain of documents when a step failed behind the delete of one of them", async () => {
+    const site = await bootSite({ delivery });
+    const [root] = await site.addPages(["Root"]);
+    const [child] = await site.addPages(["Child"], { parent: root?.id });
+    const [leaf] = await site.addPages(["Leaf"], { parent: child?.id });
+    const pages = [root, child, leaf].flatMap((page) => (page === undefined ? [] : [page]));
+    site.hooks.after = (entry) => (entry === leaf?.id ? failure("INTERNAL", "the relay is broken") : undefined);
+    const { id } = await site.start("startDeletePages", "owner", pages);
+    const job = await site.until("owner", id, "finished");
+    expect(job.failures.items.map((failed) => failed.id)).toEqual([leaf?.id]);
+    expect(job).toMatchObject({ done: 2, failed: 1 });
+    expect(await Promise.all(pages.map((page) => site.page(page.id)))).toEqual([null, null, null]);
+  });
+
   it("ends with a failure for each document of a circle, which no order could delete", async () => {
     const site = await bootSite({ delivery });
     const [first] = await site.addPages(["First"]);

@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { PERSISTENCE } from "@michaelthielemann/kestrel-contracts/persistence2";
+import { expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
 import { bootSite, stopSites } from "./__fixtures__/site.ts";
 
 afterEach(stopSites);
@@ -30,6 +31,21 @@ describe("starting a bulk job", () => {
     expect(await site.answered("bulkJobs", "owner")).toMatchObject({ items: [] });
     expect(await site.start("startPublishPages", "owner", pages, { requestKey: "cut short" })).toMatchObject({ id, open: 1 });
     expect(await site.entryRows(id)).toHaveLength(1);
+  });
+
+  it("leaves nothing behind and says so when the account is deleted while the job is stored", async () => {
+    const site = await bootSite();
+    const ada = await site.addUser("ada", ["editor"]);
+    const pages = await site.addPages(["One", "Two"]);
+    const db = site.kestrel.contracts.get(PERSISTENCE);
+    const createMany = db.createMany.bind(db);
+    db.createMany = async (collection, rows) => {
+      if (collection === "bulk_entries") await site.answered("deleteUser", "owner", { params: { id: ada } });
+      return createMany(collection, rows);
+    };
+    const started = await site.run("startPublishPages", "ada", { body: { requestKey: "key", selection: { kind: "entries", entries: pages } } });
+    expect(started).toMatchObject({ status: 409, details: { reason: "removed-meanwhile" } });
+    expect([expectOk(await db.count("bulk_jobs", {})), expectOk(await db.count("bulk_entries", {}))]).toEqual([0, 0]);
   });
 
   it("refuses the key of another job, and takes the same key from another user", async () => {

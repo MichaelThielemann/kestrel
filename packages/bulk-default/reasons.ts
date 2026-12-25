@@ -11,6 +11,7 @@ export const BULK_REQUEST_REASONS = {
   ended: "the job has ended, so there is nothing to cancel; `state` names how",
   "under-way": "the job is still under way; `state` names in which state",
   "nothing-to-retry": "the job has no entry that could be tried again and none left over",
+  "removed-meanwhile": "the job was removed while it was being stored, as when its account is deleted",
   "local-start": "the server runs on a copy of the data, where jobs rest",
 } as const;
 
@@ -24,6 +25,7 @@ export const BULK_STOP_CODES = {
 /** What the module itself says about a failed entry: the values `details.reason` of a failure takes beside those of the steps of the pipeline. */
 export const BULK_ENTRY_REASONS = {
   "run-lost": "the entry was started, and every run ended without an outcome",
+  "written-before-lost-outcome": "a run carried the action out and ended before it reported an outcome; `steps` names the steps of which it is not known whether they ran",
   "version-missing": "the job was stored without the version of the entry, which the action compares before it writes",
 } as const;
 

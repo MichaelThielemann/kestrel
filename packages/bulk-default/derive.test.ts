@@ -36,10 +36,12 @@ describe("the pipeline of a bulk action", () => {
     expect(JSON.stringify(deriveBulkPipelines([versioned], [remove]).pipelines).match(/content\.expect/g)).toHaveLength(1);
   });
 
-  it("runs the steps of a medium unchanged, without a record, since blobs are in no transaction", () => {
+  it("runs the steps of a medium unchanged and records behind the event that it was raised, since blobs are in no transaction", () => {
     expect(deriveBulkPipelines([REMOVE_MEDIUM], [removeMedium]).pipelines).toEqual([
-      { name: "bulkDeleteMedia", steps: ["bulk.loadEntry:bulkDeleteMedia", "authn.identifyActor", "authz.require:media.delete", "references.guard:media", "media.remove", "events.emit:media.deleted"] },
+      { name: "bulkDeleteMedia", steps: ["bulk.loadEntry:bulkDeleteMedia", "authn.identifyActor", "authz.require:media.delete", "references.guard:media", "media.remove", "events.emit:media.deleted", "bulk.recordWrite"] },
     ]);
+    const silent: PipelineDefinition = { name: "deleteMedia", steps: ["authn.requireUser", "media.remove"] };
+    expect(deriveBulkPipelines([silent], [removeMedium]).pipelines).toEqual([{ name: "bulkDeleteMedia", steps: ["bulk.loadEntry:bulkDeleteMedia", "authn.identifyActor", "media.remove"] }]);
   });
 
   it("is not derived from a pipeline the server does not boot", () => {
@@ -67,5 +69,18 @@ describe("the pipeline of a bulk action", () => {
     const describe = reading({ "authn.requireUser": ["headers"], "authn.identifyActor": ["actor"], "authn.requireRecentAuth": ["token"], "content.update": ["payload"] });
     expect(refusals([recent], change, describe)).toEqual(['bulkUpdatePage cannot be derived: the step authn.requireRecentAuth:300 of "updatePage" reads token from the request, which the run of an entry does not have; use a source without that step']);
     expect(refusals([UPDATE], change, describe)).toEqual([]);
+  });
+
+  it("is not derived from a pipeline that takes its entry from a route parameter other than id, unless a step before it writes that parameter", () => {
+    const describe = (spec: string): StepDescription | undefined => {
+      const known: Record<string, Pick<StepDescription, "reads" | "writes">> = { "media.removeFolder": { reads: ["params.path"], writes: ["result"] }, "content.loadTrash": { reads: ["params.entry"], writes: ["body", "params.id"] }, "content.update": { reads: ["params.id", "params.locale?", "payload"], writes: ["result"] }, "acme.findEntry": { reads: ["params.id"], writes: ["params.entry"] } };
+      const found = known[spec.split(":")[0] ?? spec];
+      return found === undefined ? undefined : { summary: spec, ...found };
+    };
+    const folder: PipelineDefinition = { name: "deleteMedia", steps: ["authn.requireUser", "media.removeFolder", "events.emit:media.deleted"] };
+    expect(refusals([folder], removeMedium, describe)).toEqual(['bulkDeleteMedia cannot be derived: the step media.removeFolder of "deleteMedia" reads the route parameter "path", which no earlier step writes, and the run of an entry has only "id"; use a source that takes its entry from the parameter id']);
+    const restore = (...before: string[]): PipelineDefinition => ({ name: "updatePage", steps: ["authn.requireUser", ...before, "content.loadTrash:pages", { atomic: ["content.update:pages"] }] });
+    expect(refusals([restore()], change, describe)).toEqual([expect.stringContaining('the step content.loadTrash:pages of "updatePage" reads the route parameter "entry"')]);
+    expect(refusals([restore("acme.findEntry")], change, describe)).toEqual([]);
   });
 });

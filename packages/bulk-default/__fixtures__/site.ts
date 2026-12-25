@@ -23,12 +23,10 @@ import mediaModule from "@michaelthielemann/kestrel-media-default";
 import persistenceModule from "@michaelthielemann/kestrel-persistence-sqlite";
 import referencesModule from "@michaelthielemann/kestrel-references-default";
 import workflowModule from "@michaelthielemann/kestrel-workflow-default";
-/* eslint-disable no-restricted-imports -- a fixture of this package builds on the package's own files */
 import type { BulkJob, BulkJobDetail } from "../control.ts";
 import { deriveBulkPipelines, type BulkRoute } from "../derive.ts";
 import bulkModule from "../module.ts";
 import { ENTRIES, JOBS, type EntryRow, type JobRow } from "../store.ts";
-/* eslint-enable no-restricted-imports */
 
 const PASSWORD = "a-long-enough-password";
 const SIGNED = ["authn.requireUser", "authz.requireRole"];
@@ -90,6 +88,10 @@ export interface SiteOptions {
   localStart?: boolean;
   bulk?: Record<string, unknown>;
   routes?: BulkRoute[];
+  /** Changes the pipelines of the single entry before the bulk ones are derived from them. */
+  saved?: (pipelines: PipelineDefinition[]) => PipelineDefinition[];
+  /** The control pipelines nothing starts, such as one the site forgot to give a trigger. */
+  untriggered?: readonly string[];
   /** Changes the derived pipelines before the boot. */
   derived?: (pipelines: PipelineDefinition[]) => PipelineDefinition[];
   /** More modules the site knows and does not configure are left out, such as media. */
@@ -165,7 +167,7 @@ function mortal(state: { dead: boolean }): ModuleDefinition {
 
 /** Boots the site. */
 export async function bootSite(options: SiteOptions = {}): Promise<Site> {
-  const { delivery = "direct", file = ":memory:", blobs = createFakeBlobstore(), localStart = false, bulk = {}, routes = ROUTES, derived = (pipelines) => pipelines, media = true, logger = silentLogger } = options;
+  const { delivery = "direct", file = ":memory:", blobs = createFakeBlobstore(), localStart = false, bulk = {}, routes = ROUTES, saved = (pipelines) => pipelines, untriggered = [], derived = (pipelines) => pipelines, media = true, logger = silentLogger } = options;
   const hooks: Hooks = {};
   const delivered: Site["delivered"] = [];
   const life = { dead: false };
@@ -191,7 +193,7 @@ export async function bootSite(options: SiteOptions = {}): Promise<Site> {
       note: { effect: "read" as const, summary: "Notes the event that started the run", reads: ["payload"], writes: [] },
     }),
   });
-  const known = media ? SAVE : SAVE.filter(({ name }) => !name.endsWith("Media"));
+  const known = saved(media ? SAVE : SAVE.filter(({ name }) => !name.endsWith("Media")));
   const composed = deriveBulkPipelines(known, routes);
   const started = new Set(routes.map(({ pipeline }) => `start${pipeline.slice(4)}s`));
   const kestrel = await boot({
@@ -211,7 +213,7 @@ export async function bootSite(options: SiteOptions = {}): Promise<Site> {
         ...(media ? [{ use: "media", config: { locales: ["en"], defaultLocale: "en" } }] : []),
         { use: "bulk", config: { routes, ...bulk } },
       ],
-      triggers: [...composed.triggers, ...["page.updated", "page.deleted", "media.updated", "media.deleted"].map((event) => ({ event, pipeline: "auditChange" })), { event: "bulk.finished", pipeline: "noteFinished" }, { event: "user.deleted", pipeline: "removeUserBulkJobs" }],
+      triggers: [...composed.triggers, ...["page.updated", "page.deleted", "media.updated", "media.deleted"].map((event) => ({ event, pipeline: "auditChange" })), { event: "bulk.finished", pipeline: "noteFinished" }, ...[{ event: "user.deleted", pipeline: "removeUserBulkJobs" }, { cron: "0 0 1 1 *", pipeline: "advanceBulkJobs" }].filter(({ pipeline }) => !untriggered.includes(pipeline))],
       http: null,
     },
     modules: { persistence: mortal(life), blobstore, content: contentModule, references: referencesModule, workflow: workflowModule, authz: authzModule, authn: authnModule, audit: auditModule, events: eventsInmemory, delivery: delivery === "queue" ? eventsQueue : eventsDirect, hooks: test, bulk: bulkModule, ...(media ? { media: mediaModule } : {}) },

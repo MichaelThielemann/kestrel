@@ -9,7 +9,7 @@ import type { MediaFiles } from "@michaelthielemann/kestrel-contracts/media";
 import type { BulkConfig } from "./config.ts";
 import { DOCUMENT_KINDS, scheduledEvent, type BulkRoute, type PipelineFacts } from "./derive.ts";
 import type { Lifecycle, LifecycleDeps } from "./lifecycle.ts";
-import { actionGone, failureOf, givenUp, madeAlready, putBack, referringIds, stopOf, versionMissing } from "./outcome.ts";
+import { actionGone, carriedOut, failureOf, givenUp, madeAlready, putBack, referringIds, stopOf, versionMissing } from "./outcome.ts";
 import { ENTRIES, JOBS, OPEN_PHASES, OPEN_STATES, type EntryRow, type JobRow } from "./store.ts";
 
 const JOBS_IN_TURN = 20;
@@ -41,6 +41,7 @@ export function folderOf(value: unknown): string | null {
 export function createRuns(config: BulkConfig, { db, events, logger, now, media, lifecycle, facts, rests }: RunsDeps) {
   const routes = new Map(config.routes.map((route): [string, BulkRoute] => [route.pipeline, route]));
   const recordsWrites = (pipeline: string): boolean => DOCUMENT_KINDS.includes(routes.get(pipeline)?.kind ?? "change");
+  const endWritten = (pipeline: string): Partial<EntryRow> => carriedOut(recordsWrites(pipeline) ? facts().get(pipeline)?.unsure ?? [] : [], routes.get(pipeline)?.kind ?? "change");
   const stuckMs = config.stuckAfterSeconds * 1000;
   const entries = createEntryRuns<EntryRow>(db, ENTRIES);
   const recordings = new Set<Promise<void>>();
@@ -65,7 +66,7 @@ export function createRuns(config: BulkConfig, { db, events, logger, now, media,
     const quiet = await isQuiet(cutoff);
     if (isErr(quiet)) return quiet;
     const filter = { jobId: job.id, ...(quiet.value ? {} : { runId: { ne: null } }) };
-    const released = await entries.release({ filter, maxAttempts: config.maxAttempts, limit: config.raiseAhead, whenRetrying: "putBack", putBack, givenUp: (row) => givenUp(row, recordsWrites(job.pipeline)) });
+    const released = await entries.release({ filter, maxAttempts: config.maxAttempts, limit: config.raiseAhead, whenRetrying: "putBack", putBack, givenUp: (row) => (row.written ? endWritten(job.pipeline) : givenUp(row, recordsWrites(job.pipeline))) });
     if (isErr(released) || !quiet.value) return released;
     const noted = await progressed(job.id, now());
     return isErr(noted) ? noted : ok(undefined);
@@ -136,24 +137,25 @@ export function createRuns(config: BulkConfig, { db, events, logger, now, media,
     return advanceInSteps<JobRow>(db, { jobs: JOBS, phases, limit: config.raiseAhead, atOnce: JOBS_IN_TURN, reach: "every", stopped: advancing.stopped }, (job, limit) => advancing.step(job, () => step(job, limit)));
   };
 
-  const doneAlready = async (row: EntryRow, job: JobRow): Promise<Result<boolean, KestrelError>> => {
-    if (row.written) return ok(true);
+  const endBefore = async (row: EntryRow, job: JobRow): Promise<Result<Partial<EntryRow> | null, KestrelError>> => {
+    if (row.written) return ok(endWritten(job.pipeline));
     const kind = routes.get(job.pipeline)?.kind;
-    if (!row.started || media === undefined || (kind !== "deleteMedia" && kind !== "moveMedia")) return ok(false);
+    if (!row.started || media === undefined || (kind !== "deleteMedia" && kind !== "moveMedia")) return ok(null);
     const file = await media.file(row.targetId);
     if (isErr(file)) return file;
-    return ok(kind === "deleteMedia" ? file.value === null : file.value !== null && file.value.folder === folderOf(job.body.folder));
+    const carried = kind === "deleteMedia" ? file.value === null : file.value !== null && file.value.folder === folderOf(job.body.folder);
+    return ok(carried ? carriedOut(facts().get(job.pipeline)?.unsure ?? [], kind) : null);
   };
 
   const toTheEnd = async (row: EntryRow, job: JobRow, referring: readonly string[]): Promise<Result<Partial<EntryRow> | null, KestrelError>> => {
     const expected = await db.count(ENTRIES, { jobId: job.id, targetId: { in: [...referring] }, state: { in: [...OPEN_STATES, "done"] } });
     if (isErr(expected)) return expected;
-    const done = await db.count(ENTRIES, { jobId: job.id, state: "done" });
-    if (isErr(done)) return done;
-    if (expected.value < referring.length || row.deferredAt === done.value) return ok(null);
+    const deleted = await db.count(ENTRIES, { jobId: job.id, written: true });
+    if (isErr(deleted)) return deleted;
+    if (expected.value < referring.length || row.deferredAt === deleted.value) return ok(null);
     const last = await db.findMany<EntryRow>(ENTRIES, { jobId: job.id }, { sort: { position: "desc" }, limit: 1 });
     if (isErr(last)) return last;
-    return ok({ state: "pending", runId: null, attempts: row.attempts - 1, deferredAt: done.value, position: (last.value.items[0]?.position ?? row.position) + 1 });
+    return ok({ state: "pending", runId: null, attempts: row.attempts - 1, deferredAt: deleted.value, position: (last.value.items[0]?.position ?? row.position) + 1 });
   };
 
   const recordEnd = async (event: RunEndEvent): Promise<KestrelError | null> => {
@@ -186,8 +188,7 @@ export function createRuns(config: BulkConfig, { db, events, logger, now, media,
       if (deferred.value !== null) return settle(deferred.value);
     }
     const retryable = event.retryable === true;
-    const announced = !recordsWrites(job.pipeline) && event.step !== undefined && facts().get(job.pipeline)?.announced.has(event.step) === true;
-    if (row.written || announced) return settle({ state: "failed", retryable: false, failure: madeAlready(event) });
+    if (row.written) return settle({ state: "failed", retryable: false, failure: madeAlready(event) });
     const known = recordsWrites(job.pipeline) ? {} : { started: false };
     if (retryable && row.attempts < config.maxAttempts) return settle({ ...known, state: "retrying", failure: failureOf(event) });
     return settle({ ...known, state: "failed", retryable, failure: failureOf(event) });
@@ -242,10 +243,10 @@ export function createRuns(config: BulkConfig, { db, events, logger, now, media,
       if (!claimed.value) return skipped;
       const noted = await progressed(job.value.id);
       if (isErr(noted)) return noted;
-      const done = await doneAlready(row, job.value);
-      if (isErr(done)) return done;
-      if (done.value) {
-        const ended = await entries.end(row, runId, { state: "done", failure: null });
+      const before = await endBefore(row, job.value);
+      if (isErr(before)) return before;
+      if (before.value !== null) {
+        const ended = await entries.end(row, runId, before.value);
         return isErr(ended) ? ended : skipped;
       }
       if (row.version === null && facts().get(pipeline)?.needsVersion === true) {
@@ -258,11 +259,11 @@ export function createRuns(config: BulkConfig, { db, events, logger, now, media,
       return ok({ actor: { userId }, params: { id: row.targetId }, query, body, payload: { ...query, ...body } });
     },
 
-    /** Records in the transaction of the run that its entry is written; refused once the run lost the entry, so that the transaction is undone. */
+    /** Records that the entry of the run is written, or for a medium that its event is raised; refused once the run lost the entry, so that a transaction it is part of is undone. */
     async recordWrite(runId: string): Promise<Result<void, KestrelError>> {
       const recorded = await db.updateMany<EntryRow>(ENTRIES, { runId, state: "running" }, { written: true });
       if (isErr(recorded)) return recorded;
-      return recorded.value === 1 ? ok(undefined) : err(failure("CONFLICT", "bulk.recordWrite: the run does not hold its entry any more, because it took longer than stuckAfterSeconds or its job was removed, so nothing was written"));
+      return recorded.value === 1 ? ok(undefined) : err(failure("CONFLICT", "bulk.recordWrite: the run does not hold its entry any more, because it took longer than stuckAfterSeconds or its job was removed; the transaction this step is part of is undone"));
     },
   };
 }

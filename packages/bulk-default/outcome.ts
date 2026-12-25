@@ -1,6 +1,6 @@
 import type { RunEndEvent } from "@michaelthielemann/kestrel";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
-import type { PipelineFacts } from "./derive.ts";
+import type { BulkKind, PipelineFacts } from "./derive.ts";
 import type { BulkEntryReason } from "./reasons.ts";
 import type { BulkStop, EntryFailure, EntryRow, JobRow } from "./store.ts";
 
@@ -57,9 +57,21 @@ export function putBack(row: EntryRow): Partial<EntryRow> {
   return { state: "pending", generation: row.generation + 1, runId: null };
 }
 
-/** How an entry ends whose runs were all lost: as done when one of them wrote it, else failed, and it may be tried again. `recorded` when a write is recorded in its transaction, so that it is certain that none took place. */
+/** How an entry ends that a run carried out before it was lost: done when nothing that follows from the change is unsure, else failed with the steps `unsure`, and it is not carried out again. */
+export function carriedOut(unsure: readonly string[], kind: BulkKind): Partial<EntryRow> {
+  if (unsure.length === 0) return { state: "done", failure: null };
+  const reason: BulkEntryReason = "written-before-lost-outcome";
+  const failure: EntryFailure = {
+    code: "TRANSIENT",
+    message: `the change is stored, and its run ended before it reported an outcome, as when the server ends during it; whether ${unsure.join(", ")} ran is not known, so what follows from the change, such as the public page or the audit entry, may be missing`,
+    details: { reason, steps: [...unsure] },
+    fix: kind === "delete" || kind === "deleteMedia" ? "publish the site anew, so that what was deleted leaves it" : "save the entry once more, so that its event is raised",
+  };
+  return { state: "failed", retryable: false, failure };
+}
+
+/** How an entry ends whose runs were all lost before one of them recorded a write: failed, and it may be tried again. `recorded` when a write is recorded in its transaction, so that it is certain that none took place. */
 export function givenUp(row: EntryRow, recorded: boolean): Partial<EntryRow> {
-  if (row.written) return { state: "done", failure: null };
   const reason: BulkEntryReason = "run-lost";
   const failure: EntryFailure = {
     code: "TRANSIENT",

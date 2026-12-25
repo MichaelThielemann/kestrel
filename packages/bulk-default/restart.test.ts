@@ -1,5 +1,6 @@
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import type { PipelineDefinition, PipelineEntry } from "@michaelthielemann/kestrel/definePipeline";
 import { failure } from "@michaelthielemann/kestrel/errors";
 import { err } from "@michaelthielemann/kestrel/result";
 import { PERSISTENCE } from "@michaelthielemann/kestrel-contracts/persistence2";
@@ -31,8 +32,10 @@ async function endsAt(site: Site, moment: "before" | "after" | "end", id: string
   return next;
 }
 
+const lostBehindTheWrite = (id: string | undefined, step: string) => ({ id, code: "TRANSIENT", message: expect.stringMatching(new RegExp(`the change is stored.*whether ${step} ran is not known`)) as unknown, details: { reason: "written-before-lost-outcome", steps: [step] }, fix: expect.any(String) as unknown, retryable: false });
+
 describe.each(["direct", "queue"] as const)("a bulk job and the end of the process with events-%s", (delivery) => {
-  it("goes on after a restart and writes an entry only once whose write was stored and whose run was lost", async () => {
+  it("goes on after a restart, writes an entry only once whose write was stored, and reports that its event may be missing", async () => {
     const boot = server({ delivery });
     const first = await boot();
     const pages = await first.addPages(["One", "Two", "Three"]);
@@ -41,18 +44,24 @@ describe.each(["direct", "queue"] as const)("a bulk job and the end of the proce
     const written = await second.page(pages[1]?.id ?? "");
     expect(written?.status).toBe("published");
     expect((await second.entryRows(id))[1]).toMatchObject({ state: "running", written: true });
-    expect(await second.until("owner", id, "finished")).toMatchObject({ done: 3, failed: 0 });
+    const job = await second.until("owner", id, "finished");
+    expect(job).toMatchObject({ done: 2, failed: 1, retryable: 0 });
+    expect(job.failures.items).toEqual([lostBehindTheWrite(pages[1]?.id, "events.emit:page.updated")]);
     expect((await second.page(pages[1]?.id ?? ""))?.updatedAt).toBe(written?.updatedAt);
     expect(await statuses(second, pages)).toEqual(["published", "published", "published"]);
+    await expect.poll(async () => (await second.audited()).sort()).toEqual([pages[0], pages[2]].map((page) => `page.updated ${page?.id ?? ""}`).sort());
+    await expect.poll(() => second.delivered.filter(({ name }) => name === "bulk.finished").map(({ data }) => data.failed)).toEqual([1]);
   });
 
-  it("deletes the rest after a restart and counts the document deleted before it as done", async () => {
+  it("deletes the rest after a restart and reports the document deleted before it, whose event may be missing", async () => {
     const boot = server({ delivery });
     const first = await boot();
     const pages = await first.addPages(["One", "Two"]);
     const { id } = await first.start("startDeletePages", "owner", pages);
     const second = await endsAt(first, "after", pages[0]?.id, boot);
-    expect(await second.until("owner", id, "finished")).toMatchObject({ done: 2, failed: 0 });
+    const job = await second.until("owner", id, "finished");
+    expect(job).toMatchObject({ done: 1, failed: 1, retryable: 0 });
+    expect(job.failures.items).toEqual([lostBehindTheWrite(pages[0]?.id, "events.emit:page.deleted")]);
     expect(await Promise.all(pages.map((page) => second.page(page.id)))).toEqual([null, null]);
   });
 
@@ -67,6 +76,16 @@ describe.each(["direct", "queue"] as const)("a bulk job and the end of the proce
     await expect.poll(() => second.audited()).toHaveLength(2);
   });
 
+  it("says of an entry whose last run was lost behind the write that the change is stored", async () => {
+    const boot = server({ delivery, bulk: { maxAttempts: 1 } });
+    const first = await boot();
+    const pages = await first.addPages(["One"]);
+    const { id } = await first.start("startPublishPages", "owner", pages);
+    const second = await endsAt(first, "after", pages[0]?.id, boot);
+    const job = await second.until("owner", id, "finished");
+    expect(job.failures.items).toEqual([lostBehindTheWrite(pages[0]?.id, "events.emit:page.updated")]);
+  });
+
   it("gives an entry up whose every run was lost, and says what is known of it", async () => {
     const boot = server({ delivery, bulk: { maxAttempts: 1 } });
     const first = await boot();
@@ -79,32 +98,26 @@ describe.each(["direct", "queue"] as const)("a bulk job and the end of the proce
     expect(await second.until("owner", id, "finished")).toMatchObject({ done: 1, failed: 0 });
   });
 
-  it.each(["after", "end"] as const)("counts a medium as deleted whose blobs were gone before the outcome was recorded, without a second event or audit entry (%s)", async (moment) => {
-    const boot = server({ delivery });
-    const first = await boot();
-    const media = [await first.addMedia("one.pdf"), await first.addMedia("two.pdf")];
-    const { id } = await first.start("startDeleteMedias", "owner", media.map((medium) => ({ id: medium })));
-    const second = await endsAt(first, moment, media[0], boot);
-    expect(await second.folder(media[0] ?? "")).toBeNull();
-    expect((await second.entryRows(id))[0]).toMatchObject({ state: "running" });
-    expect(await second.until("owner", id, "finished")).toMatchObject({ done: 2, failed: 0 });
-    expect(await second.folder(media[1] ?? "")).toBeNull();
-    const audited = moment === "end" ? media : [media[1]];
-    await expect.poll(async () => (await second.audited()).sort()).toEqual(audited.map((medium) => `media.deleted ${medium ?? ""}`).sort());
-  });
-
-  it.each(["after", "end"] as const)("counts a medium as moved that lay in the folder before the outcome was recorded, without a second event or audit entry (%s)", async (moment) => {
-    const boot = server({ delivery });
-    const first = await boot();
-    const media = [await first.addMedia("one.pdf"), await first.addMedia("two.pdf")];
-    const { id } = await first.start("startMoveMedias", "owner", media.map((medium) => ({ id: medium })), { body: { folder: "brochures/2026" } });
-    const second = await endsAt(first, moment, media[0], boot);
-    expect(await second.folder(media[0] ?? "")).toBe("brochures/2026");
-    expect((await second.entryRows(id))[0]).toMatchObject({ state: "running" });
-    expect(await second.until("owner", id, "finished")).toMatchObject({ done: 2, failed: 0 });
-    expect(await second.folder(media[1] ?? "")).toBe("brochures/2026");
-    const audited = moment === "end" ? media : [media[1]];
-    await expect.poll(async () => (await second.audited()).sort()).toEqual(audited.map((medium) => `media.updated ${medium ?? ""}`).sort());
+  it.each([
+    { pipeline: "startDeleteMedias", event: "media.deleted", body: {}, folder: null },
+    { pipeline: "startMoveMedias", event: "media.updated", body: { folder: "brochures/2026" }, folder: "brochures/2026" },
+  ])("carries an action on a medium out once and tells whether its event is certain ($event)", async ({ pipeline, event, body, folder }) => {
+    for (const moment of ["after", "end"] as const) {
+      const boot = server({ delivery });
+      const first = await boot();
+      const media = [await first.addMedia("one.pdf"), await first.addMedia("two.pdf")];
+      const { id } = await first.start(pipeline, "owner", media.map((medium) => ({ id: medium })), { body });
+      const second = await endsAt(first, moment, media[0], boot);
+      expect(await second.folder(media[0] ?? "")).toBe(folder);
+      expect((await second.entryRows(id))[0]).toMatchObject({ state: "running", written: moment === "end" });
+      const job = await second.until("owner", id, "finished");
+      expect(job.failures.items).toEqual(moment === "end" ? [] : [lostBehindTheWrite(media[0], `events.emit:${event}`)]);
+      expect(job).toMatchObject({ done: moment === "end" ? 2 : 1, retryable: 0 });
+      expect(await second.folder(media[1] ?? "")).toBe(folder);
+      const audited = moment === "end" ? media : [media[1]];
+      await expect.poll(async () => (await second.audited()).sort()).toEqual(audited.map((medium) => `${event} ${medium ?? ""}`).sort());
+      await second.stop();
+    }
   });
 
   it("deletes a medium whose run was lost before its blobs were touched", async () => {
@@ -117,6 +130,25 @@ describe.each(["direct", "queue"] as const)("a bulk job and the end of the proce
     expect(await second.until("owner", id, "finished")).toMatchObject({ done: 1, failed: 0 });
     expect(await second.folder(media[0] ?? "")).toBeNull();
     await expect.poll(() => second.audited()).toEqual([`media.deleted ${media[0] ?? ""}`]);
+  });
+});
+
+describe("a bulk job whose pipelines raise their event in the transaction of the write", () => {
+  const inside = (steps: PipelineDefinition["steps"]): PipelineDefinition["steps"] => steps.flatMap((step): PipelineEntry[] => (step === "events.emit:page.updated" ? [] : typeof step === "string" ? [step] : [{ atomic: [...step.atomic, "events.emit:page.updated"] }]));
+  const saved = (pipelines: PipelineDefinition[]): PipelineDefinition[] => pipelines.map((pipeline) => (pipeline.name === "publishPage" ? { ...pipeline, steps: inside(pipeline.steps) } : pipeline));
+
+  it("counts an entry as done whose run was lost behind the write, since its event was stored with it", async () => {
+    const boot = server({ delivery: "queue", saved });
+    const first = await boot();
+    const pages = await first.addPages(["One", "Two"]);
+    const { id } = await first.start("startPublishPages", "owner", pages);
+    const second = await endsAt(first, "after", pages[0]?.id, boot);
+    expect(await second.until("owner", id, "finished")).toMatchObject({ done: 2, failed: 0 });
+    await expect.poll(async () => (await second.audited()).sort()).toEqual(pages.map((page) => `page.updated ${page.id}`).sort());
+  });
+
+  it("is not booted where events are delivered at once and not stored", async () => {
+    await expect(bootSite({ delivery: "direct", saved })).rejects.toThrow(/events\.emit/);
   });
 });
 

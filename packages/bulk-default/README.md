@@ -18,11 +18,14 @@ pipeline derived from the one that serves the single entry, and keeps only the l
    moment, so every entry is checked against the rights the user has when it runs. The job stores the account id and nothing
    else: no token, no session.
 3. `bulk.recordWrite` starts the atomic group and notes in the same transaction that the entry is written. A delete also
-   compares the version there (`content.expect:<collection>`).
+   compares the version there (`content.expect:<collection>`). For a medium, whose files are in no transaction, the step stands
+   behind the first `events.emit` and notes that the event was raised.
 
 The module derives the pipelines again at boot and refuses to start when a booted one differs. It also refuses a source that
 is not booted, that identifies no user, that writes documents outside one atomic group or in several, or that has a step
-which needs the request, such as `authn.requireRecentAuth`. Each refusal names the pipeline, the cause and what to do.
+which needs the request, such as `authn.requireRecentAuth`, or a route parameter other than `id` that no earlier step writes,
+such as `params.path` of `media.removeFolder` or `params.entry` of a restore from the trash. Each refusal names the pipeline,
+the step, the cause and what to do.
 
 ```ts
 const routes = [
@@ -47,7 +50,9 @@ const bulk = deriveBulkPipelines(pipelines, routes);
 
 The routes need no permission of their own beyond a signed-in user, except `bulk.start`, which belongs behind the
 permission of the action. A lane of its own keeps a long job from holding up other events. `bulk.advance` picks up what a
-restart or a passing failure left, and removes old jobs; without it, a job that lost a run stands still.
+restart or a passing failure left, and removes old jobs. The boot warns when no trigger starts it (`retention`): a job that lost
+a run would stand still, and no job would ever expire. It also warns when no event starts `bulk.removeUser` (`erasure`): the
+jobs of a deleted account would stay until they expire.
 
 ## Starting a job
 
@@ -86,20 +91,33 @@ answer, and `bulk.advance` repeats and resumes them.
 
 ## After a restart
 
-A document is never written twice: the note of `bulk.recordWrite` is stored in the same transaction as the document. An entry
-whose run ended between the two is found as done.
+A document is never written twice: the note of `bulk.recordWrite` is stored in the same transaction as the document. A run can
+still end between that transaction and the steps behind it, above all `events.emit`. The document is then stored, and nobody
+knows whether the event was raised, on which the public page and the audit entry depend. Such an entry is listed as failed with
+the reason `written-before-lost-outcome` and, in `details.steps`, the steps it is not known of whether they ran. The change is not
+made again and the event is not raised again, so the entry is not offered for a retry; its `fix` says how to catch up.
 
-Media have no such transaction, since files are not in the database. They run **at least once, with the same result**: before an
+Whether this can happen is up to the wiring:
+
+| Source pipeline | Event module | A run lost behind the write |
+|---|---|---|
+| `events.emit` in the atomic group, no step that writes behind the group | `events-queue` | nothing is missing: the event is stored in the transaction of the document, and the entry is done |
+| `events.emit` behind the atomic group | `events-queue` or `events-direct` | reported as `written-before-lost-outcome` |
+| `events.emit` in the atomic group | `events-direct` | not possible, the boot refuses it |
+
+A step counts as one that writes unless it declares `effect: "read"` or `"none"`.
+
+Media have no transaction, since files are not in the database. They run **at least once, with the same result**: before an
 entry runs again whose first run was lost, `media@1` is asked whether the medium is gone (delete) or lies in the target
-folder (move). If so, the entry counts as done, and no second event and no second audit entry is written. When the process
-ends exactly between the file operation and its event, the event is missing. A medium whose removal has begun counts as
-gone; `media-default` finishes such a removal at its start. A run that answered a failure is repeated in full, so files the
-store refused to remove are removed on the next try.
+folder (move). If so, the action is not carried out again, and no second event and no second audit entry is written. The entry is
+done when the run noted that it had raised the event, and `written-before-lost-outcome` when it had not. A medium whose removal has
+begun counts as gone; `media-default` finishes such a removal at its start. A run that answered a failure is repeated in full,
+so files the store refused to remove are removed on the next try.
 
 A step that fails behind the write, or for a medium behind the event, is reported as the single action reports it. The change
 stays and is not made again, so the entry is not offered for a retry; its `fix` says so and `runId` names the run in the log.
 
-An entry whose every run was lost ends as failed with the reason `run-lost`, and can be tried again.
+An entry whose every run was lost before a write ends as failed with the reason `run-lost`, and can be tried again.
 
 ## Who sees a job, and what is stored
 
@@ -132,7 +150,7 @@ disappears `retentionDays` (7) after its end, at once with `bulk.remove`, and wi
 
 | Step | Summary | Reads | Writes | Input | Output | Errors | Portable | Atomic-safe |
 |---|---|---|---|---|---|---|---|---|
-| `bulk.start:<arg>` | Store the action <action> on the entries the body selects as a job of the caller and answer it at once; its entries run one by one through the pipeline <arg> in the background, with the rights the caller has at that time. A second request with the same requestKey gets the same job | `identity`, `body` | `result` | { requestKey: string, selection: object, body?: object, query?: object } | { id: string, action: string, collection: string, total: integer, done: integer, failed: integer, open: integer, retryable: integer, state: string, stop?: object, rests?: object, expiresAt?: integer, … } | 400 a malformed body, or a selection of a kind the site does not know (`details.reason` `selection-kind`), without an entry (`no-entries`), with more than maxEntries (`too-many-entries`), with an entry twice (`duplicate-entry`) or without the version the action compares (`version-missing`), or a move without a folder (`folder-missing`); 409 the caller has maxOpenJobs jobs under way (`details.reason` `too-many-jobs`), or used the requestKey for another job (`request-key-used`) | – | no |
+| `bulk.start:<arg>` | Store the action <action> on the entries the body selects as a job of the caller and answer it at once; its entries run one by one through the pipeline <arg> in the background, with the rights the caller has at that time. A second request with the same requestKey gets the same job | `identity`, `body` | `result` | { requestKey: string, selection: object, body?: object, query?: object } | { id: string, action: string, collection: string, total: integer, done: integer, failed: integer, open: integer, retryable: integer, state: string, stop?: object, rests?: object, expiresAt?: integer, … } | 400 a malformed body, or a selection of a kind the site does not know (`details.reason` `selection-kind`), without an entry (`no-entries`), with more than maxEntries (`too-many-entries`), with an entry twice (`duplicate-entry`) or without the version the action compares (`version-missing`), or a move without a folder (`folder-missing`); 409 the caller has maxOpenJobs jobs under way (`details.reason` `too-many-jobs`), used the requestKey for another job (`request-key-used`), or the job was removed while it was being stored, as when the account is deleted (`removed-meanwhile`) | – | no |
 | `bulk.list` | The jobs the caller started, the newest first, with their counts and, for a stopped one, the reason. Only the user who started the job reaches it; for everyone else it does not exist | `identity`, `query` | `result` | ?limit: integer, offset: integer | { items: object[], total: integer, … } | 400 an invalid limit or offset | – | no |
 | `bulk.job` | The caller's job params.id with its counts, one page of its failed entries with the reason of each, and one page of the entries without an outcome; limit and offset hold for both. Only the user who started the job reaches it; for everyone else it does not exist | `params.id`, `identity`, `query` | `result` | ?limit: integer, offset: integer | { id: string, action: string, collection: string, total: integer, done: integer, failed: integer, open: integer, retryable: integer, state: string, stop?: object, rests?: object, expiresAt?: integer, failures: object, left: object, … } | 400 missing id, or an invalid limit or offset; 404 the caller has no such job | – | no |
 | `bulk.cancel` | Start no further entry of the caller's job params.id; the one under way ends, and what was done stays. Only the user who started the job reaches it; for everyone else it does not exist | `params.id`, `identity` | `result` | – | { id: string, action: string, collection: string, total: integer, done: integer, failed: integer, open: integer, retryable: integer, state: string, stop?: object, rests?: object, expiresAt?: integer, … } | 400 missing id; 404 the caller has no such job; 409 the job has ended (`details.reason` `ended`) | – | no |
@@ -141,6 +159,6 @@ disappears `retentionDays` (7) after its end, at once with `bulk.remove`, and wi
 | `bulk.advance` | Move every job under way on: start entries again whose run was lost or that failed for a passing reason, raise the next ones through events@1 and end the jobs that are through; remove the jobs that ended more than retentionDays ago | – | `result` | – | { jobs: integer, removed: integer, … } | 503 the server runs on a copy of the data, where jobs rest (`details.reason` `local-start`) | – | no |
 | `bulk.removeUser` | End and delete every job of the user whose id the event data holds in `id`, e.g. on user.deleted; refuses a run no event started | `payload` | `result` | object | { removed: integer, … } | 400 a run no event started, or event data without a user id | – | no |
 | `bulk.loadEntry:<arg>` | Load the entry of a job the event of the pipeline <arg> names (data jobId, entry, generation) into params, query, body and payload as a request for the single entry would carry it, claim it for this run and write the user who started the job to actor. Ends the run at once with an empty answer for a job that is gone or not running, an entry that has an outcome or is done already, an event of an earlier run of the entry and a claim another run holds | `payload` | `actor`, `params`, `query`, `body`, `payload`, `result?` | { jobId?: string, entry?: string, generation?: integer, … } | – (ends: {  }) | 400 the job was stored without the version of the entry, which the action compares (`details.reason` `version-missing`); 403 not an event of this pipeline with an entry of a job | – | no |
-| `bulk.recordWrite` | Note in the transaction of the write that the entry this run holds is written, so that it is not written twice after a restart; refuses a run that lost its entry, which undoes the transaction. deriveBulkPipelines puts it at the start of the atomic group | – | – | – | – | 409 the run no longer holds its entry | – | yes |
+| `bulk.recordWrite` | Note in the transaction of the write that the entry this run holds is written, so that it is not written twice after a restart; refuses a run that lost its entry, which undoes the transaction. deriveBulkPipelines puts it at the start of the atomic group, and for a medium behind the first events.emit, where it notes that the event was raised | – | – | – | – | 409 the run no longer holds its entry | – | yes |
 
 <!-- kestrel-docs:end -->

@@ -141,15 +141,19 @@ export function createControl(config: BulkConfig, { db, now, lifecycle, facts, n
   const underWay = (phase: Phase, hint: string): Result<never, KestrelError> => refuse("CONFLICT", "under-way", `the job is still under way (${STATE[phase]})`, hint, { state: STATE[phase] });
 
   const complete = async (job: JobRow, selected: ReadonlyArray<{ id: string; updatedAt?: number }>): Promise<Result<BulkJob, KestrelError>> => {
-    if (job.phase === "starting") {
-      const rows = selected.map((entry, index): EntryRow => ({ id: `${job.id}:${index}`, jobId: job.id, position: index, targetId: entry.id, version: entry.updatedAt ?? null, state: "pending", generation: 0, attempts: 0, runId: null, started: false, written: false, deferredAt: null, retryable: false, failure: null }));
-      const stored = await db.createMany<EntryRow>(ENTRIES, rows);
-      if (isErr(stored) && stored.error.code !== "CONFLICT") return stored;
-      const moved = await moveJob(db, JOBS, job, { phase: "running", updatedAt: now() });
-      if (isErr(moved)) return moved;
-      nudge(job.id);
-    }
-    return viewOf(job);
+    if (job.phase !== "starting") return viewOf(job);
+    const rows = selected.map((entry, index): EntryRow => ({ id: `${job.id}:${index}`, jobId: job.id, position: index, targetId: entry.id, version: entry.updatedAt ?? null, state: "pending", generation: 0, attempts: 0, runId: null, started: false, written: false, deferredAt: null, retryable: false, failure: null }));
+    const stored = await db.createMany<EntryRow>(ENTRIES, rows);
+    if (isErr(stored) && stored.error.code !== "CONFLICT") return stored;
+    const moved = await moveJob(db, JOBS, job, { phase: "running", updatedAt: now() });
+    if (isErr(moved)) return moved;
+    if (moved.value) nudge(job.id);
+    const current = await db.findOne<JobRow>(JOBS, { id: job.id });
+    if (isErr(current)) return current;
+    if (current.value !== null && current.value.phase !== "removing") return viewOf(current.value);
+    const dropped = await db.deleteMany(ENTRIES, { jobId: job.id });
+    if (isErr(dropped)) return dropped;
+    return refuse("CONFLICT", "removed-meanwhile", "the job was removed while it was being stored, as when the account that started it is deleted, so no entry is run", "start the action again, signed in with an account that exists");
   };
 
   const selectionOf = (pipeline: string, { selection, body }: BulkStart): Result<ReadonlyArray<{ id: string; updatedAt?: number }>, KestrelError> => {

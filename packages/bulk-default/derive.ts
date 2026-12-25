@@ -33,10 +33,22 @@ export interface DeriveLookup {
 export const DOCUMENT_KINDS: readonly BulkKind[] = ["change", "delete"];
 
 const RECORD_WRITE = "bulk.recordWrite";
+const EMIT = "events.emit";
 
 /** The event that runs the pipeline `pipeline` for one entry. */
 export function scheduledEvent(pipeline: string): string {
   return `bulk.${pipeline}.scheduled`;
+}
+
+function foreignParam(steps: readonly string[], describe: (spec: string) => StepDescription | undefined): { step: string; param: string } | null {
+  const written = new Set(["params.id"]);
+  for (const step of steps) {
+    const { reads = [], writes = [] } = describe(step) ?? {};
+    const path = reads.find((read) => read.startsWith("params.") && !read.endsWith("?") && !written.has(read) && !written.has("params"));
+    if (path !== undefined) return { step, param: path.slice("params.".length) };
+    for (const write of writes) written.add(write);
+  }
+  return null;
 }
 
 function refusalOf(route: BulkRoute, source: PipelineDefinition, describe: DeriveLookup["describe"]): string | null {
@@ -53,13 +65,18 @@ function refusalOf(route: BulkRoute, source: PipelineDefinition, describe: Deriv
   }
   const bound = describe === undefined ? undefined : requestBoundSteps(steps.filter((spec) => !IDENTIFYING_STEPS.has(stepNameOf(spec))), describe)[0];
   if (bound !== undefined) return `cannot be derived: the step ${bound.step} of "${route.source}" reads ${bound.path} from the request, which the run of an entry does not have; use a source without that step`;
+  const foreign = describe === undefined ? null : foreignParam(steps, describe);
+  if (foreign !== null) return `cannot be derived: the step ${foreign.step} of "${route.source}" reads the route parameter "${foreign.param}", which no earlier step writes, and the run of an entry has only "id"; use a source that takes its entry from the parameter id`;
   return null;
 }
 
 function stepsOf(route: BulkRoute, source: PipelineDefinition): PipelineEntry[] {
   const mirrored = mapSteps(source.steps, (spec) => [IDENTIFYING_STEPS.has(stepNameOf(spec)) ? "authn.identifyActor" : spec]);
   const load = `bulk.loadEntry:${route.pipeline}`;
-  if (!DOCUMENT_KINDS.includes(route.kind)) return [load, ...mirrored];
+  if (!DOCUMENT_KINDS.includes(route.kind)) {
+    const raised = mirrored.findIndex((entry) => (typeof entry === "string" ? [entry] : entry.atomic).some((spec) => stepNameOf(spec) === EMIT));
+    return [load, ...(raised < 0 ? mirrored : [...mirrored.slice(0, raised + 1), RECORD_WRITE, ...mirrored.slice(raised + 1)])];
+  }
   const expect = `content.expect:${route.collection ?? ""}`;
   const compared = route.kind !== "delete" || pipelineSteps(source.steps).includes(expect) ? [] : [expect];
   return [load, ...mirrored.map((entry) => (typeof entry === "string" ? entry : { atomic: [RECORD_WRITE, ...compared, ...entry.atomic] }))];
@@ -70,9 +87,10 @@ function stepsOf(route: BulkRoute, source: PipelineDefinition): PipelineEntry[] 
  * event trigger that runs it. It is its source with three differences: it starts with `bulk.loadEntry:<pipeline>`,
  * identifies the user who started the job with `authn.identifyActor` in place of `authn.requireUser` and
  * `authn.identifyUser`, and records with `bulk.recordWrite` at the start of the atomic group that the entry is written; for
- * a delete, `content.expect:<collection>` follows it unless the source has that step. The pipeline of a medium has no record, since
- * blobs are in no transaction. With `describe`, a source with a step that reads the token, the headers or the address of the
- * request is refused.
+ * a delete, `content.expect:<collection>` follows it unless the source has that step. In the pipeline of a medium the record
+ * stands behind the first `events.emit` instead, since blobs are in no transaction. With `describe`, a source is refused with a
+ * step that reads the token, the headers or the address of the request, or a route parameter other than `id` that no
+ * earlier step writes.
  */
 export function deriveBulkPipelines(saved: readonly PipelineDefinition[], routes: readonly BulkRoute[], { describe }: DeriveLookup = {}): DerivedBulk {
   const byName = new Map(saved.map((pipeline) => [pipeline.name, pipeline]));
@@ -106,8 +124,8 @@ export interface PipelineFacts {
   needsVersion: boolean;
   /** The steps that judge the user alone and not the entry: a refusal of theirs holds for every entry of the job. */
   userOnly: ReadonlySet<string>;
-  /** The steps behind the first `events.emit`: when one of them fails, the change was made and its event raised. */
-  announced: ReadonlySet<string>;
+  /** The steps nobody can tell of whether they ran when a run was lost behind the write: those that write behind the atomic group; for a medium, the `events.emit` in front of the record. */
+  unsure: readonly string[];
 }
 
 /** The {@link PipelineFacts} of the pipelines `names` of a booted manifest. */
@@ -117,8 +135,9 @@ export function factsOf(manifest: Manifest, names: readonly string[]): Map<strin
       .filter((pipeline) => names.includes(pipeline.name))
       .map(({ name, steps }) => {
         const userOnly = steps.filter(({ description }) => description !== undefined && description.reads.length > 0 && description.reads.every((read) => /^identity\b/.test(read)) && description.errors !== undefined && "403" in description.errors);
-        const emit = steps.findIndex((step) => step.name === "events.emit");
-        return [name, { needsVersion: steps.some(({ description }) => description?.query?.expectedUpdatedAt !== undefined || description?.requiredQuery?.includes("expectedUpdatedAt") === true), userOnly: new Set(userOnly.map((step) => step.spec)), announced: new Set(emit < 0 ? [] : steps.slice(emit + 1).map((step) => step.spec)) }];
+        const recorded = steps.findIndex((step) => step.name === RECORD_WRITE);
+        const behind = steps[recorded]?.atomic === undefined ? steps.slice(0, Math.max(recorded, 0)).filter((step) => step.name === EMIT) : steps.slice(recorded).filter(({ atomic, description }) => atomic === undefined && description?.effect !== "read" && description?.effect !== "none");
+        return [name, { needsVersion: steps.some(({ description }) => description?.query?.expectedUpdatedAt !== undefined || description?.requiredQuery?.includes("expectedUpdatedAt") === true), userOnly: new Set(userOnly.map((step) => step.spec)), unsure: behind.map((step) => step.spec) }];
       }),
   );
 }

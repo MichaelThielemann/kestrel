@@ -1,5 +1,6 @@
 import "@michaelthielemann/kestrel-contracts/authn";
 import "@michaelthielemann/kestrel-contracts/transferContext";
+import type { Manifest, ModuleWarningInput } from "@michaelthielemann/kestrel";
 import { EVENTS } from "@michaelthielemann/kestrel-contracts/events";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 import { parseStepArgument } from "@michaelthielemann/kestrel-contracts/helpers/step-argument";
@@ -32,6 +33,19 @@ function startOf(arg: string, config: BulkConfig): { pipeline: string; action: s
 function callerOf(ctx: Context, step: string): string {
   if (!ctx.identity) throw new Error(`bulk.${step}: no identity on the context (boot's dataflow check proves a preceding step sets it)`);
   return ctx.identity.id;
+}
+
+function unwired({ pipelines, triggers }: Manifest, { routes, retentionDays }: BulkConfig): ModuleWarningInput[] {
+  if (routes.length === 0) return [];
+  const runs = (name: string, started: ReadonlyArray<{ pipeline: string }>): boolean => pipelines.some((pipeline) => pipeline.steps.some((step) => step.name === name) && started.some((trigger) => trigger.pipeline === pipeline.name));
+  const warnings: ModuleWarningInput[] = [];
+  if (!runs("bulk.advance", [...triggers.crons, ...triggers.http, ...triggers.events])) {
+    warnings.push({ check: "retention", message: `bulk/default: no trigger starts a pipeline that runs bulk.advance, so a job that lost a run stands still and an ended job is kept with its entries beyond the ${retentionDays} days of retentionDays`, hint: "add a cron trigger, e.g. every minute, on a pipeline that runs bulk.advance" });
+  }
+  if (!runs("bulk.removeUser", triggers.events)) {
+    warnings.push({ check: "erasure", message: "bulk/default: no event starts a pipeline that runs bulk.removeUser, so the jobs of a deleted account stay stored with its id until they expire", hint: "add a trigger on user.deleted to a pipeline that runs bulk.removeUser" });
+  }
+  return warnings;
 }
 
 const isText = (value: unknown): value is string => typeof value === "string";
@@ -80,6 +94,7 @@ export default defineModule({
     const problems = compareWithManifest(manifest, bulk.config.routes);
     if (problems.length > 0) throw new Error(`bulk/default: the bulk pipelines do not match the pipelines of the single entry: ${problems.map((problem) => `${problem.pipeline} ${problem.message}`).join("; ")}`);
     bulk.attached.facts = factsOf(manifest, bulk.config.routes.map((route) => route.pipeline));
+    for (const warning of unwired(manifest, bulk.config)) kestrel.warn?.(warning);
     const unobserve = kestrel.observe({ runEnd: (event) => bulk.runs.runEnded(event) });
     return () => {
       unobserve();
@@ -194,7 +209,7 @@ export default defineModule({
         output: JOB,
         errors: {
           400: "a malformed body, or a selection of a kind the site does not know (`details.reason` `selection-kind`), without an entry (`no-entries`), with more than maxEntries (`too-many-entries`), with an entry twice (`duplicate-entry`) or without the version the action compares (`version-missing`), or a move without a folder (`folder-missing`)",
-          409: "the caller has maxOpenJobs jobs under way (`details.reason` `too-many-jobs`), or used the requestKey for another job (`request-key-used`)",
+          409: "the caller has maxOpenJobs jobs under way (`details.reason` `too-many-jobs`), used the requestKey for another job (`request-key-used`), or the job was removed while it was being stored, as when the account is deleted (`removed-meanwhile`)",
         },
       };
     },
@@ -260,7 +275,7 @@ export default defineModule({
     }),
     recordWrite: {
       effect: "write",
-      summary: "Note in the transaction of the write that the entry this run holds is written, so that it is not written twice after a restart; refuses a run that lost its entry, which undoes the transaction. deriveBulkPipelines puts it at the start of the atomic group",
+      summary: "Note in the transaction of the write that the entry this run holds is written, so that it is not written twice after a restart; refuses a run that lost its entry, which undoes the transaction. deriveBulkPipelines puts it at the start of the atomic group, and for a medium behind the first events.emit, where it notes that the event was raised",
       reads: [],
       writes: [],
       atomicSafe: true,

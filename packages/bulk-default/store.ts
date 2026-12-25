@@ -100,9 +100,9 @@ export interface EntryRow extends EntryState {
   version: number | null;
   /** Whether a run held the entry before and its outcome is not known; for a medium, a run that answered a failure clears it. */
   started: boolean;
-  /** Set in the transaction that writes the document; stays false for a medium. */
+  /** Set in the transaction that writes the document; for a medium, once its event was raised. */
   written: boolean;
-  /** How many entries of the job were done when this one last went to the end of the order, since others referred to it. */
+  /** How many entries of the job were deleted when this one last went to the end of the order, since others referred to it. */
   deferredAt: number | null;
   /** Whether a failed entry may be tried again. */
   retryable: boolean;

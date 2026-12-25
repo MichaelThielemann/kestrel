@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import type { PipelineDefinition } from "@michaelthielemann/kestrel/definePipeline";
-import { bootSite, stopSites } from "./__fixtures__/site.ts";
+import { bootSite, stopSites, type SiteOptions } from "./__fixtures__/site.ts";
 import module, { configSchema } from "./module.ts";
 
 afterEach(stopSites);
@@ -27,6 +27,16 @@ describe("the boot with bulk/default", () => {
     const site = await bootSite();
     const emits = site.kestrel.describe().modules.find((entry) => entry.name === "bulk/default")?.emits ?? [];
     expect(emits).toEqual(expect.arrayContaining(["bulk.finished", "bulk.bulkPublishPage.scheduled", "bulk.bulkDeleteMedia.scheduled"]));
+  });
+
+  it("warns when nothing starts the step that removes ended jobs or the one that removes the jobs of a deleted user", async () => {
+    const warned = async (options: SiteOptions) => ((await bootSite(options)).kestrel.describe().warnings ?? []).flatMap((warning) => (warning.code === "module-warning" && warning.module === "bulk/default" ? [[warning.check, warning.message, warning.hint]] : []));
+    const retention = ["retention", expect.stringMatching(/no trigger starts a pipeline that runs bulk\.advance, so .*retentionDays/), expect.stringContaining("cron")];
+    const erasure = ["erasure", expect.stringMatching(/no event starts a pipeline that runs bulk\.removeUser, so .*deleted account/), expect.stringContaining("user.deleted")];
+    expect(await warned({})).toEqual([]);
+    expect(await warned({ untriggered: ["advanceBulkJobs"] })).toEqual([retention]);
+    expect(await warned({ untriggered: ["removeUserBulkJobs"] })).toEqual([erasure]);
+    expect(await warned({ untriggered: ["advanceBulkJobs", "removeUserBulkJobs"], routes: [] })).toEqual([]);
   });
 
   it("starts with no action configured", async () => {

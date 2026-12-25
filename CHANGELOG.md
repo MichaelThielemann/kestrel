@@ -1318,7 +1318,8 @@ section and later are checked against the rule reference.
   `bulk.cancel`, `bulk.retry` and `bulk.remove` serve the user who started the job and nobody else. `bulk.advance` belongs in a cron
   pipeline and `bulk.removeUser` behind `user.deleted`. An entry that changed since it was selected is left alone, a passing failure
   is tried three times, a right withdrawn meanwhile stops the job, and documents that refer to each other are deleted in the order
-  that works. `bulk.finished` tells of a job that ended with failures or stopped. The collections `bulk_jobs` and
+  that works. An entry whose run ended between its write and its event is reported and not written again. `bulk.finished` tells of a
+  job that ended with failures or stopped. The collections `bulk_jobs` and
   `bulk_entries` hold no title and no time per entry; a job is removed seven days after its end. See
   `packages/bulk-default/README.md`.
 - `presence-memory` (new package `@michaelthielemann/kestrel-presence-memory`, module `presence/memory`, no
