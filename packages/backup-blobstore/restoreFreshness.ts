@@ -3,12 +3,12 @@ import { fileBirthMs, freshnessOf, restoredThisBoot } from "@michaelthielemann/k
 import type { Logger } from "@michaelthielemann/kestrel/logger";
 import { isErr } from "@michaelthielemann/kestrel/result";
 import { bootError } from "./failures.ts";
-import type { Config } from "./impl.ts";
+import { isBackupOf, type Config } from "./impl.ts";
 
 async function hasBackup(blobs: Blobstore, key: string): Promise<boolean> {
   const list = await blobs.list(key);
   if (isErr(list)) throw bootError(list.error);
-  return list.value.length > 0;
+  return list.value.some((blob) => isBackupOf(key, blob.key));
 }
 
 function freshRestoreError(file: string): string {

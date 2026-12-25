@@ -1882,7 +1882,8 @@ section and later are checked against the rule reference.
 
 - `backup-blobstore`: a file of somebody else whose name begins with the backup key and a dot, such as
   `kestrel.db.old`, no longer counts as a version. It used to take the place of a real version in the rotation, could be
-  removed by it, and was listed by `backup.listVersions`.
+  removed by it, was listed by `backup.listVersions`, and alone refused the first start of an app with
+  `restoreOnStart`, as if there were a backup.
 - `kestrel-ops`: a command refused with `another run holds the lock` when the listing of the store showed the start of a
   finished run before its release. It looks a second time after a short wait, and goes on only when that listing shows the
   release of every lock the first one showed as held.

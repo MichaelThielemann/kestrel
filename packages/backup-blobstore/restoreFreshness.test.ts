@@ -232,6 +232,21 @@ describe("checkSkippedRestore", () => {
     expect(infos).toEqual([{ message: "backup/blobstore: restore-on-start skipped", data: { file, reason: "file present, no restore point" } }]);
   });
 
+  it("takes only the backup and its versions for a restore point, not a file of somebody else or a checksum without its backup", async () => {
+    const dir = tempDir("kestrel-backup-check-");
+    dirs.push(dir);
+    const file = join(dir, "kestrel.db");
+    await writeFile(file, "live");
+    const check = async (stored: string): Promise<unknown> => {
+      const blobs = fakeBlobstore();
+      const config = skippedConfig(file);
+      await blobs.put(`${config.key}${stored}`, new Uint8Array([1]));
+      return checkSkippedRestore(config, blobs, silentLogger, Date.now() - 1000, () => Date.now()).then(() => null, (error: unknown) => error);
+    };
+    for (const other of [".old", ".2026-01-01", "-copy", "-sha256"]) expect(await check(other), other).toBeNull();
+    for (const own of ["", ".2026-01-01T00-00-00-000Z"]) expect(await check(own), own).toBeInstanceOf(Error);
+  });
+
   it("fails the boot when the blobstore cannot be asked whether a restore point exists for a fresh file", async () => {
     const dir = tempDir("kestrel-backup-check-");
     dirs.push(dir);

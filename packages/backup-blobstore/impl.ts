@@ -46,10 +46,15 @@ export const KEY_REST = `(-sha256)?(${VERSION_REST})?`;
 
 const VERSION = new RegExp(`^${VERSION_REST}$`);
 
+const isVersionOf = (key: string, found: string): boolean => found.startsWith(key) && VERSION.test(found.slice(key.length));
+
+/** Whether `found` is the backup `key` itself or one of its versions, not a checksum or a file of somebody else beside them. */
+export const isBackupOf = (key: string, found: string): boolean => found === key || isVersionOf(key, found);
+
 async function versionsOf(blobs: Blobstore, key: string): Promise<Result<string[], BlobstoreError>> {
   const listed = await blobs.list(`${key}.`);
   if (isErr(listed)) return listed;
-  return ok(listed.value.map((blob) => blob.key).filter((found) => VERSION.test(found.slice(key.length))).sort().reverse());
+  return ok(listed.value.map((blob) => blob.key).filter((found) => isVersionOf(key, found)).sort().reverse());
 }
 
 /**
