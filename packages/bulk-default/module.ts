@@ -1,6 +1,8 @@
 import "@michaelthielemann/kestrel-contracts/authn";
 import "@michaelthielemann/kestrel-contracts/transferContext";
 import type { Manifest, ModuleWarningInput, PipelineStepManifest } from "@michaelthielemann/kestrel";
+import { CONTENT } from "@michaelthielemann/kestrel-contracts/content";
+import "@michaelthielemann/kestrel-contracts/detachedTranslations";
 import { EVENTS } from "@michaelthielemann/kestrel-contracts/events";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 import { parseStepArgument } from "@michaelthielemann/kestrel-contracts/helpers/step-argument";
@@ -12,7 +14,7 @@ import { failure, KestrelBootError } from "@michaelthielemann/kestrel/errors";
 import { isErr, ok } from "@michaelthielemann/kestrel/result";
 import { validateSchema } from "@michaelthielemann/kestrel/schema";
 import { configSchema, type BulkConfig } from "./config.ts";
-import { LOCAL_START, type BulkStart, type Page, type StartedAction } from "./control.ts";
+import { LOCAL_START, type BulkStart, type Page, type SelectedEntry, type StartedAction } from "./control.ts";
 import { compareWithManifest, factsOf, misplacedSteps, scheduledEvent, type BulkKind } from "./derive.ts";
 import { createBulkDefault, type BulkDefault } from "./impl.ts";
 import { DEFAULT_LIMIT, JOB, JOB_DETAIL, JOBS_PAGE, MAX_LIMIT, PAGE_QUERY, START_REQUEST } from "./schemas.ts";
@@ -26,7 +28,7 @@ const SET = "set.";
 const FIELD = /^[^.]+$/;
 const START = "bulk.start";
 const BODY = /^body\b/;
-const BODILESS: readonly BulkKind[] = ["delete", "deleteMedia"];
+const BODILESS: Partial<Record<BulkKind, string>> = { delete: "deletes its entries, which takes no body", deleteMedia: "deletes its entries, which takes no body", restore: "restores its entries as the trash holds them" };
 
 function setBy(raw: Record<string, string>): Record<string, string> {
   return Object.fromEntries(Object.entries(raw).filter(([key]) => key.startsWith(SET)).map(([key, value]) => [key.slice(SET.length), value]));
@@ -37,13 +39,15 @@ function startOf(arg: string, config: BulkConfig): StartedAction {
   const route = config.routes.find((candidate) => candidate.pipeline === pipeline);
   if (route === undefined) throw new KestrelBootError("bulk/default", `bulk.start:${arg}: "${pipeline}" is not a pipeline of the config's routes; name one of them (${config.routes.map((route) => route.pipeline).join(", ")})`, "step-argument");
   const { action } = raw;
+  const bodiless = BODILESS[route.kind];
   const refused = (why: string): KestrelBootError => new KestrelBootError("bulk/default", `bulk.start:${arg}: ${why}`, "step-argument");
+  if (route.kind === "restoreTranslation") throw refused("the route restores the translations behind the documents of another one and has no start of its own; name the route of kind restore that names it in translations");
   if (action === undefined || !ACTION.test(action)) throw refused(`the argument names no action for the job to show; write it as ${pipeline}?action=publish, a name of letters, digits and hyphens that starts with a small letter`);
   for (const key of Object.keys(raw)) {
     if (key === "action") continue;
     if (!key.startsWith(SET)) throw refused(`the step does not know "${key}" in its argument; it takes action and, for a field of the body it sets, set.<field>=<value>`);
     if (!FIELD.test(key.slice(SET.length))) throw refused(`"${key}" names no field of the body, which is a name without a dot; write it as set.<field>=<value>, such as set.status=published`);
-    if (BODILESS.includes(route.kind)) throw refused(`"${key}" sets a field of the body, and ${pipeline} deletes its entries, which takes no body; take it out of the argument`);
+    if (bodiless !== undefined) throw refused(`"${key}" sets a field of the body, and ${pipeline} ${bodiless}; take it out of the argument`);
   }
   return { pipeline, action, set: setBy(raw) };
 }
@@ -95,15 +99,16 @@ function unwired({ pipelines, triggers }: Manifest, { routes, retentionDays }: B
 }
 
 const isText = (value: unknown): value is string => typeof value === "string";
-const isEntry = (value: unknown): value is { id: string; updatedAt?: number } => isRecord(value) && isText(value.id) && (value.updatedAt === undefined || typeof value.updatedAt === "number");
+const isEntry = (value: unknown): value is SelectedEntry => isRecord(value) && isText(value.id) && (value.updatedAt === undefined || typeof value.updatedAt === "number") && (value.translationOf === undefined || isText(value.translationOf));
 const isTexts = (value: unknown): value is Record<string, string> => isRecord(value) && Object.values(value).every(isText);
 
 function startRequest({ requestKey, selection, body, query }: Record<string, unknown>): BulkStart | null {
   if (!isText(requestKey) || requestKey === "" || !isRecord(selection) || !isText(selection.kind)) return null;
-  const { kind, entries } = selection;
+  const { kind, entries, job } = selection;
+  if (job !== undefined && !isText(job)) return null;
   if (entries !== undefined && !(Array.isArray(entries) && entries.every(isEntry))) return null;
   if ((body !== undefined && !isRecord(body)) || (query !== undefined && !isTexts(query))) return null;
-  return { requestKey, selection: { kind, ...(entries === undefined ? {} : { entries }) }, ...(body === undefined ? {} : { body }), ...(query === undefined ? {} : { query }) };
+  return { requestKey, selection: { kind, ...(entries === undefined ? {} : { entries }), ...(job === undefined ? {} : { job }) }, ...(body === undefined ? {} : { body }), ...(query === undefined ? {} : { query }) };
 }
 
 const COUNT = /^(0|[1-9][0-9]{0,6})$/;
@@ -126,13 +131,13 @@ export default defineModule({
   name: "bulk/default",
   provides: [],
   requires: [PERSISTENCE, EVENTS],
-  optional: [MEDIA],
+  optional: [CONTENT, MEDIA],
   configSchema,
   emits: ["bulk.finished"],
   emitsFromConfig: (config) => config.routes.map((route) => scheduledEvent(route.pipeline)),
 
   async setup(config, deps): Promise<BulkDefault> {
-    return createBulkDefault(config, { db: deps.get(PERSISTENCE), events: deps.get(EVENTS), media: deps.find(MEDIA), logger: deps.logger, localStart: deps.localStart === true });
+    return createBulkDefault(config, { db: deps.get(PERSISTENCE), events: deps.get(EVENTS), content: deps.find(CONTENT), media: deps.find(MEDIA), logger: deps.logger, localStart: deps.localStart === true });
   },
 
   attach(bulk, kestrel) {
@@ -245,6 +250,13 @@ export default defineModule({
       if (isErr(recorded)) return ctx.fail(recorded.error);
       return ok(ctx);
     },
+
+    recordRestore: async (ctx: Context) => {
+      if (!ctx.params.id) return ctx.fail("VALIDATION", "bulk.recordRestore: no step in front of it put the restored document into params.id");
+      const recorded = await bulk.runs.recordRestore(ctx.runId, ctx.params.id, ctx.detachedTranslations ?? []);
+      if (isErr(recorded)) return ctx.fail(recorded.error);
+      return ok(ctx);
+    },
   }),
 
   describe: () => ({
@@ -259,8 +271,8 @@ export default defineModule({
         input: START_REQUEST,
         output: JOB,
         errors: {
-          400: "a malformed body, or a selection of a kind the site does not know (`details.reason` `selection-kind`), without an entry (`no-entries`), with more than maxEntries (`too-many-entries`), with an entry twice (`duplicate-entry`) or without the version the action compares (`version-missing`), a move without a folder (`folder-missing`), or a body that names a field the action sets with another value (`body-fixed`)",
-          409: "the caller has maxOpenJobs jobs under way (`details.reason` `too-many-jobs`), used the requestKey for another job (`request-key-used`), or the job was removed while it was being stored, as when the account is deleted (`removed-meanwhile`)",
+          400: "a malformed body, or a selection of a kind the action does not know (`details.reason` `selection-kind`), of a job the caller does not have (`job-gone`) or that deleted no documents of the collection (`job-not-reversible`), without an entry (`no-entries`), with more than maxEntries (`too-many-entries`), with an entry twice (`duplicate-entry`) or without the version the action compares (`version-missing`), with a translation for an action that restores none (`translation-not-taken`), a move without a folder (`folder-missing`), or a body that names a field the action sets with another value (`body-fixed`)",
+          409: "the caller has maxOpenJobs jobs under way (`details.reason` `too-many-jobs`), named a job to take back that is still under way (`under-way`), used the requestKey for another job (`request-key-used`), or the job was removed while it was being stored, as when the account is deleted (`removed-meanwhile`)",
         },
       };
     },
@@ -332,6 +344,15 @@ export default defineModule({
       atomicSafe: true,
       storesDocument: false,
       errors: { 409: "the run no longer holds its entry" },
+    },
+    recordRestore: {
+      effect: "write",
+      summary: "Note in the transaction of the write that the entry this run holds is back from the trash, with its document params.id and the translations content.dropTrash left, which the next runs of the entry bring back; refuses a run that lost its entry, which undoes the transaction. deriveBulkPipelines puts it behind content.dropTrash",
+      reads: ["params.id", "detachedTranslations"],
+      writes: [],
+      atomicSafe: true,
+      storesDocument: false,
+      errors: { 400: "no document in params.id", 409: "the run no longer holds its entry" },
     },
   }),
 });

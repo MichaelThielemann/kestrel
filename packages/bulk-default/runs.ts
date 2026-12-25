@@ -2,20 +2,24 @@ import type { RunEndEvent } from "@michaelthielemann/kestrel";
 import type { ContextInput, Trigger } from "@michaelthielemann/kestrel/context";
 import { failure, type KestrelError } from "@michaelthielemann/kestrel/errors";
 import { err, isErr, ok, type Result } from "@michaelthielemann/kestrel/result";
+import type { Content } from "@michaelthielemann/kestrel-contracts/content";
+import type { DetachedTranslation } from "@michaelthielemann/kestrel-contracts/detachedTranslations";
 import { createAdvancing, failureLine } from "@michaelthielemann/kestrel-contracts/helpers/jobs.advancing";
 import { createEntryRuns, isSuperseded } from "@michaelthielemann/kestrel-contracts/helpers/jobs.entries";
-import { advanceInSteps, RESTS, stepOf, WAITS, type JobStep } from "@michaelthielemann/kestrel-contracts/helpers/jobs.steps";
+import { advanceInSteps, RESTS, WAITS, type JobStep } from "@michaelthielemann/kestrel-contracts/helpers/jobs.steps";
 import type { MediaFiles } from "@michaelthielemann/kestrel-contracts/media";
 import type { BulkConfig } from "./config.ts";
-import { DOCUMENT_KINDS, RECORD_WRITE, scheduledEvent, type BulkRoute, type PipelineFacts } from "./derive.ts";
+import { DOCUMENT_KINDS, RECORD_WRITE, RESTORE_KINDS, scheduledEvent, type BulkRoute, type PipelineFacts } from "./derive.ts";
 import type { Lifecycle, LifecycleDeps } from "./lifecycle.ts";
-import { actionGone, carriedOut, failureOf, givenUp, madeAlready, mediumFailure, putBack, referringIds, stopOf, versionMissing } from "./outcome.ts";
+import { actionGone, carriedOut, documentGone, failureOf, givenUp, madeAlready, mediumFailure, missesOwn, putBack, referringIds, stopOf, versionMissing } from "./outcome.ts";
+import { afterRun, pipelineOf, trashAddress } from "./stages.ts";
 import { ENTRIES, JOBS, OPEN_PHASES, OPEN_STATES, type EntryRow, type JobRow } from "./store.ts";
 
 const JOBS_IN_TURN = 20;
 const ENTRIES_PER_STEP = 20;
 
 export interface RunsDeps extends LifecycleDeps {
+  content?: Content | undefined;
   media?: MediaFiles | undefined;
   lifecycle: Lifecycle;
   /** What the booted steps of each derived pipeline declare. */
@@ -32,15 +36,18 @@ function eventData(value: Record<string, unknown>): { jobId: string; entry: stri
   return typeof jobId === "string" && typeof entry === "string" && typeof generation === "number" ? { jobId, entry, generation } : null;
 }
 
+const entryLost = (step: string): Result<never, KestrelError> => err(failure("CONFLICT", `${step}: the run does not hold its entry any more, because it took longer than stuckAfterSeconds or its job was removed; the transaction this step is part of is undone`));
+
 /** A folder path as a media provider files it, without empty segments. */
 export function folderOf(value: unknown): string | null {
   return typeof value === "string" ? value.split("/").filter((segment) => segment !== "").join("/") : null;
 }
 
 /** Runs the entries of the jobs under way, each in a run of its derived pipeline. */
-export function createRuns(config: BulkConfig, { db, events, logger, now, media, lifecycle, facts, rests }: RunsDeps) {
+export function createRuns(config: BulkConfig, { db, events, logger, now, content, media, lifecycle, facts, rests }: RunsDeps) {
   const routes = new Map(config.routes.map((route): [string, BulkRoute] => [route.pipeline, route]));
   const recordsWrites = (pipeline: string): boolean => DOCUMENT_KINDS.includes(routes.get(pipeline)?.kind ?? "change");
+  const runsThrough = (job: JobRow, row: EntryRow): string => pipelineOf(job, row, routes) ?? job.pipeline;
   const endWritten = (pipeline: string): Partial<EntryRow> => carriedOut(facts().get(pipeline)?.behindRecord ?? [], routes.get(pipeline) ?? { kind: "change" });
   const stuckMs = config.stuckAfterSeconds * 1000;
   const entries = createEntryRuns<EntryRow>(db, ENTRIES);
@@ -66,18 +73,18 @@ export function createRuns(config: BulkConfig, { db, events, logger, now, media,
     const quiet = await isQuiet(cutoff);
     if (isErr(quiet)) return quiet;
     const filter = { jobId: job.id, ...(quiet.value ? {} : { runId: { ne: null } }) };
-    const released = await entries.release({ filter, maxAttempts: config.maxAttempts, limit: config.raiseAhead, whenRetrying: "putBack", putBack, givenUp: (row) => (row.written ? endWritten(job.pipeline) : givenUp(row, recordsWrites(job.pipeline))) });
+    const released = await entries.release({ filter, maxAttempts: config.maxAttempts, limit: config.raiseAhead, whenRetrying: "putBack", putBack, givenUp: (row) => afterRun(row, row.written ? endWritten(runsThrough(job, row)) : givenUp(row, recordsWrites(job.pipeline))) });
     if (isErr(released) || !quiet.value) return released;
     const noted = await progressed(job.id, now());
     return isErr(noted) ? noted : ok(undefined);
   };
 
-  const raise = async (job: JobRow, row: EntryRow): Promise<Result<boolean, KestrelError>> => {
+  const raise = async (job: JobRow, row: EntryRow, pipeline: string): Promise<Result<boolean, KestrelError>> => {
     const raised = await entries.raise(row, { runId: null });
     if (isErr(raised) || raised.value === null) return isErr(raised) ? raised : ok(true);
     const generation = raised.value;
     try {
-      await events.emit(scheduledEvent(job.pipeline), { jobId: job.id, entry: row.id, generation, coalesceKey: `bulk:${row.id}:${generation}` });
+      await events.emit(scheduledEvent(pipeline), { jobId: job.id, entry: row.id, generation, coalesceKey: `bulk:${row.id}:${generation}` });
     } catch (cause) {
       const back = await db.updateMany<EntryRow>(ENTRIES, { id: row.id, state: "scheduled", generation }, { state: "pending" });
       if (isErr(back)) return back;
@@ -85,6 +92,11 @@ export function createRuns(config: BulkConfig, { db, events, logger, now, media,
     }
     await Promise.all(recordings);
     return ok(true);
+  };
+
+  const withoutAction = async (job: JobRow): Promise<Result<JobStep, KestrelError>> => {
+    const stopped = await lifecycle.stop(job, actionGone(job.pipeline));
+    return isErr(stopped) ? stopped : ok(RESTS);
   };
 
   const raiseNext = async (job: JobRow, limit: number): Promise<Result<JobStep, KestrelError>> => {
@@ -99,7 +111,9 @@ export function createRuns(config: BulkConfig, { db, events, logger, now, media,
       const current = await db.findOne<JobRow>(JOBS, { id: job.id });
       if (isErr(current)) return current;
       if (current.value?.phase !== "running" || current.value.generation !== job.generation) return ok(WAITS);
-      const raised = await raise(job, row);
+      const pipeline = pipelineOf(job, row, routes);
+      if (pipeline === null) return withoutAction(job);
+      const raised = await raise(job, row, pipeline);
       if (isErr(raised)) return raised;
     }
     if (batch.value.items.length > 0) return ok({ goesOn: true, took: batch.value.items.length });
@@ -121,7 +135,7 @@ export function createRuns(config: BulkConfig, { db, events, logger, now, media,
       const closed = await lifecycle.closeCancelled(job);
       return isErr(closed) ? closed : ok(closed.value ? RESTS : WAITS);
     }
-    if (!routes.has(job.pipeline)) return stepOf(lifecycle.stop(job, actionGone(job.pipeline)).then((stopped) => (isErr(stopped) ? stopped.error : null)));
+    if (!routes.has(job.pipeline)) return withoutAction(job);
     if (passed.retries?.has(job.id) === false) {
       passed.retries.add(job.id);
       const due = await db.updateMany<EntryRow>(ENTRIES, { jobId: job.id, state: "retrying" }, { state: "pending" });
@@ -145,7 +159,7 @@ export function createRuns(config: BulkConfig, { db, events, logger, now, media,
   };
 
   const endBefore = async (row: EntryRow, job: JobRow): Promise<Result<Partial<EntryRow> | null, KestrelError>> => {
-    if (row.written) return ok(endWritten(job.pipeline));
+    if (row.written) return ok(endWritten(runsThrough(job, row)));
     const route = routes.get(job.pipeline);
     if (!row.started || route === undefined) return ok(null);
     const carried = await isCarriedOut(row, job, route.kind);
@@ -161,15 +175,38 @@ export function createRuns(config: BulkConfig, { db, events, logger, now, media,
     return isErr(moved) ? moved : ok(moved.value ? null : row.version);
   };
 
-  const toTheEnd = async (row: EntryRow, job: JobRow, referring: readonly string[]): Promise<Result<Partial<EntryRow> | null, KestrelError>> => {
-    const expected = await db.count(ENTRIES, { jobId: job.id, targetId: { in: [...referring] }, state: { in: [...OPEN_STATES, "done"] } });
-    if (isErr(expected)) return expected;
-    const deleted = await db.count(ENTRIES, { jobId: job.id, written: true });
-    if (isErr(deleted)) return deleted;
-    if (expected.value < referring.length || row.deferredAt === deleted.value) return ok(null);
+  const toTheEnd = async (row: EntryRow, job: JobRow, attempts: number, through: Record<string, unknown>): Promise<Result<Partial<EntryRow> | null, KestrelError>> => {
+    const count = await db.count(ENTRIES, { jobId: job.id, ...through });
+    if (isErr(count)) return count;
+    if (row.deferredAt === count.value) return ok(null);
     const last = await db.findMany<EntryRow>(ENTRIES, { jobId: job.id }, { sort: { position: "desc" }, limit: 1 });
     if (isErr(last)) return last;
-    return ok({ state: "pending", runId: null, attempts: row.attempts - 1, deferredAt: deleted.value, position: (last.value.items[0]?.position ?? row.position) + 1 });
+    return ok({ state: "pending", runId: null, attempts, deferredAt: count.value, position: (last.value.items[0]?.position ?? row.position) + 1 });
+  };
+
+  const behindReferrers = async (row: EntryRow, job: JobRow, referring: readonly string[]): Promise<Result<Partial<EntryRow> | null, KestrelError>> => {
+    const expected = await db.count(ENTRIES, { jobId: job.id, targetId: { in: [...referring] }, state: { in: [...OPEN_STATES, "done"] } });
+    if (isErr(expected)) return expected;
+    return expected.value < referring.length ? ok(null) : toTheEnd(row, job, row.attempts - 1, { written: true });
+  };
+
+  const behindRestored = async (row: EntryRow, job: JobRow, attempts: number): Promise<Result<Partial<EntryRow> | null, KestrelError>> => {
+    const others = await db.count(ENTRIES, { jobId: job.id, id: { ne: row.id }, state: { in: [...OPEN_STATES] } });
+    if (isErr(others)) return others;
+    return others.value === 0 && row.deferredAt === null ? ok(null) : toTheEnd(row, job, attempts, { documentId: { ne: null } });
+  };
+
+  const loadFromTrash = async (row: EntryRow, job: JobRow, attempts: number): Promise<Result<LoadedEntry | { end: Partial<EntryRow> }, KestrelError>> => {
+    const { body, userId, query } = job;
+    const loaded = (version: Record<string, string>): LoadedEntry => ({ actor: { userId }, params: { entry: trashAddress(row) }, query: { ...query, ...version }, body, payload: { ...query, ...version, ...body } });
+    if (!row.follow?.current) return ok(loaded({}));
+    if (content === undefined || row.documentId === null) return err(failure("INTERNAL", `bulk.loadEntry: the entry ${row.id} is a translation, and no content@1 provider tells the version of its document; the boot refuses such a route`));
+    const stored = await content.get(job.collection, row.documentId);
+    if (isErr(stored)) return stored;
+    if (stored.value !== null) return ok(loaded({ expectedUpdatedAt: String(stored.value.updatedAt) }));
+    const later = await behindRestored(row, job, attempts);
+    if (isErr(later)) return later;
+    return ok({ end: later.value ?? afterRun(row, { state: "failed", retryable: true, failure: documentGone(row.documentId) }) });
   };
 
   const recordEnd = async (event: RunEndEvent): Promise<KestrelError | null> => {
@@ -181,33 +218,33 @@ export function createRuns(config: BulkConfig, { db, events, logger, now, media,
     if (isErr(found)) return found.error;
     const job = found.value;
     if (job === null) return null;
+    const pipeline = runsThrough(job, row);
+    const { kind } = routes.get(pipeline) ?? {};
     const settle = async (patch: Partial<EntryRow>): Promise<KestrelError | null> => {
-      const settled = await entries.end(row, event.runId, patch);
+      const settled = await entries.end(row, event.runId, afterRun(row, patch));
       if (isErr(settled)) return settled.error;
       const noted = await progressed(job.id);
       return isErr(noted) ? noted.error : null;
     };
     if (event.status < 400) return settle({ state: "done", failure: null });
-    const stop = stopOf(event, facts().get(job.pipeline));
+    const stop = stopOf(event, facts().get(pipeline));
     if (stop !== null) {
       const failed = await settle({ state: "pending", runId: null, attempts: row.attempts - 1 });
       if (failed !== null || job.phase !== "running") return failed;
       const stopped = await lifecycle.stop(job, stop);
       return isErr(stopped) ? stopped.error : null;
     }
-    const referring = routes.get(job.pipeline)?.kind === "delete" ? referringIds(event, job, row) : null;
-    if (referring !== null) {
-      const deferred = await toTheEnd(row, job, referring);
-      if (isErr(deferred)) return deferred.error;
-      if (deferred.value !== null) return settle(deferred.value);
-    }
+    const referring = kind === "delete" ? referringIds(event, job, row) : null;
+    const deferred = referring !== null ? await behindReferrers(row, job, referring) : kind !== undefined && RESTORE_KINDS.includes(kind) && missesOwn(event, job) ? await behindRestored(row, job, row.attempts - 1) : ok(null);
+    if (isErr(deferred)) return deferred.error;
+    if (deferred.value !== null) return settle(deferred.value);
     const retryable = event.retryable === true;
     if (row.written) return settle({ state: "failed", retryable: false, failure: madeAlready(event) });
-    if (event.step === RECORD_WRITE && !recordsWrites(job.pipeline)) {
-      const left = facts().get(job.pipeline)?.behindRecord ?? [];
+    if (event.step === RECORD_WRITE && !recordsWrites(pipeline)) {
+      const left = facts().get(pipeline)?.behindRecord ?? [];
       return settle(left.length === 0 ? { state: "done", written: true, failure: null } : { state: "failed", written: true, retryable: false, failure: madeAlready(event, left.join(", ")) });
     }
-    const around = recordsWrites(job.pipeline) ? undefined : facts().get(job.pipeline)?.medium;
+    const around = recordsWrites(pipeline) ? undefined : facts().get(pipeline)?.medium;
     const refused = around === undefined ? { failure: failureOf(event) } : { failure: mediumFailure(event, around, row.failure), started: false };
     if (retryable && row.attempts < config.maxAttempts) return settle({ ...refused, state: "retrying" });
     return settle({ ...refused, state: "failed", retryable });
@@ -251,7 +288,7 @@ export function createRuns(config: BulkConfig, { db, events, logger, now, media,
       const found = await db.findOne<EntryRow>(ENTRIES, { id: event.entry, jobId: event.jobId });
       if (isErr(found)) return found;
       const row = found.value;
-      if (job.value === null || row === null || job.value.pipeline !== pipeline) return skipped;
+      if (job.value === null || row === null || runsThrough(job.value, row) !== pipeline) return skipped;
       if (!OPEN_STATES.includes(row.state) || isSuperseded(row, event, ["pending"])) return skipped;
       if (job.value.phase !== "running") {
         const back = await db.updateMany<EntryRow>(ENTRIES, { id: row.id, state: { in: ["scheduled", "retrying"] }, generation: row.generation }, { state: "pending", runId: null });
@@ -265,7 +302,15 @@ export function createRuns(config: BulkConfig, { db, events, logger, now, media,
       const before = await endBefore(row, job.value);
       if (isErr(before)) return before;
       if (before.value !== null) {
-        const ended = await entries.end(row, runId, before.value);
+        const ended = await entries.end(row, runId, afterRun(row, before.value));
+        return isErr(ended) ? ended : skipped;
+      }
+      if (RESTORE_KINDS.includes(routes.get(pipeline)?.kind ?? "change")) {
+        const loaded = await loadFromTrash(row, job.value, row.attempts);
+        if (isErr(loaded)) return loaded;
+        const entry = loaded.value;
+        if (!("end" in entry)) return ok(entry);
+        const ended = await entries.end(row, runId, entry.end);
         return isErr(ended) ? ended : skipped;
       }
       if (row.version === null && facts().get(pipeline)?.needsVersion === true) {
@@ -284,7 +329,20 @@ export function createRuns(config: BulkConfig, { db, events, logger, now, media,
     async recordWrite(runId: string): Promise<Result<void, KestrelError>> {
       const recorded = await db.updateMany<EntryRow>(ENTRIES, { runId, state: "running" }, { written: true });
       if (isErr(recorded)) return recorded;
-      return recorded.value === 1 ? ok(undefined) : err(failure("CONFLICT", "bulk.recordWrite: the run does not hold its entry any more, because it took longer than stuckAfterSeconds or its job was removed; the transaction this step is part of is undone"));
+      return recorded.value === 1 ? ok(undefined) : entryLost("bulk.recordWrite");
+    },
+
+    /** Records that the document `documentId` or a translation of it is back, and with the document the translations the next runs of the entry bring back; refused like {@link recordWrite}. */
+    async recordRestore(runId: string, documentId: string, translations: readonly DetachedTranslation[]): Promise<Result<void, KestrelError>> {
+      const held = await entries.heldBy(runId);
+      if (isErr(held)) return held;
+      if (held.value === null) return entryLost("bulk.recordRestore");
+      const job = await db.findOne<JobRow>(JOBS, { id: held.value.jobId });
+      if (isErr(job)) return job;
+      const next = routes.get(job.value?.pipeline ?? "")?.translations === undefined ? [] : [...translations];
+      const recorded = await entries.end(held.value, runId, { written: true, documentId, follow: held.value.follow ?? { current: null, next, failed: [] } });
+      if (isErr(recorded)) return recorded;
+      return recorded.value ? ok(undefined) : entryLost("bulk.recordRestore");
     },
   };
 }

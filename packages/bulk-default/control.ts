@@ -8,14 +8,23 @@ import type { PipelineFacts } from "./derive.ts";
 import type { Lifecycle } from "./lifecycle.ts";
 import type { BulkRequestReason } from "./reasons.ts";
 import { folderOf } from "./runs.ts";
+import { translationOnly } from "./stages.ts";
 import { ENDED_PHASES, ENTRIES, JOBS, OPEN_PHASES, OPEN_STATES, type BulkStop, type EntryFailure, type EntryRow, type JobRow, type Phase } from "./store.ts";
+
+/** An entry a request selects. For a restore from the trash `id` is the one of the entry there or, with `updatedAt`, a deleted document in the version it was deleted in. */
+export interface SelectedEntry {
+  id: string;
+  updatedAt?: number;
+  /** For an entry of the trash that is a translation somebody took out of a stored document: the id of that document. */
+  translationOf?: string;
+}
 
 /** A request to run an action on many entries. */
 export interface BulkStart {
   /** A value of the client's own per start: a second request with it, after a double click or a lost answer, gets the same job. */
   requestKey: string;
-  /** Which entries; an open list of kinds, of which this version knows `entries`. */
-  selection: { kind: string; entries?: ReadonlyArray<{ id: string; updatedAt?: number }> };
+  /** Which entries; an open list of kinds, of which this version knows `entries` and, for a restore from the trash, `job`: the documents an ended delete job of the user deleted. */
+  selection: { kind: string; entries?: readonly SelectedEntry[]; job?: string };
   /** The body each entry's run gets, such as a status, a comment or a target folder. */
   body?: Record<string, unknown>;
   /** The query each entry's run gets, such as a locale. */
@@ -153,11 +162,13 @@ export function createControl(config: BulkConfig, { db, now, lifecycle, facts, n
 
   const tooManyJobs = (): Result<never, KestrelError> => refuse("CONFLICT", "too-many-jobs", `the user has ${config.maxOpenJobs} jobs under way, and the site allows no more at once`, "wait until one of them ends or cancel one, or raise maxOpenJobs", { max: config.maxOpenJobs });
 
+  const keyUsed = (): Result<never, KestrelError> => refuse("CONFLICT", "request-key-used", "the user started another job with the same requestKey", "send a new requestKey for each start");
+
   const underWay = (phase: Phase, hint: string): Result<never, KestrelError> => refuse("CONFLICT", "under-way", `the job is still under way (${STATE[phase]})`, hint, { state: STATE[phase] });
 
-  const complete = async (job: JobRow, selected: ReadonlyArray<{ id: string; updatedAt?: number }>): Promise<Result<BulkJob, KestrelError>> => {
+  const complete = async (job: JobRow, selected: readonly SelectedEntry[]): Promise<Result<BulkJob, KestrelError>> => {
     if (job.phase !== "starting") return viewOf(job);
-    const rows = selected.map((entry, index): EntryRow => ({ id: `${job.id}:${index}`, jobId: job.id, position: index, targetId: entry.id, version: entry.updatedAt ?? null, state: "pending", generation: 0, attempts: 0, runId: null, started: false, written: false, deferredAt: null, retryable: false, failure: null }));
+    const rows = selected.map((entry, index): EntryRow => ({ id: `${job.id}:${index}`, jobId: job.id, position: index, targetId: entry.id, version: entry.updatedAt ?? null, state: "pending", generation: 0, attempts: 0, runId: null, started: false, written: false, deferredAt: null, retryable: false, failure: null, documentId: entry.translationOf ?? null, follow: entry.translationOf === undefined ? null : translationOnly(entry.id) }));
     const stored = await db.createMany<EntryRow>(ENTRIES, rows);
     if (isErr(stored) && stored.error.code !== "CONFLICT") return stored;
     const moved = await moveJob(db, JOBS, job, { phase: "running", updatedAt: now() });
@@ -171,19 +182,36 @@ export function createControl(config: BulkConfig, { db, now, lifecycle, facts, n
     return refuse("CONFLICT", "removed-meanwhile", "the job was removed while it was being stored, as when the account that started it is deleted, so no entry is run", "start the action again, signed in with an account that exists");
   };
 
-  const selectionOf = (pipeline: string, { selection, body }: BulkStart): Result<ReadonlyArray<{ id: string; updatedAt?: number }>, KestrelError> => {
-    if (selection.kind !== "entries") return refuse("VALIDATION", "selection-kind", `the site knows no selection of kind "${selection.kind}"`, 'name the entries with kind "entries"', { kind: selection.kind });
-    const entries = selection.entries ?? [];
+  const deletedBy = async (userId: string, collection: string | undefined, id: string | undefined): Promise<Result<readonly SelectedEntry[], KestrelError>> => {
+    const found = id === undefined ? ok(null) : await db.findOne<JobRow>(JOBS, { id, userId, phase: { in: [...SHOWN] } });
+    if (isErr(found)) return found;
+    const job = found.value;
+    if (job === null) return refuse("VALIDATION", "job-gone", `the user has no job "${id ?? ""}" whose deletions could be taken back; it expired, was removed or belongs to someone else`, "restore the entries from the trash one by one or as a selection");
+    if (routes.get(job.pipeline)?.kind !== "delete" || job.collection !== collection) return refuse("VALIDATION", "job-not-reversible", `the job "${job.id}" deleted no documents of "${collection ?? ""}"`, "name a job that deleted documents of the collection the action restores");
+    if (!ENDED_PHASES.includes(job.phase)) return underWay(job.phase, "wait until it ends or cancel it, then take its deletions back");
+    const deleted = await db.findMany<EntryRow>(ENTRIES, { jobId: job.id, written: true }, { sort: { position: "desc" }, limit: job.total });
+    return isErr(deleted) ? deleted : ok(deleted.value.items.map(({ targetId, version }) => ({ id: targetId, ...(version === null ? {} : { updatedAt: version }) })));
+  };
+
+  const selectionOf = async (userId: string, pipeline: string, { selection, body }: BulkStart): Promise<Result<readonly SelectedEntry[], KestrelError>> => {
+    const route = routes.get(pipeline);
+    const restores = route?.kind === "restore";
+    if (selection.kind !== "entries" && !(selection.kind === "job" && restores)) return refuse("VALIDATION", "selection-kind", `the action knows no selection of kind "${selection.kind}"`, 'name the entries with kind "entries"', { kind: selection.kind });
+    const selected = selection.kind === "job" ? await deletedBy(userId, route?.collection, selection.job) : ok(selection.entries ?? []);
+    if (isErr(selected)) return selected;
+    const entries = selected.value;
+    if (entries.length === 0 && selection.kind === "job") return refuse("VALIDATION", "no-entries", "the job deleted no entry, so there is nothing to restore", "read the job for the cause of each entry that failed");
     if (entries.length === 0) return refuse("VALIDATION", "no-entries", "the selection names no entry", "name at least one entry");
     if (entries.length > config.maxEntries) return refuse("VALIDATION", "too-many-entries", `the selection names ${entries.length} entries, and one job may have ${config.maxEntries}`, "start several jobs, or raise maxEntries", { max: config.maxEntries, count: entries.length });
     const seen = new Set<string>();
     const versioned = facts().get(pipeline)?.needsVersion === true;
-    for (const { id, updatedAt } of entries) {
+    for (const { id, updatedAt, translationOf } of entries) {
       if (seen.has(id)) return refuse("VALIDATION", "duplicate-entry", `the selection names the entry "${id}" twice`, "name each entry once", { id });
       seen.add(id);
       if (versioned && updatedAt === undefined) return refuse("VALIDATION", "version-missing", `the entry "${id}" comes without updatedAt, which the action compares with the stored one before it writes`, "send the updatedAt each entry was read with", { id });
+      if (translationOf !== undefined && route?.translations === undefined) return refuse("VALIDATION", "translation-not-taken", `the entry "${id}" is named as a translation of "${translationOf}", and the action restores no translations`, "leave the entry out, or start an action that restores translations", { id });
     }
-    if (routes.get(pipeline)?.kind === "moveMedia" && folderOf(body?.folder) === null) return refuse("VALIDATION", "folder-missing", "the body names no folder to move to", 'send the target as body.folder, "" for the root');
+    if (route?.kind === "moveMedia" && folderOf(body?.folder) === null) return refuse("VALIDATION", "folder-missing", "the body names no folder to move to", 'send the target as body.folder, "" for the root');
     return ok(entries);
   };
 
@@ -246,15 +274,19 @@ export function createControl(config: BulkConfig, { db, now, lifecycle, facts, n
       const body: Record<string, unknown> = { ...set, ...request.body };
       const changed = Object.entries(set).find(([field, value]) => body[field] !== value);
       if (changed !== undefined) return refuse("VALIDATION", "body-fixed", `the body names "${changed[0]}" with another value than "${changed[1]}", which the action sets`, "leave the field out of the body, or start the action that is for the other value", { field: changed[0], value: changed[1] });
-      const selected = selectionOf(pipeline, { ...request, body });
-      if (isErr(selected)) return selected;
       const query = request.query ?? {};
-      const digest = createHash("sha256").update(JSON.stringify([pipeline, action, selected.value.map((entry) => [entry.id, entry.updatedAt ?? null]), body, query])).digest("hex");
+      const { kind, entries = [], job = null } = request.selection;
+      const digest = createHash("sha256").update(JSON.stringify([pipeline, action, kind, job, entries.map(({ id, updatedAt = null, translationOf = null }) => [id, updatedAt, translationOf]), body, query])).digest("hex");
       const startKey = `${userId}:${request.requestKey}`;
+      let known = await db.findOne<JobRow>(JOBS, { startKey });
+      if (isErr(known)) return known;
+      if (known.value !== null && known.value.digest !== digest) return keyUsed();
+      if (known.value !== null && known.value.phase !== "starting") return viewOf(known.value);
+      const selected = await selectionOf(userId, pipeline, { ...request, body });
+      if (isErr(selected)) return selected;
       const at = now();
       const fresh = { id: randomUUID(), userId, startKey, digest, pipeline, action, collection: routes.get(pipeline)?.collection ?? "media", total: selected.value.length, body, query, phase: "starting" as const, generation: 0, stop: null, createdAt: at, updatedAt: at, endedAt: null, expiresAt: null };
-      let known = await db.findOne<JobRow>(JOBS, { startKey });
-      if (!isErr(known) && known.value === null) {
+      if (known.value === null) {
         const created = await withPlace(userId, (slot) => db.createOne<JobRow>(JOBS, { ...fresh, slot }));
         const another = isErr(created) && created.error.code === "CONFLICT" && created.error.details?.field === "startKey";
         if (isErr(created) && !another) return created;
@@ -262,7 +294,7 @@ export function createControl(config: BulkConfig, { db, now, lifecycle, facts, n
       }
       if (isErr(known)) return known;
       if (known.value === null) return tooManyJobs();
-      if (known.value.digest !== digest) return refuse("CONFLICT", "request-key-used", "the user started another job with the same requestKey", "send a new requestKey for each start");
+      if (known.value.digest !== digest) return keyUsed();
       return complete(known.value, selected.value);
     },
 

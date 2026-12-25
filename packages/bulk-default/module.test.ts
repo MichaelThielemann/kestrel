@@ -79,8 +79,13 @@ describe("the config of bulk/default", () => {
   it("names the collection of documents and none for media, and each pipeline once", () => {
     const route = { pipeline: "bulkPublishPage", source: "publishPage", kind: "change", collection: "pages" };
     expect(issues({ routes: [route] })).toEqual([]);
-    expect(issues({ routes: [{ ...route, collection: undefined }] })).toEqual(["a change or delete route names its collection, and a route for media names none"]);
-    expect(issues({ routes: [{ ...route, kind: "deleteMedia" }] })).toEqual(["a change or delete route names its collection, and a route for media names none"]);
+    expect(issues({ routes: [{ ...route, collection: undefined }] })).toEqual(["a route for documents names its collection, and a route for media names none"]);
+    expect(issues({ routes: [{ ...route, kind: "deleteMedia" }] })).toEqual(["a route for documents names its collection, and a route for media names none"]);
+    const restore = { pipeline: "bulkRestorePage", source: "restorePage", kind: "restore", collection: "pages", translations: "bulkRestorePageTranslation" };
+    const translation = { pipeline: "bulkRestorePageTranslation", source: "restorePageTranslation", kind: "restoreTranslation", collection: "pages" };
+    expect(issues({ routes: [restore, translation] })).toEqual([]);
+    expect(issues({ routes: [{ ...route, translations: "bulkRestorePageTranslation" }, translation] })).toEqual(["only a restore route names one for its translations"]);
+    for (const other of [route, { ...translation, collection: "news" }]) expect(issues({ routes: [restore, other] })).toEqual(["translations names no route of kind restoreTranslation for the same collection"]);
     expect(issues({ routes: [route, route] })).toEqual(["a pipeline is named by two routes"]);
     expect(issues({ routes: [{ ...route, pipeline: "publishPages" }] })).toEqual([expect.stringContaining('starts with "bulk"')]);
   });
@@ -100,6 +105,8 @@ describe("the steps of bulk/default", () => {
     await rejects("bulk.start:bulkUpdatePage?action=publish&now=true", 'the step does not know "now" in its argument; it takes action and, for a field of the body it sets, set.<field>=<value>');
     for (const name of ["set.", "set.seo.title"]) await rejects(`bulk.start:bulkUpdatePage?action=publish&${name}=x`, `"${name}" names no field of the body, which is a name without a dot; write it as set.<field>=<value>, such as set.status=published`);
     for (const pipeline of ["bulkDeletePage", "bulkDeleteMedia"]) await rejects(`bulk.start:${pipeline}?action=delete&set.status=draft`, `"set.status" sets a field of the body, and ${pipeline} deletes its entries, which takes no body; take it out of the argument`);
+    await rejects("bulk.start:bulkRestoreNote?action=restore&set.status=draft", '"set.status" sets a field of the body, and bulkRestoreNote restores its entries as the trash holds them; take it out of the argument');
+    await rejects("bulk.start:bulkRestoreNoteTranslation?action=restore", "bulk.start:bulkRestoreNoteTranslation?action=restore: the route restores the translations behind the documents of another one and has no start of its own; name the route of kind restore that names it in translations");
     await rejects("bulk.loadEntry:bulkUnknown", /"bulkUnknown" is not a pipeline of the config's routes; deriveBulkPipelines writes this step/);
   });
 

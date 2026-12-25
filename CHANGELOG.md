@@ -1356,7 +1356,7 @@ section and later are checked against the rule reference.
   unused replica and a log that cannot be written back have the files, times and generations of their text as fields
   too; `docs/api.md` lists them per code.
 - `bulk-default` (new package `@michaelthielemann/kestrel-bulk-default`, module `bulk/default`, no contract, needs
-  `persistence@2` and `events@1`, for media also `media@1`): one action on many entries as a stored job that goes on after the
+  `persistence@2` and `events@1`, for media also `media@1`, for translations from the trash also `content@1`): one action on many entries as a stored job that goes on after the
   tab is closed and after a restart. `deriveBulkPipelines` builds, per route of the config, the pipeline each entry runs from the
   pipeline of the single entry, so that an entry is checked, written, announced and audited as if somebody had acted on it alone,
   with the rights the user has at that moment; the boot fails when a booted pipeline differs. `bulk.start:<pipeline>?action=<name>`
@@ -1370,7 +1370,8 @@ section and later are checked against the rule reference.
   steps behind the write whose loss changes nothing, such as `events.relay` with `events-queue`. A failed entry names the `step` that
   refused it and says with `written` that its change is stored all the same, or, for a medium, with `writtenUnknown` that nobody
   knows whether it is. `bulk.finished` tells of a
-  job that ended with failures or stopped. The collections `bulk_jobs` and
+  job that ended with failures or stopped. A route of kind `restore` brings deleted documents back from the trash, each with its
+  translations, and a selection of kind `job` takes a bulk delete back: exactly the documents that job deleted. The collections `bulk_jobs` and
   `bulk_entries` hold no title and no time per entry; a job is removed seven days after its end. See
   `packages/bulk-default/README.md`.
 - `presence-memory` (new package `@michaelthielemann/kestrel-presence-memory`, module `presence/memory`, no

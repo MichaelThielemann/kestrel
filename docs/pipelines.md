@@ -1191,7 +1191,8 @@ followed by `content.expect:<collection>`, which takes the place of every form o
 step stays as it is, arguments included, so an entry is refused, audited and delivered as if it had been saved alone. At boot, `attach` derives the pipelines again from the manifest and
 stops the boot when a booted one differs or a source cannot be mirrored. Media have no atomic group: `bulk.recordWrite` stands
 behind the first `events.emit`, and whether an entry was done before the process ended is read from `media@1` before it runs
-again. An entry whose run ended between the write and the steps behind it is reported, not repeated; a source that raises its
+again. In a restore from the trash `bulk.recordRestore` stands behind `content.dropTrash:<collection>`, and the translations of
+the document follow in runs of their own. An entry whose run ended between the write and the steps behind it is reported, not repeated; a source that raises its
 event inside the atomic group with `events-queue` has no such gap.
 
 ## Rules

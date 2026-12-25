@@ -9,6 +9,8 @@ const REMOVE_MEDIUM: PipelineDefinition = { name: "deleteMedia", steps: ["authn.
 
 const change: BulkRoute = { pipeline: "bulkUpdatePage", source: "updatePage", kind: "change", collection: "pages" };
 const remove: BulkRoute = { pipeline: "bulkDeletePage", source: "deletePage", kind: "delete", collection: "pages" };
+const RESTORE: PipelineDefinition = { name: "restorePage", steps: ["authn.requireUser", "content.loadTrash:pages?kind=document", { atomic: ["content.createWithId:pages?origin=trash", "content.dropTrash:pages", "references.index:pages"] }, "events.emit:page.restored"] };
+const restore: BulkRoute = { pipeline: "bulkRestorePage", source: "restorePage", kind: "restore", collection: "pages" };
 const removeMedium: BulkRoute = { pipeline: "bulkDeleteMedia", source: "deleteMedia", kind: "deleteMedia" };
 
 const reading = (reads: Record<string, readonly string[]>) => (spec: string): StepDescription | undefined => {
@@ -53,6 +55,20 @@ describe("the pipeline of a bulk action", () => {
     expect(deriveBulkPipelines([silent], [removeMedium]).pipelines).toEqual([{ name: "bulkDeleteMedia", steps: ["bulk.loadEntry:bulkDeleteMedia", "authn.identifyActor", "media.remove"] }]);
   });
 
+  it("is the one that restores an entry from the trash, with the record behind the step that names the translations left", () => {
+    expect(deriveBulkPipelines([RESTORE], [restore]).pipelines).toEqual([
+      { name: "bulkRestorePage", steps: ["bulk.loadEntry:bulkRestorePage", "authn.identifyActor", "content.loadTrash:pages?kind=document", { atomic: ["content.createWithId:pages?origin=trash", "content.dropTrash:pages", "bulk.recordRestore", "references.index:pages"] }, "events.emit:page.restored"] },
+    ]);
+  });
+
+  it("is not derived for a restore whose pipeline takes no entry of the collection out of the trash with its write", () => {
+    const before: PipelineDefinition = { name: "restorePage", steps: ["authn.requireUser", "content.loadTrash:pages", "content.dropTrash:pages", { atomic: ["content.createWithId:pages?origin=trash"] }] };
+    const other: PipelineDefinition = { name: "restorePage", steps: ["authn.requireUser", "content.loadTrash:news", { atomic: ["content.createWithId:news?origin=trash", "content.dropTrash:news"] }] };
+    const why = 'bulkRestorePage cannot be derived: "restorePage" has no step content.dropTrash:pages in its atomic group; name the pipeline that restores a document of "pages" from the trash as source';
+    expect(refusals([before], restore)).toEqual([why]);
+    expect(refusals([other], restore)).toEqual([why]);
+  });
+
   it("is not derived from a pipeline the server does not boot", () => {
     expect(refusals([], change)).toEqual(['bulkUpdatePage has no source: the pipeline "updatePage" is not booted; name a booted pipeline as source of the route, or remove the route']);
   });
@@ -88,8 +104,11 @@ describe("the pipeline of a bulk action", () => {
     };
     const folder: PipelineDefinition = { name: "deleteMedia", steps: ["authn.requireUser", "media.removeFolder", "events.emit:media.deleted"] };
     expect(refusals([folder], removeMedium, describe)).toEqual(['bulkDeleteMedia cannot be derived: the step media.removeFolder of "deleteMedia" reads the route parameter "path", which no earlier step writes, and the run of an entry has only "id"; use a source that takes its entry from the parameter id']);
-    const restore = (...before: string[]): PipelineDefinition => ({ name: "updatePage", steps: ["authn.requireUser", ...before, "content.loadTrash:pages", { atomic: ["content.update:pages"] }] });
-    expect(refusals([restore()], change, describe)).toEqual([expect.stringContaining('the step content.loadTrash:pages of "updatePage" reads the route parameter "entry"')]);
-    expect(refusals([restore("acme.findEntry")], change, describe)).toEqual([]);
+    const fromTrash = (...before: string[]): PipelineDefinition => ({ name: "updatePage", steps: ["authn.requireUser", ...before, "content.loadTrash:pages", { atomic: ["content.update:pages"] }] });
+    expect(refusals([fromTrash()], change, describe)).toEqual([expect.stringContaining('the step content.loadTrash:pages of "updatePage" reads the route parameter "entry"')]);
+    expect(refusals([fromTrash("acme.findEntry")], change, describe)).toEqual([]);
+    expect(refusals([RESTORE], restore, describe)).toEqual([]);
+    const byId: PipelineDefinition = { ...RESTORE, steps: RESTORE.steps.map((step) => (typeof step === "string" && step.startsWith("content.loadTrash") ? "acme.findEntry" : step)) };
+    expect(refusals([byId], restore, describe)).toEqual(['bulkRestorePage cannot be derived: the step acme.findEntry of "restorePage" reads the route parameter "id", which no earlier step writes, and the run of an entry from the trash has only "entry"; use a source that takes its entry from the parameter entry']);
   });
 });

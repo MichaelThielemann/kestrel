@@ -6,7 +6,7 @@ import { createLifecycle } from "./lifecycle.ts";
 import { ENTRIES, ENTRIES_SCHEMA, JOBS, JOBS_SCHEMA, type EntryRow, type JobRow } from "./store.ts";
 
 const JOB: JobRow = { id: "job", userId: "ada", startKey: "ada:key", slot: "ada:0", digest: "digest", pipeline: "bulkPublishPage", action: "publish", collection: "pages", total: 1, body: {}, query: {}, phase: "cancelling", generation: 0, stop: null, createdAt: 1, updatedAt: 1, endedAt: null, expiresAt: null };
-const ENTRY: EntryRow = { id: "job:0", jobId: "job", position: 0, targetId: "page", version: 1, state: "scheduled", generation: 1, attempts: 0, runId: null, started: false, written: false, deferredAt: null, retryable: false, failure: null };
+const ENTRY: EntryRow = { id: "job:0", jobId: "job", position: 0, targetId: "page", version: 1, state: "scheduled", generation: 1, attempts: 0, runId: null, started: false, written: false, deferredAt: null, retryable: false, failure: null, documentId: null, follow: null };
 
 describe("a cancelled job", () => {
   it("does not end while a run that read it before the cancel could still take an entry", async () => {

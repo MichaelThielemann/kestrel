@@ -3,8 +3,8 @@ import type { StepDescription } from "@michaelthielemann/kestrel/defineModule";
 import { isAtomicGroup, pipelineSteps, type PipelineDefinition, type PipelineEntry } from "@michaelthielemann/kestrel/definePipeline";
 import { compareWithBooted, IDENTIFYING_STEPS, manifestPipelines, mapSteps, requestBoundSteps, stepNameOf, stepTargetOf, type PipelineProblem } from "@michaelthielemann/kestrel-contracts/helpers/jobs.pipelines";
 
-/** What the action does with an entry: it changes or deletes a document of a collection, or deletes or moves a medium. */
-export type BulkKind = "change" | "delete" | "deleteMedia" | "moveMedia";
+/** What the action does with an entry: it changes or deletes a document of a collection, restores one or a translation of one from the trash, or deletes or moves a medium. */
+export type BulkKind = "change" | "delete" | "restore" | "restoreTranslation" | "deleteMedia" | "moveMedia";
 
 /** One bulk action: its pipeline, the pipeline of the single entry it mirrors, what it does, for documents the collection, and the steps something else makes up for. */
 export interface BulkRoute {
@@ -14,6 +14,8 @@ export interface BulkRoute {
   source: string;
   kind: BulkKind;
   collection?: string | undefined;
+  /** For a restore the `pipeline` of the route of kind `restoreTranslation` that brings the translations of each document back behind it, one run each; without it they stay in the trash as entries of their own. */
+  translations?: string | undefined;
   /**
    * The steps behind the change, written as in `source`, whose loss changes nothing because something else makes up for
    * them, such as `events.relay` with `events-queue`, whose worker delivers what the relay did not. An entry whose run was
@@ -37,20 +39,26 @@ export interface DeriveLookup {
 }
 
 /** The kinds whose entries are documents of a content collection. */
-export const DOCUMENT_KINDS: readonly BulkKind[] = ["change", "delete"];
+export const DOCUMENT_KINDS: readonly BulkKind[] = ["change", "delete", "restore", "restoreTranslation"];
+
+/** The kinds whose entries are entries of the trash of a content collection. */
+export const RESTORE_KINDS: readonly BulkKind[] = ["restore", "restoreTranslation"];
 
 /** The step that records the write of an entry, and for a medium that its event was raised. */
 export const RECORD_WRITE = "bulk.recordWrite";
+/** The step that records the write of an entry from the trash, with the document it belongs to and the translations left. */
+export const RECORD_RESTORE = "bulk.recordRestore";
 const EMIT = "events.emit";
 const EXPECT = "content.expect";
+const DROP_TRASH = "content.dropTrash";
 
 /** The event that runs the pipeline `pipeline` for one entry. */
 export function scheduledEvent(pipeline: string): string {
   return `bulk.${pipeline}.scheduled`;
 }
 
-function foreignParam(steps: readonly string[], describe: (spec: string) => StepDescription | undefined): { step: string; param: string } | null {
-  const written = new Set(["params.id"]);
+function foreignParam(steps: readonly string[], own: string, describe: (spec: string) => StepDescription | undefined): { step: string; param: string } | null {
+  const written = new Set([`params.${own}`]);
   for (const step of steps) {
     const { reads = [], writes = [] } = describe(step) ?? {};
     const path = reads.find((read) => read.startsWith("params.") && !read.endsWith("?") && !written.has(read) && !written.has("params"));
@@ -68,14 +76,17 @@ function refusalOf(route: BulkRoute, source: PipelineDefinition, describe: Deriv
     const groups = source.steps.filter(isAtomicGroup);
     const [group] = groups;
     if (group === undefined || groups.length > 1) return `${why} has ${groups.length} atomic groups, and with one only it is certain after a restart whether an entry was written; put its writes in one atomic group`;
-    if (route.kind === "delete" && !group.atomic.some((spec) => stepNameOf(spec) === "content.remove" && stepTargetOf(spec) === route.collection)) {
-      return `${why} has no step content.remove:${route.collection ?? ""} in its atomic group; name the pipeline that deletes a document of "${route.collection ?? ""}" as source`;
-    }
+    const collection = route.collection ?? "";
+    const lacks = (step: string): boolean => !group.atomic.some((spec) => stepNameOf(spec) === step && stepTargetOf(spec) === collection);
+    if (route.kind === "delete" && lacks("content.remove")) return `${why} has no step content.remove:${collection} in its atomic group; name the pipeline that deletes a document of "${collection}" as source`;
+    if (RESTORE_KINDS.includes(route.kind) && lacks(DROP_TRASH)) return `${why} has no step content.dropTrash:${collection} in its atomic group; name the pipeline that restores a ${route.kind === "restore" ? "document" : "translation"} of "${collection}" from the trash as source`;
   }
   const bound = describe === undefined ? undefined : requestBoundSteps(steps.filter((spec) => !IDENTIFYING_STEPS.has(stepNameOf(spec))), describe)[0];
   if (bound !== undefined) return `cannot be derived: the step ${bound.step} of "${route.source}" reads ${bound.path} from the request, which the run of an entry does not have; use a source without that step`;
-  const foreign = describe === undefined ? null : foreignParam(steps, describe);
-  if (foreign !== null) return `cannot be derived: the step ${foreign.step} of "${route.source}" reads the route parameter "${foreign.param}", which no earlier step writes, and the run of an entry has only "id"; use a source that takes its entry from the parameter id`;
+  const fromTrash = RESTORE_KINDS.includes(route.kind);
+  const own = fromTrash ? "entry" : "id";
+  const foreign = describe === undefined ? null : foreignParam(steps, own, describe);
+  if (foreign !== null) return `cannot be derived: the step ${foreign.step} of "${route.source}" reads the route parameter "${foreign.param}", which no earlier step writes, and the run of an entry${fromTrash ? " from the trash" : ""} has only "${own}"; use a source that takes its entry from the parameter ${own}`;
   return null;
 }
 
@@ -87,6 +98,8 @@ function stepsOf(route: BulkRoute, source: PipelineDefinition): PipelineEntry[] 
     const raised = mirrored.findIndex((entry) => (typeof entry === "string" ? [entry] : entry.atomic).some((spec) => stepNameOf(spec) === EMIT));
     return [load, ...(raised < 0 ? mirrored : [...mirrored.slice(0, raised + 1), RECORD_WRITE, ...mirrored.slice(raised + 1)])];
   }
+  const dropped = (spec: string): boolean => stepNameOf(spec) === DROP_TRASH && stepTargetOf(spec) === route.collection;
+  if (RESTORE_KINDS.includes(route.kind)) return [load, ...mirrored.map((entry) => (typeof entry === "string" ? entry : { atomic: entry.atomic.flatMap((spec) => (dropped(spec) ? [spec, RECORD_RESTORE] : [spec])) }))];
   const compared = route.kind === "delete" ? [`${EXPECT}:${route.collection ?? ""}`] : [];
   return [load, ...mirrored.map((entry) => (typeof entry === "string" ? entry : { atomic: [RECORD_WRITE, ...compared, ...entry.atomic] }))];
 }
@@ -97,9 +110,11 @@ function stepsOf(route: BulkRoute, source: PipelineDefinition): PipelineEntry[] 
  * identifies the user who started the job with `authn.identifyActor` in place of `authn.requireUser` and
  * `authn.identifyUser`, and records with `bulk.recordWrite` at the start of the atomic group that the entry is written; for
  * a delete, `content.expect:<collection>` follows it and takes the place of every form of that step in the source, inside the
- * group or before it. In the pipeline of a medium the record stands behind the first `events.emit` instead, since blobs are in
- * no transaction. With `describe`, a source is refused with a step that reads the token, the headers or the address of the
- * request, or a route parameter other than `id` that no earlier step writes.
+ * group or before it. A restore from the trash records with `bulk.recordRestore` behind `content.dropTrash:<collection>`,
+ * which names the translations left in the trash. In the pipeline of a medium the record stands behind the first `events.emit`
+ * instead, since blobs are in no transaction. With `describe`, a source is refused with a step that reads the token, the
+ * headers or the address of the request, or a route parameter that no earlier step writes, other than `id` and, for a
+ * restore, than `entry`.
  */
 export function deriveBulkPipelines(saved: readonly PipelineDefinition[], routes: readonly BulkRoute[], { describe }: DeriveLookup = {}): DerivedBulk {
   const byName = new Map(saved.map((pipeline) => [pipeline.name, pipeline]));
@@ -129,7 +144,7 @@ export function compareWithManifest(manifest: Manifest, routes: readonly BulkRou
 
 /** What a run of a derived pipeline needs and refuses, as its booted steps declare it. */
 export interface PipelineFacts {
-  /** Whether a step compares `expectedUpdatedAt`, the version of the document as read, also one that writes without it when a request leaves it out. */
+  /** Whether the selection has to name the version of the document as read, since a step compares `expectedUpdatedAt`, also one that writes without it when a request leaves it out; never for an entry from the trash, whose document is read when it runs. */
   needsVersion: boolean;
   /** The steps that judge the user alone and not the entry: a refusal of theirs holds for every entry of the job. */
   userOnly: ReadonlySet<string>;
@@ -154,7 +169,7 @@ export interface MediumSteps {
 const changes = ({ description }: PipelineStepManifest): boolean => description?.effect !== "read" && description?.effect !== "none";
 
 function stepsBehind(steps: readonly PipelineStepManifest[]): Record<"record" | "action", PipelineStepManifest[]> {
-  const recorded = steps.find((step) => step.name === RECORD_WRITE);
+  const recorded = steps.find((step) => step.name === RECORD_WRITE || step.name === RECORD_RESTORE);
   const acted = steps.findIndex((step) => step.name === EMIT || (step.name.startsWith("media.") && changes(step)));
   return {
     record: recorded === undefined ? [] : steps.slice(steps.indexOf(recorded) + 1).filter((step) => step.atomic === undefined || step.atomic !== recorded.atomic),
@@ -192,12 +207,12 @@ export function misplacedSteps(manifest: Manifest, routes: readonly BulkRoute[])
 /** The {@link PipelineFacts} of the pipelines of `routes` in a booted manifest. */
 export function factsOf(manifest: Manifest, routes: readonly BulkRoute[]): Map<string, PipelineFacts> {
   return new Map(
-    routes.flatMap(({ pipeline, madeUpFor = [] }) =>
+    routes.flatMap(({ pipeline, kind, madeUpFor = [] }) =>
       manifest.pipelines.filter(({ name }) => name === pipeline).map(({ name, steps }) => {
         const userOnly = steps.filter(({ description }) => description !== undefined && description.reads.length > 0 && description.reads.every((read) => /^identity\b/.test(read)) && description.errors !== undefined && "403" in description.errors);
         const behind = stepsBehind(steps);
         const missed = (left: readonly PipelineStepManifest[]): string[] => left.filter((step) => changes(step) && !madeUpFor.includes(step.spec)).map((step) => step.spec);
-        return [name, { needsVersion: steps.some(({ description }) => description?.query?.expectedUpdatedAt !== undefined || description?.requiredQuery?.includes("expectedUpdatedAt") === true), userOnly: new Set(userOnly.map((step) => step.spec)), behindRecord: missed(behind.record), behindAction: missed(behind.action), medium: mediumSteps(steps) }];
+        return [name, { needsVersion: !RESTORE_KINDS.includes(kind) && steps.some(({ description }) => description?.query?.expectedUpdatedAt !== undefined || description?.requiredQuery?.includes("expectedUpdatedAt") === true), userOnly: new Set(userOnly.map((step) => step.spec)), behindRecord: missed(behind.record), behindAction: missed(behind.action), medium: mediumSteps(steps) }];
       }),
     ),
   );

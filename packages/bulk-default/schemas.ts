@@ -33,21 +33,29 @@ export const JOB: JsonSchema = { type: "object", properties: JOB_PROPERTIES, req
 /** The page `bulk.list` answers. */
 export const JOBS_PAGE: JsonSchema = { type: "object", properties: { items: { type: "array", items: JOB }, total: { type: "integer" } }, required: ["items", "total"] };
 
+const FAILURE_PROPERTIES: Record<string, JsonSchema> = {
+  id: { type: "string" },
+  code: { type: "string" },
+  message: { type: "string" },
+  step: { type: "string", description: "The step that refused the entry, as the error answer of a single request names it, without its argument ?optional for the version check of a delete; absent when no step did, such as for a lost run" },
+  details: { type: "object", additionalProperties: true },
+  fix: { type: "string" },
+  retryable: { type: "boolean" },
+  written: { type: "boolean", description: "true when the change is stored although the entry failed, since a later step failed or its run was lost behind the change; absent when nothing was written, and when writtenUnknown is set" },
+  writtenUnknown: { type: "boolean", description: "true for a medium of which nobody knows whether the change is stored, since the step that makes it failed halfway or every run was lost; bulk.retry recognises what is done already" },
+  runId: { type: "string", description: "The run to look for in the log, for a failure with status 500 or above" },
+};
+const FAILURE_REQUIRED = ["id", "code", "message", "retryable"];
+
+const TRANSLATION_FAILURE: JsonSchema = { type: "object", properties: { ...FAILURE_PROPERTIES, locale: { type: ["string", "null"], description: "The language of the translation" } }, required: [...FAILURE_REQUIRED, "locale"] };
+
 const FAILURE: JsonSchema = {
   type: "object",
   properties: {
-    id: { type: "string" },
-    code: { type: "string" },
-    message: { type: "string" },
-    step: { type: "string", description: "The step that refused the entry, as the error answer of a single request names it, without its argument ?optional for the version check of a delete; absent when no step did, such as for a lost run" },
-    details: { type: "object", additionalProperties: true },
-    fix: { type: "string" },
-    retryable: { type: "boolean" },
-    written: { type: "boolean", description: "true when the change is stored although the entry failed, since a later step failed or its run was lost behind the change; absent when nothing was written, and when writtenUnknown is set" },
-    writtenUnknown: { type: "boolean", description: "true for a medium of which nobody knows whether the change is stored, since the step that makes it failed halfway or every run was lost; bulk.retry recognises what is done already" },
-    runId: { type: "string", description: "The run to look for in the log, for a failure with status 500 or above" },
+    ...FAILURE_PROPERTIES,
+    translations: { type: "array", items: TRANSLATION_FAILURE, description: "For a document that is back from the trash, the translations of it that failed, each under the id of its own entry there; one without written is still in the trash" },
   },
-  required: ["id", "code", "message", "retryable"],
+  required: FAILURE_REQUIRED,
 };
 
 /** A job with a page of its failures and one of the entries without an outcome, as `bulk.job` answers it. */
@@ -69,8 +77,9 @@ export const START_REQUEST: JsonSchema = {
     selection: {
       type: "object",
       properties: {
-        kind: { type: "string", description: "entries; an open list" },
-        entries: { type: "array", items: { type: "object", properties: { id: { type: "string", minLength: 1 }, updatedAt: { type: "integer", minimum: 0, description: "The version the entry was read in" } }, required: ["id"], additionalProperties: false } },
+        kind: { type: "string", description: "entries, or for a restore from the trash job; an open list" },
+        job: { type: "string", description: "With kind job: the caller's ended job whose deleted documents are restored, exactly those and none that was in the trash before" },
+        entries: { type: "array", items: { type: "object", properties: { id: { type: "string", minLength: 1 }, updatedAt: { type: "integer", minimum: 0, description: "The version the entry was read in; for a restore, with a document id in id, the version the document was deleted in" }, translationOf: { type: "string", minLength: 1, description: "For an entry of the trash that is a translation taken out of a stored document: the id of that document" } }, required: ["id"], additionalProperties: false } },
       },
       required: ["kind"],
       additionalProperties: true,

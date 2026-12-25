@@ -1,3 +1,4 @@
+import type { DetachedTranslation } from "@michaelthielemann/kestrel-contracts/detachedTranslations";
 import type { EntryState } from "@michaelthielemann/kestrel-contracts/helpers/jobs.entries";
 import type { JobState } from "@michaelthielemann/kestrel-contracts/helpers/jobs.steps";
 import type { Schema } from "@michaelthielemann/kestrel-contracts/persistence2";
@@ -88,6 +89,14 @@ export interface EntryFailure {
   writtenUnknown?: true;
   /** The run to look for in the log, for a failure without a cause the user could act on. */
   runId?: string;
+  /** The translations that failed behind a restored document, each with its own cause; one without `written` is still in the trash. */
+  translations?: TranslationFailure[];
+}
+
+/** Why a translation behind a restored document failed. */
+export interface TranslationFailure extends EntryFailure, DetachedTranslation {
+  /** Whether it may be tried again. */
+  retryable: boolean;
 }
 
 /** The states of an entry: it waits to be raised as `pending`, the helpers of the job core name the ones under way, and it ends as `done` or `failed`. */
@@ -96,13 +105,27 @@ export type State = "pending" | "scheduled" | "running" | "retrying" | "done" | 
 /** The states of an entry that has no outcome. */
 export const OPEN_STATES: readonly State[] = ["pending", "scheduled", "running", "retrying"];
 
+/** A run of an entry from the trash that failed for good: the one of its document, or the one of a translation of it. */
+export interface FailedRun extends DetachedTranslation {
+  retryable: boolean;
+  failure: EntryFailure;
+}
+
+/** Where an entry from the trash stands whose document is stored: the translation its next or current run brings back, those behind it, and what failed for good. */
+export interface Follow {
+  /** `null` while the run that brought the document back has not ended. */
+  current: DetachedTranslation | null;
+  next: DetachedTranslation[];
+  failed: FailedRun[];
+}
+
 export interface EntryRow extends EntryState {
   jobId: string;
   state: State;
   /** Where the entry stands in the order of the job. */
   position: number;
   targetId: string;
-  /** The `updatedAt` of the document as it was selected. */
+  /** The `updatedAt` of the document as it was selected; with it the target of a restore is a deleted document in that version, without it an entry of the trash. */
   version: number | null;
   /** Whether a run held the entry before and its outcome is not known; for a medium, a run that answered a failure clears it. */
   started: boolean;
@@ -113,6 +136,10 @@ export interface EntryRow extends EntryState {
   /** Whether a failed entry may be tried again. */
   retryable: boolean;
   failure: EntryFailure | null;
+  /** The document an entry from the trash belongs to: known once it is back, and from the start for a translation selected by itself. */
+  documentId: string | null;
+  /** `null` for an entry that is not from the trash or whose document is not back. */
+  follow: Follow | null;
 }
 
 /** The schema of {@link ENTRIES} this release reads and writes: no title and no time. */
@@ -130,6 +157,8 @@ export const ENTRIES_SCHEMA: Schema = {
   deferredAt: "number",
   retryable: "boolean",
   failure: "json",
+  documentId: "string",
+  follow: "json",
 };
 
 /** The secondary indexes of {@link ENTRIES}. */

@@ -4,6 +4,9 @@ export const BULK_REQUEST_REASONS = {
   "no-entries": "the selection names no entry",
   "too-many-entries": "the selection names more entries than one job may have; `max` and `count` say how many",
   "duplicate-entry": "the selection names an entry twice; `id` names it",
+  "translation-not-taken": "an entry is named as a translation of a document, and the action restores no translations; `id` names the entry",
+  "job-gone": "the user has no job with the id the selection names; it expired, was removed or belongs to someone else",
+  "job-not-reversible": "the job the selection names deleted no documents of the collection the action restores",
   "version-missing": "an entry comes without `updatedAt`, which the action compares before it writes; `id` names the entry",
   "folder-missing": "the body names no target folder to move to",
   "body-fixed": "the body names a field the action sets itself with another value; `field` and `value` name what it sets",
@@ -27,6 +30,8 @@ export const BULK_STOP_CODES = {
 export const BULK_ENTRY_REASONS = {
   "run-lost": "the entry was started, and every run ended without an outcome",
   "written-before-lost-outcome": "a run carried the action out and ended before it reported an outcome; `steps` names the steps of which it is not known whether they ran",
+  "document-gone": "the document a translation belongs to does not exist; `documentId` names it",
+  "translations-failed": "the document is back, and translations of it failed; `locales` names them, and `translations` of the failure the cause of each",
   "version-missing": "the job was stored without the version of the entry, which the action compares before it writes",
 } as const;
 

@@ -53,6 +53,18 @@ export function versionMissing(): Required<Pick<EntryFailure, "code" | "message"
   return { code: "VALIDATION", message: "the job was stored without the updatedAt the entry was read with, which the action compares with the stored one before it writes, so nothing was written", details: { reason }, fix: "select the entry anew and start the action again" };
 }
 
+/** The failure of a translation whose document does not exist, so that there is nothing to write it onto. */
+export function documentGone(documentId: string): EntryFailure {
+  const reason: BulkEntryReason = "document-gone";
+  return { code: "NOT_FOUND", message: `the document ${documentId} the translation belongs to does not exist, so the translation stays in the trash`, details: { reason, documentId }, fix: "restore the document first, then try the translation again" };
+}
+
+/** Whether a restore was refused only because it refers to documents of the job's own collection that do not exist: another entry of the job may bring them back. */
+export function missesOwn(event: RunEndEvent, { collection }: Pick<JobRow, "collection">): boolean {
+  const refs = event.status < 500 && Array.isArray(event.details?.refs) ? event.details.refs : [];
+  return refs.length > 0 && refs.every((ref) => isRecord(ref) && ref.to === collection);
+}
+
 /** The ids of the documents of the job's own collection that a refused delete is still referred to from; `null` when it was refused for another reason or by anything else too. */
 export function referringIds(event: RunEndEvent, job: Pick<JobRow, "collection">, row: Pick<EntryRow, "targetId">): string[] | null {
   const referrers = event.status === 409 && Array.isArray(event.details?.referrers) ? event.details.referrers : [];

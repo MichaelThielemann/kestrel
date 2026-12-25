@@ -13,6 +13,7 @@ import authzModule from "@michaelthielemann/kestrel-authz-roles";
 import contentModule from "@michaelthielemann/kestrel-content-default";
 import { BLOBSTORE, type Blobstore } from "@michaelthielemann/kestrel-contracts/blobstore";
 import { hashPassword } from "@michaelthielemann/kestrel-contracts/helpers/password";
+import { CONTENT, type ContentDocument } from "@michaelthielemann/kestrel-contracts/content";
 import { MEDIA } from "@michaelthielemann/kestrel-contracts/media";
 import { PERSISTENCE, type Persistence } from "@michaelthielemann/kestrel-contracts/persistence2";
 import { createFakeBlobstore } from "@michaelthielemann/kestrel-contracts/testing/fakeBlobstore";
@@ -33,6 +34,8 @@ import { ENTRIES, JOBS, type EntryRow, type JobRow } from "../store.ts";
 const PASSWORD = "a-long-enough-password";
 const SIGNED = ["authn.requireUser", "authz.requireRole"];
 
+const RESTORABLE = "content.requireRestorable:notes?liveField=status&live=published";
+
 /** The pipelines a site boots for one entry. */
 export const SAVE: PipelineDefinition[] = [
   definePipeline({ name: "createPage", steps: [...SIGNED, "authz.require:pages.write", { atomic: ["workflow.guard:pages", "content.create:pages", "references.index:pages"] }] }),
@@ -40,6 +43,13 @@ export const SAVE: PipelineDefinition[] = [
   definePipeline({ name: "publishPage", steps: [...SIGNED, "authz.require:pages.publish", "test.hook:before", { atomic: ["workflow.apply:pages?transition=publish"] }, "test.hook:after", "events.emit:page.updated"] }),
   definePipeline({ name: "unpublishPage", steps: [...SIGNED, "authz.require:pages.publish", { atomic: ["workflow.apply:pages?transition=unpublish"] }, "events.emit:page.updated"] }),
   definePipeline({ name: "deletePage", steps: [...SIGNED, "authz.require:pages.delete", "test.hook:before", { atomic: ["references.guard:pages", "content.remove:pages", "references.unindex:pages", "workflow.remove:pages"] }, "test.hook:after", "events.emit:page.deleted"] }),
+  definePipeline({ name: "createNote", steps: [...SIGNED, "authz.require:notes.write", { atomic: ["references.check:notes", "content.create:notes", "references.index:notes"] }] }),
+  definePipeline({ name: "updateNote", steps: [...SIGNED, "authz.require:notes.write", { atomic: ["references.check:notes", "content.update:notes", "references.index:notes"] }] }),
+  definePipeline({ name: "deleteNote", steps: [...SIGNED, "authz.require:notes.delete", { atomic: ["references.guard:notes", "content.trash:notes", "content.remove:notes", "references.unindex:notes"] }, "events.emit:note.deleted"] }),
+  definePipeline({ name: "deleteNoteTranslation", steps: [...SIGNED, "authz.require:notes.write", { atomic: ["content.trashTranslation:notes", "content.removeTranslation:notes"] }] }),
+  definePipeline({ name: "listNotesTrash", steps: [...SIGNED, "authz.require:notes.write", "content.listTrash:notes"] }),
+  definePipeline({ name: "restoreNote", steps: [...SIGNED, "authz.require:notes.write", "content.loadTrash:notes?kind=document", "content.planImport:notes", RESTORABLE, "test.hook:before", { atomic: ["references.check:notes", "content.createWithId:notes?origin=trash", "content.dropTrash:notes", "references.index:notes"] }, "test.hook:after", "events.emit:note.restored"] }),
+  definePipeline({ name: "restoreNoteTranslation", steps: [...SIGNED, "authz.require:notes.write", "content.loadTrash:notes?kind=translation", RESTORABLE, "test.hook:before", { atomic: ["references.check:notes", "content.update:notes?expectedUpdatedAt=required&origin=trash", "content.dropTrash:notes", "references.index:notes"] }, "test.hook:after", "events.emit:note.updated"] }),
   definePipeline({ name: "uploadMedia", steps: [...SIGNED, "authz.require:media.write", "media.upload"] }),
   definePipeline({ name: "updateMedia", steps: [...SIGNED, "authz.require:media.write", "test.hook:before", "media.update", "test.hook:after", "events.emit:media.updated", "test.hook:end"] }),
   definePipeline({ name: "trashMedia", steps: [...SIGNED, "authz.require:media.delete", "media.trash"] }),
@@ -54,6 +64,9 @@ export const ROUTES: BulkRoute[] = [
   { pipeline: "bulkPublishPage", source: "publishPage", kind: "change", collection: "pages" },
   { pipeline: "bulkUnpublishPage", source: "unpublishPage", kind: "change", collection: "pages" },
   { pipeline: "bulkDeletePage", source: "deletePage", kind: "delete", collection: "pages" },
+  { pipeline: "bulkDeleteNote", source: "deleteNote", kind: "delete", collection: "notes" },
+  { pipeline: "bulkRestoreNote", source: "restoreNote", kind: "restore", collection: "notes", translations: "bulkRestoreNoteTranslation" },
+  { pipeline: "bulkRestoreNoteTranslation", source: "restoreNoteTranslation", kind: "restoreTranslation", collection: "notes" },
   { pipeline: "bulkMoveMedia", source: "updateMedia", kind: "moveMedia" },
   { pipeline: "bulkDeleteMedia", source: "deleteMedia", kind: "deleteMedia" },
   { pipeline: "bulkDeleteTrashedMedia", source: "deleteTrashedMedia", kind: "deleteMedia" },
@@ -66,7 +79,7 @@ const CONTROL: PipelineDefinition[] = [
   definePipeline({ name: "deactivateUser", steps: [...SIGNED, "authz.require:users.manage", { atomic: ["authn.deactivateUser"] }] }),
   definePipeline({ name: "activateUser", steps: [...SIGNED, "authz.require:users.manage", "authn.activateUser"] }),
   definePipeline({ name: "deleteUser", steps: [...SIGNED, "authz.require:users.manage", { atomic: ["authn.deleteUser"] }, "events.emit:user.deleted?with=result"] }),
-  ...ROUTES.map(({ pipeline }) => definePipeline({ name: `start${pipeline.slice(4)}s`, steps: [...SIGNED, `bulk.start:${pipeline}?action=${pipeline.replace(/^bulk([A-Z][a-z]+).*$/, "$1").toLowerCase()}`] })),
+  ...ROUTES.filter(({ kind }) => kind !== "restoreTranslation").map(({ pipeline }) => definePipeline({ name: `start${pipeline.slice(4)}s`, steps: [...SIGNED, `bulk.start:${pipeline}?action=${pipeline.replace(/^bulk([A-Z][a-z]+).*$/, "$1").toLowerCase()}`] })),
   definePipeline({ name: "bulkJobs", steps: [...SIGNED, "bulk.list"] }),
   definePipeline({ name: "bulkJob", steps: [...SIGNED, "bulk.job"] }),
   definePipeline({ name: "cancelBulkJob", steps: [...SIGNED, "bulk.cancel"] }),
@@ -129,11 +142,13 @@ export interface Site {
   /** Stores draft pages with these titles, and answers their ids and versions as a list shows them. */
   addPages(titles: readonly string[], body?: Record<string, unknown>): Promise<Array<{ id: string; updatedAt: number }>>;
   page(id: string): Promise<Record<string, unknown> | null>;
+  /** A note as it is stored in one language, `null` when it is gone. */
+  note(id: string, locale: string): Promise<ContentDocument | null>;
   addMedia(name: string): Promise<string>;
   /** The media with these ids and their versions as a list shows them. */
   listed(ids: readonly string[]): Promise<Array<{ id: string; updatedAt: number }>>;
   /** Starts a job on `entries` as `user`. */
-  start(pipeline: string, user: string, entries: ReadonlyArray<{ id: string; updatedAt?: number }>, more?: { body?: Record<string, unknown>; query?: Record<string, string>; requestKey?: string }): Promise<BulkJob>;
+  start(pipeline: string, user: string, entries: ReadonlyArray<{ id: string; updatedAt?: number; translationOf?: string }>, more?: { body?: Record<string, unknown>; query?: Record<string, string>; requestKey?: string }): Promise<BulkJob>;
   job(user: string, id: string): Promise<BulkJobDetail>;
   /** Runs the cron pipeline once. */
   advance(): Promise<RunResult>;
@@ -217,10 +232,10 @@ export async function bootSite(options: SiteOptions = {}): Promise<Site> {
       modules: [
         { use: "persistence", config: { file } },
         { use: "blobstore", config: {} },
-        { use: "content", config: { locales: ["en"], defaultLocale: "en", types: { pages: { kind: "multi", fields: { title: { type: "text", required: true }, status: { type: "enum", options: ["draft", "published"] }, parent: { type: "ref", to: "pages" } } } } } },
-        { use: "references", config: { targets: { pages: { content: "pages" } } } },
+        { use: "content", config: { locales: ["en", "de", "fr"], defaultLocale: "en", trashRetentionDays: 30, types: { notes: { kind: "multi", fields: { title: { type: "text", required: true, localized: true }, slug: { type: "slug", unique: true }, status: { type: "enum", options: ["draft", "published"] }, parent: { type: "ref", to: "notes" } } }, pages: { kind: "multi", fields: { title: { type: "text", required: true }, status: { type: "enum", options: ["draft", "published"] }, parent: { type: "ref", to: "pages" } } } } } },
+        { use: "references", config: { targets: { pages: { content: "pages" }, notes: { content: "notes" } } } },
         { use: "workflow", config: { collections: { pages: "default" } } },
-        { use: "authz", config: { roles: { admin: ["*"], editor: ["pages.*", "media.*"], reader: ["pages.read"] } } },
+        { use: "authz", config: { roles: { admin: ["*"], editor: ["pages.*", "notes.*", "media.*"], reader: ["pages.read"] } } },
         { use: "authn", config: { bootstrap: { username: "owner", passwordHash: hashPassword(PASSWORD), roles: ["admin"] } } },
         { use: "audit", config: { retentionDays: 90 } },
         { use: "events", config: {} },
@@ -229,7 +244,7 @@ export async function bootSite(options: SiteOptions = {}): Promise<Site> {
         ...(media ? [{ use: "media", config: { locales: ["en"], defaultLocale: "en" } }] : []),
         { use: "bulk", config: { routes, ...bulk } },
       ],
-      triggers: [...composed.triggers, ...["page.updated", "page.deleted", "media.updated", "media.deleted"].map((event) => ({ event, pipeline: "auditChange" })), { event: "bulk.finished", pipeline: "noteFinished" }, ...[{ event: "user.deleted", pipeline: "removeUserBulkJobs" }, { cron: "0 0 1 1 *", pipeline: "advanceBulkJobs" }].filter(({ pipeline }) => !untriggered.includes(pipeline))],
+      triggers: [...composed.triggers, ...["page.updated", "page.deleted", "note.updated", "note.deleted", "note.restored", "media.updated", "media.deleted"].map((event) => ({ event, pipeline: "auditChange" })), { event: "bulk.finished", pipeline: "noteFinished" }, ...[{ event: "user.deleted", pipeline: "removeUserBulkJobs" }, { cron: "0 0 1 1 *", pipeline: "advanceBulkJobs" }].filter(({ pipeline }) => !untriggered.includes(pipeline))],
       http: null,
     },
     modules: { persistence: mortal(life), blobstore, content: contentModule, references: referencesModule, workflow: workflowModule, authz: authzModule, authn: authnModule, audit: auditModule, events: eventsInmemory, delivery: delivery === "queue" ? eventsQueue : eventsDirect, hooks: test, bulk: bulkModule, ...(media ? { media: mediaModule } : {}) },
@@ -281,6 +296,7 @@ export async function bootSite(options: SiteOptions = {}): Promise<Site> {
       const row = expectOk(await db.findOne("pages", { id }));
       return row === null ? null : record(row);
     },
+    note: async (id, locale) => expectOk(await kestrel.contracts.get(CONTENT).get("notes", id, { locale })),
     addMedia: async (name) => {
       const uploaded = await kestrel.run("uploadMedia", { trigger: http, headers: { authorization: `Bearer ${tokens.get("owner") ?? (await signIn("owner"))}` }, files: [{ field: "file", filename: name, contentType: "application/pdf", data: new TextEncoder().encode(`%PDF-1.4 ${name}`) }] });
       if (uploaded.status !== 200) throw new Error(`uploadMedia: ${uploaded.status} ${uploaded.error ?? ""}`);
