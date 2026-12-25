@@ -339,8 +339,9 @@ removes the entry and leaves the translation entries of a restored document as e
 to the steps behind it in `detachedTranslations`, in the order of the configured locales.
 With `origin=trash` the write takes the document and the language from the entry, not from the request, and brings back what
 was stored: neither a required field without a value, for example one the model requires only since the delete, nor
-`completeWhen` refuses it. An unknown field, a value of the wrong type or shape, a unique value another document holds and a
-taken id are refused as in every write, and the entry then stays in the trash. Boot refuses `origin=trash` in a pipeline
+`completeWhen` refuses it. An unknown field, a value of the wrong type or shape, a slug longer than 255
+characters, a unique value another document holds and a taken id are refused as in every write, and the entry then stays in
+the trash. Boot refuses `origin=trash` in a pipeline
 without `content.loadTrash:<type>` before it. A step that checks the fields against a schema decides for itself:
 `validate.check:<type>.<field>?origin=trash` of `validate-jsonschema` passes a value outside a bound or against a rule the
 field has since.

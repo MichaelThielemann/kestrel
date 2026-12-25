@@ -104,6 +104,14 @@ describe("a stored value under the bounds of its schema", () => {
     expect(input.ok).toBe(true);
     expect(stored.ok).toBe(true);
   });
+
+  it("refuses a value outside the bounds where only a bound tells the alternatives apart, and where a condition refers to the same definition", async () => {
+    expect((await judged({ oneOf: [{ type: "number", maximum: 5 }, { type: "number", minimum: 10 }] }, 7)).stored.ok).toBe(false);
+    const short = { $ref: "#/$defs/short" };
+    const shared = { type: "object", properties: { text: short }, if: { properties: { kind: short }, required: ["kind"] }, then: { required: ["text"] }, $defs: { short: { type: "string", maxLength: 3 } } };
+    expect((await judged(shared, { text: "too long" })).stored.ok).toBe(false);
+    expect((await judged({ ...shared, if: true }, { text: "too long" })).stored.ok).toBe(true);
+  });
 });
 
 describe("the x-kestrel keywords", () => {
@@ -111,7 +119,7 @@ describe("the x-kestrel keywords", () => {
 
   function writtenIn(name: string): string[] {
     const dir = fileURLToPath(new URL(`../${name}/`, import.meta.url));
-    const sources = readdirSync(dir).filter((file) => file.endsWith(".ts") && !file.endsWith(".test.ts")).map((file) => readFileSync(join(dir, file), "utf8"));
+    const sources = readdirSync(dir).filter((file) => file.endsWith(".ts") && !file.endsWith(".test.ts") && file !== "bounds.ts").map((file) => readFileSync(join(dir, file), "utf8"));
     return sources.flatMap((source) => [...source.matchAll(/"(x-kestrel-[a-z-]+(?::[a-z]+)?)"/g)].map(([, keyword = ""]) => keyword));
   }
 
@@ -122,7 +130,7 @@ describe("the x-kestrel keywords", () => {
     expect(registered).toEqual(expect.arrayContaining(["x-kestrel-rules", "x-kestrel-filled"]));
     const known = new Set([...registered, ...writtenIn("validate-jsonschema"), ...writtenIn("references-default")]);
     expect([...known].filter((keyword) => !Object.hasOwn(OWN_KEYWORDS, keyword)), "decide in OWN_KEYWORDS of bounds.ts whether the keyword is a bound").toEqual([]);
-    expect(Object.keys(OWN_KEYWORDS).filter((keyword) => !known.has(keyword))).toEqual([]);
+    expect(Object.keys(OWN_KEYWORDS).filter((keyword) => !known.has(keyword)), "remove the keyword from OWN_KEYWORDS of bounds.ts: no other source names it").toEqual([]);
   });
 });
 

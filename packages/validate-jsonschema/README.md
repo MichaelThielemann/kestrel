@@ -33,7 +33,9 @@ marks such an entry `invalid` in the check pass and names the field in its failu
 A restore from the trash undoes a delete, so there `validate.check:<type>.<field>?origin=trash` passes a value outside a
 bound of its schema. The bounds are `minLength`, `maxLength`, `minimum`, `maximum`, `exclusiveMinimum`,
 `exclusiveMaximum`, `multipleOf`, `minItems`, `maxItems`, `minProperties`, `maxProperties` and the rules of
-`x-kestrel-rules`, at any depth, and `integer` accepts any number. Everything else refuses as in a save: another type, a missing or unknown property, an
+`x-kestrel-rules`, at any depth, and `integer` accepts any number. In two places such a value is still refused: in a
+`oneOf` whose branches only a bound tells apart, since without it more than one of them matches, and in a `$defs` entry
+that an `if`, `not`, `contains` or `propertyNames` refers to as well, whose bounds stay. Everything else refuses as in a save: another type, a missing or unknown property, an
 unknown block, `enum`, `const`, `pattern`, `format`, `uniqueItems`, `x-kestrel-ascending`, `maxDepth` and `maxNodes`. A
 bound inside `if`, `not`, `contains` or `propertyNames` decides which rule applies and counts as before. The restored
 value is stored content like any other: the next save that carries the field is judged by its bounds. Boot refuses
@@ -75,6 +77,10 @@ field always passes it, and no rule changes the value. `null` beside a string in
 | `noEmptyContent` | at least one character without the Unicode property `White_Space`. With `"format": "html"` next to it: text outside tags and comments that holds such a character, or an `img` element; `&nbsp;` and references to white space count as white space |
 | `email` | exactly one address, a valid e-mail address as the WHATWG HTML standard defines it. Spaces around it make it invalid |
 | `url` | an absolute address that starts with `http://` or `https://` and that the WHATWG URL parser accepts. Any white space or control character makes it invalid. Relative paths, `mailto:`, `javascript:`, `data:` and every other scheme are refused |
+
+A rule judges what a write carries, not what is stored. A value from before the rule and one a restore from the trash brings
+back can break it, so `url` or a pattern rule does not make a stored value safe to output: a site that writes it into a link
+or an attribute checks it there again.
 
 A pattern rule allows a value that holds a match of the pattern; anchor it with `^` and `$` to judge the whole value. Its
 sentence names its place in the list (`rule pattern, place 2 in the list`); a project's own explanation of the pattern stays
