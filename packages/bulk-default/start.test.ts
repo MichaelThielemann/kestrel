@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it } from "vitest";
+import { failure } from "@michaelthielemann/kestrel/errors";
 import { PERSISTENCE } from "@michaelthielemann/kestrel-contracts/persistence2";
 import { expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
-import { bootSite, stopSites } from "./__fixtures__/site.ts";
+import { bootSite, stopSites, type Site } from "./__fixtures__/site.ts";
 
 afterEach(stopSites);
 
@@ -94,6 +95,64 @@ describe("starting a bulk job", () => {
     expect(await refusal("startMoveMedias", entries("a"))).toEqual({ status: 400, reason: "folder-missing" });
     expect(await site.run("startPublishPages", "owner", { body: { selection: entries("a") } })).toMatchObject({ status: 400, details: { problems: [{ path: "$.requestKey" }] } });
     expect(await site.jobRows()).toEqual([]);
+  });
+
+  describe("by an action that sets fields of the body itself", () => {
+    const starts = { startRename: "bulkUpdatePage?action=rename&set.title=Autumn%20%26%20winter", startOtherRename: "bulkUpdatePage?action=rename&set.title=Spring", startArchive: "bulkMoveMedia?action=archive&set.folder=archive" };
+    const title = "Autumn & winter";
+    const titles = async (site: Site, pages: ReadonlyArray<{ id: string }>): Promise<unknown[]> => Promise.all(pages.map(async ({ id }) => (await site.page(id))?.title));
+
+    it("runs every entry with them, whether the request leaves them out or names the same value", async () => {
+      const site = await bootSite({ starts });
+      const pages = await site.addPages(["One", "Two"]);
+      const { id } = await site.start("startRename", "owner", pages, { requestKey: "key" });
+      expect((await site.start("startRename", "owner", pages, { requestKey: "key", body: { title } })).id).toBe(id);
+      expect(await site.until("owner", id, "finished")).toMatchObject({ action: "rename", done: 2, failed: 0 });
+      expect(await titles(site, pages)).toEqual([title, title]);
+      const medium = await site.addMedia("one.pdf");
+      const moved = await site.start("startArchive", "owner", await site.listed([medium]));
+      expect(await site.until("owner", moved.id, "finished")).toMatchObject({ done: 1 });
+      expect(await site.folder(medium)).toBe("archive");
+    });
+
+    it("keeps the other fields of the request, and takes a repeat for the same start that also names the value set", async () => {
+      const site = await bootSite({ starts });
+      const pages = await site.addPages(["One"]);
+      const [parent] = await site.addPages(["Parent"]);
+      const { id } = await site.start("startRename", "owner", pages, { requestKey: "key", body: { parent: parent?.id } });
+      expect((await site.start("startRename", "owner", pages, { requestKey: "key", body: { parent: parent?.id, title } })).id).toBe(id);
+      await site.until("owner", id, "finished");
+      expect(await site.page(pages[0]?.id ?? "")).toMatchObject({ title, parent: parent?.id });
+    });
+
+    it("refuses another value for one of them and stores nothing", async () => {
+      const site = await bootSite({ starts });
+      const [page] = await site.addPages(["One"]);
+      const refused = async (body: Record<string, unknown>) => site.run("startRename", "owner", { body: { requestKey: "key", selection: { kind: "entries", entries: [page] }, body } });
+      for (const other of ["Winter", null]) {
+        expect(await refused({ title: other })).toMatchObject({ status: 400, details: { reason: "body-fixed", field: "title", value: title }, error: expect.stringContaining('names "title" with another value than "Autumn & winter", which the action sets') as unknown });
+      }
+      expect(await site.jobRows()).toEqual([]);
+    });
+
+    it("tells two starts apart that set another value", async () => {
+      const site = await bootSite({ starts });
+      const pages = await site.addPages(["One"]);
+      await site.start("startRename", "owner", pages, { requestKey: "key" });
+      expect(await site.run("startOtherRename", "owner", { body: { requestKey: "key", selection: { kind: "entries", entries: pages } } })).toMatchObject({ status: 409, details: { reason: "request-key-used" } });
+    });
+
+    it("runs an entry that is tried again with the same ones", async () => {
+      const site = await bootSite({ starts, bulk: { maxAttempts: 1 } });
+      const pages = await site.addPages(["One"]);
+      site.hooks.before = () => failure("TRANSIENT", "the index is busy");
+      const { id } = await site.start("startRename", "owner", pages);
+      expect(await site.until("owner", id, "finished")).toMatchObject({ failed: 1, retryable: 1 });
+      delete site.hooks.before;
+      await site.answered("retryBulkJob", "owner", { params: { id } });
+      expect(await site.until("owner", id, "finished")).toMatchObject({ done: 1, failed: 0 });
+      expect(await titles(site, pages)).toEqual([title]);
+    });
   });
 
   it("runs an entry only for an event of its job", async () => {

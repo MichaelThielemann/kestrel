@@ -72,14 +72,23 @@ describe("the steps of bulk/default", () => {
     const site = await bootSite();
     const bulk = site.kestrel.describe().modules.find((entry) => entry.name === "bulk/default");
     expect(bulk).toBeDefined();
-    const rejects = async (spec: string, message: RegExp) => {
+    const rejects = async (spec: string, message: RegExp | string) => {
       const other = changed("bulkUpdatePage", (steps) => [spec, ...steps]);
       await expect(bootSite({ derived: other })).rejects.toThrow(message);
     };
     await rejects("bulk.start:bulkUnknown?action=publish", /"bulkUnknown" is not a pipeline of the config's routes; name one of them \(bulkUpdatePage/);
-    await rejects("bulk.start:bulkUpdatePage", /names the action the job shows and nothing else, e\.g\. bulkUpdatePage\?action=publish/);
-    await rejects("bulk.start:bulkUpdatePage?action=publish&now=true", /names the action the job shows and nothing else/);
+    await rejects("bulk.start:bulkUpdatePage", "bulk.start:bulkUpdatePage: the argument names no action for the job to show; write it as bulkUpdatePage?action=publish, a name of letters, digits and hyphens that starts with a small letter");
+    await rejects("bulk.start:bulkUpdatePage?action=publish&now=true", 'the step does not know "now" in its argument; it takes action and, for a field of the body it sets, set.<field>=<value>');
+    for (const name of ["set.", "set.seo.title"]) await rejects(`bulk.start:bulkUpdatePage?action=publish&${name}=x`, `"${name}" names no field of the body, which is a name without a dot; write it as set.<field>=<value>, such as set.status=published`);
+    for (const pipeline of ["bulkDeletePage", "bulkDeleteMedia"]) await rejects(`bulk.start:${pipeline}?action=delete&set.status=draft`, `"set.status" sets a field of the body, and ${pipeline} deletes its entries, which takes no body; take it out of the argument`);
     await rejects("bulk.loadEntry:bulkUnknown", /"bulkUnknown" is not a pipeline of the config's routes; deriveBulkPipelines writes this step/);
+  });
+
+  it("say in the description of a start which fields of the body it sets", async () => {
+    const site = await bootSite({ starts: { startPublishing: "bulkUpdatePage?action=publish&set.status=published&set.title=Autumn%20%26%20winter" } });
+    const summary = (name: string) => site.kestrel.describe().pipelines.find((pipeline) => pipeline.name === name)?.steps.find((step) => step.name === "bulk.start")?.description?.summary;
+    expect(summary("startPublishing")).toContain('It sets status to "published" and title to "Autumn & winter" in the body of every entry');
+    expect(summary("startUpdatePages")).not.toContain("It sets");
   });
 
   it("run where they belong: the removal of a user on an event only, which names one", async () => {

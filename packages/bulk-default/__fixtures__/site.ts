@@ -94,6 +94,8 @@ export interface SiteOptions {
   saved?: (pipelines: PipelineDefinition[]) => PipelineDefinition[];
   /** The control pipelines nothing starts, such as one the site forgot to give a trigger. */
   untriggered?: readonly string[];
+  /** More pipelines that start a job, by name with the argument of their `bulk.start`. */
+  starts?: Record<string, string>;
   /** Changes the derived pipelines before the boot. */
   derived?: (pipelines: PipelineDefinition[]) => PipelineDefinition[];
   /** More modules the site knows and does not configure are left out, such as media. */
@@ -171,7 +173,7 @@ function mortal(state: { dead: boolean }): ModuleDefinition {
 
 /** Boots the site. */
 export async function bootSite(options: SiteOptions = {}): Promise<Site> {
-  const { delivery = "direct", relayMs = 0, file = ":memory:", blobs = createFakeBlobstore(), localStart = false, bulk = {}, routes = ROUTES, saved = (pipelines) => pipelines, untriggered = [], derived = (pipelines) => pipelines, media = true, logger = silentLogger } = options;
+  const { delivery = "direct", relayMs = 0, file = ":memory:", blobs = createFakeBlobstore(), localStart = false, bulk = {}, routes = ROUTES, saved = (pipelines) => pipelines, untriggered = [], starts = {}, derived = (pipelines) => pipelines, media = true, logger = silentLogger } = options;
   const hooks: Hooks = {};
   const delivered: Site["delivered"] = [];
   const life = { dead: false };
@@ -223,7 +225,7 @@ export async function bootSite(options: SiteOptions = {}): Promise<Site> {
       http: null,
     },
     modules: { persistence: mortal(life), blobstore, content: contentModule, references: referencesModule, workflow: workflowModule, authz: authzModule, authn: authnModule, audit: auditModule, events: eventsInmemory, delivery: delivery === "queue" ? eventsQueue : eventsDirect, hooks: test, bulk: bulkModule, ...(media ? { media: mediaModule } : {}) },
-    pipelines: [...known, ...CONTROL.filter(({ name }) => !name.startsWith("start") || started.has(name)), ...derived(composed.pipelines)],
+    pipelines: [...known, ...CONTROL.filter(({ name }) => !name.startsWith("start") || started.has(name)), ...Object.entries(starts).map(([name, argument]) => definePipeline({ name, steps: [...SIGNED, `bulk.start:${argument}`] })), ...derived(composed.pipelines)],
     logger,
     localStart,
     validateOutput: true,

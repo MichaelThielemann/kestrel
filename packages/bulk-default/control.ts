@@ -62,6 +62,15 @@ export interface Page {
   offset: number;
 }
 
+/** What a `bulk.start` step starts, as its argument says. */
+export interface StartedAction {
+  pipeline: string;
+  /** The name the job shows. */
+  action: string;
+  /** The fields of the body the step sets for every entry; a request that names another value for one is refused. */
+  set: Readonly<Record<string, string>>;
+}
+
 export interface ControlDeps {
   db: Persistence;
   now: () => number;
@@ -226,11 +235,13 @@ export function createControl(config: BulkConfig, { db, now, lifecycle, facts, n
   };
 
   return {
-    /** Stores the job and answers at once; its entries run in the background. */
-    async start(userId: string, pipeline: string, action: string, request: BulkStart): Promise<Result<BulkJob, KestrelError>> {
-      const selected = selectionOf(pipeline, request);
+    /** Stores the job and answers at once; its entries run in the background, each with the fields of `set` in its body. */
+    async start(userId: string, { pipeline, action, set }: StartedAction, request: BulkStart): Promise<Result<BulkJob, KestrelError>> {
+      const body: Record<string, unknown> = { ...set, ...request.body };
+      const changed = Object.entries(set).find(([field, value]) => body[field] !== value);
+      if (changed !== undefined) return refuse("VALIDATION", "body-fixed", `the body names "${changed[0]}" with another value than "${changed[1]}", which the action sets`, "leave the field out of the body, or start the action that is for the other value", { field: changed[0], value: changed[1] });
+      const selected = selectionOf(pipeline, { ...request, body });
       if (isErr(selected)) return selected;
-      const body = request.body ?? {};
       const query = request.query ?? {};
       const digest = createHash("sha256").update(JSON.stringify([pipeline, action, selected.value.map((entry) => [entry.id, entry.updatedAt ?? null]), body, query])).digest("hex");
       const startKey = `${userId}:${request.requestKey}`;

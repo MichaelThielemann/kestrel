@@ -1320,7 +1320,8 @@ section and later are checked against the rule reference.
   tab is closed and after a restart. `deriveBulkPipelines` builds, per route of the config, the pipeline each entry runs from the
   pipeline of the single entry, so that an entry is checked, written, announced and audited as if somebody had acted on it alone,
   with the rights the user has at that moment; the boot fails when a booted pipeline differs. `bulk.start:<pipeline>?action=<name>`
-  stores the job and answers at once, and a second request with the same `requestKey` gets the same job. `bulk.list`, `bulk.job`,
+  stores the job and answers at once, and a second request with the same `requestKey` gets the same job; `&set.<field>=<value>` sets a
+  field of the body every entry runs with, so that publish and unpublish can share one pipeline. `bulk.list`, `bulk.job`,
   `bulk.cancel`, `bulk.retry` and `bulk.remove` serve the user who started the job and nobody else. `bulk.advance` belongs in a cron
   pipeline and `bulk.removeUser` behind `user.deleted`. An entry that changed since it was selected is left alone, a passing failure
   is tried three times, a right withdrawn meanwhile stops the job, and documents that refer to each other are deleted in the order

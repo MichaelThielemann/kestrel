@@ -11,8 +11,8 @@ import { defineModule } from "@michaelthielemann/kestrel/defineModule";
 import { failure, KestrelBootError } from "@michaelthielemann/kestrel/errors";
 import { isErr, ok } from "@michaelthielemann/kestrel/result";
 import { configSchema, type BulkConfig } from "./config.ts";
-import { LOCAL_START, type BulkStart, type Page } from "./control.ts";
-import { compareWithManifest, factsOf, misplacedSteps, scheduledEvent } from "./derive.ts";
+import { LOCAL_START, type BulkStart, type Page, type StartedAction } from "./control.ts";
+import { compareWithManifest, factsOf, misplacedSteps, scheduledEvent, type BulkKind } from "./derive.ts";
 import { createBulkDefault, type BulkDefault } from "./impl.ts";
 import { DEFAULT_LIMIT, JOB, JOB_DETAIL, JOBS_PAGE, MAX_LIMIT, PAGE_QUERY, START_REQUEST } from "./schemas.ts";
 
@@ -21,13 +21,28 @@ export { configSchema } from "./config.ts";
 export { deriveBulkPipelines, scheduledEvent, type BulkKind, type BulkRoute, type DerivedBulk, type DeriveLookup } from "./derive.ts";
 
 const ACTION = /^[a-z][A-Za-z0-9-]{0,63}$/;
+const SET = "set.";
+const FIELD = /^[^.]+$/;
+const BODILESS: readonly BulkKind[] = ["delete", "deleteMedia"];
 
-function startOf(arg: string, config: BulkConfig): { pipeline: string; action: string } {
+function setBy(raw: Record<string, string>): Record<string, string> {
+  return Object.fromEntries(Object.entries(raw).filter(([key]) => key.startsWith(SET)).map(([key, value]) => [key.slice(SET.length), value]));
+}
+
+function startOf(arg: string, config: BulkConfig): StartedAction {
   const { target: pipeline, raw } = parseStepArgument(arg);
-  if (!config.routes.some((route) => route.pipeline === pipeline)) throw new KestrelBootError("bulk/default", `bulk.start:${arg}: "${pipeline}" is not a pipeline of the config's routes; name one of them (${config.routes.map((route) => route.pipeline).join(", ")})`, "step-argument");
+  const route = config.routes.find((candidate) => candidate.pipeline === pipeline);
+  if (route === undefined) throw new KestrelBootError("bulk/default", `bulk.start:${arg}: "${pipeline}" is not a pipeline of the config's routes; name one of them (${config.routes.map((route) => route.pipeline).join(", ")})`, "step-argument");
   const { action } = raw;
-  if (action === undefined || !ACTION.test(action) || Object.keys(raw).length > 1) throw new KestrelBootError("bulk/default", `bulk.start:${arg}: the argument names the action the job shows and nothing else, e.g. ${pipeline}?action=publish`, "step-argument");
-  return { pipeline, action };
+  const refused = (why: string): KestrelBootError => new KestrelBootError("bulk/default", `bulk.start:${arg}: ${why}`, "step-argument");
+  if (action === undefined || !ACTION.test(action)) throw refused(`the argument names no action for the job to show; write it as ${pipeline}?action=publish, a name of letters, digits and hyphens that starts with a small letter`);
+  for (const key of Object.keys(raw)) {
+    if (key === "action") continue;
+    if (!key.startsWith(SET)) throw refused(`the step does not know "${key}" in its argument; it takes action and, for a field of the body it sets, set.<field>=<value>`);
+    if (!FIELD.test(key.slice(SET.length))) throw refused(`"${key}" names no field of the body, which is a name without a dot; write it as set.<field>=<value>, such as set.status=published`);
+    if (BODILESS.includes(route.kind)) throw refused(`"${key}" sets a field of the body, and ${pipeline} deletes its entries, which takes no body; take it out of the argument`);
+  }
+  return { pipeline, action, set: setBy(raw) };
 }
 
 function callerOf(ctx: Context, step: string): string {
@@ -115,13 +130,13 @@ export default defineModule({
 
   steps: (bulk) => ({
     start: stepFactory((arg: string) => {
-      const { pipeline, action } = startOf(arg, bulk.config);
+      const started = startOf(arg, bulk.config);
       return async (ctx: Context) => {
         const request = startRequest(ctx.body);
         if (request === null) return ctx.fail("VALIDATION", `bulk.start:${arg}: the body names a requestKey, a selection with its kind and entries, and optionally the body and query of each entry`);
-        const started = await bulk.control.start(callerOf(ctx, "start"), pipeline, action, request);
-        if (isErr(started)) return ctx.fail(started.error);
-        return ok({ ...ctx, result: started.value });
+        const job = await bulk.control.start(callerOf(ctx, "start"), started, request);
+        if (isErr(job)) return ctx.fail(job.error);
+        return ok({ ...ctx, result: job.value });
       };
     }),
 
@@ -202,15 +217,16 @@ export default defineModule({
   describe: () => ({
     start: (arg: string) => {
       const { target, raw } = parseStepArgument(arg);
+      const set = Object.entries(setBy(raw)).map(([field, value]) => `${field} to "${value}"`).join(" and ");
       return {
         effect: "write" as const,
-        summary: `Store the action ${raw.action ?? "<action>"} on the entries the body selects as a job of the caller and answer it at once; its entries run one by one through the pipeline ${target} in the background, with the rights the caller has at that time. A second request with the same requestKey gets the same job`,
+        summary: `Store the action ${raw.action ?? "<action>"} on the entries the body selects as a job of the caller and answer it at once; its entries run one by one through the pipeline ${target} in the background, with the rights the caller has at that time. A second request with the same requestKey gets the same job${set === "" ? "" : `. It sets ${set} in the body of every entry`}`,
         reads: ["identity", "body"],
         writes: ["result"],
         input: START_REQUEST,
         output: JOB,
         errors: {
-          400: "a malformed body, or a selection of a kind the site does not know (`details.reason` `selection-kind`), without an entry (`no-entries`), with more than maxEntries (`too-many-entries`), with an entry twice (`duplicate-entry`) or without the version the action compares (`version-missing`), or a move without a folder (`folder-missing`)",
+          400: "a malformed body, or a selection of a kind the site does not know (`details.reason` `selection-kind`), without an entry (`no-entries`), with more than maxEntries (`too-many-entries`), with an entry twice (`duplicate-entry`) or without the version the action compares (`version-missing`), a move without a folder (`folder-missing`), or a body that names a field the action sets with another value (`body-fixed`)",
           409: "the caller has maxOpenJobs jobs under way (`details.reason` `too-many-jobs`), used the requestKey for another job (`request-key-used`), or the job was removed while it was being stored, as when the account is deleted (`removed-meanwhile`)",
         },
       };

@@ -6,6 +6,7 @@ export const BULK_REQUEST_REASONS = {
   "duplicate-entry": "the selection names an entry twice; `id` names it",
   "version-missing": "an entry comes without `updatedAt`, which the action compares before it writes; `id` names the entry",
   "folder-missing": "the body names no target folder to move to",
+  "body-fixed": "the body names a field the action sets itself with another value; `field` and `value` name what it sets",
   "request-key-used": "the user started another job with the same `requestKey`",
   "too-many-jobs": "the user has as many jobs under way as the site allows at once; `max` says how many",
   ended: "the job has ended, so there is nothing to cancel; `state` names how",

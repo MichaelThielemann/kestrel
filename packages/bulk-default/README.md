@@ -66,6 +66,18 @@ in: an entry that changed since is left alone and reported. A delete and every a
 `expectedUpdatedAt` refuse a selection without it, a workflow step included, where a single request may leave it out. `body`
 and `query` reach every entry, such as a comment, a locale or the target folder.
 
+Two actions can share one derived pipeline and differ in what they write. The start step then sets the fields itself, one
+`set.<field>=<value>` each, URL-encoded and always a string:
+
+```ts
+"bulk.start:bulkUpdatePage?action=publish&set.status=published"
+"bulk.start:bulkUpdatePage?action=unpublish&set.status=draft"
+```
+
+Every entry gets these fields in its body, also when it is tried again, and a client need not send them. A request that names
+another value for one is refused with the reason `body-fixed`. The boot refuses a field without a name, any other key in the
+argument, and `set.` for a route that deletes.
+
 A start is refused with a `details.reason` of its own per cause (`BULK_REQUEST_REASONS`), among them more than
 `maxEntries` entries and more than `maxOpenJobs` jobs under way for the account.
 
@@ -167,7 +179,7 @@ disappears `retentionDays` (7) after its end, at once with `bulk.remove`, and wi
 
 | Step | Summary | Reads | Writes | Input | Output | Errors | Portable | Atomic-safe |
 |---|---|---|---|---|---|---|---|---|
-| `bulk.start:<arg>` | Store the action <action> on the entries the body selects as a job of the caller and answer it at once; its entries run one by one through the pipeline <arg> in the background, with the rights the caller has at that time. A second request with the same requestKey gets the same job | `identity`, `body` | `result` | { requestKey: string, selection: object, body?: object, query?: object } | { id: string, action: string, collection: string, total: integer, done: integer, failed: integer, open: integer, retryable: integer, state: string, stop?: object, rests?: object, expiresAt?: integer, … } | 400 a malformed body, or a selection of a kind the site does not know (`details.reason` `selection-kind`), without an entry (`no-entries`), with more than maxEntries (`too-many-entries`), with an entry twice (`duplicate-entry`) or without the version the action compares (`version-missing`), or a move without a folder (`folder-missing`); 409 the caller has maxOpenJobs jobs under way (`details.reason` `too-many-jobs`), used the requestKey for another job (`request-key-used`), or the job was removed while it was being stored, as when the account is deleted (`removed-meanwhile`) | – | no |
+| `bulk.start:<arg>` | Store the action <action> on the entries the body selects as a job of the caller and answer it at once; its entries run one by one through the pipeline <arg> in the background, with the rights the caller has at that time. A second request with the same requestKey gets the same job | `identity`, `body` | `result` | { requestKey: string, selection: object, body?: object, query?: object } | { id: string, action: string, collection: string, total: integer, done: integer, failed: integer, open: integer, retryable: integer, state: string, stop?: object, rests?: object, expiresAt?: integer, … } | 400 a malformed body, or a selection of a kind the site does not know (`details.reason` `selection-kind`), without an entry (`no-entries`), with more than maxEntries (`too-many-entries`), with an entry twice (`duplicate-entry`) or without the version the action compares (`version-missing`), a move without a folder (`folder-missing`), or a body that names a field the action sets with another value (`body-fixed`); 409 the caller has maxOpenJobs jobs under way (`details.reason` `too-many-jobs`), used the requestKey for another job (`request-key-used`), or the job was removed while it was being stored, as when the account is deleted (`removed-meanwhile`) | – | no |
 | `bulk.list` | The jobs the caller started, the newest first, with their counts and, for a stopped one, the reason. Only the user who started the job reaches it; for everyone else it does not exist | `identity`, `query` | `result` | ?limit: integer, offset: integer | { items: object[], total: integer, … } | 400 an invalid limit or offset | – | no |
 | `bulk.job` | The caller's job params.id with its counts, one page of its failed entries with the reason of each, and one page of the entries without an outcome; limit and offset hold for both. Only the user who started the job reaches it; for everyone else it does not exist | `params.id`, `identity`, `query` | `result` | ?limit: integer, offset: integer | { id: string, action: string, collection: string, total: integer, done: integer, failed: integer, open: integer, retryable: integer, state: string, stop?: object, rests?: object, expiresAt?: integer, failures: object, left: object, … } | 400 missing id, or an invalid limit or offset; 404 the caller has no such job | – | no |
 | `bulk.cancel` | Start no further entry of the caller's job params.id; the one under way ends, and what was done stays. Only the user who started the job reaches it; for everyone else it does not exist | `params.id`, `identity` | `result` | – | { id: string, action: string, collection: string, total: integer, done: integer, failed: integer, open: integer, retryable: integer, state: string, stop?: object, rests?: object, expiresAt?: integer, … } | 400 missing id; 404 the caller has no such job; 409 the job has ended (`details.reason` `ended`) | – | no |
