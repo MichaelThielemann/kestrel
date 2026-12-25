@@ -29,8 +29,8 @@ the step, the cause and what to do.
 
 ```ts
 const routes = [
-  { pipeline: "bulkPublishPage", source: "publishPage", kind: "change", collection: "pages" },
-  { pipeline: "bulkDeletePage", source: "deletePage", kind: "delete", collection: "pages" },
+  { pipeline: "bulkPublishPage", source: "publishPage", kind: "change", collection: "pages", madeUpFor: ["events.relay"] },
+  { pipeline: "bulkDeletePage", source: "deletePage", kind: "delete", collection: "pages", madeUpFor: ["events.relay"] },
   { pipeline: "bulkMoveMedia", source: "updateMedia", kind: "moveMedia" },
 ];
 const bulk = deriveBulkPipelines(pipelines, routes);
@@ -99,11 +99,18 @@ made again and the event is not raised again, so the entry is not offered for a 
 page of a deleted one goes with a run that renders every stored output anew, as `delivery.markAll:<type>` does;
 `delivery.publishAll:<type>` visits the documents that exist and does not reach it.
 
-Whether this can happen is up to the wiring:
+Some steps behind the write lose nothing when they do not run, because something else does their work later. With `events-queue`
+the worker delivers what `events.relay` did not, and `site.resumePaths` on its cron finishes what `site.announcePaths` left.
+The module cannot know that of a step, so a route names them in `madeUpFor`, written as in the pipeline of the single entry. They
+do not count as steps that may be missing. The boot refuses a name the pipeline does not have and one that does not stand behind the
+change. `events.emit` does not belong there: nothing raises an event later that was never raised.
+
+Whether an entry is reported is up to the wiring:
 
 | Source pipeline | Event module | A run lost behind the write |
 |---|---|---|
-| `events.emit` in the atomic group, no step that writes behind the group | `events-queue` | nothing is missing: the event is stored in the transaction of the document, and the entry is done |
+| `events.emit` in the atomic group, and behind the group no step that writes except those in `madeUpFor` | `events-queue` | nothing is missing: the event is stored in the transaction of the document, and the entry is done |
+| `events.emit` in the atomic group, and behind the group a step that writes and is not in `madeUpFor` | `events-queue` | reported as `written-before-lost-outcome` with that step |
 | `events.emit` behind the atomic group | `events-queue` or `events-direct` | reported as `written-before-lost-outcome` |
 | `events.emit` in the atomic group | `events-direct` | not possible, the boot refuses it |
 
@@ -112,8 +119,9 @@ A step counts as one that writes unless it declares `effect: "read"` or `"none"`
 Media have no transaction, since files are not in the database. They run **at least once, with the same result**: before an
 entry runs again whose first run was lost, `media@1` is asked whether the medium is gone (delete) or lies in the target
 folder (move). If so, the action is not carried out again, and no second event and no second audit entry is written. The entry is
-`written-before-lost-outcome` with the steps that write behind the action, `events.emit` included. When the run had noted that it
-raised the event, only the steps behind that note count, and without any the entry is done. When the note itself fails, the event is
+`written-before-lost-outcome` with the steps that write behind the action, `events.emit` included and those in `madeUpFor` left
+out. When the run had noted that it raised the event, only such steps behind that note count, and without any the entry is done.
+When the note itself fails, the event is
 raised already, so the entry does not run again: it is done, or, with steps behind the note, listed as failed with the error of the
 store and the steps to make up for. A medium whose removal has begun counts as gone; `media-default` finishes such a removal at its start. A run that answered a failure is repeated in full,
 so files the store refused to remove are removed on the next try.

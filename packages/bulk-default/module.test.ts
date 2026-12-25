@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import type { PipelineDefinition } from "@michaelthielemann/kestrel/definePipeline";
-import { bootSite, stopSites, type SiteOptions } from "./__fixtures__/site.ts";
+import { bootSite, ROUTES, stopSites, type SiteOptions } from "./__fixtures__/site.ts";
 import module, { configSchema } from "./module.ts";
 
 afterEach(stopSites);
@@ -21,6 +21,17 @@ describe("the boot with bulk/default", () => {
 
   it("fails for a pipeline of the config that is not booted", async () => {
     await expect(bootSite({ derived: (pipelines) => pipelines.filter(({ name }) => name !== "bulkDeletePage") })).rejects.toThrow(/bulkDeletePage/);
+  });
+
+  it("fails for a route that says of a step it does not run behind the change that something else makes up for it", async () => {
+    const naming = (pipeline: string, ...madeUpFor: string[]) => bootSite({ routes: ROUTES.map((route) => (route.pipeline === pipeline ? { ...route, madeUpFor } : route)) });
+    const says = (pipeline: string, step: string, why: string) => `bulk/default: the route ${pipeline} names "${step}" in madeUpFor, ${why}`;
+    const missing = "and its pipeline has no such step; write the step as the pipeline";
+    const early = "which runs no later than the change itself, so a run lost behind the change has carried it out; take it out of madeUpFor";
+    await expect(naming("bulkPublishPage", "events.emit")).rejects.toThrow(says("bulkPublishPage", "events.emit", `${missing} "publishPage" does, or take it out of madeUpFor`));
+    for (const step of ["authz.requireRole", "workflow.apply:pages?transition=publish"]) await expect(naming("bulkPublishPage", step), step).rejects.toThrow(says("bulkPublishPage", step, early));
+    await expect(naming("bulkDeleteMedia", "media.remove")).rejects.toThrow(says("bulkDeleteMedia", "media.remove", early));
+    for (const pipeline of ["bulkPublishPage", "bulkDeleteMedia"]) await expect(naming(pipeline, "test.hook:after"), pipeline).resolves.toBeDefined();
   });
 
   it("raises an event per pipeline of the config, and lists them in the manifest", async () => {

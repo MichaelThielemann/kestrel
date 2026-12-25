@@ -12,7 +12,7 @@ import { failure, KestrelBootError } from "@michaelthielemann/kestrel/errors";
 import { isErr, ok } from "@michaelthielemann/kestrel/result";
 import { configSchema, type BulkConfig } from "./config.ts";
 import { LOCAL_START, type BulkStart, type Page } from "./control.ts";
-import { compareWithManifest, factsOf, scheduledEvent } from "./derive.ts";
+import { compareWithManifest, factsOf, misplacedSteps, scheduledEvent } from "./derive.ts";
 import { createBulkDefault, type BulkDefault } from "./impl.ts";
 import { DEFAULT_LIMIT, JOB, JOB_DETAIL, JOBS_PAGE, MAX_LIMIT, PAGE_QUERY, START_REQUEST } from "./schemas.ts";
 
@@ -93,7 +93,9 @@ export default defineModule({
     const manifest = kestrel.describe();
     const problems = compareWithManifest(manifest, bulk.config.routes);
     if (problems.length > 0) throw new Error(`bulk/default: the bulk pipelines do not match the pipelines of the single entry: ${problems.map((problem) => `${problem.pipeline} ${problem.message}`).join("; ")}`);
-    bulk.attached.facts = factsOf(manifest, bulk.config.routes.map((route) => route.pipeline));
+    const misplaced = misplacedSteps(manifest, bulk.config.routes);
+    if (misplaced.length > 0) throw new Error(`bulk/default: ${misplaced.join("; ")}`);
+    bulk.attached.facts = factsOf(manifest, bulk.config.routes);
     for (const warning of unwired(manifest, bulk.config)) kestrel.warn?.(warning);
     const unobserve = kestrel.observe({ runEnd: (event) => bulk.runs.runEnded(event) });
     return () => {

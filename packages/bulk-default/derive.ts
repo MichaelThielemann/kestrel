@@ -6,7 +6,7 @@ import { compareWithBooted, IDENTIFYING_STEPS, manifestPipelines, mapSteps, requ
 /** What the action does with an entry: it changes or deletes a document of a collection, or deletes or moves a medium. */
 export type BulkKind = "change" | "delete" | "deleteMedia" | "moveMedia";
 
-/** One bulk action: its pipeline, the pipeline of the single entry it mirrors, what it does and, for documents, the collection. */
+/** One bulk action: its pipeline, the pipeline of the single entry it mirrors, what it does, for documents the collection, and the steps something else makes up for. */
 export interface BulkRoute {
   /** The name of the pipeline each entry runs, starting with `bulk`. */
   pipeline: string;
@@ -14,6 +14,13 @@ export interface BulkRoute {
   source: string;
   kind: BulkKind;
   collection?: string | undefined;
+  /**
+   * The steps behind the change, written as in `source`, whose loss changes nothing because something else makes up for
+   * them, such as `events.relay` with `events-queue`, whose worker delivers what the relay did not. An entry whose run was
+   * lost behind the change is done when every step that may not have run is one of them. The boot refuses a step that
+   * the pipeline does not run behind the change.
+   */
+  madeUpFor?: readonly string[] | undefined;
 }
 
 /** The pipelines and event triggers {@link deriveBulkPipelines} derives. */
@@ -125,26 +132,49 @@ export interface PipelineFacts {
   needsVersion: boolean;
   /** The steps that judge the user alone and not the entry: a refusal of theirs holds for every entry of the job. */
   userOnly: ReadonlySet<string>;
-  /** The steps that write behind the record: a run that wrote the record and was lost may not have reached them. */
+  /** The steps that write behind the record, without those of `madeUpFor`: a run that wrote the record and was lost may not have reached them. */
   behindRecord: readonly string[];
-  /** For a medium, the steps that write behind the action on it, `events.emit` included: a run that acted and was lost before the record may not have reached them. */
+  /** For a medium, the steps that write behind the action on it, `events.emit` included and those of `madeUpFor` left out: a run that acted and was lost before the record may not have reached them. */
   behindAction: readonly string[];
 }
 
 const changes = ({ description }: PipelineStepManifest): boolean => description?.effect !== "read" && description?.effect !== "none";
 
-/** The {@link PipelineFacts} of the pipelines `names` of a booted manifest. */
-export function factsOf(manifest: Manifest, names: readonly string[]): Map<string, PipelineFacts> {
+function stepsBehind(steps: readonly PipelineStepManifest[]): Record<"record" | "action", PipelineStepManifest[]> {
+  const recorded = steps.find((step) => step.name === RECORD_WRITE);
+  const acted = steps.findIndex((step) => step.name === EMIT || (step.name.startsWith("media.") && changes(step)));
+  return {
+    record: recorded === undefined ? [] : steps.slice(steps.indexOf(recorded) + 1).filter((step) => step.atomic === undefined || step.atomic !== recorded.atomic),
+    action: acted < 0 ? [] : steps.slice(acted).filter((step, index) => step !== recorded && (index > 0 || step.name === EMIT)),
+  };
+}
+
+/** Names every step a route lists in `madeUpFor` that its booted pipeline does not run behind the change. */
+export function misplacedSteps(manifest: Manifest, routes: readonly BulkRoute[]): string[] {
+  return routes.flatMap(({ pipeline, source, kind, madeUpFor = [] }) => {
+    const steps = manifest.pipelines.find(({ name }) => name === pipeline)?.steps ?? [];
+    const behind = stepsBehind(steps)[DOCUMENT_KINDS.includes(kind) ? "record" : "action"];
+    return madeUpFor
+      .filter((spec) => !behind.some((step) => step.spec === spec))
+      .map((spec) => {
+        const why = steps.some((step) => step.spec === spec)
+          ? "which runs no later than the change itself, so a run lost behind the change has carried it out; take it out of madeUpFor"
+          : `and its pipeline has no such step; write the step as the pipeline "${source}" does, or take it out of madeUpFor`;
+        return `the route ${pipeline} names "${spec}" in madeUpFor, ${why}`;
+      });
+  });
+}
+
+/** The {@link PipelineFacts} of the pipelines of `routes` in a booted manifest. */
+export function factsOf(manifest: Manifest, routes: readonly BulkRoute[]): Map<string, PipelineFacts> {
   return new Map(
-    manifest.pipelines
-      .filter((pipeline) => names.includes(pipeline.name))
-      .map(({ name, steps }) => {
+    routes.flatMap(({ pipeline, madeUpFor = [] }) =>
+      manifest.pipelines.filter(({ name }) => name === pipeline).map(({ name, steps }) => {
         const userOnly = steps.filter(({ description }) => description !== undefined && description.reads.length > 0 && description.reads.every((read) => /^identity\b/.test(read)) && description.errors !== undefined && "403" in description.errors);
-        const recorded = steps.find((step) => step.name === RECORD_WRITE);
-        const acted = steps.findIndex((step) => step.name === EMIT || (step.name.startsWith("media.") && changes(step)));
-        const behindRecord = recorded === undefined ? [] : steps.slice(steps.indexOf(recorded) + 1).filter((step) => changes(step) && (step.atomic === undefined || step.atomic !== recorded.atomic));
-        const behindAction = acted < 0 ? [] : steps.slice(acted).filter((step, index) => changes(step) && step !== recorded && (index > 0 || step.name === EMIT));
-        return [name, { needsVersion: steps.some(({ description }) => description?.query?.expectedUpdatedAt !== undefined || description?.requiredQuery?.includes("expectedUpdatedAt") === true), userOnly: new Set(userOnly.map((step) => step.spec)), behindRecord: behindRecord.map((step) => step.spec), behindAction: behindAction.map((step) => step.spec) }];
+        const behind = stepsBehind(steps);
+        const missed = (left: readonly PipelineStepManifest[]): string[] => left.filter((step) => changes(step) && !madeUpFor.includes(step.spec)).map((step) => step.spec);
+        return [name, { needsVersion: steps.some(({ description }) => description?.query?.expectedUpdatedAt !== undefined || description?.requiredQuery?.includes("expectedUpdatedAt") === true), userOnly: new Set(userOnly.map((step) => step.spec)), behindRecord: missed(behind.record), behindAction: missed(behind.action) }];
       }),
+    ),
   );
 }

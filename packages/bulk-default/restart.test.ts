@@ -187,6 +187,22 @@ describe.each(["direct", "queue"] as const)("a bulk job and the end of the proce
     }
   });
 
+  it("leaves out of the steps behind the action on a medium those the route says something else makes up for", async () => {
+    const saved = (pipelines: PipelineDefinition[]): PipelineDefinition[] => pipelines.map((pipeline) => (pipeline.name === "deleteMedia" ? { ...pipeline, steps: [...pipeline.steps, "events.relay", "test.touch:index"] } : pipeline));
+    const routes = ROUTES.map((route) => (route.pipeline === "bulkDeleteMedia" ? { ...route, madeUpFor: ["events.relay", "test.touch:index"] } : route));
+    for (const [moment, steps] of [["after", ["events.emit:media.deleted"]], ["end", []]] as const) {
+      const boot = server({ delivery, saved, routes });
+      const first = await boot();
+      const medium = await first.addMedia("one.pdf");
+      const { id } = await first.start("startDeleteMedias", "owner", [{ id: medium }]);
+      const second = await endsAt(first, moment, medium, boot);
+      const job = await second.until("owner", id, "finished");
+      expect(job.failures.items).toEqual(steps.length === 0 ? [] : [lostBehindTheWrite(medium, steps, "the medium itself is gone")]);
+      expect(job).toMatchObject({ done: 1 - steps.length });
+      await second.stop();
+    }
+  });
+
   it("deletes a medium whose run was lost before its blobs were touched", async () => {
     const boot = server({ delivery });
     const first = await boot();
@@ -212,6 +228,32 @@ describe("a bulk job whose pipelines raise their event in the transaction of the
     const second = await endsAt(first, "after", pages[0]?.id, boot);
     expect(await second.until("owner", id, "finished")).toMatchObject({ done: 2, failed: 0 });
     await expect.poll(async () => (await second.audited()).sort()).toEqual(pages.map((page) => `page.updated ${page.id}`).sort());
+  });
+
+  describe("and has more steps behind it that write", () => {
+    const composed = (pipelines: PipelineDefinition[]): PipelineDefinition[] => saved(pipelines).map((pipeline) => (pipeline.name === "publishPage" ? { ...pipeline, steps: [...pipeline.steps, "test.touch:paths", "events.relay"] } : pipeline));
+    const lostWith = async (madeUpFor: string[]) => {
+      const routes = ROUTES.map((route) => (route.pipeline === "bulkPublishPage" ? { ...route, madeUpFor } : route));
+      const boot = server({ delivery: "queue", relayMs: 50, saved: composed, routes });
+      const first = await boot();
+      const pages = await first.addPages(["One", "Two"]);
+      const { id } = await first.start("startPublishPages", "owner", pages);
+      const second = await endsAt(first, "after", pages[0]?.id, boot);
+      const job = await second.until("owner", id, "finished");
+      await expect.poll(async () => (await second.audited()).sort()).toEqual(pages.map((page) => `page.updated ${page.id}`).sort());
+      return { job, lost: pages[0]?.id };
+    };
+
+    it("counts an entry as done whose run was lost in front of them when the route says that something else makes up for each", async () => {
+      const { job } = await lostWith(["test.touch:paths", "events.relay"]);
+      expect(job.failures.items).toEqual([]);
+      expect(job).toMatchObject({ done: 2, failed: 0 });
+    });
+
+    it("names those of them nothing makes up for", async () => {
+      const { job, lost } = await lostWith(["events.relay"]);
+      expect(job.failures.items).toEqual([lostBehindTheWrite(lost, ["test.touch:paths"], SAVE_AGAIN)]);
+    });
   });
 
   it("is not booted where events are delivered at once and not stored", async () => {

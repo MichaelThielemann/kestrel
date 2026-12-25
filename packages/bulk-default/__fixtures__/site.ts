@@ -82,6 +82,8 @@ export interface Hooks {
 
 export interface SiteOptions {
   delivery?: "direct" | "queue";
+  /** How long the queue leaves the events of a run to its `events.relay`. */
+  relayMs?: number;
   /** The database file two sites after each other share, as a server does before and after a restart. */
   file?: string;
   blobs?: Blobstore;
@@ -169,7 +171,7 @@ function mortal(state: { dead: boolean }): ModuleDefinition {
 
 /** Boots the site. */
 export async function bootSite(options: SiteOptions = {}): Promise<Site> {
-  const { delivery = "direct", file = ":memory:", blobs = createFakeBlobstore(), localStart = false, bulk = {}, routes = ROUTES, saved = (pipelines) => pipelines, untriggered = [], derived = (pipelines) => pipelines, media = true, logger = silentLogger } = options;
+  const { delivery = "direct", relayMs = 0, file = ":memory:", blobs = createFakeBlobstore(), localStart = false, bulk = {}, routes = ROUTES, saved = (pipelines) => pipelines, untriggered = [], derived = (pipelines) => pipelines, media = true, logger = silentLogger } = options;
   const hooks: Hooks = {};
   const delivered: Site["delivered"] = [];
   const life = { dead: false };
@@ -212,7 +214,7 @@ export async function bootSite(options: SiteOptions = {}): Promise<Site> {
         { use: "authn", config: { bootstrap: { username: "owner", passwordHash: hashPassword(PASSWORD), roles: ["admin"] } } },
         { use: "audit", config: { retentionDays: 90 } },
         { use: "events", config: {} },
-        delivery === "queue" ? { use: "delivery", config: { pollMs: 5, relayMs: 0, backoffSeconds: [0], lanes: { bulk: routes.map(({ pipeline }) => pipeline) } } } : { use: "delivery", config: {} },
+        delivery === "queue" ? { use: "delivery", config: { pollMs: 5, relayMs, backoffSeconds: [0], lanes: { bulk: routes.map(({ pipeline }) => pipeline) } } } : { use: "delivery", config: {} },
         { use: "hooks", config: {} },
         ...(media ? [{ use: "media", config: { locales: ["en"], defaultLocale: "en" } }] : []),
         { use: "bulk", config: { routes, ...bulk } },

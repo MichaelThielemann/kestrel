@@ -8,6 +8,7 @@ const routeSchema = z
     source: z.string().min(1),
     kind: z.enum(["change", "delete", "deleteMedia", "moveMedia"]),
     collection: z.string().regex(COLLECTION).optional(),
+    madeUpFor: z.array(z.string().min(1)).optional(),
   })
   .strict()
   .refine((route) => (route.kind === "change" || route.kind === "delete") === (route.collection !== undefined), { message: "a change or delete route names its collection, and a route for media names none", path: ["collection"] });
@@ -15,7 +16,7 @@ const routeSchema = z
 /** The config of bulk/default: the actions a job may run, and the limits every job is held to. */
 export const configSchema = z
   .object({
-    routes: z.array(routeSchema).default([]).describe("The bulk actions: per pipeline the pipeline of the single entry it mirrors (source), what it does (change, delete, deleteMedia or moveMedia) and, for documents, the collection; the same list deriveBulkPipelines derives them from"),
+    routes: z.array(routeSchema).default([]).describe("The bulk actions: per pipeline the pipeline of the single entry it mirrors (source), what it does (change, delete, deleteMedia or moveMedia), for documents the collection, and in madeUpFor the steps behind the change whose loss changes nothing because something else makes up for them; the same list deriveBulkPipelines derives them from"),
     maxEntries: z.number().int().positive().max(10_000).default(1000).describe("The most entries one job may have"),
     maxOpenJobs: z.number().int().positive().max(100).default(5).describe("The most jobs one account may have under way"),
     raiseAhead: z.number().int().positive().max(1000).default(200).describe("The most entries of one job that wait in the event queue at a time"),
