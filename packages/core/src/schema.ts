@@ -58,6 +58,11 @@ function present(object: Record<string, unknown>, key: string): boolean {
   return Object.hasOwn(object, key) && object[key] !== undefined;
 }
 
+function onlyNonNull(branches: unknown[]): JsonSchema | undefined {
+  const [first, ...others] = branches.filter((raw) => subSchema(raw)?.type !== "null");
+  return others.length === 0 ? subSchema(first) : undefined;
+}
+
 function check(schema: JsonSchema, value: unknown, path: string, problems: SchemaProblem[], refused?: UnknownProperty[]): void {
   const types = typeNames(schema.type);
   if (types.length > 0 && !types.some((t) => matchesType(value, t))) {
@@ -147,7 +152,9 @@ function check(schema: JsonSchema, value: unknown, path: string, problems: Schem
     }).length;
     if (matched !== 1) problems.push({ path, message: `matches ${String(matched)} of ${String(schema.oneOf.length)} oneOf schemas, expected exactly 1` });
   }
-  if (Array.isArray(schema.anyOf)) {
+  const only = Array.isArray(schema.anyOf) && value !== null ? onlyNonNull(schema.anyOf) : undefined;
+  if (only !== undefined) check(only, value, path, problems, refused);
+  else if (Array.isArray(schema.anyOf)) {
     const matched = schema.anyOf.some((raw) => {
       const sub = subSchema(raw);
       return sub !== undefined && validateSchema(sub, value).length === 0;
@@ -187,7 +194,8 @@ export function coerceQuery(query: Record<string, JsonSchema>, values: Record<st
  * `minItems`, `maxItems`, `items`, `properties`, `required`, `additionalProperties` (boolean or schema),
  * `maxProperties`, `oneOf` and `anyOf`. Annotations and any other keyword are not evaluated; `boot()` refuses
  * a step declaration that carries a keyword outside the supported set. A `pattern` is run only on a string whose
- * length holds `minLength` and `maxLength`. Each property a closed object schema
+ * length holds `minLength` and `maxLength`. A value other than `null` under an `anyOf` with one branch that is not
+ * `{ type: "null" }` gets that branch's problems. Each property a closed object schema
  * refuses is also appended to `refused`, when given.
  */
 export function validateSchema(schema: JsonSchema, value: unknown, refused?: UnknownProperty[]): SchemaProblem[] {

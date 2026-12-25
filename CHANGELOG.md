@@ -801,6 +801,7 @@ section and later are checked against the rule reference.
 
 ### Added
 
+- `upgrade`: `DataContentField.slug` marks a `slug` field in a plugin's `dataModel`, for `data/slug-length`.
 - `core`: `testing/nestedRepetition` with `findNestedRepetition(pattern)`, which names a nested repetition in the
   `pattern` of a step declaration, for a test.
 - `validate-jsonschema`: the keyword `x-kestrel-rules` on a string schema lists rules on an existing input,
@@ -1682,6 +1683,8 @@ section and later are checked against the rule reference.
 
 ### Changed
 
+- `core`: a value other than `null` in a nullable place (`anyOf` with one branch that is not `null`) answers that
+  branch's problems, such as `longer than maxLength 255`, instead of `matches none of the 2 anyOf schemas`.
 - `kestrel-ops`: the gate of a deploy records the places of the files in the journal, and `update rollback`, `abort`, `accept`,
   `resume`, `verify` and `cleanup` take them from there, whatever `kestrel.environments.json` or the modules name by then. A run
   whose journal has none uses the settings. Prefixes of the settings that lie inside each other no longer end these commands

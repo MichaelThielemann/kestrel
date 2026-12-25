@@ -18,6 +18,7 @@ describe("findNestedRepetition", () => {
     ["^(?:-\\x2d+)*$", "(?:-\\x2d+)*"],
     ["^(?:-\\u002d+)*$", "(?:-\\u002d+)*"],
     ["^(-)(?:-\\1+)*$", "(?:-\\1+)*"],
+    ["^(?<n>-)(?:-\\k<n>+)*$", "(?:-\\k<n>+)*"],
   ])("names the nested repetition in %s", (pattern, group) => {
     expect(findNestedRepetition(pattern)).toBe(group);
   });

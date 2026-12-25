@@ -128,6 +128,31 @@ describe("validateSchema", () => {
     expect(ok(schema, true)).toEqual([{ path: "$", message: "matches none of the 2 anyOf schemas" }]);
   });
 
+  it.each([
+    ["text", { type: "string", minLength: 2 }, "a", [{ path: "$", message: "shorter than minLength 2" }]],
+    ["number", { type: "number", minimum: 1 }, 0, [{ path: "$", message: "below minimum 1" }]],
+    ["boolean", { type: "boolean" }, "yes", [{ path: "$", message: "expected boolean, got string" }]],
+    ["enum", { type: "string", enum: ["a", "b"] }, "c", [{ path: "$", message: 'expected one of "a", "b"' }]],
+    ["ref", { type: "string", description: "id of a page" }, 5, [{ path: "$", message: "expected string, got number" }]],
+    ["slug", { type: "string", pattern: "^[a-z]+$", maxLength: 3 }, "abcd", [{ path: "$", message: "longer than maxLength 3" }]],
+    ["nested object", { type: "object", properties: { a: { anyOf: [{ type: "number" }, { type: "null" }] } }, required: ["b"] }, { a: "x" }, [{ path: "$.b", message: "is required" }, { path: "$.a", message: "expected number, got string" }]],
+  ])("a nullable %s reports the problems of its one branch that is not null", (_kind, branch, value, problems) => {
+    expect(ok({ anyOf: [branch, { type: "null" }] }, value)).toEqual(problems);
+    expect(ok({ type: "object", properties: { f: { anyOf: [{ type: "null" }, branch] } } }, { f: value })).toEqual(problems.map((p) => ({ ...p, path: `$.f${p.path.slice(1)}` })));
+  });
+
+  it("a null value in a place that is not nullable, and several branches that are not null, keep their message", () => {
+    expect(ok({ anyOf: [{ type: "string" }] }, null)).toEqual([{ path: "$", message: "matches none of the 1 anyOf schemas" }]);
+    expect(ok({ type: "string" }, null)).toEqual([{ path: "$", message: "expected string, got null" }]);
+    expect(ok({ anyOf: [{ type: "string" }, { type: "integer" }, { type: "null" }] }, true)).toEqual([{ path: "$", message: "matches none of the 3 anyOf schemas" }]);
+  });
+
+  it("collects the properties a closed nullable object refuses", () => {
+    const refused: UnknownProperty[] = [];
+    validateSchema({ anyOf: [{ type: "object", properties: {}, additionalProperties: false }, { type: "null" }] }, { x: 1 }, refused);
+    expect(refused).toEqual([{ path: "$", property: "x" }]);
+  });
+
   it("exclusiveMinimum and exclusiveMaximum bound numbers without their limit", () => {
     const schema = { type: "number", exclusiveMinimum: 0, exclusiveMaximum: 1 };
     expect(ok(schema, 0.5)).toEqual([]);

@@ -263,7 +263,7 @@ an account that is gone, deactivated or without a permission),
 `verifyParsedPassword`, `verifyPassword`, `verifyPasswordAsync`, `weakerThan`, `SCRYPT_PARAMS`, `SCRYPT2_PARAMS`,
 `MAX_SCRYPT_MEMORY`),
 `helpers/content-schema` (`documentSchema`, `fieldSchema`, `contentFieldDefinition` — a content field given as `"text"` or as
-`{ type, … }` in its object form), `helpers/user-names` (`canonicalName`, `foldName`, `foldedNameClashes` — an
+`{ type, … }` in its object form, `SLUG_MAX_LENGTH` — the most characters of a `slug` value), `helpers/user-names` (`canonicalName`, `foldName`, `foldedNameClashes` — an
 account name trimmed and in Unicode NFC, the same also in lower case, and the groups of accounts whose names fold
 alike), `helpers/guards` (`isRecord` — a plain object, never an array or `null` — and
 `deepEqual`, structural equality of JSON-like values only: a `Date` or `Map` compares as a plain record). `core`,

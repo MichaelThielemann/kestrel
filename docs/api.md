@@ -339,7 +339,7 @@ the settings, is refused with 400 while a required field is empty, also with `""
 `content.complete`). Documents always carry `id`, and `createdAt` and
 `updatedAt` for a signed-in caller, and, for models with languages, `_translations: { de: true, en: false }` (a translation is present
 once that language's localized required fields are set). `slug` matches
-`^[a-z0-9]+(-[a-z0-9]+)*$`. On write, `id`, `createdAt` and `updatedAt` are forbidden (400).
+`^[a-z0-9]+(-[a-z0-9]+)*$` and has at most 255 characters. On write, `id`, `createdAt` and `updatedAt` are forbidden (400).
 `PATCH /pages/:id`, `DELETE /pages/:id/translations/:locale`, `PUT /settings` and `PUT /redirects` take
 `?expectedUpdatedAt=<updatedAt as read>`: when the document changed since, the answer is 409 with
 `details: { reason: "stale", updatedAt }` and nothing is written (`updatedAt: null` for settings or

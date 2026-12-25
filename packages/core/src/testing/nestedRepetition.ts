@@ -26,7 +26,7 @@ function quantifierAt(source: string, at: number): { quantifier: Quantifier; end
 }
 
 function escapeEnd(source: string, at: number): number {
-  return at + /^\\(?:x[0-9a-fA-F]{2}|u[0-9a-fA-F]{4}|c[A-Za-z]|[^])/.exec(source.slice(at))![0].length;
+  return at + /^\\(?:x[0-9a-fA-F]{2}|u[0-9a-fA-F]{4}|c[A-Za-z]|k<[^>]*>|[^])/.exec(source.slice(at))![0].length;
 }
 
 function classEnd(source: string, at: number): number {
