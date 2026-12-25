@@ -1,0 +1,302 @@
+import { z } from "zod";
+import { boot, defineModule, type Kestrel, type Logger, type ModuleDefinition } from "@michaelthielemann/kestrel";
+import { boundaryCast } from "@michaelthielemann/kestrel/cast";
+import { stepFactory, type Context } from "@michaelthielemann/kestrel/context";
+import { definePipeline, type PipelineDefinition } from "@michaelthielemann/kestrel/definePipeline";
+import { err, failure, ok, type KestrelError } from "@michaelthielemann/kestrel-contracts/errors";
+import { silentLogger } from "@michaelthielemann/kestrel/logger";
+import type { RunResult } from "@michaelthielemann/kestrel/runner";
+import auditModule from "@michaelthielemann/kestrel-audit-persistence";
+import authnModule from "@michaelthielemann/kestrel-authn-multi";
+import authzModule from "@michaelthielemann/kestrel-authz-roles";
+import contentModule from "@michaelthielemann/kestrel-content-default";
+import { BLOBSTORE, type Blobstore } from "@michaelthielemann/kestrel-contracts/blobstore";
+import { hashPassword } from "@michaelthielemann/kestrel-contracts/helpers/password";
+import { MEDIA } from "@michaelthielemann/kestrel-contracts/media";
+import { PERSISTENCE, type Persistence } from "@michaelthielemann/kestrel-contracts/persistence2";
+import { createFakeBlobstore } from "@michaelthielemann/kestrel-contracts/testing/fakeBlobstore";
+import { expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
+import eventsDirect from "@michaelthielemann/kestrel-events-direct";
+import eventsInmemory from "@michaelthielemann/kestrel-events-inmemory";
+import eventsQueue from "@michaelthielemann/kestrel-events-queue";
+import mediaModule from "@michaelthielemann/kestrel-media-default";
+import persistenceModule from "@michaelthielemann/kestrel-persistence-sqlite";
+import referencesModule from "@michaelthielemann/kestrel-references-default";
+import workflowModule from "@michaelthielemann/kestrel-workflow-default";
+/* eslint-disable no-restricted-imports -- a fixture of this package builds on the package's own files */
+import type { BulkJob, BulkJobDetail } from "../control.ts";
+import { deriveBulkPipelines, type BulkRoute } from "../derive.ts";
+import bulkModule from "../module.ts";
+import { ENTRIES, JOBS, type EntryRow, type JobRow } from "../store.ts";
+/* eslint-enable no-restricted-imports */
+
+const PASSWORD = "a-long-enough-password";
+const SIGNED = ["authn.requireUser", "authz.requireRole"];
+
+/** The pipelines a site boots for one entry. */
+export const SAVE: PipelineDefinition[] = [
+  definePipeline({ name: "createPage", steps: [...SIGNED, "authz.require:pages.write", { atomic: ["workflow.guard:pages", "content.create:pages", "references.index:pages"] }] }),
+  definePipeline({ name: "updatePage", steps: [...SIGNED, "authz.require:pages.write", "test.hook:before", { atomic: ["workflow.guard:pages", "content.update:pages?expectedUpdatedAt=required", "references.index:pages"] }, "test.hook:after", "events.emit:page.updated"] }),
+  definePipeline({ name: "publishPage", steps: [...SIGNED, "authz.require:pages.publish", "test.hook:before", { atomic: ["workflow.apply:pages?transition=publish"] }, "test.hook:after", "events.emit:page.updated"] }),
+  definePipeline({ name: "unpublishPage", steps: [...SIGNED, "authz.require:pages.publish", { atomic: ["workflow.apply:pages?transition=unpublish"] }, "events.emit:page.updated"] }),
+  definePipeline({ name: "deletePage", steps: [...SIGNED, "authz.require:pages.delete", "test.hook:before", { atomic: ["references.guard:pages", "content.remove:pages", "references.unindex:pages", "workflow.remove:pages"] }, "test.hook:after", "events.emit:page.deleted"] }),
+  definePipeline({ name: "uploadMedia", steps: [...SIGNED, "authz.require:media.write", "media.upload"] }),
+  definePipeline({ name: "updateMedia", steps: [...SIGNED, "authz.require:media.write", "test.hook:before", "media.update", "test.hook:after", "events.emit:media.updated", "test.hook:end"] }),
+  definePipeline({ name: "deleteMedia", steps: [...SIGNED, "authz.require:media.delete", "test.hook:before", "media.remove", "test.hook:after", "events.emit:media.deleted", "test.hook:end"] }),
+];
+
+/** The bulk actions of the site. */
+export const ROUTES: BulkRoute[] = [
+  { pipeline: "bulkUpdatePage", source: "updatePage", kind: "change", collection: "pages" },
+  { pipeline: "bulkPublishPage", source: "publishPage", kind: "change", collection: "pages" },
+  { pipeline: "bulkUnpublishPage", source: "unpublishPage", kind: "change", collection: "pages" },
+  { pipeline: "bulkDeletePage", source: "deletePage", kind: "delete", collection: "pages" },
+  { pipeline: "bulkMoveMedia", source: "updateMedia", kind: "moveMedia" },
+  { pipeline: "bulkDeleteMedia", source: "deleteMedia", kind: "deleteMedia" },
+];
+
+const CONTROL: PipelineDefinition[] = [
+  definePipeline({ name: "login", steps: ["authn.login"] }),
+  definePipeline({ name: "createUser", steps: [...SIGNED, "authz.require:users.manage", "authn.createUser"] }),
+  definePipeline({ name: "updateUser", steps: [...SIGNED, "authz.require:users.manage", { atomic: ["authn.updateUser"] }] }),
+  definePipeline({ name: "deactivateUser", steps: [...SIGNED, "authz.require:users.manage", { atomic: ["authn.deactivateUser"] }] }),
+  definePipeline({ name: "activateUser", steps: [...SIGNED, "authz.require:users.manage", "authn.activateUser"] }),
+  definePipeline({ name: "deleteUser", steps: [...SIGNED, "authz.require:users.manage", { atomic: ["authn.deleteUser"] }, "events.emit:user.deleted?with=result"] }),
+  ...ROUTES.map(({ pipeline }) => definePipeline({ name: `start${pipeline.slice(4)}s`, steps: [...SIGNED, `bulk.start:${pipeline}?action=${pipeline.replace(/^bulk([A-Z][a-z]+).*$/, "$1").toLowerCase()}`] })),
+  definePipeline({ name: "bulkJobs", steps: [...SIGNED, "bulk.list"] }),
+  definePipeline({ name: "bulkJob", steps: [...SIGNED, "bulk.job"] }),
+  definePipeline({ name: "cancelBulkJob", steps: [...SIGNED, "bulk.cancel"] }),
+  definePipeline({ name: "retryBulkJob", steps: [...SIGNED, "bulk.retry"] }),
+  definePipeline({ name: "removeBulkJob", steps: [...SIGNED, "bulk.remove"] }),
+  definePipeline({ name: "advanceBulkJobs", steps: ["bulk.advance"] }),
+  definePipeline({ name: "removeUserBulkJobs", steps: ["bulk.removeUser"] }),
+  definePipeline({ name: "auditChange", steps: ["test.note", "audit.record"] }),
+  definePipeline({ name: "noteFinished", steps: ["test.note"] }),
+];
+
+/** What a test does before the write of an entry and after it, by the id of the entry. */
+export interface Hooks {
+  before?: (id: string) => Promise<KestrelError | void> | KestrelError | void;
+  after?: (id: string) => Promise<KestrelError | void> | KestrelError | void;
+  /** Runs behind the last step of an action on a medium, before the end of the run is known to anyone. */
+  end?: (id: string) => Promise<KestrelError | void> | KestrelError | void;
+}
+
+export interface SiteOptions {
+  delivery?: "direct" | "queue";
+  /** The database file two sites after each other share, as a server does before and after a restart. */
+  file?: string;
+  blobs?: Blobstore;
+  localStart?: boolean;
+  bulk?: Record<string, unknown>;
+  routes?: BulkRoute[];
+  /** Changes the derived pipelines before the boot. */
+  derived?: (pipelines: PipelineDefinition[]) => PipelineDefinition[];
+  /** More modules the site knows and does not configure are left out, such as media. */
+  media?: boolean;
+  logger?: Logger;
+}
+
+interface RunInput {
+  params?: Record<string, string>;
+  body?: Record<string, unknown>;
+  query?: Record<string, string>;
+}
+
+/** A booted instance with accounts, pages under a workflow, media, an audit log and bulk jobs. */
+export interface Site {
+  kestrel: Kestrel;
+  hooks: Hooks;
+  /** Every change event and every `bulk.finished` that reached its pipeline in this process, in order. */
+  delivered: Array<{ name: string; data: Record<string, unknown> }>;
+  /** Runs a pipeline as `user`, who signs in when needed. */
+  run(pipeline: string, user: string, input?: RunInput): Promise<RunResult>;
+  /** Like `run`, and throws unless the run answered 200. */
+  answered<T = Record<string, unknown>>(pipeline: string, user: string, input?: RunInput): Promise<T>;
+  addUser(name: string, roles: string[]): Promise<string>;
+  /** Stores draft pages with these titles, and answers their ids and versions as a list shows them. */
+  addPages(titles: readonly string[], body?: Record<string, unknown>): Promise<Array<{ id: string; updatedAt: number }>>;
+  page(id: string): Promise<Record<string, unknown> | null>;
+  addMedia(name: string): Promise<string>;
+  /** Starts a job on `entries` as `user`. */
+  start(pipeline: string, user: string, entries: ReadonlyArray<{ id: string; updatedAt?: number }>, more?: { body?: Record<string, unknown>; query?: Record<string, string>; requestKey?: string }): Promise<BulkJob>;
+  job(user: string, id: string): Promise<BulkJobDetail>;
+  /** Runs the cron pipeline once. */
+  advance(): Promise<RunResult>;
+  /** Runs the cron pipeline until the job is in `state`. */
+  until(user: string, id: string, state: string): Promise<BulkJobDetail>;
+  jobRows(): Promise<JobRow[]>;
+  entryRows(jobId: string): Promise<EntryRow[]>;
+  /** The recorded audit entries as `event id`, in order. */
+  audited(): Promise<string[]>;
+  /** Makes every job look as if nothing had moved it for a day. */
+  age(): Promise<void>;
+  /** Whether the media library has the medium, and in which folder. */
+  folder(id: string): Promise<string | null>;
+  /** Nothing the process does reaches the store from now on, as after its end. */
+  kill(): void;
+  stop(): Promise<void>;
+}
+
+const open = new Set<Site>();
+let requestKeys = 0;
+
+/** Stops every site a test left running. */
+export async function stopSites(): Promise<void> {
+  for (const site of open) await site.stop();
+}
+
+const record = (value: unknown): Record<string, unknown> => boundaryCast<Record<string, unknown>>(value, "json");
+
+function mortal(state: { dead: boolean }): ModuleDefinition {
+  return {
+    ...persistenceModule,
+    async setup(config, deps) {
+      const db = boundaryCast<Record<string, unknown>>(await persistenceModule.setup(config, deps), "host");
+      for (const method of ["createOne", "createMany", "findOne", "findMany", "count", "updateOne", "updateMany", "deleteOne", "deleteMany"]) {
+        const call = db[method];
+        if (typeof call !== "function") throw new Error(`the store has no method ${method}`);
+        db[method] = async (...args: unknown[]): Promise<unknown> => (state.dead ? err(failure("TRANSIENT", "the process has ended")) : (Reflect.apply(call, db, args) as unknown));
+      }
+      return boundaryCast<Persistence>(db, "host");
+    },
+  };
+}
+
+/** Boots the site. */
+export async function bootSite(options: SiteOptions = {}): Promise<Site> {
+  const { delivery = "direct", file = ":memory:", blobs = createFakeBlobstore(), localStart = false, bulk = {}, routes = ROUTES, derived = (pipelines) => pipelines, media = true, logger = silentLogger } = options;
+  const hooks: Hooks = {};
+  const delivered: Site["delivered"] = [];
+  const life = { dead: false };
+  const blobstore = defineModule({ name: "blobstore/test", provides: [BLOBSTORE], requires: [], configSchema: z.object({}).strict(), setup: async () => blobs });
+  const test = defineModule({
+    name: "test/hooks",
+    provides: [],
+    requires: [],
+    configSchema: z.object({}).strict(),
+    setup: async () => ({}),
+    steps: () => ({
+      hook: stepFactory((when: string) => async (ctx: Context) => {
+        const refused = await (when === "before" ? hooks.before : when === "after" ? hooks.after : hooks.end)?.(ctx.params.id ?? "");
+        return refused === undefined ? ok(ctx) : ctx.fail(refused);
+      }),
+      note: async (ctx: Context) => {
+        delivered.push({ name: ctx.trigger.name, data: ctx.payload });
+        return ok(ctx);
+      },
+    }),
+    describe: () => ({
+      hook: (when: string) => ({ effect: "read" as const, summary: `What the test does ${when} the write`, reads: ["params.id"], writes: [] }),
+      note: { effect: "read" as const, summary: "Notes the event that started the run", reads: ["payload"], writes: [] },
+    }),
+  });
+  const known = media ? SAVE : SAVE.filter(({ name }) => !name.endsWith("Media"));
+  const composed = deriveBulkPipelines(known, routes);
+  const started = new Set(routes.map(({ pipeline }) => `start${pipeline.slice(4)}s`));
+  const kestrel = await boot({
+    config: {
+      modules: [
+        { use: "persistence", config: { file } },
+        { use: "blobstore", config: {} },
+        { use: "content", config: { locales: ["en"], defaultLocale: "en", types: { pages: { kind: "multi", fields: { title: { type: "text", required: true }, status: { type: "enum", options: ["draft", "published"] }, parent: { type: "ref", to: "pages" } } } } } },
+        { use: "references", config: { targets: { pages: { content: "pages" } } } },
+        { use: "workflow", config: { collections: { pages: "default" } } },
+        { use: "authz", config: { roles: { admin: ["*"], editor: ["pages.*", "media.*"], reader: ["pages.read"] } } },
+        { use: "authn", config: { bootstrap: { username: "owner", passwordHash: hashPassword(PASSWORD), roles: ["admin"] } } },
+        { use: "audit", config: { retentionDays: 90 } },
+        { use: "events", config: {} },
+        delivery === "queue" ? { use: "delivery", config: { pollMs: 5, relayMs: 0, backoffSeconds: [0], lanes: { bulk: routes.map(({ pipeline }) => pipeline) } } } : { use: "delivery", config: {} },
+        { use: "hooks", config: {} },
+        ...(media ? [{ use: "media", config: { locales: ["en"], defaultLocale: "en" } }] : []),
+        { use: "bulk", config: { routes, ...bulk } },
+      ],
+      triggers: [...composed.triggers, ...["page.updated", "page.deleted", "media.updated", "media.deleted"].map((event) => ({ event, pipeline: "auditChange" })), { event: "bulk.finished", pipeline: "noteFinished" }, { event: "user.deleted", pipeline: "removeUserBulkJobs" }],
+      http: null,
+    },
+    modules: { persistence: mortal(life), blobstore, content: contentModule, references: referencesModule, workflow: workflowModule, authz: authzModule, authn: authnModule, audit: auditModule, events: eventsInmemory, delivery: delivery === "queue" ? eventsQueue : eventsDirect, hooks: test, bulk: bulkModule, ...(media ? { media: mediaModule } : {}) },
+    pipelines: [...known, ...CONTROL.filter(({ name }) => !name.startsWith("start") || started.has(name)), ...derived(composed.pipelines)],
+    logger,
+    localStart,
+    validateOutput: true,
+  });
+  await kestrel.start();
+
+  const db = kestrel.contracts.get(PERSISTENCE);
+  const http = { kind: "http" as const, name: "test" };
+  const tokens = new Map<string, string>();
+  const signIn = async (user: string): Promise<string> => {
+    const token = String(record((await kestrel.run("login", { trigger: http, body: { username: user, password: PASSWORD } })).result).token);
+    tokens.set(user, token);
+    return token;
+  };
+  const run: Site["run"] = async (pipeline, user, { params = {}, body = {}, query = {} } = {}) => {
+    const send = (token: string) => kestrel.run(pipeline, { trigger: http, headers: { authorization: `Bearer ${token}` }, params, body, query, payload: { ...query, ...body } });
+    const token = tokens.get(user);
+    const result = token === undefined ? undefined : await send(token);
+    return result === undefined || result.status === 401 ? send(await signIn(user)) : result;
+  };
+  const answered = async <T = Record<string, unknown>>(pipeline: string, user: string, input?: RunInput): Promise<T> => {
+    const result = await run(pipeline, user, input);
+    if (result.status !== 200) throw new Error(`${pipeline}: ${result.status} ${result.error ?? ""} ${JSON.stringify(result.details ?? {})}`);
+    return boundaryCast<T>(result.result, "json");
+  };
+  const job: Site["job"] = (user, id) => answered("bulkJob", user, { params: { id }, query: { limit: "100" } });
+  const advance = () => kestrel.run("advanceBulkJobs", { trigger: { kind: "cron", name: "test" } });
+
+  const site: Site = {
+    kestrel,
+    hooks,
+    delivered,
+    run,
+    answered,
+    addUser: async (name, roles) => String((await answered("createUser", "owner", { body: { username: name, password: PASSWORD, roles } })).id),
+    addPages: async (titles, body = {}) => {
+      const pages: Array<{ id: string; updatedAt: number }> = [];
+      for (const title of titles) {
+        const { id, updatedAt } = await answered("createPage", "owner", { body: { title, status: "draft", ...body } });
+        pages.push({ id: String(id), updatedAt: Number(updatedAt) });
+      }
+      return pages;
+    },
+    page: async (id) => {
+      const row = expectOk(await db.findOne("pages", { id }));
+      return row === null ? null : record(row);
+    },
+    addMedia: async (name) => {
+      const uploaded = await kestrel.run("uploadMedia", { trigger: http, headers: { authorization: `Bearer ${tokens.get("owner") ?? (await signIn("owner"))}` }, files: [{ field: "file", filename: name, contentType: "application/pdf", data: new TextEncoder().encode(`%PDF-1.4 ${name}`) }] });
+      if (uploaded.status !== 200) throw new Error(`uploadMedia: ${uploaded.status} ${uploaded.error ?? ""}`);
+      return String(record(uploaded.result).id);
+    },
+    start: (pipeline, user, entries, { requestKey = `key-${(requestKeys += 1)}`, body, query } = {}) =>
+      answered(pipeline, user, { body: { requestKey, selection: { kind: "entries", entries }, ...(body === undefined ? {} : { body }), ...(query === undefined ? {} : { query }) } }),
+    job,
+    advance,
+    until: async (user, id, state) => {
+      let last: unknown = null;
+      for (let round = 0; round < 400; round += 1) {
+        last = await advance();
+        await new Promise((resolve) => setTimeout(resolve, 2));
+        const seen = await job(user, id);
+        if (seen.state === state) return seen;
+      }
+      throw new Error(`the job never was ${state}: ${JSON.stringify([last, await job(user, id), await site.entryRows(id)])}`);
+    },
+    jobRows: async () => expectOk(await db.findMany<JobRow>(JOBS, {}, { sort: { id: "asc" } })).items,
+    entryRows: async (jobId) => expectOk(await db.findMany<EntryRow>(ENTRIES, { jobId }, { sort: { position: "asc" }, limit: 500 })).items,
+    audited: async () => expectOk(await db.findMany<{ id: string; event: string; params: Record<string, string> }>("audit_entries", {}, { sort: { at: "asc" }, limit: 500 })).items.map(({ event, params }) => `${event} ${params.id ?? ""}`),
+    age: async () => {
+      expectOk(await db.updateMany(JOBS, {}, { updatedAt: Date.now() - 86_400_000 }));
+    },
+    folder: async (id) => expectOk(await kestrel.contracts.get(MEDIA).file(id))?.folder ?? null,
+    kill: () => {
+      life.dead = true;
+    },
+    stop: async () => {
+      open.delete(site);
+      await kestrel.stop();
+    },
+  };
+  open.add(site);
+  return site;
+}

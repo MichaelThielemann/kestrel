@@ -415,7 +415,8 @@ Not every file under `packages/contracts/src/` is a contract plus its test. The 
   `helpers/mediaType`, `helpers/storage-reason`, `helpers/directory`, `helpers/entry-failure`, `helpers/completeness`, `helpers/blocks`, `helpers/content-schema`, `helpers/guards`, `helpers/content-locale`, `helpers/step-argument`, `helpers/json-schema`, `helpers/html-allowlist`, `helpers/session-headers`, `helpers/instance-lock`, `helpers/process-lock`, `helpers/local-start`, `helpers/restore-sidecar`, `helpers/database-file`, `helpers/prepared-restore`, `helpers/private-file`,
   `helpers/recipient`, `helpers/deleteRefusals`, `helpers/events.recovery`, `helpers/fixed-word`, `helpers/live-when`, `helpers/migrations`, `helpers/shape-migrations`, `helpers/paging`, `helpers/password`, `helpers/persistence`, `helpers/renderer`, `helpers/session`, `helpers/transfer` and `helpers/user-names`**, documented in
   `packages/contracts/README.md`, are helpers shared by modules — not contracts either.
-- **The core of a module that works through stored jobs**, each entry in a run of its own (`transfer-default`):
+- **The core of a module that works through stored jobs**, each entry in a run of its own (`transfer-default`,
+  `bulk-default`):
   **`helpers/jobs.steps`** moves the jobs on step by step, **`helpers/jobs.advancing`** runs one pass at a time,
   **`helpers/jobs.hold`** gives a job to one process, **`helpers/jobs.entries`** raises, claims, ends and releases an entry,
   and **`helpers/jobs.pipelines`** derives pipelines from booted ones and compares them at boot. They write only through

@@ -1,0 +1,130 @@
+import type { EntryState } from "@michaelthielemann/kestrel-contracts/helpers/jobs.entries";
+import type { JobState } from "@michaelthielemann/kestrel-contracts/helpers/jobs.steps";
+import type { Schema } from "@michaelthielemann/kestrel-contracts/persistence2";
+import type { BulkStopCode } from "./reasons.ts";
+
+export const JOBS = "bulk_jobs";
+export const ENTRIES = "bulk_entries";
+
+/** Every collection this module stores; the persistence handle it is given reaches these and no other. */
+export const COLLECTIONS: readonly string[] = [JOBS, ENTRIES];
+
+/**
+ * What is under way with a job: `starting` until its entries are stored, `resuming` while what is left of an ended one is
+ * made ready to run, `running`, `cancelling` until the entry under way ends, then one of the ends `finished`, `cancelled`
+ * and `stopped`; `removing` while its rows are deleted.
+ */
+export type Phase = "starting" | "resuming" | "running" | "cancelling" | "finished" | "cancelled" | "stopped" | "removing";
+
+/** The phases a job counts as under way in, up to `maxOpenJobs` per account. */
+export const OPEN_PHASES: readonly Phase[] = ["starting", "resuming", "running", "cancelling"];
+/** The phases a job ends in. */
+export const ENDED_PHASES: readonly Phase[] = ["finished", "cancelled", "stopped"];
+
+/** Why a job stopped before its end, and what to do about it. */
+export interface BulkStop {
+  code: BulkStopCode;
+  message: string;
+  fix: string;
+}
+
+export interface JobRow extends JobState {
+  phase: Phase;
+  userId: string;
+  /** The account and the key of its start request: a second start with the same key finds the job. */
+  startKey: string | null;
+  /** The account and which of its `maxOpenJobs` places the job takes; `null` once it ended. */
+  slot: string | null;
+  /** The digest of the start request, which tells a repeated one from another with the same key. */
+  digest: string;
+  pipeline: string;
+  action: string;
+  collection: string;
+  total: number;
+  body: Record<string, unknown>;
+  query: Record<string, string>;
+  stop: BulkStop | null;
+  createdAt: number;
+  endedAt: number | null;
+  expiresAt: number | null;
+}
+
+/** The schema of {@link JOBS} this release reads and writes. */
+export const JOBS_SCHEMA: Schema = {
+  userId: "string",
+  startKey: { type: "string", unique: true },
+  slot: { type: "string", unique: true },
+  digest: "string",
+  pipeline: "string",
+  action: "string",
+  collection: "string",
+  total: "number",
+  body: "json",
+  query: "json",
+  phase: "string",
+  generation: "number",
+  stop: "json",
+  createdAt: "number",
+  updatedAt: "number",
+  endedAt: "number",
+  expiresAt: "number",
+};
+
+/** The secondary indexes of {@link JOBS}. */
+export const JOBS_INDEXES: readonly (readonly string[])[] = [["userId", "createdAt"], ["phase"], ["expiresAt"]];
+
+/** Why an entry failed, as the pipeline of the single entry would have answered it. */
+export interface EntryFailure {
+  code: string;
+  message: string;
+  details?: Record<string, unknown>;
+  /** What to do, for a failure the module itself found. */
+  fix?: string;
+  /** The run to look for in the log, for a failure without a cause the user could act on. */
+  runId?: string;
+}
+
+/** The states of an entry: it waits to be raised as `pending`, the helpers of the job core name the ones under way, and it ends as `done` or `failed`. */
+export type State = "pending" | "scheduled" | "running" | "retrying" | "done" | "failed";
+
+/** The states of an entry that has no outcome. */
+export const OPEN_STATES: readonly State[] = ["pending", "scheduled", "running", "retrying"];
+
+export interface EntryRow extends EntryState {
+  jobId: string;
+  state: State;
+  /** Where the entry stands in the order of the job. */
+  position: number;
+  targetId: string;
+  /** The `updatedAt` of the document as it was selected. */
+  version: number | null;
+  /** Whether a run held the entry before and its outcome is not known; for a medium, a run that answered a failure clears it. */
+  started: boolean;
+  /** Set in the transaction that writes the document; stays false for a medium. */
+  written: boolean;
+  /** How many entries of the job were done when this one last went to the end of the order, since others referred to it. */
+  deferredAt: number | null;
+  /** Whether a failed entry may be tried again. */
+  retryable: boolean;
+  failure: EntryFailure | null;
+}
+
+/** The schema of {@link ENTRIES} this release reads and writes: no title and no time. */
+export const ENTRIES_SCHEMA: Schema = {
+  jobId: "string",
+  position: "number",
+  targetId: "string",
+  version: "number",
+  state: "string",
+  generation: "number",
+  attempts: "number",
+  runId: "string",
+  started: "boolean",
+  written: "boolean",
+  deferredAt: "number",
+  retryable: "boolean",
+  failure: "json",
+};
+
+/** The secondary indexes of {@link ENTRIES}. */
+export const ENTRIES_INDEXES: readonly (readonly string[])[] = [["jobId", "state", "position"], ["jobId", "targetId"], ["runId"]];

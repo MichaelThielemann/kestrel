@@ -7,6 +7,7 @@ export const ADMITTED_PACKAGES: readonly string[] = [
   "backup-blobstore",
   "blobstore-filesystem",
   "blobstore-s3",
+  "bulk-default",
   "cli",
   "content-default",
   "contracts",

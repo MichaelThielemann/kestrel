@@ -14,6 +14,7 @@ import mfaTotp from "../packages/mfa-totp/module.ts";
 import contentDefault from "../packages/content-default/module.ts";
 import workflowDefault from "../packages/workflow-default/module.ts";
 import blobstoreFilesystem from "../packages/blobstore-filesystem/module.ts";
+import bulkDefault from "../packages/bulk-default/module.ts";
 import transferDefault from "../packages/transfer-default/module.ts";
 import { CONTENT_FIXTURE_COLLECTION, CONTENT_FIXTURE_LOCALES, CONTENT_FIXTURE_TYPES } from "./storageContentModel.ts";
 import { sortedKeys, type Recording, type RecordedCollection, type RecordedColumn, type RecordedField } from "./storageShapes.ts";
@@ -180,11 +181,12 @@ async function extraBoot(dir: string, persistence: ModuleDefinition): Promise<Bo
       { use: "@michaelthielemann/kestrel-workflow-default", config: { collections: { [CONTENT_FIXTURE_COLLECTION]: { field: "enum", initial: "a", live: "b", transitions: { go: { from: "a", to: "b" } } } } } },
       { use: "@michaelthielemann/kestrel-blobstore-filesystem", config: { root: join(dir, "blobs") } },
       { use: "@michaelthielemann/kestrel-transfer-default", config: {} },
+      { use: "@michaelthielemann/kestrel-bulk-default", config: {} },
     ],
     triggers: [],
     http: null,
   };
-  return { config, modules: { "@michaelthielemann/kestrel-persistence-sqlite": persistence, "@michaelthielemann/kestrel-events-inmemory": eventsInmemory, "@michaelthielemann/kestrel-events-queue": eventsQueue, "@michaelthielemann/kestrel-authn-multi": authnMulti, "@michaelthielemann/kestrel-mfa-totp": mfaTotp, "@michaelthielemann/kestrel-content-default": contentDefault, "@michaelthielemann/kestrel-workflow-default": workflowDefault, "@michaelthielemann/kestrel-blobstore-filesystem": blobstoreFilesystem, "@michaelthielemann/kestrel-transfer-default": transferDefault }, pipelines: [], root: workspace, keep: () => true };
+  return { config, modules: { "@michaelthielemann/kestrel-persistence-sqlite": persistence, "@michaelthielemann/kestrel-events-inmemory": eventsInmemory, "@michaelthielemann/kestrel-events-queue": eventsQueue, "@michaelthielemann/kestrel-authn-multi": authnMulti, "@michaelthielemann/kestrel-mfa-totp": mfaTotp, "@michaelthielemann/kestrel-content-default": contentDefault, "@michaelthielemann/kestrel-workflow-default": workflowDefault, "@michaelthielemann/kestrel-blobstore-filesystem": blobstoreFilesystem, "@michaelthielemann/kestrel-transfer-default": transferDefault, "@michaelthielemann/kestrel-bulk-default": bulkDefault }, pipelines: [], root: workspace, keep: () => true };
 }
 
 function merge(into: Recording, from: Recording): void {
@@ -195,7 +197,7 @@ function merge(into: Recording, from: Recording): void {
   }
 }
 
-/** Boots the module set of `examples/minimal` and a second set with `events-queue`, `mfa-totp`, the fixed content model, `workflow-default` on it and `transfer-default`, and records every collection they ensure. */
+/** Boots the module set of `examples/minimal` and a second set with `events-queue`, `mfa-totp`, the fixed content model, `workflow-default` on it, `transfer-default` and `bulk-default`, and records every collection they ensure. */
 export async function recordStorageShapes(): Promise<Recording> {
   const out: Recording = {};
   merge(out, await recordBoot(exampleBoot));

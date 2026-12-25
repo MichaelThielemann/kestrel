@@ -1,0 +1,78 @@
+import type { JsonSchema } from "@michaelthielemann/kestrel/defineModule";
+
+/** The most items one page of `bulk.list` or `bulk.job` holds, and how many it holds when the request names no `limit`. */
+export const MAX_LIMIT = 100;
+export const DEFAULT_LIMIT = 20;
+
+/** The query of a paged read. */
+export const PAGE_QUERY: Record<string, JsonSchema> = { limit: { type: "integer", minimum: 1, maximum: MAX_LIMIT }, offset: { type: "integer", minimum: 0 } };
+
+const cause = (codes: string): JsonSchema => ({ type: "object", description: codes, properties: { code: { type: "string" }, message: { type: "string" }, fix: { type: "string" } }, required: ["code", "message", "fix"] });
+
+const JOB_PROPERTIES: Record<string, JsonSchema> = {
+  id: { type: "string" },
+  action: { type: "string", description: "The action as the start route names it; an open list" },
+  collection: { type: "string", description: "The collection of the entries, media for media" },
+  total: { type: "integer" },
+  done: { type: "integer" },
+  failed: { type: "integer" },
+  open: { type: "integer", description: "The entries without an outcome" },
+  retryable: { type: "integer", description: "How many of the failed entries bulk.retry tries again" },
+  state: { type: "string", description: "running, cancelling, finished, cancelled or stopped; an open list" },
+  stop: cause("Why a stopped job stopped: account-blocked, right-withdrawn or action-gone; an open list"),
+  rests: cause("Why no entry of a job under way is started: local-start; an open list"),
+  expiresAt: { type: "integer", description: "When an ended job is removed" },
+};
+const JOB_REQUIRED = ["id", "action", "collection", "total", "done", "failed", "open", "retryable", "state"];
+
+/** A job as `bulk.start`, `bulk.cancel` and `bulk.retry` answer it. */
+export const JOB: JsonSchema = { type: "object", properties: JOB_PROPERTIES, required: JOB_REQUIRED };
+
+/** The page `bulk.list` answers. */
+export const JOBS_PAGE: JsonSchema = { type: "object", properties: { items: { type: "array", items: JOB }, total: { type: "integer" } }, required: ["items", "total"] };
+
+const FAILURE: JsonSchema = {
+  type: "object",
+  properties: {
+    id: { type: "string" },
+    code: { type: "string" },
+    message: { type: "string" },
+    details: { type: "object", additionalProperties: true },
+    fix: { type: "string" },
+    retryable: { type: "boolean" },
+    runId: { type: "string", description: "The run to look for in the log, for a failure with status 500 or above" },
+  },
+  required: ["id", "code", "message", "retryable"],
+};
+
+/** A job with a page of its failures and one of the entries without an outcome, as `bulk.job` answers it. */
+export const JOB_DETAIL: JsonSchema = {
+  type: "object",
+  properties: {
+    ...JOB_PROPERTIES,
+    failures: { type: "object", properties: { items: { type: "array", items: FAILURE }, total: { type: "integer" } }, required: ["items", "total"] },
+    left: { type: "object", description: "The ids of the entries without an outcome", properties: { items: { type: "array", items: { type: "string" } }, total: { type: "integer" } }, required: ["items", "total"] },
+  },
+  required: [...JOB_REQUIRED, "failures", "left"],
+};
+
+/** The body `bulk.start` takes. */
+export const START_REQUEST: JsonSchema = {
+  type: "object",
+  properties: {
+    requestKey: { type: "string", minLength: 1, maxLength: 200, description: "A value the client makes up per start; a repeated request with it gets the same job" },
+    selection: {
+      type: "object",
+      properties: {
+        kind: { type: "string", description: "entries; an open list" },
+        entries: { type: "array", items: { type: "object", properties: { id: { type: "string", minLength: 1 }, updatedAt: { type: "integer", minimum: 0, description: "The version the entry was read in" } }, required: ["id"], additionalProperties: false } },
+      },
+      required: ["kind"],
+      additionalProperties: true,
+    },
+    body: { type: "object", additionalProperties: true, description: "The body the run of each entry gets" },
+    query: { type: "object", additionalProperties: { type: "string" }, description: "The query the run of each entry gets" },
+  },
+  required: ["requestKey", "selection"],
+  additionalProperties: false,
+};

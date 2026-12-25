@@ -1,0 +1,124 @@
+import type { Manifest } from "@michaelthielemann/kestrel";
+import type { StepDescription } from "@michaelthielemann/kestrel/defineModule";
+import { isAtomicGroup, pipelineSteps, type PipelineDefinition, type PipelineEntry } from "@michaelthielemann/kestrel/definePipeline";
+import { compareWithBooted, IDENTIFYING_STEPS, manifestPipelines, mapSteps, requestBoundSteps, stepNameOf, stepTargetOf, type PipelineProblem } from "@michaelthielemann/kestrel-contracts/helpers/jobs.pipelines";
+
+/** What the action does with an entry: it changes or deletes a document of a collection, or deletes or moves a medium. */
+export type BulkKind = "change" | "delete" | "deleteMedia" | "moveMedia";
+
+/** One bulk action: its pipeline, the pipeline of the single entry it mirrors, what it does and, for documents, the collection. */
+export interface BulkRoute {
+  /** The name of the pipeline each entry runs, starting with `bulk`. */
+  pipeline: string;
+  /** The pipeline it is derived from, as the server boots it for one entry. */
+  source: string;
+  kind: BulkKind;
+  collection?: string | undefined;
+}
+
+/** The pipelines and event triggers {@link deriveBulkPipelines} derives. */
+export interface DerivedBulk {
+  pipelines: PipelineDefinition[];
+  triggers: Array<{ event: string; pipeline: string }>;
+  /** Every route no pipeline can be derived for; the message goes on from the pipeline's name. A composition with any of them must not boot. */
+  refused: PipelineProblem[];
+}
+
+/** What {@link deriveBulkPipelines} knows of the booted steps: the description of a step spec. */
+export interface DeriveLookup {
+  describe?: (spec: string) => StepDescription | undefined;
+}
+
+/** The kinds whose entries are documents of a content collection. */
+export const DOCUMENT_KINDS: readonly BulkKind[] = ["change", "delete"];
+
+const RECORD_WRITE = "bulk.recordWrite";
+
+/** The event that runs the pipeline `pipeline` for one entry. */
+export function scheduledEvent(pipeline: string): string {
+  return `bulk.${pipeline}.scheduled`;
+}
+
+function refusalOf(route: BulkRoute, source: PipelineDefinition, describe: DeriveLookup["describe"]): string | null {
+  const steps = pipelineSteps(source.steps);
+  const why = `cannot be derived: "${route.source}"`;
+  if (!steps.some((spec) => IDENTIFYING_STEPS.has(stepNameOf(spec)))) return `${why} identifies no user, so its entries would run without the rights of one; put authn.requireUser in front of its steps`;
+  if (DOCUMENT_KINDS.includes(route.kind)) {
+    const groups = source.steps.filter(isAtomicGroup);
+    const [group] = groups;
+    if (group === undefined || groups.length > 1) return `${why} has ${groups.length} atomic groups, and with one only it is certain after a restart whether an entry was written; put its writes in one atomic group`;
+    if (route.kind === "delete" && !group.atomic.some((spec) => stepNameOf(spec) === "content.remove" && stepTargetOf(spec) === route.collection)) {
+      return `${why} has no step content.remove:${route.collection ?? ""} in its atomic group; name the pipeline that deletes a document of "${route.collection ?? ""}" as source`;
+    }
+  }
+  const bound = describe === undefined ? undefined : requestBoundSteps(steps.filter((spec) => !IDENTIFYING_STEPS.has(stepNameOf(spec))), describe)[0];
+  if (bound !== undefined) return `cannot be derived: the step ${bound.step} of "${route.source}" reads ${bound.path} from the request, which the run of an entry does not have; use a source without that step`;
+  return null;
+}
+
+function stepsOf(route: BulkRoute, source: PipelineDefinition): PipelineEntry[] {
+  const mirrored = mapSteps(source.steps, (spec) => [IDENTIFYING_STEPS.has(stepNameOf(spec)) ? "authn.identifyActor" : spec]);
+  const load = `bulk.loadEntry:${route.pipeline}`;
+  if (!DOCUMENT_KINDS.includes(route.kind)) return [load, ...mirrored];
+  const expect = `content.expect:${route.collection ?? ""}`;
+  const compared = route.kind !== "delete" || pipelineSteps(source.steps).includes(expect) ? [] : [expect];
+  return [load, ...mirrored.map((entry) => (typeof entry === "string" ? entry : { atomic: [RECORD_WRITE, ...compared, ...entry.atomic] }))];
+}
+
+/**
+ * Derives, from the pipelines a server boots for one entry, the pipeline each route runs per entry of a job, and the
+ * event trigger that runs it. It is its source with three differences: it starts with `bulk.loadEntry:<pipeline>`,
+ * identifies the user who started the job with `authn.identifyActor` in place of `authn.requireUser` and
+ * `authn.identifyUser`, and records with `bulk.recordWrite` at the start of the atomic group that the entry is written; for
+ * a delete, `content.expect:<collection>` follows it unless the source has that step. The pipeline of a medium has no record, since
+ * blobs are in no transaction. With `describe`, a source with a step that reads the token, the headers or the address of the
+ * request is refused.
+ */
+export function deriveBulkPipelines(saved: readonly PipelineDefinition[], routes: readonly BulkRoute[], { describe }: DeriveLookup = {}): DerivedBulk {
+  const byName = new Map(saved.map((pipeline) => [pipeline.name, pipeline]));
+  const derived: DerivedBulk = { pipelines: [], triggers: [], refused: [] };
+  for (const route of routes) {
+    const source = byName.get(route.source);
+    const refused = source === undefined ? `has no source: the pipeline "${route.source}" is not booted; name a booted pipeline as source of the route, or remove the route` : refusalOf(route, source, describe);
+    if (source === undefined || refused !== null) {
+      derived.refused.push({ pipeline: route.pipeline, message: refused ?? "" });
+      continue;
+    }
+    derived.pipelines.push({ name: route.pipeline, steps: stepsOf(route, source) });
+    derived.triggers.push({ event: scheduledEvent(route.pipeline), pipeline: route.pipeline });
+  }
+  return derived;
+}
+
+/**
+ * Compares what {@link deriveBulkPipelines} derives from the booted sources with the pipelines and triggers the server
+ * booted, and names every difference.
+ */
+export function compareWithManifest(manifest: Manifest, routes: readonly BulkRoute[]): PipelineProblem[] {
+  const descriptions = new Map(manifest.pipelines.flatMap((pipeline) => pipeline.steps.map((step) => [step.spec, step.description] as const)));
+  const derived = deriveBulkPipelines(manifestPipelines(manifest), routes, { describe: (spec) => descriptions.get(spec) });
+  return [...derived.refused, ...compareWithBooted(manifest, derived, { source: "source", derive: "deriveBulkPipelines" })];
+}
+
+/** What a run of a derived pipeline needs and refuses, as its booted steps declare it. */
+export interface PipelineFacts {
+  /** Whether a step compares `expectedUpdatedAt`, the version of the document as read, also one that writes without it when a request leaves it out. */
+  needsVersion: boolean;
+  /** The steps that judge the user alone and not the entry: a refusal of theirs holds for every entry of the job. */
+  userOnly: ReadonlySet<string>;
+  /** The steps behind the first `events.emit`: when one of them fails, the change was made and its event raised. */
+  announced: ReadonlySet<string>;
+}
+
+/** The {@link PipelineFacts} of the pipelines `names` of a booted manifest. */
+export function factsOf(manifest: Manifest, names: readonly string[]): Map<string, PipelineFacts> {
+  return new Map(
+    manifest.pipelines
+      .filter((pipeline) => names.includes(pipeline.name))
+      .map(({ name, steps }) => {
+        const userOnly = steps.filter(({ description }) => description !== undefined && description.reads.length > 0 && description.reads.every((read) => /^identity\b/.test(read)) && description.errors !== undefined && "403" in description.errors);
+        const emit = steps.findIndex((step) => step.name === "events.emit");
+        return [name, { needsVersion: steps.some(({ description }) => description?.query?.expectedUpdatedAt !== undefined || description?.requiredQuery?.includes("expectedUpdatedAt") === true), userOnly: new Set(userOnly.map((step) => step.spec)), announced: new Set(emit < 0 ? [] : steps.slice(emit + 1).map((step) => step.spec)) }];
+      }),
+  );
+}

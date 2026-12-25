@@ -1,0 +1,318 @@
+import { createHash, randomUUID } from "node:crypto";
+import { failure, type KestrelError } from "@michaelthielemann/kestrel/errors";
+import { err, isErr, ok, type Result } from "@michaelthielemann/kestrel/result";
+import { moveJob } from "@michaelthielemann/kestrel-contracts/helpers/jobs.steps";
+import type { Persistence } from "@michaelthielemann/kestrel-contracts/persistence2";
+import type { BulkConfig } from "./config.ts";
+import type { PipelineFacts } from "./derive.ts";
+import type { Lifecycle } from "./lifecycle.ts";
+import type { BulkRequestReason } from "./reasons.ts";
+import { folderOf } from "./runs.ts";
+import { ENDED_PHASES, ENTRIES, JOBS, OPEN_PHASES, OPEN_STATES, type BulkStop, type EntryFailure, type EntryRow, type JobRow, type Phase } from "./store.ts";
+
+/** A request to run an action on many entries. */
+export interface BulkStart {
+  /** A value of the client's own per start: a second request with it, after a double click or a lost answer, gets the same job. */
+  requestKey: string;
+  /** Which entries; an open list of kinds, of which this version knows `entries`. */
+  selection: { kind: string; entries?: ReadonlyArray<{ id: string; updatedAt?: number }> };
+  /** The body each entry's run gets, such as a status, a comment or a target folder. */
+  body?: Record<string, unknown>;
+  /** The query each entry's run gets, such as a locale. */
+  query?: Record<string, string>;
+}
+
+/** A job as the user who started it sees it. A client treats a value of `action`, `state` or `stop.code` it does not know as neutral. */
+export interface BulkJob {
+  id: string;
+  action: string;
+  /** The collection of the entries, `media` for media. */
+  collection: string;
+  total: number;
+  done: number;
+  failed: number;
+  /** The entries without an outcome. */
+  open: number;
+  /** How many of the failed entries `bulk.retry` tries again. */
+  retryable: number;
+  state: "running" | "cancelling" | "finished" | "cancelled" | "stopped";
+  /** Why a stopped job stopped, and what to do about it. */
+  stop?: { code: string; message: string; fix: string };
+  /** Why no entry of a job under way is started, and what to do about it. */
+  rests?: { code: string; message: string; fix: string };
+  /** When an ended job is removed. */
+  expiresAt?: number;
+}
+
+/** Why one entry failed: the code, message and details its single action would have answered. */
+export interface BulkFailure extends EntryFailure {
+  id: string;
+  /** Whether `bulk.retry` tries the entry again. */
+  retryable: boolean;
+}
+
+/** A job with one page of its failed entries and one of the entries without an outcome. */
+export interface BulkJobDetail extends BulkJob {
+  failures: { items: BulkFailure[]; total: number };
+  left: { items: string[]; total: number };
+}
+
+export interface Page {
+  limit: number;
+  offset: number;
+}
+
+export interface ControlDeps {
+  db: Persistence;
+  now: () => number;
+  lifecycle: Lifecycle;
+  facts: () => ReadonlyMap<string, PipelineFacts>;
+  /** Moves the job on in the background. */
+  nudge: (jobId: string) => void;
+  /** Whether the server runs on a copy of the data, where no entry is started. */
+  rests: boolean;
+}
+
+const SWEEP_LIMIT = 100;
+const SHOWN: readonly Phase[] = ["resuming", "running", "cancelling", ...ENDED_PHASES];
+const STATE: Readonly<Record<Phase, BulkJob["state"]>> = { starting: "running", resuming: "running", running: "running", cancelling: "cancelling", finished: "finished", cancelled: "cancelled", stopped: "stopped", removing: "finished" };
+
+/** What a job on a copy of the data says about itself. */
+export const LOCAL_START: Omit<BulkStop, "code"> & { code: BulkRequestReason } = {
+  code: "local-start",
+  message: "the server runs on a copy of the data, where no entry of a job is started",
+  fix: "start the server without the local start; the job goes on with its next bulk.advance",
+};
+
+const REMOVING = { phase: "removing" as const, startKey: null, slot: null };
+
+const refuse = (code: "VALIDATION" | "CONFLICT", reason: BulkRequestReason, message: string, hint: string, details: Record<string, unknown> = {}): Result<never, KestrelError> => err(failure(code, `bulk/default: ${message}`, { details: { reason, ...details }, hint }));
+
+/** Starts, shows, cancels, retries and removes jobs, each for the user who started them and nobody else. */
+export function createControl(config: BulkConfig, { db, now, lifecycle, facts, nudge, rests }: ControlDeps) {
+  const routes = new Map(config.routes.map((route) => [route.pipeline, route]));
+
+  const viewOf = async (job: JobRow): Promise<Result<BulkJob, KestrelError>> => {
+    const done = await db.count(ENTRIES, { jobId: job.id, state: "done" });
+    if (isErr(done)) return done;
+    const failed = await db.count(ENTRIES, { jobId: job.id, state: "failed" });
+    if (isErr(failed)) return failed;
+    const retryable = failed.value === 0 ? ok(0) : await db.count(ENTRIES, { jobId: job.id, state: "failed", retryable: true });
+    if (isErr(retryable)) return retryable;
+    return ok({
+      id: job.id,
+      action: job.action,
+      collection: job.collection,
+      total: job.total,
+      done: done.value,
+      failed: failed.value,
+      open: job.total - done.value - failed.value,
+      retryable: retryable.value,
+      state: STATE[job.phase],
+      ...(job.stop === null ? {} : { stop: job.stop }),
+      ...(rests && OPEN_PHASES.includes(job.phase) ? { rests: LOCAL_START } : {}),
+      ...(job.expiresAt === null ? {} : { expiresAt: job.expiresAt }),
+    });
+  };
+
+  const ownJob = async (id: string, userId: string): Promise<Result<JobRow, KestrelError>> => {
+    const found = await db.findOne<JobRow>(JOBS, { id, userId, phase: { in: [...SHOWN] } });
+    if (isErr(found)) return found;
+    if (found.value === null) return err(failure("NOT_FOUND", `bulk/default: the user has no job "${id}"; it expired, was removed or belongs to someone else`));
+    return ok(found.value);
+  };
+
+  const withPlace = async <T>(userId: string, write: (slot: string) => Promise<Result<T, KestrelError>>): Promise<Result<T | null, KestrelError>> => {
+    const open = await db.findMany<JobRow>(JOBS, { userId, phase: { in: [...OPEN_PHASES] } });
+    if (isErr(open)) return open;
+    const taken = new Set(open.value.items.map((job) => job.slot));
+    for (let place = 0; place < config.maxOpenJobs; place += 1) {
+      const slot = `${userId}:${place}`;
+      if (taken.has(slot)) continue;
+      const written = await write(slot);
+      if (isErr(written) && written.error.code === "CONFLICT" && written.error.details?.field === "slot") continue;
+      return written;
+    }
+    return ok(null);
+  };
+
+  const tooManyJobs = (): Result<never, KestrelError> => refuse("CONFLICT", "too-many-jobs", `the user has ${config.maxOpenJobs} jobs under way, and the site allows no more at once`, "wait until one of them ends or cancel one, or raise maxOpenJobs", { max: config.maxOpenJobs });
+
+  const underWay = (phase: Phase, hint: string): Result<never, KestrelError> => refuse("CONFLICT", "under-way", `the job is still under way (${STATE[phase]})`, hint, { state: STATE[phase] });
+
+  const complete = async (job: JobRow, selected: ReadonlyArray<{ id: string; updatedAt?: number }>): Promise<Result<BulkJob, KestrelError>> => {
+    if (job.phase === "starting") {
+      const rows = selected.map((entry, index): EntryRow => ({ id: `${job.id}:${index}`, jobId: job.id, position: index, targetId: entry.id, version: entry.updatedAt ?? null, state: "pending", generation: 0, attempts: 0, runId: null, started: false, written: false, deferredAt: null, retryable: false, failure: null }));
+      const stored = await db.createMany<EntryRow>(ENTRIES, rows);
+      if (isErr(stored) && stored.error.code !== "CONFLICT") return stored;
+      const moved = await moveJob(db, JOBS, job, { phase: "running", updatedAt: now() });
+      if (isErr(moved)) return moved;
+      nudge(job.id);
+    }
+    return viewOf(job);
+  };
+
+  const selectionOf = (pipeline: string, { selection, body }: BulkStart): Result<ReadonlyArray<{ id: string; updatedAt?: number }>, KestrelError> => {
+    if (selection.kind !== "entries") return refuse("VALIDATION", "selection-kind", `the site knows no selection of kind "${selection.kind}"`, 'name the entries with kind "entries"', { kind: selection.kind });
+    const entries = selection.entries ?? [];
+    if (entries.length === 0) return refuse("VALIDATION", "no-entries", "the selection names no entry", "name at least one entry");
+    if (entries.length > config.maxEntries) return refuse("VALIDATION", "too-many-entries", `the selection names ${entries.length} entries, and one job may have ${config.maxEntries}`, "start several jobs, or raise maxEntries", { max: config.maxEntries, count: entries.length });
+    const seen = new Set<string>();
+    const versioned = facts().get(pipeline)?.needsVersion === true;
+    for (const { id, updatedAt } of entries) {
+      if (seen.has(id)) return refuse("VALIDATION", "duplicate-entry", `the selection names the entry "${id}" twice`, "name each entry once", { id });
+      seen.add(id);
+      if (versioned && updatedAt === undefined) return refuse("VALIDATION", "version-missing", `the entry "${id}" comes without updatedAt, which the action compares with the stored one before it writes`, "send the updatedAt each entry was read with", { id });
+    }
+    if (routes.get(pipeline)?.kind === "moveMedia" && folderOf(body?.folder) === null) return refuse("VALIDATION", "folder-missing", "the body names no folder to move to", 'send the target as body.folder, "" for the root');
+    return ok(entries);
+  };
+
+  const purge = async (jobId: string): Promise<Result<void, KestrelError>> => {
+    const emptied = await db.deleteMany(ENTRIES, { jobId });
+    return isErr(emptied) ? emptied : db.deleteOne(JOBS, jobId);
+  };
+
+  const cancel = async (id: string, userId: string): Promise<Result<BulkJob, KestrelError>> => {
+    const job = await ownJob(id, userId);
+    if (isErr(job)) return job;
+    const { phase } = job.value;
+    if (ENDED_PHASES.includes(phase)) return refuse("CONFLICT", "ended", `the job has ended (${STATE[phase]}), so there is nothing to cancel`, "read the job again", { state: STATE[phase] });
+    if (phase === "cancelling") return viewOf(job.value);
+    if (phase === "resuming") {
+      const resumed = await lifecycle.resume(job.value);
+      return isErr(resumed) ? resumed : cancel(id, userId);
+    }
+    const moved = await moveJob(db, JOBS, job.value, { phase: "cancelling", updatedAt: now() });
+    if (isErr(moved)) return moved;
+    if (!moved.value) return cancel(id, userId);
+    const closed = await lifecycle.closeCancelled({ ...job.value, phase: "cancelling" });
+    if (isErr(closed)) return closed;
+    const left = await ownJob(id, userId);
+    return isErr(left) ? left : viewOf(left.value);
+  };
+
+  const retry = async (id: string, userId: string): Promise<Result<BulkJob, KestrelError>> => {
+    const job = await ownJob(id, userId);
+    if (isErr(job)) return job;
+    const { phase } = job.value;
+    if (!ENDED_PHASES.includes(phase)) return underWay(phase, "wait until it ends");
+    const view = await viewOf(job.value);
+    if (isErr(view)) return view;
+    if (view.value.open + view.value.retryable === 0) return refuse("CONFLICT", "nothing-to-retry", "the job has no failed entry that could be tried again and none left over", "correct the entries that were refused, then start the action again for them");
+    const resuming = { phase: "resuming" as const, generation: job.value.generation + 1, stop: null, endedAt: null, expiresAt: null };
+    const moved = await withPlace(userId, (slot) => moveJob(db, JOBS, job.value, { ...resuming, slot, updatedAt: now() }));
+    if (isErr(moved)) return moved;
+    if (moved.value === null) return tooManyJobs();
+    if (!moved.value) return retry(id, userId);
+    const resumed = await lifecycle.resume({ ...job.value, ...resuming });
+    if (isErr(resumed)) return resumed;
+    nudge(id);
+    const again = await ownJob(id, userId);
+    return isErr(again) ? again : viewOf(again.value);
+  };
+
+  const remove = async (id: string, userId: string): Promise<Result<void, KestrelError>> => {
+    const job = await ownJob(id, userId);
+    if (isErr(job)) return job;
+    if (!ENDED_PHASES.includes(job.value.phase)) return underWay(job.value.phase, "cancel it first");
+    const moved = await moveJob(db, JOBS, job.value, REMOVING);
+    if (isErr(moved)) return moved;
+    return moved.value ? purge(id) : remove(id, userId);
+  };
+
+  return {
+    /** Stores the job and answers at once; its entries run in the background. */
+    async start(userId: string, pipeline: string, action: string, request: BulkStart): Promise<Result<BulkJob, KestrelError>> {
+      const selected = selectionOf(pipeline, request);
+      if (isErr(selected)) return selected;
+      const body = request.body ?? {};
+      const query = request.query ?? {};
+      const digest = createHash("sha256").update(JSON.stringify([pipeline, action, selected.value.map((entry) => [entry.id, entry.updatedAt ?? null]), body, query])).digest("hex");
+      const startKey = `${userId}:${request.requestKey}`;
+      const at = now();
+      const fresh = { id: randomUUID(), userId, startKey, digest, pipeline, action, collection: routes.get(pipeline)?.collection ?? "media", total: selected.value.length, body, query, phase: "starting" as const, generation: 0, stop: null, createdAt: at, updatedAt: at, endedAt: null, expiresAt: null };
+      let known = await db.findOne<JobRow>(JOBS, { startKey });
+      if (!isErr(known) && known.value === null) {
+        const created = await withPlace(userId, (slot) => db.createOne<JobRow>(JOBS, { ...fresh, slot }));
+        const another = isErr(created) && created.error.code === "CONFLICT" && created.error.details?.field === "startKey";
+        if (isErr(created) && !another) return created;
+        known = isErr(created) || created.value === null ? await db.findOne<JobRow>(JOBS, { startKey }) : created;
+      }
+      if (isErr(known)) return known;
+      if (known.value === null) return tooManyJobs();
+      if (known.value.digest !== digest) return refuse("CONFLICT", "request-key-used", "the user started another job with the same requestKey", "send a new requestKey for each start");
+      return complete(known.value, selected.value);
+    },
+
+    /** The user's jobs, the newest first. */
+    async list(userId: string, { limit, offset }: Page): Promise<Result<{ items: BulkJob[]; total: number }, KestrelError>> {
+      const found = await db.findMany<JobRow>(JOBS, { userId, phase: { in: [...SHOWN] } }, { sort: { createdAt: "desc", id: "asc" }, limit, offset, withTotal: true });
+      if (isErr(found)) return found;
+      const items: BulkJob[] = [];
+      for (const job of found.value.items) {
+        const view = await viewOf(job);
+        if (isErr(view)) return view;
+        items.push(view.value);
+      }
+      return ok({ items, total: found.value.total });
+    },
+
+    /** One job of the user with a page of its failed entries and of those without an outcome. */
+    async read(id: string, userId: string, { limit, offset }: Page): Promise<Result<BulkJobDetail, KestrelError>> {
+      const job = await ownJob(id, userId);
+      if (isErr(job)) return job;
+      const view = await viewOf(job.value);
+      if (isErr(view)) return view;
+      const page = { sort: { position: "asc" as const }, limit, offset };
+      const failed = await db.findMany<EntryRow>(ENTRIES, { jobId: id, state: "failed" }, page);
+      if (isErr(failed)) return failed;
+      const left = await db.findMany<EntryRow>(ENTRIES, { jobId: id, state: { in: [...OPEN_STATES] } }, page);
+      if (isErr(left)) return left;
+      const failures = failed.value.items.map(({ targetId, retryable, failure: why }): BulkFailure => ({ id: targetId, retryable, ...(why ?? { code: "INTERNAL", message: "no cause was recorded" }) }));
+      return ok({ ...view.value, failures: { items: failures, total: view.value.failed }, left: { items: left.value.items.map((entry) => entry.targetId), total: view.value.open } });
+    },
+
+    /** Starts no further entry of the job; what was done stays. */
+    cancel,
+    /** Lets an ended job go on: with the failed entries that may be tried again and with those left over. */
+    retry,
+    /** Removes an ended job of the user at once. */
+    remove,
+
+    /** Ends and removes every job of a user whose account is gone; answers how many. */
+    async removeUser(userId: string): Promise<Result<number, KestrelError>> {
+      const ended = await db.updateMany<JobRow>(JOBS, { userId }, REMOVING);
+      if (isErr(ended)) return ended;
+      const jobs = await db.findMany<JobRow>(JOBS, { userId });
+      if (isErr(jobs)) return jobs;
+      for (const job of jobs.value.items) {
+        const purged = await purge(job.id);
+        if (isErr(purged)) return purged;
+      }
+      return ok(jobs.value.items.length);
+    },
+
+    /** Removes the jobs that expired, those whose removal was cut short and those that never got their entries; answers how many. */
+    async sweep(): Promise<Result<number, KestrelError>> {
+      let removed = 0;
+      const at = now();
+      for (const due of [{ expiresAt: { lte: at } }, { phase: "removing" }, { phase: "starting", updatedAt: { lt: at - config.stuckAfterSeconds * 1000 } }]) {
+        const jobs = await db.findMany<JobRow>(JOBS, due, { limit: SWEEP_LIMIT });
+        if (isErr(jobs)) return jobs;
+        for (const job of jobs.value.items) {
+          const moved = job.phase === "removing" ? ok(true) : await moveJob(db, JOBS, job, REMOVING);
+          if (isErr(moved)) return moved;
+          if (!moved.value) continue;
+          const purged = await purge(job.id);
+          if (isErr(purged)) return purged;
+          removed += 1;
+        }
+      }
+      return ok(removed);
+    },
+  };
+}
+
+/** The control {@link createControl} builds. */
+export type Control = ReturnType<typeof createControl>;

@@ -1,0 +1,35 @@
+/** Why a request is refused: the values `details.reason` takes in the answers of bulk/default, with the situation each one stands for. */
+export const BULK_REQUEST_REASONS = {
+  "selection-kind": "the site knows no selection of this kind; `kind` names it",
+  "no-entries": "the selection names no entry",
+  "too-many-entries": "the selection names more entries than one job may have; `max` and `count` say how many",
+  "duplicate-entry": "the selection names an entry twice; `id` names it",
+  "version-missing": "an entry comes without `updatedAt`, which the action compares before it writes; `id` names the entry",
+  "folder-missing": "the body names no target folder to move to",
+  "request-key-used": "the user started another job with the same `requestKey`",
+  "too-many-jobs": "the user has as many jobs under way as the site allows at once; `max` says how many",
+  ended: "the job has ended, so there is nothing to cancel; `state` names how",
+  "under-way": "the job is still under way; `state` names in which state",
+  "nothing-to-retry": "the job has no entry that could be tried again and none left over",
+  "local-start": "the server runs on a copy of the data, where jobs rest",
+} as const;
+
+/** Why a job stopped before its end: the values `stop.code` of a job takes, with the situation each one stands for. */
+export const BULK_STOP_CODES = {
+  "account-blocked": "the account that started the job is deactivated or gone",
+  "right-withdrawn": "the account that started the job has lost the right to the action",
+  "action-gone": "the site has no such bulk action any more",
+} as const;
+
+/** What the module itself says about a failed entry: the values `details.reason` of a failure takes beside those of the steps of the pipeline. */
+export const BULK_ENTRY_REASONS = {
+  "run-lost": "the entry was started, and every run ended without an outcome",
+  "version-missing": "the job was stored without the version of the entry, which the action compares before it writes",
+} as const;
+
+/** A key of {@link BULK_REQUEST_REASONS}. */
+export type BulkRequestReason = keyof typeof BULK_REQUEST_REASONS;
+/** A key of {@link BULK_STOP_CODES}. */
+export type BulkStopCode = keyof typeof BULK_STOP_CODES;
+/** A key of {@link BULK_ENTRY_REASONS}. */
+export type BulkEntryReason = keyof typeof BULK_ENTRY_REASONS;

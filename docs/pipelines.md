@@ -939,6 +939,8 @@ an event receives this data as its `payload`.
 | `transfer.finished` | – (no envelope: `transfer-default` sends its own `{ jobId, userId, kind, counts, failed }`, `kind` being `import` or `export`, `counts` the job's summary per area, `failed` the number of entries of an import that ended `failed`, 0 for an export). Raised by `transfer-default` itself through `events@1` once, when a job reaches its final phase, outside any pipeline: in the background after its last entry or chunk ended, or by the cron run of `transfer.advance`. The module declares it in `emits` |
 | `transfer.failed` | – (no envelope: `transfer-default` sends its own `{ jobId, userId, kind, reason }`, `reason` being the short code of the job's `failure`, such as `checksum` or `forbidden`). Raised by `transfer-default` itself through `events@1` once, when a job ends in phase `failed` instead of finishing: an upload whose bytes or archive are refused, or an export that cannot be read or packed. It is not raised for an import that ran and left entries `failed`; `transfer.finished` carries their count. The module declares it in `emits` |
 | `transfer.<pipeline>.scheduled` | – (no envelope: `transfer-default` sends its own `{ jobId, entry, pass, nonce, generation, coalesceKey }` for an import or check pipeline, `{ jobId, nonce, generation, coalesceKey }` for an export pipeline). One name per derived import pipeline, per check pipeline (the import pipeline's name with `import` replaced by `check`) and per export pipeline of the module's `routes` and `exports` config, raised for each entry or chunk the module schedules, in the background after a request or the end of another run, or by `transfer.advance`, and each name triggers only its own pipeline. The names depend on the config, so the module declares them with `emitsFromConfig` and `deriveTransferPipelines` returns the event triggers; boot lists the names in the manifest and the unemitted-event warning stays quiet |
+| `bulk.finished` | – (no envelope: `bulk-default` sends its own `{ jobId, userId, action, collection, state, failed }`, `state` being `finished`, `cancelled` or `stopped`, `failed` the number of entries that failed; it names nobody but the user who started the job, and says neither when the job started nor how long it took). Raised by `bulk-default` itself through `events@1` once, when a job ends with failures or stops before its end, outside any pipeline: in the background after its last entry ended, or by the cron run of `bulk.advance`. A job that ends without a failure raises none. The module declares it in `emits` |
+| `bulk.<pipeline>.scheduled` | – (no envelope: `bulk-default` sends its own `{ jobId, entry, generation, coalesceKey }`). One name per derived pipeline of the module's `routes` config, raised for each entry of a job, in the background after a request or the end of another run, or by `bulk.advance`, and each name triggers only its own pipeline. The names depend on the config, so the module declares them with `emitsFromConfig` and `deriveBulkPipelines` returns the event triggers |
 
 Whatever the bus delivers is a shallowly frozen copy of the emitted data, like the context between
 steps: a handler cannot change what the next handler sees, and assigning to the object throws in
@@ -1175,6 +1177,17 @@ steps write. At boot, `attach` derives the pipelines again from the manifest and
 an HTTP or cron trigger. A change to the project's save pipeline therefore reaches the import in the same boot, and an
 import cannot write what an editor's save would refuse. What a step has to tell a later step about the import (the
 job's mode, a line for the report) travels on the context as `transferJob`, not in the payload.
+
+### Running one action on many entries
+
+`bulk-default` derives, for each bulk action, the pipeline every entry of a job runs from the one that serves a single
+entry, and changes three points only. `bulk.loadEntry:<pipeline>` puts the entry into `params`, `query`, `body` and
+`payload` as a request for it would carry it; `authn.identifyActor` identifies the user who started the job with the
+roles of that moment; and `bulk.recordWrite` notes at the start of the atomic group that the entry is written, for a delete
+followed by `content.expect:<collection>`. Every other step stays as it is, arguments included, so an entry is refused,
+audited and delivered as if it had been saved alone. At boot, `attach` derives the pipelines again from the manifest and
+stops the boot when a booted one differs or a source cannot be mirrored. Media have no atomic group: whether an entry was
+done before the process ended is read from `media@1` before it runs again.
 
 ## Rules
 

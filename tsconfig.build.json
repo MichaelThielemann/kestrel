@@ -23,6 +23,9 @@
       "path": "./packages/blobstore-s3"
     },
     {
+      "path": "./packages/bulk-default"
+    },
+    {
       "path": "./packages/cli"
     },
     {

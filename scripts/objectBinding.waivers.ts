@@ -76,6 +76,7 @@ export const OBJECT_BINDING_REGISTRY: Record<string, ObjectBindingDisposition> =
     upstream: "authn.verifyUser",
   },
 
+  [key("bulk/default", "job")]: { kind: "test", file: "bulk-default/account.test.ts", title: "does not exist for anyone else, an administrator included, and stays as it was" },
   [key("transfer/default", "uploadPart")]: { kind: "test", file: "transfer-default/impl.test.ts", title: "keeps an upload to the user who opened it" },
   [key("transfer/default", "check")]: { kind: "test", file: "transfer-default/import.test.ts", title: "keeps checking and confirming a job to the user who created it, and lets another user cancel it" },
   [key("transfer/default", "confirm")]: { kind: "test", file: "transfer-default/import.test.ts", title: "keeps checking and confirming a job to the user who created it, and lets another user cancel it" },

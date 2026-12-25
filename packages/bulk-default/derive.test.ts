@@ -1,0 +1,71 @@
+import { describe, expect, it } from "vitest";
+import type { StepDescription } from "@michaelthielemann/kestrel/defineModule";
+import type { PipelineDefinition } from "@michaelthielemann/kestrel/definePipeline";
+import { deriveBulkPipelines, scheduledEvent, type BulkRoute } from "./derive.ts";
+
+const UPDATE: PipelineDefinition = { name: "updatePage", steps: ["authn.requireUser", "authz.requireRole", "authz.require:pages.write", "validate.check:pages.body", { atomic: ["references.check:pages", "content.update:pages?expectedUpdatedAt=required", "site.indexPath:pages"] }, "site.announcePaths", "events.emit:page.updated"] };
+const DELETE: PipelineDefinition = { name: "deletePage", steps: ["authn.requireUser", "authz.require:pages.delete", { atomic: ["references.guard:pages", "content.trash:pages", "content.remove:pages"] }, "events.emit:page.deleted"] };
+const REMOVE_MEDIUM: PipelineDefinition = { name: "deleteMedia", steps: ["authn.requireUser", "authz.require:media.delete", "references.guard:media", "media.remove", "events.emit:media.deleted"] };
+
+const change: BulkRoute = { pipeline: "bulkUpdatePage", source: "updatePage", kind: "change", collection: "pages" };
+const remove: BulkRoute = { pipeline: "bulkDeletePage", source: "deletePage", kind: "delete", collection: "pages" };
+const removeMedium: BulkRoute = { pipeline: "bulkDeleteMedia", source: "deleteMedia", kind: "deleteMedia" };
+
+const reading = (reads: Record<string, readonly string[]>) => (spec: string): StepDescription | undefined => {
+  const found = reads[spec.split(":")[0] ?? spec];
+  return found === undefined ? undefined : { summary: spec, reads: found, writes: [] };
+};
+const refusals = (saved: PipelineDefinition[], route: BulkRoute, describe?: (spec: string) => StepDescription | undefined): string[] =>
+  deriveBulkPipelines(saved, [route], describe === undefined ? {} : { describe }).refused.map(({ pipeline, message }) => `${pipeline} ${message}`);
+
+describe("the pipeline of a bulk action", () => {
+  it("is the one of the single entry with the loaded entry in front, the job's user in place of the caller and the record in the atomic group", () => {
+    const derived = deriveBulkPipelines([UPDATE], [change]);
+    expect(derived.refused).toEqual([]);
+    expect(derived.pipelines).toEqual([
+      { name: "bulkUpdatePage", steps: ["bulk.loadEntry:bulkUpdatePage", "authn.identifyActor", "authz.requireRole", "authz.require:pages.write", "validate.check:pages.body", { atomic: ["bulk.recordWrite", "references.check:pages", "content.update:pages?expectedUpdatedAt=required", "site.indexPath:pages"] }, "site.announcePaths", "events.emit:page.updated"] },
+    ]);
+    expect(derived.triggers).toEqual([{ event: "bulk.bulkUpdatePage.scheduled", pipeline: "bulkUpdatePage" }]);
+    expect(scheduledEvent("bulkUpdatePage")).toBe("bulk.bulkUpdatePage.scheduled");
+  });
+
+  it("compares the version of a document before it deletes it, once", () => {
+    const steps = ["bulk.loadEntry:bulkDeletePage", "authn.identifyActor", "authz.require:pages.delete", { atomic: ["bulk.recordWrite", "content.expect:pages", "references.guard:pages", "content.trash:pages", "content.remove:pages"] }, "events.emit:page.deleted"];
+    expect(deriveBulkPipelines([DELETE], [remove]).pipelines).toEqual([{ name: "bulkDeletePage", steps }]);
+    const versioned: PipelineDefinition = { name: "deletePage", steps: ["authn.requireUser", "authz.require:pages.delete", { atomic: ["content.expect:pages", "references.guard:pages", "content.remove:pages"] }] };
+    expect(JSON.stringify(deriveBulkPipelines([versioned], [remove]).pipelines).match(/content\.expect/g)).toHaveLength(1);
+  });
+
+  it("runs the steps of a medium unchanged, without a record, since blobs are in no transaction", () => {
+    expect(deriveBulkPipelines([REMOVE_MEDIUM], [removeMedium]).pipelines).toEqual([
+      { name: "bulkDeleteMedia", steps: ["bulk.loadEntry:bulkDeleteMedia", "authn.identifyActor", "authz.require:media.delete", "references.guard:media", "media.remove", "events.emit:media.deleted"] },
+    ]);
+  });
+
+  it("is not derived from a pipeline the server does not boot", () => {
+    expect(refusals([], change)).toEqual(['bulkUpdatePage has no source: the pipeline "updatePage" is not booted; name a booted pipeline as source of the route, or remove the route']);
+  });
+
+  it("is not derived from a pipeline that identifies nobody, whose entries would run without a user", () => {
+    expect(refusals([{ name: "updatePage", steps: [{ atomic: ["content.update:pages"] }] }], change)).toEqual(['bulkUpdatePage cannot be derived: "updatePage" identifies no user, so its entries would run without the rights of one; put authn.requireUser in front of its steps']);
+  });
+
+  it("is not derived from a pipeline that writes a document outside a transaction or in several", () => {
+    const outside: PipelineDefinition = { name: "updatePage", steps: ["authn.requireUser", "content.update:pages"] };
+    const twice: PipelineDefinition = { name: "updatePage", steps: ["authn.requireUser", { atomic: ["content.update:pages"] }, { atomic: ["references.index:pages"] }] };
+    const why = (groups: number) => `bulkUpdatePage cannot be derived: "updatePage" has ${groups} atomic groups, and with one only it is certain after a restart whether an entry was written; put its writes in one atomic group`;
+    expect(refusals([outside], change)).toEqual([why(0)]);
+    expect(refusals([twice], change)).toEqual([why(2)]);
+  });
+
+  it("is not derived for a delete whose pipeline removes no document of the collection", () => {
+    expect(refusals([{ ...DELETE, name: "deletePage", steps: ["authn.requireUser", { atomic: ["content.remove:news"] }] }], remove)).toEqual(['bulkDeletePage cannot be derived: "deletePage" has no step content.remove:pages in its atomic group; name the pipeline that deletes a document of "pages" as source']);
+  });
+
+  it("is not derived from a pipeline with a step that needs the request, such as a recent sign-in", () => {
+    const recent: PipelineDefinition = { name: "updatePage", steps: ["authn.requireUser", "authn.requireRecentAuth:300", { atomic: ["content.update:pages"] }] };
+    const describe = reading({ "authn.requireUser": ["headers"], "authn.identifyActor": ["actor"], "authn.requireRecentAuth": ["token"], "content.update": ["payload"] });
+    expect(refusals([recent], change, describe)).toEqual(['bulkUpdatePage cannot be derived: the step authn.requireRecentAuth:300 of "updatePage" reads token from the request, which the run of an entry does not have; use a source without that step']);
+    expect(refusals([UPDATE], change, describe)).toEqual([]);
+  });
+});

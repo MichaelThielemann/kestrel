@@ -1,0 +1,75 @@
+import { afterEach, describe, expect, it } from "vitest";
+import type { PipelineDefinition } from "@michaelthielemann/kestrel/definePipeline";
+import { bootSite, stopSites } from "./__fixtures__/site.ts";
+import module, { configSchema } from "./module.ts";
+
+afterEach(stopSites);
+
+const changed = (name: string, change: (steps: PipelineDefinition["steps"]) => PipelineDefinition["steps"]) => (pipelines: PipelineDefinition[]) => pipelines.map((pipeline) => (pipeline.name === name ? { ...pipeline, steps: change(pipeline.steps) } : pipeline));
+const issues = (config: unknown): string[] => configSchema.safeParse(config).error?.issues.map((issue) => issue.message) ?? [];
+
+describe("the boot with bulk/default", () => {
+  it("fails for a pipeline that leaves out a check of the single action", async () => {
+    const without = changed("bulkPublishPage", (steps) => steps.filter((step) => step !== "authz.requireRole"));
+    await expect(bootSite({ derived: without })).rejects.toThrow(/bulk\/default: the bulk pipelines do not match the pipelines of the single entry: bulkPublishPage differs from its source/);
+  });
+
+  it("fails for a pipeline that does not note its write in the transaction", async () => {
+    const without = changed("bulkDeletePage", (steps) => steps.map((step) => (typeof step === "string" ? step : { atomic: step.atomic.filter((spec) => spec !== "bulk.recordWrite") })));
+    await expect(bootSite({ derived: without })).rejects.toThrow(/do not match the pipelines of the single entry: bulkDeletePage /);
+  });
+
+  it("fails for a pipeline of the config that is not booted", async () => {
+    await expect(bootSite({ derived: (pipelines) => pipelines.filter(({ name }) => name !== "bulkDeletePage") })).rejects.toThrow(/bulkDeletePage/);
+  });
+
+  it("raises an event per pipeline of the config, and lists them in the manifest", async () => {
+    const site = await bootSite();
+    const emits = site.kestrel.describe().modules.find((entry) => entry.name === "bulk/default")?.emits ?? [];
+    expect(emits).toEqual(expect.arrayContaining(["bulk.finished", "bulk.bulkPublishPage.scheduled", "bulk.bulkDeleteMedia.scheduled"]));
+  });
+
+  it("starts with no action configured", async () => {
+    const site = await bootSite({ routes: [] });
+    expect(await site.advance()).toMatchObject({ status: 200, result: { jobs: 0, removed: 0 } });
+  });
+});
+
+describe("the config of bulk/default", () => {
+  it("names the collection of documents and none for media, and each pipeline once", () => {
+    const route = { pipeline: "bulkPublishPage", source: "publishPage", kind: "change", collection: "pages" };
+    expect(issues({ routes: [route] })).toEqual([]);
+    expect(issues({ routes: [{ ...route, collection: undefined }] })).toEqual(["a change or delete route names its collection, and a route for media names none"]);
+    expect(issues({ routes: [{ ...route, kind: "deleteMedia" }] })).toEqual(["a change or delete route names its collection, and a route for media names none"]);
+    expect(issues({ routes: [route, route] })).toEqual(["a pipeline is named by two routes"]);
+    expect(issues({ routes: [{ ...route, pipeline: "publishPages" }] })).toEqual([expect.stringContaining('starts with "bulk"')]);
+  });
+});
+
+describe("the steps of bulk/default", () => {
+  it("take the arguments the module knows and name what is wrong with another one", async () => {
+    const site = await bootSite();
+    const bulk = site.kestrel.describe().modules.find((entry) => entry.name === "bulk/default");
+    expect(bulk).toBeDefined();
+    const rejects = async (spec: string, message: RegExp) => {
+      const other = changed("bulkUpdatePage", (steps) => [spec, ...steps]);
+      await expect(bootSite({ derived: other })).rejects.toThrow(message);
+    };
+    await rejects("bulk.start:bulkUnknown?action=publish", /"bulkUnknown" is not a pipeline of the config's routes; name one of them \(bulkUpdatePage/);
+    await rejects("bulk.start:bulkUpdatePage", /names the action the job shows and nothing else, e\.g\. bulkUpdatePage\?action=publish/);
+    await rejects("bulk.start:bulkUpdatePage?action=publish&now=true", /names the action the job shows and nothing else/);
+    await rejects("bulk.loadEntry:bulkUnknown", /"bulkUnknown" is not a pipeline of the config's routes; deriveBulkPipelines writes this step/);
+  });
+
+  it("run where they belong: the removal of a user on an event only, which names one", async () => {
+    const site = await bootSite();
+    const event = { kind: "event" as const, name: "user.deleted" };
+    expect(await site.kestrel.run("removeUserBulkJobs", { trigger: { kind: "http", name: "test" }, payload: { id: "someone" } })).toMatchObject({ status: 400 });
+    expect(await site.kestrel.run("removeUserBulkJobs", { trigger: event, payload: {} })).toMatchObject({ status: 400 });
+    expect(await site.kestrel.run("removeUserBulkJobs", { trigger: event, payload: { id: "someone" } })).toMatchObject({ status: 200, result: { removed: 0 } });
+  });
+
+  it("provides no contract", () => {
+    expect(module.provides).toEqual([]);
+  });
+});

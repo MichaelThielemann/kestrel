@@ -1,0 +1,64 @@
+{
+  "name": "@michaelthielemann/kestrel-bulk-default",
+  "version": "6.1.0",
+  "description": "One action on many entries as a stored job: each entry runs in a pipeline derived from the one that serves the single entry, with the current rights of the user who started it, also after a restart.",
+  "type": "module",
+  "license": "Apache-2.0",
+  "author": "Michael Thielemann",
+  "engines": {
+    "node": ">=22.18.0"
+  },
+  "exports": {
+    ".": "./module.ts",
+    "./impl": "./impl.ts"
+  },
+  "publishConfig": {
+    "exports": {
+      ".": {
+        "types": "./dist/module.d.ts",
+        "default": "./dist/module.js"
+      },
+      "./impl": {
+        "types": "./dist/impl.d.ts",
+        "default": "./dist/impl.js"
+      }
+    }
+  },
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "scripts": {
+    "build": "tsc -b tsconfig.json"
+  },
+  "peerDependencies": {
+    "@michaelthielemann/kestrel": "workspace:^",
+    "@michaelthielemann/kestrel-contracts": "workspace:^"
+  },
+  "dependencies": {
+    "zod": "^4.6.6"
+  },
+  "devDependencies": {
+    "@michaelthielemann/kestrel": "workspace:*",
+    "@michaelthielemann/kestrel-audit-persistence": "workspace:*",
+    "@michaelthielemann/kestrel-authn-multi": "workspace:*",
+    "@michaelthielemann/kestrel-authz-roles": "workspace:*",
+    "@michaelthielemann/kestrel-content-default": "workspace:*",
+    "@michaelthielemann/kestrel-contracts": "workspace:*",
+    "@michaelthielemann/kestrel-events-direct": "workspace:*",
+    "@michaelthielemann/kestrel-events-inmemory": "workspace:*",
+    "@michaelthielemann/kestrel-events-queue": "workspace:*",
+    "@michaelthielemann/kestrel-media-default": "workspace:*",
+    "@michaelthielemann/kestrel-persistence-sqlite": "workspace:*",
+    "@michaelthielemann/kestrel-references-default": "workspace:*",
+    "@michaelthielemann/kestrel-workflow-default": "workspace:*",
+    "vitest": "^4.1.12"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/MichaelThielemann/kestrel.git",
+    "directory": "packages/bulk-default"
+  },
+  "homepage": "https://github.com/MichaelThielemann/kestrel#readme",
+  "bugs": "https://github.com/MichaelThielemann/kestrel/issues"
+}

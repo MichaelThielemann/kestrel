@@ -1309,6 +1309,18 @@ section and later are checked against the rule reference.
   `ReplicationNoteCode` and `ReplicationNote`. The notes about a prepared, applied, superseded or rejected restore, an
   unused replica and a log that cannot be written back have the files, times and generations of their text as fields
   too; `docs/api.md` lists them per code.
+- `bulk-default` (new package `@michaelthielemann/kestrel-bulk-default`, module `bulk/default`, no contract, needs
+  `persistence@2` and `events@1`, for media also `media@1`): one action on many entries as a stored job that goes on after the
+  tab is closed and after a restart. `deriveBulkPipelines` builds, per route of the config, the pipeline each entry runs from the
+  pipeline of the single entry, so that an entry is checked, written, announced and audited as if somebody had acted on it alone,
+  with the rights the user has at that moment; the boot fails when a booted pipeline differs. `bulk.start:<pipeline>?action=<name>`
+  stores the job and answers at once, and a second request with the same `requestKey` gets the same job. `bulk.list`, `bulk.job`,
+  `bulk.cancel`, `bulk.retry` and `bulk.remove` serve the user who started the job and nobody else. `bulk.advance` belongs in a cron
+  pipeline and `bulk.removeUser` behind `user.deleted`. An entry that changed since it was selected is left alone, a passing failure
+  is tried three times, a right withdrawn meanwhile stops the job, and documents that refer to each other are deleted in the order
+  that works. `bulk.finished` tells of a job that ended with failures or stopped. The collections `bulk_jobs` and
+  `bulk_entries` hold no title and no time per entry; a job is removed seven days after its end. See
+  `packages/bulk-default/README.md`.
 - `presence-memory` (new package `@michaelthielemann/kestrel-presence-memory`, module `presence/memory`, no
   contract): shows who else has a record open. `presence.touch:<type>` marks the signed-in caller as present on
   `params.id` (the single document of a single type without one) and answers `{ present }`, the names of the others

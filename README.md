@@ -36,6 +36,7 @@ running instance with a login, a content type and a step of your own.
 | `@michaelthielemann/kestrel-backup-blobstore` | Steps backup.run/restore: backs up a local file (e.g. the SQLite database) to blobstore@1, restoring it on start when missing. |
 | `@michaelthielemann/kestrel-blobstore-filesystem` | blobstore@1 on the local filesystem. |
 | `@michaelthielemann/kestrel-blobstore-s3` | blobstore@1 on Amazon S3 or any S3-compatible store. |
+| `@michaelthielemann/kestrel-bulk-default` | One action on many entries as a stored job: each entry runs in a pipeline derived from the one that serves the single entry, with the current rights of the user who started it, also after a restart. |
 | `@michaelthielemann/kestrel-content-default` | content@1: typed documents from a config-declared model, on top of persistence@2. |
 | `@michaelthielemann/kestrel-delivery-static` | Steps delivery.publish/unpublish/readStatus/publishAll: renders published documents per locale via renderer@2, stores them in blobstore@1, tracks a publish status and writes sitemap.xml, robots.txt, llms.txt, a search index and the public entries of collections as JSON. |
 | `@michaelthielemann/kestrel-events-direct` | Inline event delivery: subscribes event-trigger pipelines to events@1 and runs them within the emitting request. |

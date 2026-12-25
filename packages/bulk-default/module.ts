@@ -1,0 +1,271 @@
+import "@michaelthielemann/kestrel-contracts/authn";
+import "@michaelthielemann/kestrel-contracts/transferContext";
+import { EVENTS } from "@michaelthielemann/kestrel-contracts/events";
+import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
+import { parseStepArgument } from "@michaelthielemann/kestrel-contracts/helpers/step-argument";
+import { MEDIA } from "@michaelthielemann/kestrel-contracts/media";
+import { PERSISTENCE } from "@michaelthielemann/kestrel-contracts/persistence2";
+import { first, stepFactory, type Context } from "@michaelthielemann/kestrel/context";
+import { defineModule } from "@michaelthielemann/kestrel/defineModule";
+import { failure, KestrelBootError } from "@michaelthielemann/kestrel/errors";
+import { isErr, ok } from "@michaelthielemann/kestrel/result";
+import { configSchema, type BulkConfig } from "./config.ts";
+import { LOCAL_START, type BulkStart, type Page } from "./control.ts";
+import { compareWithManifest, factsOf, scheduledEvent } from "./derive.ts";
+import { createBulkDefault, type BulkDefault } from "./impl.ts";
+import { DEFAULT_LIMIT, JOB, JOB_DETAIL, JOBS_PAGE, MAX_LIMIT, PAGE_QUERY, START_REQUEST } from "./schemas.ts";
+
+export { BULK_ENTRY_REASONS, BULK_REQUEST_REASONS, BULK_STOP_CODES, type BulkEntryReason, type BulkRequestReason, type BulkStopCode } from "./reasons.ts";
+export { configSchema } from "./config.ts";
+export { deriveBulkPipelines, scheduledEvent, type BulkKind, type BulkRoute, type DerivedBulk, type DeriveLookup } from "./derive.ts";
+
+const ACTION = /^[a-z][A-Za-z0-9-]{0,63}$/;
+
+function startOf(arg: string, config: BulkConfig): { pipeline: string; action: string } {
+  const { target: pipeline, raw } = parseStepArgument(arg);
+  if (!config.routes.some((route) => route.pipeline === pipeline)) throw new KestrelBootError("bulk/default", `bulk.start:${arg}: "${pipeline}" is not a pipeline of the config's routes; name one of them (${config.routes.map((route) => route.pipeline).join(", ")})`, "step-argument");
+  const { action } = raw;
+  if (action === undefined || !ACTION.test(action) || Object.keys(raw).length > 1) throw new KestrelBootError("bulk/default", `bulk.start:${arg}: the argument names the action the job shows and nothing else, e.g. ${pipeline}?action=publish`, "step-argument");
+  return { pipeline, action };
+}
+
+function callerOf(ctx: Context, step: string): string {
+  if (!ctx.identity) throw new Error(`bulk.${step}: no identity on the context (boot's dataflow check proves a preceding step sets it)`);
+  return ctx.identity.id;
+}
+
+const isText = (value: unknown): value is string => typeof value === "string";
+const isEntry = (value: unknown): value is { id: string; updatedAt?: number } => isRecord(value) && isText(value.id) && (value.updatedAt === undefined || typeof value.updatedAt === "number");
+const isTexts = (value: unknown): value is Record<string, string> => isRecord(value) && Object.values(value).every(isText);
+
+function startRequest({ requestKey, selection, body, query }: Record<string, unknown>): BulkStart | null {
+  if (!isText(requestKey) || requestKey === "" || !isRecord(selection) || !isText(selection.kind)) return null;
+  const { kind, entries } = selection;
+  if (entries !== undefined && !(Array.isArray(entries) && entries.every(isEntry))) return null;
+  if ((body !== undefined && !isRecord(body)) || (query !== undefined && !isTexts(query))) return null;
+  return { requestKey, selection: { kind, ...(entries === undefined ? {} : { entries }) }, ...(body === undefined ? {} : { body }), ...(query === undefined ? {} : { query }) };
+}
+
+const COUNT = /^(0|[1-9][0-9]{0,6})$/;
+
+function pageOf(ctx: Context): Page | null {
+  const limit = first(ctx.query.limit) ?? String(DEFAULT_LIMIT);
+  const offset = first(ctx.query.offset) ?? "0";
+  if (!COUNT.test(limit) || !COUNT.test(offset) || Number(limit) < 1 || Number(limit) > MAX_LIMIT) return null;
+  return { limit: Number(limit), offset: Number(offset) };
+}
+
+const PAGE_MALFORMED = `limit must be 1 to ${MAX_LIMIT} and offset a whole number`;
+const OWN_ONLY = "Only the user who started the job reaches it; for everyone else it does not exist";
+const NOT_OWN = "the caller has no such job";
+const MISSING_ID = "missing id";
+const LOAD_WRITES = ["actor", "params", "query", "body", "payload", "result?"];
+
+/** The module `bulk/default`: one action on many entries as a stored job. */
+export default defineModule({
+  name: "bulk/default",
+  provides: [],
+  requires: [PERSISTENCE, EVENTS],
+  optional: [MEDIA],
+  configSchema,
+  emits: ["bulk.finished"],
+  emitsFromConfig: (config) => config.routes.map((route) => scheduledEvent(route.pipeline)),
+
+  async setup(config, deps): Promise<BulkDefault> {
+    return createBulkDefault(config, { db: deps.get(PERSISTENCE), events: deps.get(EVENTS), media: deps.find(MEDIA), logger: deps.logger, localStart: deps.localStart === true });
+  },
+
+  attach(bulk, kestrel) {
+    const manifest = kestrel.describe();
+    const problems = compareWithManifest(manifest, bulk.config.routes);
+    if (problems.length > 0) throw new Error(`bulk/default: the bulk pipelines do not match the pipelines of the single entry: ${problems.map((problem) => `${problem.pipeline} ${problem.message}`).join("; ")}`);
+    bulk.attached.facts = factsOf(manifest, bulk.config.routes.map((route) => route.pipeline));
+    const unobserve = kestrel.observe({ runEnd: (event) => bulk.runs.runEnded(event) });
+    return () => {
+      unobserve();
+      bulk.runs.stop();
+    };
+  },
+
+  quiesce(bulk) {
+    bulk.runs.stop();
+  },
+
+  async teardown(bulk) {
+    bulk.runs.stop();
+    await bulk.runs.idle();
+  },
+
+  steps: (bulk) => ({
+    start: stepFactory((arg: string) => {
+      const { pipeline, action } = startOf(arg, bulk.config);
+      return async (ctx: Context) => {
+        const request = startRequest(ctx.body);
+        if (request === null) return ctx.fail("VALIDATION", `bulk.start:${arg}: the body names a requestKey, a selection with its kind and entries, and optionally the body and query of each entry`);
+        const started = await bulk.control.start(callerOf(ctx, "start"), pipeline, action, request);
+        if (isErr(started)) return ctx.fail(started.error);
+        return ok({ ...ctx, result: started.value });
+      };
+    }),
+
+    list: async (ctx: Context) => {
+      const page = pageOf(ctx);
+      if (page === null) return ctx.fail("VALIDATION", `bulk.list: ${PAGE_MALFORMED}`);
+      const listed = await bulk.control.list(callerOf(ctx, "list"), page);
+      if (isErr(listed)) return ctx.fail(listed.error);
+      return ok({ ...ctx, result: listed.value });
+    },
+
+    job: async (ctx: Context) => {
+      const page = pageOf(ctx);
+      if (page === null) return ctx.fail("VALIDATION", `bulk.job: ${PAGE_MALFORMED}`);
+      if (!ctx.params.id) return ctx.fail("VALIDATION", "bulk.job: the route names no job in params.id");
+      const read = await bulk.control.read(ctx.params.id, callerOf(ctx, "job"), page);
+      if (isErr(read)) return ctx.fail(read.error);
+      return ok({ ...ctx, result: read.value });
+    },
+
+    cancel: async (ctx: Context) => {
+      if (!ctx.params.id) return ctx.fail("VALIDATION", "bulk.cancel: the route names no job in params.id");
+      const cancelled = await bulk.control.cancel(ctx.params.id, callerOf(ctx, "cancel"));
+      if (isErr(cancelled)) return ctx.fail(cancelled.error);
+      return ok({ ...ctx, result: cancelled.value });
+    },
+
+    retry: async (ctx: Context) => {
+      if (!ctx.params.id) return ctx.fail("VALIDATION", "bulk.retry: the route names no job in params.id");
+      const retried = await bulk.control.retry(ctx.params.id, callerOf(ctx, "retry"));
+      if (isErr(retried)) return ctx.fail(retried.error);
+      return ok({ ...ctx, result: retried.value });
+    },
+
+    remove: async (ctx: Context) => {
+      const { id } = ctx.params;
+      if (!id) return ctx.fail("VALIDATION", "bulk.remove: the route names no job in params.id");
+      const removed = await bulk.control.remove(id, callerOf(ctx, "remove"));
+      if (isErr(removed)) return ctx.fail(removed.error);
+      return ok({ ...ctx, result: { id } });
+    },
+
+    advance: async (ctx: Context) => {
+      const removed = await bulk.control.sweep();
+      if (isErr(removed)) return ctx.fail(removed.error);
+      if (bulk.rests) return ctx.fail({ ...failure("TRANSIENT", `bulk.advance: ${LOCAL_START.message}`, { details: { reason: LOCAL_START.code }, hint: LOCAL_START.fix }), retryable: false });
+      const advanced = await bulk.runs.advance();
+      if (isErr(advanced)) return ctx.fail(advanced.error);
+      return ok({ ...ctx, result: { jobs: advanced.value.jobs, removed: removed.value } });
+    },
+
+    removeUser: async (ctx: Context) => {
+      if (ctx.trigger.kind !== "event") return ctx.fail("VALIDATION", "bulk.removeUser: runs only in a run an event started");
+      const { id } = ctx.payload;
+      if (!isText(id) || id === "") return ctx.fail("VALIDATION", "bulk.removeUser: the event data carries no user id in id");
+      const removed = await bulk.control.removeUser(id);
+      if (isErr(removed)) return ctx.fail(removed.error);
+      return ok({ ...ctx, result: { removed: removed.value } });
+    },
+
+    loadEntry: stepFactory((pipeline: string) => {
+      if (!bulk.config.routes.some((route) => route.pipeline === pipeline)) throw new KestrelBootError("bulk/default", `bulk.loadEntry:${pipeline}: "${pipeline}" is not a pipeline of the config's routes; deriveBulkPipelines writes this step`, "step-argument");
+      return async (ctx: Context) => {
+        const loaded = await bulk.runs.load(pipeline, ctx.trigger, ctx.payload, ctx.runId);
+        if (isErr(loaded)) return ctx.fail(loaded.error);
+        if ("skipped" in loaded.value) return { ...ctx, actor: { userId: "" }, params: {}, query: {}, body: {}, payload: {} }.done({});
+        return ok({ ...ctx, ...loaded.value });
+      };
+    }),
+
+    recordWrite: async (ctx: Context) => {
+      const recorded = await bulk.runs.recordWrite(ctx.runId);
+      if (isErr(recorded)) return ctx.fail(recorded.error);
+      return ok(ctx);
+    },
+  }),
+
+  describe: () => ({
+    start: (arg: string) => {
+      const { target, raw } = parseStepArgument(arg);
+      return {
+        effect: "write" as const,
+        summary: `Store the action ${raw.action ?? "<action>"} on the entries the body selects as a job of the caller and answer it at once; its entries run one by one through the pipeline ${target} in the background, with the rights the caller has at that time. A second request with the same requestKey gets the same job`,
+        reads: ["identity", "body"],
+        writes: ["result"],
+        input: START_REQUEST,
+        output: JOB,
+        errors: {
+          400: "a malformed body, or a selection of a kind the site does not know (`details.reason` `selection-kind`), without an entry (`no-entries`), with more than maxEntries (`too-many-entries`), with an entry twice (`duplicate-entry`) or without the version the action compares (`version-missing`), or a move without a folder (`folder-missing`)",
+          409: "the caller has maxOpenJobs jobs under way (`details.reason` `too-many-jobs`), or used the requestKey for another job (`request-key-used`)",
+        },
+      };
+    },
+    list: { effect: "read", summary: `The jobs the caller started, the newest first, with their counts and, for a stopped one, the reason. ${OWN_ONLY}`, reads: ["identity", "query"], writes: ["result"], query: PAGE_QUERY, output: JOBS_PAGE, errors: { 400: "an invalid limit or offset" } },
+    job: {
+      effect: "read",
+      summary: `The caller's job params.id with its counts, one page of its failed entries with the reason of each, and one page of the entries without an outcome; limit and offset hold for both. ${OWN_ONLY}`,
+      reads: ["params.id", "identity", "query"],
+      writes: ["result"],
+      query: PAGE_QUERY,
+      output: JOB_DETAIL,
+      errors: { 400: "missing id, or an invalid limit or offset", 404: NOT_OWN },
+    },
+    cancel: {
+      effect: "write",
+      summary: `Start no further entry of the caller's job params.id; the one under way ends, and what was done stays. ${OWN_ONLY}`,
+      reads: ["params.id", "identity"],
+      writes: ["result"],
+      output: JOB,
+      errors: { 400: MISSING_ID, 404: NOT_OWN, 409: "the job has ended (`details.reason` `ended`)" },
+    },
+    retry: {
+      effect: "write",
+      summary: `Let the caller's ended job params.id go on in the background: with its failed entries that may be tried again and with those left over by a cancel or a stop. ${OWN_ONLY}`,
+      reads: ["params.id", "identity"],
+      writes: ["result"],
+      output: JOB,
+      errors: { 400: MISSING_ID, 404: NOT_OWN, 409: "the job is under way (`details.reason` `under-way`), has nothing to try again (`nothing-to-retry`), or the caller has maxOpenJobs jobs under way (`too-many-jobs`)" },
+    },
+    remove: {
+      effect: "write",
+      summary: `Delete the caller's ended job params.id with its results; the entries themselves stay as they are. ${OWN_ONLY}`,
+      reads: ["params.id", "identity"],
+      writes: ["result"],
+      output: { type: "object", properties: { id: { type: "string" } }, required: ["id"] },
+      errors: { 400: MISSING_ID, 404: NOT_OWN, 409: "the job is under way (`details.reason` `under-way`)" },
+    },
+    advance: {
+      effect: "write",
+      summary: "Move every job under way on: start entries again whose run was lost or that failed for a passing reason, raise the next ones through events@1 and end the jobs that are through; remove the jobs that ended more than retentionDays ago",
+      reads: [],
+      writes: ["result"],
+      output: { type: "object", properties: { jobs: { type: "integer" }, removed: { type: "integer" } }, required: ["jobs", "removed"] },
+      errors: { 503: "the server runs on a copy of the data, where jobs rest (`details.reason` `local-start`)" },
+    },
+    removeUser: {
+      effect: "write",
+      summary: "End and delete every job of the user whose id the event data holds in `id`, e.g. on user.deleted; refuses a run no event started",
+      reads: ["payload"],
+      writes: ["result"],
+      input: { type: "object", additionalProperties: true },
+      output: { type: "object", properties: { removed: { type: "integer" } }, required: ["removed"] },
+      errors: { 400: "a run no event started, or event data without a user id" },
+    },
+    loadEntry: (pipeline: string) => ({
+      effect: "write" as const,
+      summary: `Load the entry of a job the event of the pipeline ${pipeline} names (data jobId, entry, generation) into params, query, body and payload as a request for the single entry would carry it, claim it for this run and write the user who started the job to actor. Ends the run at once with an empty answer for a job that is gone or not running, an entry that has an outcome or is done already, an event of an earlier run of the entry and a claim another run holds`,
+      reads: ["payload"],
+      writes: LOAD_WRITES,
+      input: { type: "object", properties: { jobId: { type: "string" }, entry: { type: "string" }, generation: { type: "integer" } }, additionalProperties: true },
+      terminalOutput: { type: "object", properties: {}, required: [], additionalProperties: false },
+      errors: { 400: "the job was stored without the version of the entry, which the action compares (`details.reason` `version-missing`)", 403: "not an event of this pipeline with an entry of a job" },
+    }),
+    recordWrite: {
+      effect: "write",
+      summary: "Note in the transaction of the write that the entry this run holds is written, so that it is not written twice after a restart; refuses a run that lost its entry, which undoes the transaction. deriveBulkPipelines puts it at the start of the atomic group",
+      reads: [],
+      writes: [],
+      atomicSafe: true,
+      storesDocument: false,
+      errors: { 409: "the run no longer holds its entry" },
+    },
+  }),
+});

@@ -1,0 +1,271 @@
+import type { RunEndEvent } from "@michaelthielemann/kestrel";
+import type { ContextInput, Trigger } from "@michaelthielemann/kestrel/context";
+import { failure, type KestrelError } from "@michaelthielemann/kestrel/errors";
+import { err, isErr, ok, type Result } from "@michaelthielemann/kestrel/result";
+import { createAdvancing, failureLine } from "@michaelthielemann/kestrel-contracts/helpers/jobs.advancing";
+import { createEntryRuns, isSuperseded } from "@michaelthielemann/kestrel-contracts/helpers/jobs.entries";
+import { advanceInSteps, RESTS, stepOf, WAITS, type JobStep } from "@michaelthielemann/kestrel-contracts/helpers/jobs.steps";
+import type { MediaFiles } from "@michaelthielemann/kestrel-contracts/media";
+import type { BulkConfig } from "./config.ts";
+import { DOCUMENT_KINDS, scheduledEvent, type BulkRoute, type PipelineFacts } from "./derive.ts";
+import type { Lifecycle, LifecycleDeps } from "./lifecycle.ts";
+import { actionGone, failureOf, givenUp, madeAlready, putBack, referringIds, stopOf, versionMissing } from "./outcome.ts";
+import { ENTRIES, JOBS, OPEN_PHASES, OPEN_STATES, type EntryRow, type JobRow } from "./store.ts";
+
+const JOBS_IN_TURN = 20;
+const ENTRIES_PER_STEP = 20;
+
+export interface RunsDeps extends LifecycleDeps {
+  media?: MediaFiles | undefined;
+  lifecycle: Lifecycle;
+  /** What the booted steps of each derived pipeline declare. */
+  facts: () => ReadonlyMap<string, PipelineFacts>;
+  /** Whether the server runs on a copy of the data, where no entry is started. */
+  rests: boolean;
+}
+
+/** What the run of an entry gets, as a request for the single entry would carry it. */
+export type LoadedEntry = Required<Pick<ContextInput, "params" | "body" | "payload">> & { query: Record<string, string>; actor: { userId: string } };
+
+function eventData(value: Record<string, unknown>): { jobId: string; entry: string; generation: number } | null {
+  const { jobId, entry, generation } = value;
+  return typeof jobId === "string" && typeof entry === "string" && typeof generation === "number" ? { jobId, entry, generation } : null;
+}
+
+/** A folder path as a media provider files it, without empty segments. */
+export function folderOf(value: unknown): string | null {
+  return typeof value === "string" ? value.split("/").filter((segment) => segment !== "").join("/") : null;
+}
+
+/** Runs the entries of the jobs under way, each in a run of its derived pipeline. */
+export function createRuns(config: BulkConfig, { db, events, logger, now, media, lifecycle, facts, rests }: RunsDeps) {
+  const routes = new Map(config.routes.map((route): [string, BulkRoute] => [route.pipeline, route]));
+  const recordsWrites = (pipeline: string): boolean => DOCUMENT_KINDS.includes(routes.get(pipeline)?.kind ?? "change");
+  const stuckMs = config.stuckAfterSeconds * 1000;
+  const entries = createEntryRuns<EntryRow>(db, ENTRIES);
+  const recordings = new Set<Promise<void>>();
+  let retriesDue = false;
+  let passed: { retries: Set<string> | null; quiet: boolean | null } = { retries: null, quiet: null };
+
+  const advancing = createAdvancing(logger, { failed: "bulk/default: advancing the jobs failed", next: "the next bulk.advance tries again", held: "the next bulk.advance tries again" }, () => pass());
+
+  const progressed = async (jobId: string, atMost = now() - stuckMs / 10): Promise<Result<number, KestrelError>> => db.updateMany<JobRow>(JOBS, { id: jobId, updatedAt: { lt: atMost } }, { updatedAt: now() });
+
+  const isQuiet = async (cutoff: number): Promise<Result<boolean, KestrelError>> => {
+    if (passed.quiet !== null) return ok(passed.quiet);
+    const moving = await db.count(JOBS, { updatedAt: { gte: cutoff } });
+    if (isErr(moving)) return moving;
+    passed.quiet = moving.value === 0;
+    return ok(passed.quiet);
+  };
+
+  const releaseLost = async (job: JobRow): Promise<Result<void, KestrelError>> => {
+    const cutoff = now() - stuckMs;
+    if (job.updatedAt >= cutoff) return ok(undefined);
+    const quiet = await isQuiet(cutoff);
+    if (isErr(quiet)) return quiet;
+    const filter = { jobId: job.id, ...(quiet.value ? {} : { runId: { ne: null } }) };
+    const released = await entries.release({ filter, maxAttempts: config.maxAttempts, limit: config.raiseAhead, whenRetrying: "putBack", putBack, givenUp: (row) => givenUp(row, recordsWrites(job.pipeline)) });
+    if (isErr(released) || !quiet.value) return released;
+    const noted = await progressed(job.id, now());
+    return isErr(noted) ? noted : ok(undefined);
+  };
+
+  const raise = async (job: JobRow, row: EntryRow): Promise<Result<boolean, KestrelError>> => {
+    const raised = await entries.raise(row, { runId: null });
+    if (isErr(raised) || raised.value === null) return isErr(raised) ? raised : ok(true);
+    const generation = raised.value;
+    try {
+      await events.emit(scheduledEvent(job.pipeline), { jobId: job.id, entry: row.id, generation, coalesceKey: `bulk:${row.id}:${generation}` });
+    } catch (cause) {
+      const back = await db.updateMany<EntryRow>(ENTRIES, { id: row.id, state: "scheduled", generation }, { state: "pending" });
+      if (isErr(back)) return back;
+      if (back.value > 0) return err(failure("TRANSIENT", `bulk/default: the event for an entry of job ${job.id} could not be raised, so the entry waits`, { cause }));
+    }
+    await Promise.all(recordings);
+    return ok(true);
+  };
+
+  const raiseNext = async (job: JobRow, limit: number): Promise<Result<JobStep, KestrelError>> => {
+    const ahead = await db.count(ENTRIES, { jobId: job.id, state: { in: ["scheduled", "running"] } });
+    if (isErr(ahead)) return ahead;
+    const room = Math.min(limit, config.raiseAhead - ahead.value, ENTRIES_PER_STEP);
+    if (room <= 0) return ok(WAITS);
+    const batch = await db.findMany<EntryRow>(ENTRIES, { jobId: job.id, state: "pending" }, { sort: { position: "asc" }, limit: room });
+    if (isErr(batch)) return batch;
+    for (const row of batch.value.items) {
+      if (advancing.stopped()) return ok(WAITS);
+      const current = await db.findOne<JobRow>(JOBS, { id: job.id });
+      if (isErr(current)) return current;
+      if (current.value?.phase !== "running" || current.value.generation !== job.generation) return ok(WAITS);
+      const raised = await raise(job, row);
+      if (isErr(raised)) return raised;
+    }
+    if (batch.value.items.length > 0) return ok({ goesOn: true, took: batch.value.items.length });
+    const open = await db.count(ENTRIES, { jobId: job.id, state: { in: [...OPEN_STATES] } });
+    if (isErr(open)) return open;
+    if (open.value > 0) return ok(WAITS);
+    const finished = await lifecycle.finish(job);
+    return isErr(finished) ? finished : ok(RESTS);
+  };
+
+  const step = async (job: JobRow, limit: number): Promise<Result<JobStep, KestrelError>> => {
+    if (job.phase === "resuming") {
+      const resumed = await lifecycle.resume(job);
+      return isErr(resumed) ? resumed : ok({ goesOn: true, took: 0 });
+    }
+    const released = await releaseLost(job);
+    if (isErr(released)) return released;
+    if (job.phase === "cancelling") {
+      const closed = await lifecycle.closeCancelled(job);
+      return isErr(closed) ? closed : ok(closed.value ? RESTS : WAITS);
+    }
+    if (!routes.has(job.pipeline)) return stepOf(lifecycle.stop(job, actionGone(job.pipeline)).then((stopped) => (isErr(stopped) ? stopped.error : null)));
+    if (passed.retries?.has(job.id) === false) {
+      passed.retries.add(job.id);
+      const due = await db.updateMany<EntryRow>(ENTRIES, { jobId: job.id, state: "retrying" }, { state: "pending" });
+      if (isErr(due)) return due;
+    }
+    return raiseNext(job, limit);
+  };
+
+  const pass = (): Promise<Result<{ jobs: number; cut: boolean }, KestrelError>> => {
+    passed = { retries: retriesDue ? new Set() : null, quiet: null };
+    retriesDue = false;
+    const phases = OPEN_PHASES.filter((phase) => phase !== "starting");
+    return advanceInSteps<JobRow>(db, { jobs: JOBS, phases, limit: config.raiseAhead, atOnce: JOBS_IN_TURN, reach: "every", stopped: advancing.stopped }, (job, limit) => advancing.step(job, () => step(job, limit)));
+  };
+
+  const doneAlready = async (row: EntryRow, job: JobRow): Promise<Result<boolean, KestrelError>> => {
+    if (row.written) return ok(true);
+    const kind = routes.get(job.pipeline)?.kind;
+    if (!row.started || media === undefined || (kind !== "deleteMedia" && kind !== "moveMedia")) return ok(false);
+    const file = await media.file(row.targetId);
+    if (isErr(file)) return file;
+    return ok(kind === "deleteMedia" ? file.value === null : file.value !== null && file.value.folder === folderOf(job.body.folder));
+  };
+
+  const toTheEnd = async (row: EntryRow, job: JobRow, referring: readonly string[]): Promise<Result<Partial<EntryRow> | null, KestrelError>> => {
+    const expected = await db.count(ENTRIES, { jobId: job.id, targetId: { in: [...referring] }, state: { in: [...OPEN_STATES, "done"] } });
+    if (isErr(expected)) return expected;
+    const done = await db.count(ENTRIES, { jobId: job.id, state: "done" });
+    if (isErr(done)) return done;
+    if (expected.value < referring.length || row.deferredAt === done.value) return ok(null);
+    const last = await db.findMany<EntryRow>(ENTRIES, { jobId: job.id }, { sort: { position: "desc" }, limit: 1 });
+    if (isErr(last)) return last;
+    return ok({ state: "pending", runId: null, attempts: row.attempts - 1, deferredAt: done.value, position: (last.value.items[0]?.position ?? row.position) + 1 });
+  };
+
+  const recordEnd = async (event: RunEndEvent): Promise<KestrelError | null> => {
+    const held = await entries.heldBy(event.runId);
+    if (isErr(held)) return held.error;
+    const row = held.value;
+    if (row === null) return null;
+    const found = await db.findOne<JobRow>(JOBS, { id: row.jobId });
+    if (isErr(found)) return found.error;
+    const job = found.value;
+    if (job === null) return null;
+    const settle = async (patch: Partial<EntryRow>): Promise<KestrelError | null> => {
+      const settled = await entries.end(row, event.runId, patch);
+      if (isErr(settled)) return settled.error;
+      const noted = await progressed(job.id);
+      return isErr(noted) ? noted.error : null;
+    };
+    if (event.status < 400) return settle({ state: "done", failure: null });
+    const stop = stopOf(event, facts().get(job.pipeline));
+    if (stop !== null) {
+      const failed = await settle({ state: "pending", runId: null, attempts: row.attempts - 1 });
+      if (failed !== null || job.phase !== "running") return failed;
+      const stopped = await lifecycle.stop(job, stop);
+      return isErr(stopped) ? stopped.error : null;
+    }
+    const referring = routes.get(job.pipeline)?.kind === "delete" ? referringIds(event, job, row) : null;
+    if (referring !== null) {
+      const deferred = await toTheEnd(row, job, referring);
+      if (isErr(deferred)) return deferred.error;
+      if (deferred.value !== null) return settle(deferred.value);
+    }
+    const retryable = event.retryable === true;
+    const announced = !recordsWrites(job.pipeline) && event.step !== undefined && facts().get(job.pipeline)?.announced.has(event.step) === true;
+    if (row.written || announced) return settle({ state: "failed", retryable: false, failure: madeAlready(event) });
+    const known = recordsWrites(job.pipeline) ? {} : { started: false };
+    if (retryable && row.attempts < config.maxAttempts) return settle({ ...known, state: "retrying", failure: failureOf(event) });
+    return settle({ ...known, state: "failed", retryable, failure: failureOf(event) });
+  };
+
+  const nudge = (jobId?: string): void => {
+    if (!rests) advancing.nudge(jobId);
+  };
+
+  return {
+    nudge,
+    stop: advancing.stop,
+    /** Resolves once no end of a run is being recorded and no job is being advanced. */
+    idle: advancing.idle,
+
+    /** Moves every job under way on, and starts the entries again that failed for a passing reason. */
+    async advance(): Promise<Result<{ jobs: number }, KestrelError>> {
+      retriesDue = true;
+      return advancing.advance();
+    },
+
+    /** Records the end of a run of an entry: only the run that holds the entry counts. */
+    runEnded(event: RunEndEvent): void {
+      if (event.trigger.kind !== "event" || !routes.has(event.pipeline) || event.trigger.name !== scheduledEvent(event.pipeline)) return;
+      const failed = failureLine(logger, `bulk/default: recording the end of an entry's run failed; the entry counts as lost and is started again once its job made no progress for stuckAfterSeconds`, event);
+      const recording = recordEnd(event).then((refused) => (refused === null ? undefined : failed(refused)), failed);
+      recordings.add(recording);
+      advancing.track(recording.then(() => {
+        recordings.delete(recording);
+        nudge();
+      }));
+    },
+
+    /** Loads the entry an event of this module names and claims it for the run; `skipped` ends the run at once. */
+    async load(pipeline: string, trigger: Trigger, data: Record<string, unknown>, runId: string): Promise<Result<LoadedEntry | { skipped: true }, KestrelError>> {
+      const skipped = ok({ skipped: true as const });
+      const event = eventData(data);
+      if (trigger.kind !== "event" || trigger.name !== scheduledEvent(pipeline) || event === null) return err(failure("FORBIDDEN", `bulk.loadEntry:${pipeline} runs on the event ${scheduledEvent(pipeline)} with an entry of a job only`));
+      const job = await db.findOne<JobRow>(JOBS, { id: event.jobId });
+      if (isErr(job)) return job;
+      const found = await db.findOne<EntryRow>(ENTRIES, { id: event.entry, jobId: event.jobId });
+      if (isErr(found)) return found;
+      const row = found.value;
+      if (job.value === null || row === null || job.value.pipeline !== pipeline) return skipped;
+      if (!OPEN_STATES.includes(row.state) || isSuperseded(row, event, ["pending"])) return skipped;
+      if (job.value.phase !== "running") {
+        const back = await db.updateMany<EntryRow>(ENTRIES, { id: row.id, state: { in: ["scheduled", "retrying"] }, generation: row.generation }, { state: "pending", runId: null });
+        return isErr(back) ? back : skipped;
+      }
+      const claimed = await entries.claim(row, event, runId, { started: true });
+      if (isErr(claimed)) return claimed;
+      if (!claimed.value) return skipped;
+      const noted = await progressed(job.value.id);
+      if (isErr(noted)) return noted;
+      const done = await doneAlready(row, job.value);
+      if (isErr(done)) return done;
+      if (done.value) {
+        const ended = await entries.end(row, runId, { state: "done", failure: null });
+        return isErr(ended) ? ended : skipped;
+      }
+      if (row.version === null && facts().get(pipeline)?.needsVersion === true) {
+        const why = versionMissing();
+        const ended = await entries.end(row, runId, { state: "failed", retryable: false, failure: why });
+        return isErr(ended) ? ended : err(failure("VALIDATION", `bulk.loadEntry:${pipeline}: ${why.message}`, { details: why.details, hint: why.fix }));
+      }
+      const { body, userId } = job.value;
+      const query = { ...job.value.query, ...(row.version === null ? {} : { expectedUpdatedAt: String(row.version) }) };
+      return ok({ actor: { userId }, params: { id: row.targetId }, query, body, payload: { ...query, ...body } });
+    },
+
+    /** Records in the transaction of the run that its entry is written; refused once the run lost the entry, so that the transaction is undone. */
+    async recordWrite(runId: string): Promise<Result<void, KestrelError>> {
+      const recorded = await db.updateMany<EntryRow>(ENTRIES, { runId, state: "running" }, { written: true });
+      if (isErr(recorded)) return recorded;
+      return recorded.value === 1 ? ok(undefined) : err(failure("CONFLICT", "bulk.recordWrite: the run does not hold its entry any more, because it took longer than stuckAfterSeconds or its job was removed, so nothing was written"));
+    },
+  };
+}
+
+/** The runs {@link createRuns} builds. */
+export type Runs = ReturnType<typeof createRuns>;
