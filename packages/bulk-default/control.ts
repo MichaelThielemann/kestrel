@@ -30,6 +30,8 @@ export interface BulkJob {
   collection: string;
   /** The body every entry runs with: the one the start was sent, with the fields the action sets. */
   body: Record<string, unknown>;
+  /** The query every entry runs with, as the start was sent it. */
+  query: Record<string, string>;
   total: number;
   done: number;
   failed: number;
@@ -115,6 +117,7 @@ export function createControl(config: BulkConfig, { db, now, lifecycle, facts, n
       action: job.action,
       collection: job.collection,
       body: job.body,
+      query: job.query,
       total: job.total,
       done: done.value,
       failed: failed.value,

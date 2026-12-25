@@ -1361,7 +1361,7 @@ section and later are checked against the rule reference.
   stores the job and answers at once, and a second request with the same `requestKey` gets the same job; `&set.<field>=<value>` sets a
   field of the body every entry runs with, so that publish and unpublish can share one pipeline. `bulk.list`, `bulk.job`,
   `bulk.cancel`, `bulk.retry` and `bulk.remove` serve the user who started the job and nobody else. Each answer about a job
-  carries the `body` its entries run with. `bulk.advance` belongs in a cron
+  carries the `body` and the `query` its entries run with. `bulk.advance` belongs in a cron
   pipeline and `bulk.removeUser` behind `user.deleted`. An entry that changed since it was selected is left alone, a passing failure
   is tried three times, a right withdrawn meanwhile stops the job, and documents that refer to each other are deleted in the order
   that works. An entry whose run ended between its write and its event is reported and not written again; a route names in `madeUpFor` the

@@ -14,6 +14,7 @@ const JOB_PROPERTIES: Record<string, JsonSchema> = {
   action: { type: "string", description: "The action as the start route names it; an open list" },
   collection: { type: "string", description: "The collection of the entries, media for media" },
   body: { type: "object", additionalProperties: true, description: "The body every entry runs with, such as a status, a locale or a comment: the one the start was sent, with the fields the action sets; empty when there is none" },
+  query: { type: "object", additionalProperties: { type: "string" }, description: "The query every entry runs with, such as the locale of a transition, as the start was sent it; empty when there is none" },
   total: { type: "integer" },
   done: { type: "integer" },
   failed: { type: "integer" },
@@ -24,7 +25,7 @@ const JOB_PROPERTIES: Record<string, JsonSchema> = {
   rests: cause("Why no entry of a job under way is started: local-start; an open list"),
   expiresAt: { type: "integer", description: "When an ended job is removed" },
 };
-const JOB_REQUIRED = ["id", "action", "collection", "body", "total", "done", "failed", "open", "retryable", "state"];
+const JOB_REQUIRED = ["id", "action", "collection", "body", "query", "total", "done", "failed", "open", "retryable", "state"];
 
 /** A job as `bulk.start`, `bulk.cancel` and `bulk.retry` answer it. */
 export const JOB: JsonSchema = { type: "object", properties: JOB_PROPERTIES, required: JOB_REQUIRED };
