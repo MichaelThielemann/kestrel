@@ -812,6 +812,10 @@ section and later are checked against the rule reference.
 - `contracts`: `helpers/value-rules` holds these rules and their sentences for a server and a browser alike
   (`brokenValueRules`, `valueRuleSentence`, `patternRuleSentence`, `valueRuleOfSentence`), `testing/valueRuleCases` their
   shared cases.
+- `contracts`: `@michaelthielemann/kestrel-contracts/testing/inputFields` compares how like input fields treat the same
+  values. `INPUT_PROBES` are the values, `probeInputField` sends them through a check the test supplies, `compareInputFields`
+  names the fields that differ from others of their kind, the silent changes and every known difference that is out of
+  date, and `inputFieldReport` prints the result. It runs in a browser environment as well.
 - `images-default`: saving a focus or crop against the version that was read. `images.attach` gives a signed-in reader
   `framing.updatedAt`, a save whose content is stored already succeeds, and an import of a transfer file keeps a framing
   somebody set meanwhile and reports it as `framing-kept`. The fit of a crop to another picture is exported as

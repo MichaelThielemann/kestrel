@@ -34,6 +34,18 @@ conditions: `createFakeWorkflow()` returns the contract plus the `transition` an
 `testing/fakeCompleteness` is an in-memory `completeness@1`: `createFakeCompleteness(fields, { maxNodes? })` looks into
 exactly the given fields, each described as `RequiredPlaces` (`required` members, `members` and `entries` below them),
 and it passes `completenessContractTests`. A value of more than `maxNodes` values counts as too large to look into.
+`testing/inputFields` compares how like input fields treat the same values, at whatever level a test can reach: a schema,
+an endpoint, a form. `INPUT_PROBES` are the values (left out, `null`, blanks, HTML, control characters, one over the
+limit, a foreign type and more). `probeInputField(field, send)` sends the field's valid sample and then each probe, and
+`send` answers `{ refused: true }`, the `{ value }` held afterwards (`MISSING` for none), with `corrected: true` when the
+answer told the sender about the correction, or `{ notJudged }`. The outcome is `refused`, `unchanged`, `corrected: …` for a
+correction the answer names, `changed: …` for a silent one or `not judged: …`; a `send` that throws or takes too long is an
+`InputProbeError`, never a refusal. `compareInputFields(observations, known)` compares fields of one `kind` with the same
+`rules` and returns a finding for each difference, for a silent change even where the whole kind makes it, and for each
+`KnownDifference` that is out of date. What a `KnownDifference` lists is no finding: it says what differs, where and why it
+is so today, not which answer is right.
+`inputFieldReport` prints a run, the same bytes for the same input. The module imports nothing of Node or a test runner, so
+a test in a browser environment can use it.
 `helpers/persistence.owned` is not a contract: `ownedPersistence(db, owner, collections)` is a
 `persistence@2` view that reaches only the named collections and throws a wiring error naming
 `owner` for any other, before the store is asked — for a module whose storage must stay its own.
@@ -321,5 +333,5 @@ the rule for block-tree nodes marked `hidden: true`, with no runtime imports),
 
 `errors` re-exports `@michaelthielemann/kestrel/errors` and `@michaelthielemann/kestrel/result` and
 stays at its top-level path. `testing/*` (`fakePersistence`, `fakeAuthn`, `fakeMedia`, `fakeBlobstore`, `fakeWorkflow`, `result`) are
-test doubles and assertion helpers for the contract suites, and `testing/valueRuleCases` is a table of cases — none of
-them frozen or a `helpers/*` runtime helper.
+test doubles and assertion helpers for the contract suites, `testing/valueRuleCases` is a table of cases and
+`testing/inputFields` compares input fields — none of them frozen or a `helpers/*` runtime helper.
