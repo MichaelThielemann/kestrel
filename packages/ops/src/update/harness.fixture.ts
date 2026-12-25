@@ -43,15 +43,16 @@ function virtualClock(): number {
 /**
  * Lets every test of the file run on a `Date` that only waits move: the contexts of an {@link UpdateHarness} wait with
  * {@link passTime}, so a window of the tool ends after the waits it counts, never because the machine is slow, and takes
- * no time. Their clock throws in a loop that reads it without waiting, which would neither end nor let the test time out.
- * A test of a wait that something else ends calls `vi.useRealTimers()` before it builds its harness. So does a test of
+ * no time. It starts on a full second: generations and backups are named by the second, and two names would otherwise
+ * fall into the same one in some runs only. Their clock throws in a loop that reads it without waiting, which would
+ * neither end nor let the test time out. A test of a wait that something else ends calls `vi.useRealTimers()` before it builds its harness. So does a test of
  * code that waits on timers of its own or for a child process, such as `startLocally` in `contentMigrations.ts`: its
  * waits take their real time, but the `Date` it compares with its deadline stands still.
  */
 export function useVirtualTime(): void {
   beforeEach(() => {
     readsSinceWait = 0;
-    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.useFakeTimers({ toFake: ["Date"], now: Math.floor(Date.now() / 1000) * 1000 });
   });
   afterEach(() => {
     vi.useRealTimers();
