@@ -88,10 +88,10 @@ describe("starting a bulk job", () => {
     expect(await refusal("startPublishPages", { kind: "entries" })).toEqual({ status: 400, reason: "no-entries" });
     expect(await refusal("startPublishPages", entries("a", "b", "c"))).toEqual({ status: 400, reason: "too-many-entries", max: 2, count: 3 });
     expect(await refusal("startPublishPages", entries("a", "a"))).toEqual({ status: 400, reason: "duplicate-entry", id: "a" });
-    for (const pipeline of ["startDeletePages", "startUpdatePages", "startPublishPages"]) {
+    for (const pipeline of ["startDeletePages", "startUpdatePages", "startPublishPages", "startMoveMedias"]) {
       expect(await refusal(pipeline, { kind: "entries", entries: [{ id: "a", updatedAt: at }, { id: "b" }] }), pipeline).toEqual({ status: 400, reason: "version-missing", id: "b" });
     }
-    expect(await refusal("startMoveMedias", { kind: "entries", entries: [{ id: "a" }] })).toEqual({ status: 400, reason: "folder-missing" });
+    expect(await refusal("startMoveMedias", entries("a"))).toEqual({ status: 400, reason: "folder-missing" });
     expect(await site.run("startPublishPages", "owner", { body: { selection: entries("a") } })).toMatchObject({ status: 400, details: { problems: [{ path: "$.requestKey" }] } });
     expect(await site.jobRows()).toEqual([]);
   });

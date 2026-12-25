@@ -118,6 +118,11 @@ raised already, so the entry does not run again: it is done, or, with steps behi
 store and the steps to make up for. A medium whose removal has begun counts as gone; `media-default` finishes such a removal at its start. A run that answered a failure is repeated in full,
 so files the store refused to remove are removed on the next try.
 
+A repeated move compares the version of the medium as the first one did, so a change somebody made in between is refused as
+`stale`. Only when the medium lies in the target folder by then, and `body` names nothing but `folder`, does the entry run without
+`expectedUpdatedAt`: the earlier run moved it and gave it a new version, and the steps behind the move are still to run. With
+more in `body`, such as a text, such an entry fails as `stale`, since repeating it could replace what somebody wrote in between.
+
 A step that fails behind the write, or for a medium behind the event, is reported as the single action reports it. The change
 stays and is not made again, so the entry is not offered for a retry; its `fix` says so and `runId` names the run in the log.
 

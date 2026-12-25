@@ -137,14 +137,28 @@ export function createRuns(config: BulkConfig, { db, events, logger, now, media,
     return advanceInSteps<JobRow>(db, { jobs: JOBS, phases, limit: config.raiseAhead, atOnce: JOBS_IN_TURN, reach: "every", stopped: advancing.stopped }, (job, limit) => advancing.step(job, () => step(job, limit)));
   };
 
+  const isCarriedOut = async (row: EntryRow, job: JobRow, kind: BulkRoute["kind"]): Promise<Result<boolean, KestrelError>> => {
+    if (media === undefined || recordsWrites(job.pipeline)) return ok(false);
+    const file = await media.file(row.targetId);
+    if (isErr(file)) return file;
+    return ok(kind === "deleteMedia" ? file.value === null : file.value !== null && file.value.folder === folderOf(job.body.folder));
+  };
+
   const endBefore = async (row: EntryRow, job: JobRow): Promise<Result<Partial<EntryRow> | null, KestrelError>> => {
     if (row.written) return ok(endWritten(job.pipeline));
     const route = routes.get(job.pipeline);
-    if (!row.started || media === undefined || route === undefined || recordsWrites(job.pipeline)) return ok(null);
-    const file = await media.file(row.targetId);
-    if (isErr(file)) return file;
-    const carried = route.kind === "deleteMedia" ? file.value === null : file.value !== null && file.value.folder === folderOf(job.body.folder);
-    return ok(carried ? carriedOut(facts().get(job.pipeline)?.behindAction ?? [], route) : null);
+    if (!row.started || route === undefined) return ok(null);
+    const carried = await isCarriedOut(row, job, route.kind);
+    if (isErr(carried)) return carried;
+    return ok(carried.value ? carriedOut(facts().get(job.pipeline)?.behindAction ?? [], route) : null);
+  };
+
+  const versionToCompare = async (row: EntryRow, job: JobRow): Promise<Result<number | null, KestrelError>> => {
+    const repeated = row.generation > 1;
+    const movesOnly = Object.keys(job.body).every((field) => field === "folder");
+    if (!repeated || !movesOnly || routes.get(job.pipeline)?.kind !== "moveMedia") return ok(row.version);
+    const moved = await isCarriedOut(row, job, "moveMedia");
+    return isErr(moved) ? moved : ok(moved.value ? null : row.version);
   };
 
   const toTheEnd = async (row: EntryRow, job: JobRow, referring: readonly string[]): Promise<Result<Partial<EntryRow> | null, KestrelError>> => {
@@ -258,8 +272,10 @@ export function createRuns(config: BulkConfig, { db, events, logger, now, media,
         const ended = await entries.end(row, runId, { state: "failed", retryable: false, failure: why });
         return isErr(ended) ? ended : err(failure("VALIDATION", `bulk.loadEntry:${pipeline}: ${why.message}`, { details: why.details, hint: why.fix }));
       }
+      const version = await versionToCompare(row, job.value);
+      if (isErr(version)) return version;
       const { body, userId } = job.value;
-      const query = { ...job.value.query, ...(row.version === null ? {} : { expectedUpdatedAt: String(row.version) }) };
+      const query = { ...job.value.query, ...(version.value === null ? {} : { expectedUpdatedAt: String(version.value) }) };
       return ok({ actor: { userId }, params: { id: row.targetId }, query, body, payload: { ...query, ...body } });
     },
 

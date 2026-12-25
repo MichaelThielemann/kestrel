@@ -120,6 +120,8 @@ export interface Site {
   addPages(titles: readonly string[], body?: Record<string, unknown>): Promise<Array<{ id: string; updatedAt: number }>>;
   page(id: string): Promise<Record<string, unknown> | null>;
   addMedia(name: string): Promise<string>;
+  /** The media with these ids and their versions as a list shows them. */
+  listed(ids: readonly string[]): Promise<Array<{ id: string; updatedAt: number }>>;
   /** Starts a job on `entries` as `user`. */
   start(pipeline: string, user: string, entries: ReadonlyArray<{ id: string; updatedAt?: number }>, more?: { body?: Record<string, unknown>; query?: Record<string, string>; requestKey?: string }): Promise<BulkJob>;
   job(user: string, id: string): Promise<BulkJobDetail>;
@@ -272,6 +274,7 @@ export async function bootSite(options: SiteOptions = {}): Promise<Site> {
       if (uploaded.status !== 200) throw new Error(`uploadMedia: ${uploaded.status} ${uploaded.error ?? ""}`);
       return String(record(uploaded.result).id);
     },
+    listed: (ids) => Promise.all(ids.map(async (id) => ({ id, updatedAt: Number(record(expectOk(await db.findOne("media_items", { id }))).updatedAt) }))),
     start: (pipeline, user, entries, { requestKey = `key-${(requestKeys += 1)}`, body, query } = {}) =>
       answered(pipeline, user, { body: { requestKey, selection: { kind: "entries", entries }, ...(body === undefined ? {} : { body }), ...(query === undefined ? {} : { query }) } }),
     job,

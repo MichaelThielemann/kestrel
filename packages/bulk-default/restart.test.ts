@@ -107,7 +107,7 @@ describe.each(["direct", "queue"] as const)("a bulk job and the end of the proce
       const boot = server({ delivery });
       const first = await boot();
       const media = [await first.addMedia("one.pdf"), await first.addMedia("two.pdf")];
-      const { id } = await first.start(pipeline, "owner", media.map((medium) => ({ id: medium })), { body });
+      const { id } = await first.start(pipeline, "owner", await first.listed(media), { body });
       const second = await endsAt(first, moment, media[0], boot);
       expect(await second.folder(media[0] ?? "")).toBe(folder);
       expect((await second.entryRows(id))[0]).toMatchObject({ state: "running", written: moment === "end" });
@@ -136,7 +136,7 @@ describe.each(["direct", "queue"] as const)("a bulk job and the end of the proce
         refusals += 1;
         return err(failure("TRANSIENT", "the store is busy"));
       };
-      const { id } = await site.start(pipeline, "owner", [{ id: medium }], { body });
+      const { id } = await site.start(pipeline, "owner", await site.listed([medium]), { body });
       const job = await site.until("owner", id, "finished");
       expect(refusals).toBe(1);
       expect(job.failures.items).toEqual(behind.length === 0 ? [] : [{ id: medium, code: "TRANSIENT", message: "the store is busy", fix: expect.stringMatching(/the change is stored.*test\.touch:index/) as unknown, retryable: false, runId: expect.any(String) as unknown }]);
@@ -145,6 +145,32 @@ describe.each(["direct", "queue"] as const)("a bulk job and the end of the proce
       await expect.poll(() => site.audited()).toEqual([`${event} ${medium}`]);
       await site.stop();
     }
+  });
+
+  it.each([
+    ["the job", 1],
+    ["the user", 2],
+  ])("raises the event of a medium it has moved when %s repeats the entry after a step behind the move failed", async (_by, failing) => {
+    const site = await bootSite({ delivery, bulk: { maxAttempts: 2 } });
+    const medium = await site.addMedia("one.pdf");
+    let failures = 0;
+    site.hooks.after = () => {
+      if (failures === failing) return undefined;
+      failures += 1;
+      return failure("TRANSIENT", "the index is busy");
+    };
+    const { id } = await site.start("startMoveMedias", "owner", await site.listed([medium]), { body: { folder: "/brochures/" } });
+    const ended = await site.until("owner", id, "finished");
+    if (failing === 2) {
+      expect(ended).toMatchObject({ done: 0, failed: 1, retryable: 1 });
+      expect(await site.audited()).toEqual([]);
+      await site.answered("retryBulkJob", "owner", { params: { id } });
+    }
+    const job = await site.until("owner", id, "finished");
+    expect(job.failures.items).toEqual([]);
+    expect(job).toMatchObject({ done: 1, failed: 0 });
+    expect(await site.folder(medium)).toBe("brochures");
+    await expect.poll(() => site.audited()).toEqual([`media.updated ${medium}`]);
   });
 
   it("names every step behind the action on a medium that may not have run", async () => {
@@ -197,12 +223,44 @@ describe("a bulk job on media", () => {
   it("reports a medium that was gone before the job reached it as the single action does", async () => {
     const site = await bootSite();
     const medium = await site.addMedia("one.pdf");
+    const selected = await site.listed([medium]);
     await site.answered("deleteMedia", "owner", { params: { id: medium } });
     const single = await site.run("updateMedia", "owner", { params: { id: medium }, body: { folder: "brochures" } });
-    const { id } = await site.start("startMoveMedias", "owner", [{ id: medium }], { body: { folder: "brochures" } });
+    const { id } = await site.start("startMoveMedias", "owner", selected, { body: { folder: "brochures" } });
     const job = await site.until("owner", id, "finished");
     expect(single.status).toBe(404);
     expect(job.failures.items).toEqual([{ id: medium, code: single.code, message: single.error, retryable: false }]);
+  });
+
+  it.each([
+    ["was renamed before the move was repeated", { moment: "before", body: {}, change: { filename: "two.pdf" }, left: { filename: "two.pdf", folder: "" } }],
+    ["was moved on before the move was repeated", { moment: "after", body: {}, change: { folder: "archive" }, left: { filename: "one.pdf", folder: "archive" } }],
+    ["got another text before a move with a text was repeated", { moment: "after", body: { alt: "A brochure" }, change: { alt: "The brochure of the year" }, left: { alt: { en: "The brochure of the year" }, folder: "brochures" } }],
+  ] as const)("refuses a medium that %s, and leaves the change of the other person", async (_what, { moment, body, change, left }) => {
+    const site = await bootSite();
+    const medium = await site.addMedia("one.pdf");
+    let calls = 0;
+    site.hooks[moment] = async () => {
+      calls += 1;
+      if (calls > 1) return undefined;
+      await site.answered("updateMedia", "owner", { params: { id: medium }, body: change });
+      return failure("TRANSIENT", "the index is busy");
+    };
+    const { id } = await site.start("startMoveMedias", "owner", await site.listed([medium]), { body: { folder: "brochures", ...body } });
+    const job = await site.until("owner", id, "finished");
+    const [stored] = await site.listed([medium]);
+    expect(job.failures.items).toEqual([expect.objectContaining({ id: medium, code: "CONFLICT", details: { reason: "stale", updatedAt: stored?.updatedAt }, retryable: false })]);
+    expect(await site.kestrel.contracts.get(PERSISTENCE).findOne("media_items", { id: medium })).toMatchObject({ value: left });
+  });
+
+  it("compares the version of a medium that lies in the target folder already when it is moved for the first time", async () => {
+    const site = await bootSite();
+    const medium = await site.addMedia("one.pdf");
+    const selected = await site.listed([medium]);
+    await site.answered("updateMedia", "owner", { params: { id: medium }, body: { filename: "two.pdf" } });
+    const { id } = await site.start("startMoveMedias", "owner", selected, { body: { folder: "" } });
+    const job = await site.until("owner", id, "finished");
+    expect(job.failures.items).toMatchObject([{ id: medium, code: "CONFLICT", details: { reason: "stale" }, retryable: false }]);
   });
 
   it("deletes a medium again whose files the store refused to remove, instead of taking it for deleted", async () => {
