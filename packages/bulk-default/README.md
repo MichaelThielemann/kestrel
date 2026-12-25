@@ -99,7 +99,8 @@ language does not hold it up. What somebody wrote in its own language meanwhile 
 refuses it with `409` and the reason `translation-exists`, also with `confirmed: "true"`, and the translation stays in the
 trash. A client that sends `updatedAt` beside `translationOf` has that version of the document compared instead, and a change
 since then is refused with the reason `stale`, as for the single action. Several translations of one document may name the same
-version: what the job itself wrote before does not count as a change.
+version: what the job wrote with another of them does not count as a change. A translation selected together with its deleted
+document goes without `updatedAt`, since the job itself changes that version when it brings the document back.
 
 ```ts
 { kind: "entries", entries: [{ id: "<trash entry>" }] }                                       // a deleted document, with its translations
