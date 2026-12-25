@@ -127,4 +127,4 @@ export const ENTRIES_SCHEMA: Schema = {
 };
 
 /** The secondary indexes of {@link ENTRIES}. */
-export const ENTRIES_INDEXES: readonly (readonly string[])[] = [["jobId", "state", "position"], ["jobId", "targetId"], ["runId"]];
+export const ENTRIES_INDEXES: readonly (readonly string[])[] = [["jobId", "state", "position"], ["jobId", "position"], ["jobId", "targetId"], ["runId"]];
