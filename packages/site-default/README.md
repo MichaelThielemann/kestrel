@@ -195,6 +195,11 @@ it could not finish, `site.resumePaths` (on a cron, every minute) finishes, so t
 one interval after a failure. Boot fails when a pipeline writes a routed type without this wiring, or
 reads it with a `home` or `slugField` the route does not have.
 
+A pipeline that restores entries of the trash of a routed type runs `content.complete:<t>?…&origin=trash&address=<slugField>`
+before the write, unless the route sets `requireTranslatedFields: false`. Without it `site.indexPath` refuses a published
+document whose locales share slug and state at every attempt, until it is deleted for good; boot warns
+(`restore-without-address`).
+
 **Resolve steps carry the route's filter.** `site.resolve:<t>` on a routed type with a `liveWhen` must name every
 field of it as an argument, with the value the route publishes: `liveWhen: { status: "published" }` needs
 `site.resolve:pages?home=home&status=published`. A `liveWhen` of `{ eq: v }`, `{ ne: v }` or `{ in: [...] }` is

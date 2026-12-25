@@ -17,7 +17,7 @@ import { createSitePaths, type PathPreview, type RebuildPlan, type SitePaths } f
 import type { ImportPathCheck } from "@michaelthielemann/kestrel-contracts/transferContext";
 import { PATHS_MOVED, routesConfig, splitTail, type RoutesConfig } from "./routes.ts";
 import { COLLECTIONS, reachablePath } from "./table.ts";
-import { checkPathWiring, checkRoutedModel, missingPathRefusals } from "./wiring.ts";
+import { checkPathWiring, checkRoutedModel, missingPathRefusals, restoresWithoutAddress } from "./wiring.ts";
 import type { TranslationBlockers } from "./translationRemoval.ts";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 import { checkHiddenBlockOrder, hiddenBlockFields, omitHiddenBlocksFromResult } from "./hidden-blocks.ts";
@@ -305,7 +305,7 @@ export default defineModule({
     if (site.paths) checkPathWiring(manifest, site.paths.config);
     const paths = site.paths;
     if (!paths) return;
-    for (const warning of missingPathRefusals(manifest, paths.config)) kestrel.warn?.(warning);
+    for (const warning of [...missingPathRefusals(manifest, paths.config), ...restoresWithoutAddress(manifest, paths.config, site.model())]) kestrel.warn?.(warning);
     const refusing = (deletedBy: string, removed: readonly string[]) => removed.filter((type) => paths.config.routes[type] !== undefined && site.deletePipelineRuns?.(deletedBy, indexSpec(type)) === true);
     for (const warning of missingTranslationAnswers(manifest, "site.translationRefusals", refusing, "translation-refusals-without-paths", "it does not say what site.indexPath keeps that pipeline from removing a translation for")) kestrel.warn?.(warning);
   },

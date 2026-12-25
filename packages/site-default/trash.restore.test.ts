@@ -38,14 +38,20 @@ const restoring = (address: string) => {
   ];
 };
 
-const pipelines = (address: string) => [
+type Restores = (address: string) => ReturnType<typeof restoring>;
+
+const unjudged: Restores = () => [
+  definePipeline({ name: "restorePage", steps: ["content.loadTrash:pages?kind=document", "content.planImport:pages", "site.planImport:pages", "content.requireRestorable:pages?liveField=status&live=published", { atomic: ["content.createWithId:pages?origin=trash", "content.dropTrash:pages", "site.indexPath:pages"] }, "site.announcePaths"] }),
+];
+
+const pipelines = (address: string, restores: Restores = restoring) => [
   definePipeline({ name: "createPage", steps: [{ atomic: ["content.create:pages", "site.indexPath:pages"] }, "site.announcePaths"] }),
   definePipeline({ name: "updatePage", steps: [{ atomic: ["content.update:pages", "site.indexPath:pages"] }, "site.announcePaths"] }),
   definePipeline({ name: "deletePage", steps: [{ atomic: ["content.trash:pages", "content.remove:pages", "site.indexPath:pages"] }, "site.announcePaths"] }),
   definePipeline({ name: "deleteTranslation", steps: [{ atomic: ["content.trashTranslation:pages", "content.removeTranslation:pages", "site.indexPath:pages"] }, "site.announcePaths"] }),
   definePipeline({ name: "listTrash", steps: ["content.listTrash:pages"] }),
   definePipeline({ name: "getPage", steps: ["content.get:pages"] }),
-  ...restoring(address),
+  ...restores(address),
 ];
 
 describe("site/default routed: an entry that comes back from the trash", () => {
@@ -62,17 +68,17 @@ describe("site/default routed: an entry that comes back from the trash", () => {
     rmSync(dir, { recursive: true, force: true });
   });
 
-  async function start(fields: Fields, { requireTranslatedFields = true, address = "&address=slug" }: { requireTranslatedFields?: boolean; address?: string } = {}): Promise<void> {
+  async function start(fields: Fields, { requireTranslatedFields = true, address = "&address=slug", restores = restoring, liveWhen = { status: "published" } }: { requireTranslatedFields?: boolean; address?: string; restores?: Restores; liveWhen?: Record<string, string | boolean> } = {}): Promise<void> {
     await kestrel?.stop();
     const model = { locales: ["de", "en", "fr"], defaultLocale: "de", types: { pages: { kind: "multi", fields } }, trashRetentionDays: 30 };
     kestrel = await boot({
       config: {
-        modules: [{ use: "persistence", config: { file: join(dir, "data.db") } }, { use: "content", config: model }, { use: "site", config: { routes: { pages: { liveWhen: { status: "published" }, requireTranslatedFields } } } }, { use: "events" }, { use: "direct" }],
+        modules: [{ use: "persistence", config: { file: join(dir, "data.db") } }, { use: "content", config: model }, { use: "site", config: { routes: { pages: { liveWhen, requireTranslatedFields } } } }, { use: "events" }, { use: "direct" }],
         triggers: [],
         http: null,
       },
       modules: { persistence: persistenceSqlite, content: contentModule, site: siteModule, events: eventsInmemory, direct: eventsDirect },
-      pipelines: pipelines(address),
+      pipelines: pipelines(address, restores),
       logger: silentLogger,
       validateOutput: true,
     });
@@ -176,6 +182,44 @@ describe("site/default routed: an entry that comes back from the trash", () => {
     const back = await done(restore("restorePage", (await trashed()).id));
     expect(back).toMatchObject({ status: "published" });
     expect(back).not.toHaveProperty("_incomplete");
+  });
+
+  describe("a restore that does not judge the public address", () => {
+    const shared: Fields = { slug: SHARED_SLUG, status: SHARED_STATE, ...REQUIRED };
+    const warned = () => (kestrel?.warnings ?? []).flatMap((warning) => ("check" in warning && warning.check === "restore-without-address" ? [warning] : []));
+
+    it("is named at boot with what happens and what to add, and answers 400", async () => {
+      await start(shared, { address: "" });
+      const found = warned();
+      expect(found.map(({ pipeline }) => pipeline)).toEqual(["restorePage", "restoreTranslation"]);
+      expect(found[0]?.message).toBe('pipeline "restorePage" restores entries of pages without judging what their public address needs; site.indexPath refuses an entry that would be live in a language without its translated fields, and what no restore brings back is deleted when its time in the trash is over');
+      expect(found[0]?.hint).toBe("run content.complete:pages?status=published&initial=<the state a document starts in>&origin=trash&address=slug before the write, in its atomic group, and give content.requireRestorable:pages the same initial and address; the entry then comes back offline");
+
+      const id = await page({ de: { slug: "seite", title: "Seite" }, en: { title: "Page" }, fr: { title: "Page" } });
+      await done(publish(id));
+      await done(run("deletePage", { params: { id } }));
+      expect((await restore("restorePage", (await trashed()).id)).status).toBe(400);
+    });
+
+    it("is named where the pipeline judges nothing at all", async () => {
+      await start(shared, { restores: unjudged });
+      expect(warned().map(({ pipeline }) => pipeline)).toEqual(["restorePage"]);
+    });
+
+    it("is told to change the route where no state can take the entry offline", async () => {
+      await start({ slug: SHARED_SLUG, online: { type: "boolean" }, status: SHARED_STATE, ...REQUIRED }, { address: "", liveWhen: { online: true } });
+      expect(warned()[0]?.hint).toBe("set requireTranslatedFields: false on routes.pages, or let an enum field decide its liveWhen; only such a field has a state in which content.complete can bring the entry back offline");
+    });
+
+    it.each<[string, Fields, Parameters<typeof start>[1]]>([
+      ["judges it", shared, {}],
+      ["restores to a route that takes a language without its texts", shared, { requireTranslatedFields: false, address: "" }],
+      ["restores a type that is always live", { slug: OWN_SLUG, ...REQUIRED, status: { type: "enum", options: STATES } }, { address: "", liveWhen: {} }],
+      ["restores a type without translated fields", { slug: SHARED_SLUG, status: SHARED_STATE, title: { type: "text" } }, { address: "" }],
+    ])("is not named where it %s", async (_, fields, options) => {
+      await start(fields, options);
+      expect(warned()).toEqual([]);
+    });
   });
 
   it("comes back as the draft it was and names nothing", async () => {

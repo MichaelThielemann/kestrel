@@ -151,3 +151,29 @@ export function missingPathRefusals(manifest: ReturnType<Introspection["describe
     }),
   );
 }
+
+/**
+ * Every pipeline that restores entries of the trash of a type whose route needs translated fields, and leaves its
+ * `content.complete` with `origin=trash` or the `address` of that step out; shaped for `kestrel.warn`. `site.indexPath`
+ * refuses what such a pipeline would store live, so the entry stays in the trash until it expires.
+ */
+export function restoresWithoutAddress(manifest: ReturnType<Introspection["describe"]>, config: RoutesConfig, model: ContentModel): Array<{ check: string; pipeline: string; message: string; hint: string }> {
+  return manifest.pipelines.flatMap((pipeline) => {
+    const runs = pipeline.steps.map((step) => ({ name: step.name, ...argumentOf(step.spec) }));
+    const restored = runs.flatMap(({ name, target }) => (name === "content.dropTrash" ? [target] : []));
+    return [...new Set(restored)].flatMap((type) => {
+      const route = config.routes[type];
+      const fields = Object.entries(model.types[type]?.fields ?? {}).map(([name, field]) => ({ name, ...contentFieldDefinition(field) }));
+      if (route === undefined || !route.requireTranslatedFields || !fields.some((field) => field.localized === true)) return [];
+      if (runs.some(({ name, target, raw }) => name === "content.complete" && target === type && raw.origin === "trash" && raw.address === route.slugField)) return [];
+      if (Object.keys(route.liveWhen).length === 0) return [];
+      const state = Object.entries(route.liveWhen).find(([name]) => fields.some((field) => field.name === name && field.type === "enum"));
+      return [{
+        check: "restore-without-address",
+        pipeline: pipeline.name,
+        message: `pipeline "${pipeline.name}" restores entries of ${type} without judging what their public address needs; site.indexPath refuses an entry that would be live in a language without its translated fields, and what no restore brings back is deleted when its time in the trash is over`,
+        hint: state === undefined ? `set requireTranslatedFields: false on routes.${type}, or let an enum field decide its liveWhen; only such a field has a state in which content.complete can bring the entry back offline` : `run content.complete:${type}?${requirement(state[0], state[1])}&initial=<the state a document starts in>&origin=trash&address=${route.slugField} before the write, in its atomic group, and give content.requireRestorable:${type} the same initial and address; the entry then comes back offline`,
+      }];
+    });
+  });
+}

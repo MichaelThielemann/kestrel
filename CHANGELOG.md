@@ -415,7 +415,10 @@ section and later are checked against the rule reference.
   whose status is shared by all locales while another locale holds only a slug. The check adds one `content.get` per checked locale to such a save. Rows stored in that
   state before keep working, and the default locale is never checked. Add the missing fields or remove the slug in
   that locale, or set `requireTranslatedFields: false` on the route in the module's config to keep the previous
-  behaviour. The `site@1` contract
+  behaviour. A restore pipeline from the trash that a project wrote itself is refused in the same way, for a published
+  document whose languages share slug and state every time, and what is not restored is deleted when its time in the trash
+  is over. Boot warns about such a pipeline (`restore-without-address`) and names the arguments to add; see
+  `docs/upgrading.md` § Restoring published documents from the trash. The `site@1` contract
   suite seeds exactly such a save, so an implementation tested against it runs the suite with the check off, as
   `site-default` does.
 

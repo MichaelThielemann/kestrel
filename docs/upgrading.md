@@ -580,6 +580,25 @@ on the slug field. This also hits a save in the default locale when the status i
 locale holds only a slug. Fill the field, remove the slug in that locale, or set `requireTranslatedFields: false` on
 the route to keep the 6.x behaviour. Rows stored in that state before stay as they are.
 
+### Restoring published documents from the trash
+
+A restore writes the default locale first and the translations after it. Where the locales share slug and status, a
+published document would be live in every locale at once, the others without their translated fields. With
+`requireTranslatedFields`, `true` by default from 7.0, `site.indexPath` refuses that with `400`, at every attempt, and the
+document is deleted for good when its time in the trash is over. Boot warns about each pipeline this can happen to
+(`restore-without-address`).
+
+Only a project that wrote its restore pipelines itself has to change them. Add `content.complete` before the write, in its
+atomic group, and give `content.requireRestorable` the same `initial` and `address`, the slug field of the route:
+
+```ts
+"content.requireRestorable:pages?liveField=status&live=published&initial=draft&address=slug",
+{ atomic: ["content.complete:pages?status=published&initial=draft&origin=trash&address=slug", "content.createWithId:pages?origin=trash", "content.dropTrash:pages", "site.indexPath:pages"] },
+```
+
+The document then comes back as a draft, and the answer names what is missing in `_incomplete`. Restore its translations
+and publish it. With `requireTranslatedFields: false` on the route nothing changes, and `address` stays out.
+
 ### Required fields when a document goes live
 
 `workflow-default` refuses every transition into the live state while a required field is empty, with `409` and the code
