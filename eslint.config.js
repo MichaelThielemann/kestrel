@@ -93,10 +93,17 @@ export default tseslint.config(
     },
   },
   {
-    files: ["packages/*/**/*.test.ts", "packages/*/__fixtures__/**/*.ts"],
+    files: ["packages/*/**/*.test.ts"],
     ignores: ["packages/core/**", "packages/contracts/**", "packages/cli/**"],
     rules: {
       "no-restricted-imports": ["error", { patterns: [{ regex: `^\\.\\./${BUT_THE_TEST_HELPERS}(?!\\.\\./scripts/objectBinding\\.globalSetup\\.ts$)`, message: moduleMessage }] }],
+    },
+  },
+  {
+    files: ["packages/*/__fixtures__/**/*.ts"],
+    ignores: ["packages/core/**", "packages/contracts/**", "packages/cli/**"],
+    rules: {
+      "no-restricted-imports": ["error", { patterns: [{ regex: `^\\.\\./\\.\\./${BUT_THE_TEST_HELPERS}`, message: moduleMessage }] }],
     },
   },
   {

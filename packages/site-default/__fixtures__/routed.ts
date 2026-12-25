@@ -7,11 +7,9 @@ import { SITE_TEST_MODEL } from "@michaelthielemann/kestrel-contracts/site.contr
 import { createFakePersistence, type FakePersistence } from "@michaelthielemann/kestrel-contracts/testing/fakePersistence";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import { silentLogger, type Logger } from "@michaelthielemann/kestrel/logger";
-/* eslint-disable no-restricted-imports -- a fixture of this package builds on the package's own files */
 import { createSiteDefault, type SiteDefault } from "../impl.ts";
 import { createSitePaths, type SitePaths } from "../paths.ts";
 import { routeWith, routesConfig, type Move, type Route, type RoutesConfig } from "../routes.ts";
-/* eslint-enable no-restricted-imports */
 
 export const PAGES_ROUTE: Route = routeWith({ home: "home", liveWhen: { status: "published" } });
 
