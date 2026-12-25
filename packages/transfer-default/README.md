@@ -503,3 +503,14 @@ of this list.
 | `username` | another account has this username |
 | `path` | the public path of the entry is taken or reserved |
 | `unknown` | the failure names no reason of this list |
+
+## Blob areas
+
+`blobAreas(config)` names the parts of the blob store the module writes, each with what its files are to a backup. A
+host collects them in `blobAreas` of its `ops` hook, so `kestrel backup`, `restore` and `update` know them without an
+entry in `kestrel.environments.json`. It reads only the settings that place files,
+so it also answers for a configuration that lacks a value only the server has.
+
+| Prefix | Role | Files |
+|---|---|---|
+| `prefix` | `transient` | the parts of uploads and exports and the staged media files; a backup leaves them out, and an import whose files are gone ends as `failed` with reason `file-missing` |

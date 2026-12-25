@@ -25,6 +25,19 @@ export const configSchema = z
   })
   .strict();
 
+/** A part of the blob store the module writes, by the prefix of its keys, and what the files there are to a backup. */
+export interface BlobArea {
+  prefix: string;
+  /** `delivery`: files of the public site. */
+  role: "delivery";
+}
+
+/** The parts of the blob store redirects/default writes with `input` as its config: the published redirect list. A host names them in `blobAreas` of its `ops` hook. */
+export function blobAreas(input: unknown): BlobArea[] {
+  const config = z.object({ prefix: configSchema.shape.prefix, key: configSchema.shape.key }).parse(input);
+  return [{ prefix: `${config.prefix}${config.key}`, role: "delivery" }];
+}
+
 const RULE_SCHEMA = { type: "object", properties: { from: { type: "string" }, pattern: { type: "string" }, target: { type: "string" }, status: { type: "integer", enum: [301, 302, 307, 308] } }, required: ["from", "pattern", "target", "status"] };
 const ROW_SCHEMA = { type: "object", properties: { from: { type: "string" }, to: { type: "string" }, status: { type: ["string", "number"] } } };
 const SKIPPED_RULE_SCHEMA = { type: "object", properties: { row: { type: "integer" }, field: { type: "string", enum: ["from", "to", "status"] }, reason: { type: "string", enum: [...REDIRECT_RULE_REASONS] }, path: { type: "string" } }, required: ["row", "reason"] };

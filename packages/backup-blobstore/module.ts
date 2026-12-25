@@ -28,6 +28,18 @@ export const configSchema = z
   })
   .strict();
 
+/** A part of the blob store the module writes, by the prefix of its keys, and what the files there are to a backup. */
+export interface BlobArea {
+  prefix: string;
+  /** `derived`: copies the module takes of the database, which it writes again. */
+  role: "derived";
+}
+
+/** The parts of the blob store backup/blobstore writes with `input` as its config: the copy of the database, its versions and their checksums. A host names them in `blobAreas` of its `ops` hook. */
+export function blobAreas(input: unknown): BlobArea[] {
+  return [{ prefix: z.object({ key: configSchema.shape.key }).parse(input).key, role: "derived" }];
+}
+
 type BackupInstance = Backup & { file: string; loss: DatabaseLossState; lock: ProcessLock; reportedRestoreAt: () => number | null; logger: Logger; restoreNote: string | undefined; forgetStart: () => void };
 
 const NO_VERSIONS = "backup/blobstore: `restoreOnStart` is on with `versions: 0`, so a `backup.run` that stops between the upload of the backup and of its checksum leaves a backup that the start on an empty disk refuses, and no version exists to repair it from; the boot error names a repair in the store. A `backup.run` from an empty database replaces the only backup. Keep at least one version, whose checksum lets the start check the backup";

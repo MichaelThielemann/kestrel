@@ -1313,3 +1313,14 @@ The module keeps nothing but instance state in its tables: every row comes from 
 or the build, and is written again after a start on an earlier state. `DELIVERY_INSTANCE_STATE` names the tables with
 what is in them. A host passes the names on in `instanceStateTables` of its `ops` hook, so the rollback of an update
 discards such rows without a question.
+
+## Blob areas
+
+`blobAreas(config)` names the parts of the blob store the module writes, each with what its files are to a backup. A
+host collects them in `blobAreas` of its `ops` hook, so `kestrel backup`, `restore` and `update` know them without an
+entry in `kestrel.environments.json`. It reads only the settings that place files,
+so it also answers for a configuration that lacks a value only the server has.
+
+| Prefix | Role | Files |
+|---|---|---|
+| `prefix` | `delivery` | the rendered site with its index and data files |

@@ -16,10 +16,12 @@ import { MEDIA_ITEM_SCHEMA, PROVENANCE, PUBLIC_SYNC_SCHEMA, RECONCILE_SCHEMA, ST
 import { SEARCHED_TEXT_FIELDS } from "./searchTexts.ts";
 import { storage } from "./storage.ts";
 import { expectTexts, importTexts, localeOf, updateItem } from "./texts.steps.ts";
+import { areasOf, type BlobArea } from "./blobAreas.ts";
 import { createMediaDefault, MEDIA_KINDS, publishedFileOf, SORTABLE, type ListOptions, type Media, type MediaItem, type MediaKind, type MetadataStatus, type SortField, type TrashListOptions } from "./impl.ts";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 import { PURGE_FAILURE_REASONS } from "./reasons.ts";
 
+export type { BlobArea } from "./blobAreas.ts";
 export { MEDIA_REASONS, PURGE_FAILURE_REASONS, TRASH_SKIP_REASONS, type MediaReason, type PurgeFailureReason, type TrashSkipReason } from "./reasons.ts";
 
 const LARGE_FILE_THRESHOLD = 32 * 1024 * 1024;
@@ -53,6 +55,12 @@ export const configSchema = z
   })
   .strict()
   .refine((config) => config.defaultLimit === undefined || config.defaultLimit <= config.maxLimit, { message: "defaultLimit must not exceed maxLimit", path: ["defaultLimit"] });
+
+/** The parts of the blob store media/default writes with `input` as its config. A host names them in `blobAreas` of its `ops` hook. */
+export function blobAreas(input: unknown): BlobArea[] {
+  const { prefix, publicPath, publicCopy } = configSchema.shape;
+  return areasOf(z.object({ prefix, publicPath, publicCopy }).parse(input));
+}
 
 function isSortField(value: string): value is SortField {
   return (SORTABLE as readonly string[]).includes(value);

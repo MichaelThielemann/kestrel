@@ -9,6 +9,7 @@ import { binaryResult, first, stepFactory, type Context, type Step } from "@mich
 import { defineModule } from "@michaelthielemann/kestrel/defineModule";
 import { KestrelBootError } from "@michaelthielemann/kestrel/errors";
 import { isErr, ok } from "@michaelthielemann/kestrel/result";
+import { z } from "zod";
 import { blockFieldProblem } from "@michaelthielemann/kestrel-contracts/helpers/blocks";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 import { configSchema } from "./config.ts";
@@ -22,6 +23,18 @@ import type { Manifest } from "@michaelthielemann/kestrel";
 export { TRANSFER_ENTRY_REASONS, TRANSFER_JOB_REASONS, TRANSFER_LIMITS, TRANSFER_REQUEST_REASONS, type TransferEntryReason, type TransferJobReason, type TransferLimit, type TransferRequestReason } from "./reasons.ts";
 export { configSchema } from "./config.ts";
 export { checkPipelineOf, deriveTransferPipelines, moduleOfSteps, scheduledEvent, type DeriveLookup, type DerivedTransfer, type DeriveProblem, type ExportRoute, type NotChecked, type RouteKind, type TransferRoute } from "./derive.ts";
+
+/** A part of the blob store the module writes, by the prefix of its keys, and what the files there are to a backup. */
+export interface BlobArea {
+  prefix: string;
+  /** `transient`: files of a running transfer. A backup leaves them out, and an import whose files are gone ends as `failed` with reason `file-missing`. */
+  role: "transient";
+}
+
+/** The parts of the blob store transfer/default writes with `input` as its config. A host names them in `blobAreas` of its `ops` hook. */
+export function blobAreas(input: unknown): BlobArea[] {
+  return [{ prefix: z.object({ prefix: configSchema.shape.prefix }).parse(input).prefix, role: "transient" }];
+}
 
 const COUNT = /^(0|[1-9][0-9]{0,6})$/;
 

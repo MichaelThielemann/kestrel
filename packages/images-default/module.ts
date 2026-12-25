@@ -55,6 +55,20 @@ export const configSchema = z
   .strict()
   .refine((config) => config.renderTimeoutMs < config.staleAfterMs, { message: "renderTimeoutMs must be less than staleAfterMs", path: ["renderTimeoutMs"] });
 
+/** A part of the blob store the module writes, by the prefix of its keys, and what the files there are to a backup. */
+export interface BlobArea {
+  prefix: string;
+  /** `derived`: files the module renders again from the originals. `delivery`: files of the public site. */
+  role: "derived" | "delivery";
+}
+
+/** The parts of the blob store images/default writes with `input` as its config. A host names them in `blobAreas` of its `ops` hook. */
+export function blobAreas(input: unknown): BlobArea[] {
+  const { prefix, publicPath, publicCopy } = configSchema.shape;
+  const config = z.object({ prefix, publicPath, publicCopy }).parse(input);
+  return [{ prefix: config.prefix, role: "derived" }, ...(config.publicCopy === undefined ? [] : [{ prefix: `${config.publicCopy.prefix}${config.publicPath.slice(1)}/`, role: "delivery" as const }])];
+}
+
 const SERVE_SUMMARY = "The variant at its public URL (params.id, params.file), or the original's bytes when no render is at that path yet; x-kestrel-variant: original marks the fallback";
 const SERVE_ERRORS = { 400: "missing id or file", 404: "media item not found, not ready or hidden, or the file is neither a current nor a retired size" };
 

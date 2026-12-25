@@ -921,3 +921,15 @@ configuration or the build, and is written again after a start on an earlier sta
 table with what is in it. A host passes the names on in `instanceStateTables` of its `ops` hook, so the rollback of an
 update discards such rows without a question. The other tables, which hold framings, hidden files, sizes, variants and
 jobs, count as stored content.
+
+## Blob areas
+
+`blobAreas(config)` names the parts of the blob store the module writes, each with what its files are to a backup. A
+host collects them in `blobAreas` of its `ops` hook, so `kestrel backup`, `restore` and `update` know them without an
+entry in `kestrel.environments.json`. It reads only the settings that place files,
+so it also answers for a configuration that lacks a value only the server has.
+
+| Prefix | Role | Files |
+|---|---|---|
+| `prefix` | `derived` | the variants, which the module renders again |
+| `publicCopy.prefix` + `publicPath`, with `publicCopy` | `delivery` | the public copies of the variants |

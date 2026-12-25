@@ -839,6 +839,9 @@ section and later are checked against the rule reference.
 - `content-default`, `delivery-static`, `images-default`, `links-default`, `references-default`, `site-default`: each
   exports the list of its tables that hold only instance state: `CONTENT_INSTANCE_STATE`, `DELIVERY_INSTANCE_STATE`,
   `IMAGES_INSTANCE_STATE`, `LINKS_INSTANCE_STATE`, `REFERENCES_INSTANCE_STATE`, `SITE_INSTANCE_STATE`.
+- `media-default`, `images-default`, `delivery-static`, `redirects-default`, `replication-sqlite`, `backup-blobstore`,
+  `transfer-default`: each exports `blobAreas(config)`, which names the parts of the blob store the module writes with a
+  role: `originals`, `derived`, `delivery`, `replica` or `transient`.
 - `contracts`: `helpers/storage-reason` names the cause of a storage error in one of thirteen words (`storageReasonOf`,
   `STORAGE_REASONS`), builds the failure a store answers (`storageFailure`), gives the message of an error with its cause
   where Node has no name for it (`storageErrorText`) and says whether a failed write left nothing behind (`wroteNothing`).

@@ -143,6 +143,18 @@ export const configSchema = z
     }
   });
 
+/** A part of the blob store the module writes, by the prefix of its keys, and what the files there are to a backup. */
+export interface BlobArea {
+  prefix: string;
+  /** `delivery`: files of the public site. */
+  role: "delivery";
+}
+
+/** The parts of the blob store delivery/static writes with `input` as its config. A host names them in `blobAreas` of its `ops` hook. */
+export function blobAreas(input: unknown): BlobArea[] {
+  return [{ prefix: z.object({ prefix: configSchema.shape.prefix }).parse(input).prefix, role: "delivery" }];
+}
+
 function documentId(ctx: Context): string | null {
   const result = boundaryCast<{ id?: unknown } | undefined>(ctx.result, "host");
   if (typeof result?.id === "string") return result.id;

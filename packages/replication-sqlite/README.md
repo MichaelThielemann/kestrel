@@ -723,3 +723,14 @@ Pipelines in `examples/minimal` using these steps:
 - **replicationStatus** (GET /admin/replication/status): `authn.requireUser` → `authz.requireRole` → `authz.require:system.manage` → **`replication.readStatus`**
 
 <!-- kestrel-docs:end -->
+
+## Blob areas
+
+`blobAreas(config)` names the parts of the blob store the module writes, each with what its files are to a backup. A
+host collects them in `blobAreas` of its `ops` hook, so `kestrel backup`, `restore` and `update` know them without an
+entry in `kestrel.environments.json`. It reads only the settings that place files,
+so it also answers for a configuration that lacks a value only the server has.
+
+| Prefix | Role | Files |
+|---|---|---|
+| `prefix` | `replica` | the generations of the database and `replica.json` |

@@ -4,12 +4,18 @@ import { pathToFileURL } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { boundaryCast } from "../packages/core/src/cast.ts";
 import { checksumKey } from "../packages/backup-blobstore/impl.ts";
+import { blobAreas as backupAreas } from "../packages/backup-blobstore/module.ts";
 import { blobKeyTemplates as deliveryTemplates } from "../packages/delivery-static/blobKeys.ts";
+import { blobAreas as deliveryAreas } from "../packages/delivery-static/module.ts";
 import { blobKeyTemplates as imagesTemplates } from "../packages/images-default/blobKeys.ts";
+import { blobAreas as imagesAreas } from "../packages/images-default/module.ts";
 import { blobKeyTemplates as mediaTemplates } from "../packages/media-default/blobKeys.ts";
+import { blobAreas as mediaAreas } from "../packages/media-default/module.ts";
 import { blobKeyTemplates as redirectsTemplates } from "../packages/redirects-default/blobKeys.ts";
-import { configSchema as replicationConfig } from "../packages/replication-sqlite/module.ts";
+import { blobAreas as redirectsAreas } from "../packages/redirects-default/module.ts";
+import { blobAreas as replicationAreas, configSchema as replicationConfig } from "../packages/replication-sqlite/module.ts";
 import { blobKeyTemplates as transferTemplates } from "../packages/transfer-default/blobKeys.ts";
+import { blobAreas as transferAreas } from "../packages/transfer-default/module.ts";
 import { bootCurrent, bootedConfig, cli, copyFixture, exportSettled, FIXTURE_VERSIONS, hashes, MISSING_ORIGINAL_ANSWERS, PROJECT, projectModuleConfigs, query, readManifest, ROOT, trigger } from "./upgradeFixtureCopy.ts";
 import { tempDir } from "../test-fixtures/tempDir.ts";
 
@@ -42,6 +48,20 @@ const MODULES: Array<[string, (input: unknown) => Template[]]> = [
   ["@michaelthielemann/kestrel-transfer-default", transferTemplates],
 ];
 
+interface Area {
+  prefix: string;
+  role: string;
+}
+
+const AREAS: Array<[string, (input: unknown) => Area[]]> = [
+  ["@michaelthielemann/kestrel-media-default", mediaAreas],
+  ["@michaelthielemann/kestrel-images-default", imagesAreas],
+  ["@michaelthielemann/kestrel-delivery-static", deliveryAreas],
+  ["@michaelthielemann/kestrel-redirects-default", redirectsAreas],
+  ["@michaelthielemann/kestrel-transfer-default", transferAreas],
+  ["@michaelthielemann/kestrel-replication-sqlite", replicationAreas],
+];
+
 const TRANSFER = "@michaelthielemann/kestrel-transfer-default";
 const UPLOAD_PART = "transfer-default: part of an uploaded file";
 
@@ -72,6 +92,7 @@ describe.each(FIXTURE_VERSIONS)("the blob key templates of the modules, on the %
   let keys: string[] = [];
   let legacyKeys: string[] = [];
   let exportCopies5x = new Set<string>();
+  let areas: Array<Area & { module: string }> = [];
   let transport: (key: string) => boolean = () => false;
   const transferBooted = manifest.config.modules?.["kestrel-transfer-default"] !== undefined;
   let fresh = { id: "", keys: [] as string[] };
@@ -96,6 +117,10 @@ describe.each(FIXTURE_VERSIONS)("the blob key templates of the modules, on the %
 
     const configs = await projectModuleConfigs();
     templates = MODULES.filter(([module]) => module !== TRANSFER || transferBooted).flatMap(([module, of]) => of(bootedConfig(manifest, module, configs.get(module))).map((template) => ({ ...template, module, matcher: /$^/ })));
+    areas = [
+      ...AREAS.filter(([module]) => module !== TRANSFER || transferBooted).flatMap(([module, of]) => of(bootedConfig(manifest, module, configs.get(module))).map((area) => ({ ...area, module }))),
+      ...backupAreas({ file: "./data/kestrel.db", source: "./data/snapshot.db", key: manifest.backup.key }).map((area) => ({ ...area, module: "@michaelthielemann/kestrel-backup-blobstore" })),
+    ];
     const replicaPrefix = replicationConfig.parse(configs.get("@michaelthielemann/kestrel-replication-sqlite") ?? {}).prefix;
     transport = (key) => key.startsWith(replicaPrefix) || key === manifest.backup.key || key.startsWith(`${manifest.backup.key}.`) || key.startsWith(checksumKey(manifest.backup.key, manifest.backup.key));
 
@@ -178,6 +203,18 @@ describe.each(FIXTURE_VERSIONS)("the blob key templates of the modules, on the %
     } else {
       expect(excluded.legacyKeys).toEqual([]);
       expect(excluded.exportCopies5x).toEqual([]);
+    }
+  });
+
+  it("names an area for every key of the blob directory", () => {
+    expect(keys.filter((key) => !areas.some((area) => key.startsWith(area.prefix)))).toEqual([]);
+    for (const area of areas) expect(keys.filter((key) => key.startsWith(area.prefix)).length, `${area.module}: ${area.prefix}`).toBeGreaterThan(0);
+  });
+
+  it("gives every key a module writes an area of that module", () => {
+    for (const template of templates) {
+      const own = areas.filter((area) => area.module === template.module);
+      expect(keys.filter((key) => template.matcher.test(key) && !own.some((area) => key.startsWith(area.prefix))), `${template.module}: ${template.name}`).toEqual([]);
     }
   });
 
