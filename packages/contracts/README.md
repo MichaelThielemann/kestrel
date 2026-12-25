@@ -44,7 +44,8 @@ outcome is `refused`, `unchanged`, `corrected: …` for a correction the answer 
 `compareInputFields(observations, known, knownLimits)` compares fields of one `kind` with the same `rules` and returns a
 finding for each difference, for a silent change even where the whole kind makes it, for each kind whose fields declare
 different numbers of characters, and for each `KnownDifference` and `KnownLimits` that is out of date. What these two list
-is no finding: they say what differs, where and why it is so today, not which answer is right.
+is no finding: they say what differs, where and why it is so today, not which answer is right. A `KnownLimits` names the
+fields of every number but one, for which it counts them, so two fields that swap their limits show as well.
 A field with `expected(probe)` is compared with the answer that returns, such as the HTML a typed text stands for, instead
 of with the other fields, so a change all of them make alike shows as well; for a probe it returns `undefined` for, nothing
 changes. A test that sees the value the code under test got adds `arrived: { value, by }` to its answer: what happened

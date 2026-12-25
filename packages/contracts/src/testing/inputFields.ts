@@ -88,8 +88,10 @@ export interface KnownDifference {
 export interface KnownLimits {
   /** The {@link InputField.kind}, followed by `, with <rules>` for fields that have rules, as a finding names it. */
   kind: string;
-  /** How many fields declare each number, `none` for those that declare no limit. A field more or less makes the entry out of date. */
-  limits: Readonly<Record<string, number>>;
+  /** The {@link InputField.id} of the fields that declare each number, `none` for those that declare no limit. Every number but the one in `others` is named, so two fields that swap theirs make the entry out of date. */
+  limits: Readonly<Record<string, readonly string[]>>;
+  /** The one number left, best the most common, and how many fields declare it. */
+  others: { limit: string; fields: number };
   /** What makes the limits differ, in words that need no other document. */
   reason: string;
 }
@@ -164,7 +166,7 @@ export const INPUT_PROBES: readonly InputProbe[] = [
   text("special characters", (sample) => `${sample} & " ' < > \\ / % # ? { } \u00E4 \u00DF \u20AC \u{1F600}`),
   text("U+0007", (sample) => `${sample}\u0007${sample}`),
   text("U+0000", (sample) => `${sample}\u0000${sample}`),
-  text("mixed case", (sample) => `${sample}aBc`),
+  text("mixed case", (sample) => `${sample}${"abc".includes(sample.toLowerCase()) ? "xYz" : "aBc"}`),
   text("decomposed character", (sample) => `${sample}a\u0308`),
   text("zero-width space", (sample) => `${sample}\u200B${sample}`),
   text("unpaired surrogate", (sample) => `${sample}\uD800${sample}`),
@@ -210,8 +212,8 @@ function withSample(value: string, sample: string): string {
 }
 
 function changeBetween(sent: unknown, answered: unknown, sample: string): string | undefined {
-  const held = typeof answered === "string" ? withSample(answered, sample) : answered === undefined ? MISSING : answered;
-  return deepEqual(sent, held) ? undefined : changeOf(sent, held, sample);
+  const [before, held] = [sent, answered].map((value) => (typeof value === "string" ? withSample(value, sample) : value === undefined ? MISSING : value));
+  return deepEqual(before, held) ? undefined : changeOf(before, held, sample);
 }
 
 function outcomeOf(sent: unknown, answer: InputAnswer, sample: string): InputOutcome {
@@ -324,7 +326,16 @@ const idsOf = (observations: readonly InputObservation[]): string => observation
 
 const NO_LIMIT = "none";
 const byLimit = (a: string, b: string): number => (a === NO_LIMIT ? 1 : b === NO_LIMIT ? -1 : Number(a) - Number(b));
-const limitsText = (limits: Readonly<Record<string, number>>): string => Object.keys(limits).sort(byLimit).map((limit) => `${limit} for ${limits[limit]}`).join(", ");
+
+function limitsText({ limits, others }: KnownLimits): string {
+  const named = Object.entries(limits).map(([limit, ids]): [string, string] => [limit, `${limit} (${[...ids].sort(byText).join(", ")})`]);
+  return [...named, [others.limit, `${others.limit} for ${others.fields} more`] as const].sort(([a], [b]) => byLimit(a, b)).map(([, text]) => text).join(", ");
+}
+
+function areAsListed(found: ReadonlyMap<string, readonly InputField[]>, { limits, others }: KnownLimits): boolean {
+  const named = new Map([...found].filter(([limit]) => limit !== others.limit).map(([limit, fields]) => [limit, fields.map(({ id }) => id).sort(byText)]));
+  return found.get(others.limit)?.length === others.fields && named.size === Object.keys(limits).length && Object.entries(limits).every(([limit, ids]) => deepEqual([...ids].sort(byText), named.get(limit)));
+}
 
 function compareLimits(observations: readonly InputObservation[], known: readonly KnownLimits[]): InputFinding[] {
   const findings: InputFinding[] = [];
@@ -334,11 +345,12 @@ function compareLimits(observations: readonly InputObservation[], known: readonl
     return limits.size > 1 ? [[kind, limits] as const] : [];
   }));
   const listed = new Set<string>();
-  for (const { kind, limits, reason } of known) {
+  for (const entry of known) {
+    const { kind, reason } = entry;
     const found = differing.get(kind);
     if (listed.has(kind)) findings.push({ problem: "known-limits-twice", message: `${kind}: listed twice` });
     else if (found === undefined) findings.push({ problem: "known-limits-gone", message: `${kind}: its fields declare no different limits` });
-    else if (!deepEqual(limits, Object.fromEntries([...found].map(([limit, own]) => [limit, own.length])))) findings.push({ problem: "known-limits-changed", message: `${kind}: ${fieldsByLimit(found)}, listed as ${limitsText(limits)}` });
+    else if (!areAsListed(found, entry)) findings.push({ problem: "known-limits-changed", message: `${kind}: ${fieldsByLimit(found)}, listed as ${limitsText(entry)}` });
     if (reason.trim() === "") findings.push({ problem: "known-limits-without-reason", message: `${kind}: the known limits give no reason` });
     listed.add(kind);
   }
@@ -450,7 +462,7 @@ export function inputFieldReport({ title, statements, fields, observations, find
   };
   const told = known.map(({ fields: own, probes, outcome, reason }) => [`  - ${outcome} at ${[...probes].sort(byText).join(", ")}`, `    ${reason}`, ...[...own].sort(byText).map((field) => `    ${field}`)].join("\n"));
   section(`Known differences: ${known.length} (what differs and why it is so today, not which answer is right)`, told.sort(byText));
-  section(`Kinds with known different limits: ${limits.length}`, limits.map((entry) => `  - ${entry.kind}: ${limitsText(entry.limits)}\n    ${entry.reason}`).sort(byText));
+  section(`Kinds with known different limits: ${limits.length}`, limits.map((entry) => `  - ${entry.kind}: ${limitsText(entry)}\n    ${entry.reason}`).sort(byText));
   const expected = withExpected(observations);
   section(`Compared with an expected answer: ${expected.length}`, probesByField(expected));
   const single = comparedWithNothing(observations);

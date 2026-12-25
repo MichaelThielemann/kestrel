@@ -96,6 +96,15 @@ describe("probeInputField", () => {
     expect(findingsOf(await observed([[field("a"), slugs], [field("b", { sample: "about" }), slugs]])).filter((finding) => finding.startsWith("difference"))).toEqual([]);
   });
 
+  it("does not take the text of a probe for the sample when both read alike", async () => {
+    const lowers = (value: unknown): InputAnswer => ({ value: typeof value === "string" ? value.toLowerCase() : value });
+    const changed = async (send: (value: unknown) => InputAnswer, sample: string): Promise<string[]> => Object.entries(await outcomes(send, field("a", { sample }))).flatMap(([probe, outcome]) => (outcome.startsWith("changed") ? [`${probe}: ${outcome}`] : []));
+    for (const sample of ["abc", "aBc", "b", "B", "Script", "Alert"]) {
+      expect(await changed((value) => ({ value }), sample), sample).toEqual([]);
+      expect(await changed(lowers, sample), sample).toEqual(["mixed case: changed: lower-cased"]);
+    }
+  });
+
   it("tells what changed a value before it arrived from what the code under test did with it", async () => {
     const byBrowser = (arrived: string, then: InputAnswer): InputAnswer => ({ ...then, arrived: { value: arrived, by: "the browser" } });
     const send = (value: unknown): InputAnswer => {
@@ -255,11 +264,17 @@ describe("compareInputFields", () => {
   it("finds the fields of one kind that declare different limits, one finding for the kind", async () => {
     const observations = await observed([[field("a", { maxLength: 20 }), takesText], [field("b"), takesText], [field("c", { maxLength: 200 }), takesText], [field("d", { maxLength: 200 }), takesText], [field("e", { kind: "name", maxLength: 9 }), takesText]]);
     const limits = (known: readonly KnownLimits[]): string[] => compareInputFields(observations, [], known).filter(({ problem }) => problem.includes("limits")).map(({ problem, message }) => `${problem} ${message}`);
-    const listed: KnownLimits = { kind: "title", limits: { 20: 1, 200: 2, none: 1 }, reason: "each form sets its own" };
+    const listed: KnownLimits = { kind: "title", limits: { 20: ["a"], none: ["b"] }, others: { limit: "200", fields: 2 }, reason: "each form sets its own" };
+    const changed = (now: string): string[] => [`known-limits-changed title: 20 (a), 200 (c, d), none (b), listed as ${now}`];
     expect(limits([])).toEqual(["limits title: 20 (a), 200 (c, d), none (b)"]);
     expect(limits([listed])).toEqual([]);
-    expect(limits([{ ...listed, limits: { 20: 1, 200: 1, none: 1 } }])).toEqual(["known-limits-changed title: 20 (a), 200 (c, d), none (b), listed as 20 for 1, 200 for 1, none for 1"]);
-    expect(limits([listed, { ...listed, kind: "name", limits: { 9: 1 } }])).toEqual(["known-limits-gone name: its fields declare no different limits"]);
+    expect(limits([{ ...listed, limits: { 200: ["d", "c"], none: ["b"] }, others: { limit: "20", fields: 1 } }])).toEqual([]);
+    expect(limits([{ ...listed, limits: { 20: ["b"], none: ["a"] } }])).toEqual(changed("20 (b), 200 for 2 more, none (a)"));
+    expect(limits([{ ...listed, others: { limit: "200", fields: 1 } }])).toEqual(changed("20 (a), 200 for 1 more, none (b)"));
+    expect(limits([{ ...listed, others: { limit: "300", fields: 2 } }])).toEqual(changed("20 (a), 300 for 2 more, none (b)"));
+    expect(limits([{ ...listed, limits: { 20: ["a"] } }])).toEqual(changed("20 (a), 200 for 2 more"));
+    expect(limits([{ ...listed, limits: { 20: ["a"], 200: ["c"], none: ["b"] } }])).toEqual(changed("20 (a), 200 (c), 200 for 2 more, none (b)"));
+    expect(limits([listed, { ...listed, kind: "name", limits: { 9: ["e"] } }])).toEqual(["known-limits-gone name: its fields declare no different limits"]);
     expect(limits([listed, listed])).toEqual(["known-limits-twice title: listed twice"]);
     expect(limits([{ ...listed, reason: "" }])).toEqual(["known-limits-without-reason title: the known limits give no reason"]);
   });
@@ -297,7 +312,7 @@ describe("inputFieldReport", () => {
     { fields: ["b", "a"], probes: ["spaces", "empty"], outcome: "refused", reason: "first" },
     { fields: ["c"], probes: ["tab"], outcome: "unchanged", reason: "second" },
   ];
-  const limits: KnownLimits[] = [{ kind: "title", limits: { none: 1, 20: 2, 100: 1 }, reason: "third" }];
+  const limits: KnownLimits[] = [{ kind: "title", limits: { none: ["d"], 100: ["f", "e"] }, others: { limit: "20", fields: 2 }, reason: "third" }];
   const gaps = [{ reason: "query parameters", items: ["b", "a"] }, { reason: "open objects", items: ["c"] }, { reason: "nothing left", items: [] }];
   const probes = INPUT_PROBES.filter((probe) => ["empty", "spaces"].includes(probe.name));
   const report = async () => {
@@ -321,7 +336,7 @@ describe("inputFieldReport", () => {
         "Known differences: 2 (what differs and why it is so today, not which answer is right)",
         "  - refused at empty, spaces", "    first", "    a", "    b",
         "  - unchanged at tab", "    second", "    c", "",
-        "Kinds with known different limits: 1", "  - title: 20 for 2, 100 for 1, none for 1", "    third", "",
+        "Kinds with known different limits: 1", "  - title: 20 for 2 more, 100 (e, f), none (d)", "    third", "",
         "Compared with an expected answer: 0", "",
         "Compared with nothing: 2 of 4 groups have a single field", "  - account name: a: empty, spaces", "",
         "Not covered: 3", "  open objects", "  - c", "  query parameters", "  - a", "  - b", "",
