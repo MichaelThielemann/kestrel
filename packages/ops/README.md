@@ -28,7 +28,7 @@ other targets come as their own packages.
 | `status` | Target state, newest replica generation, its seal and age, where the site keeps its files and what the store holds besides them, backups, open runs, held locks, clock skew against the store, and whether the app's own credentials can delete backups. Exit 1 when it finds a problem: see below for what counts. |
 | `backup create [--freeze] [--kind manual\|scheduled\|cutover]` | Writes a backup and verifies it. `--freeze` stops the app first and starts it again afterwards; without it the database comes from the replica of the running app, and a stale replica of a running app is reported after the backup is written (see below). |
 | `backup list` | Every backup of the environment, with its verification state and pins. |
-| `backup verify <id>` | Verifies a backup again from what the backup location holds and records the result next to it. Exit 1 names the failing part or key; an id the location holds nothing under is reported, and nothing is written under that id (the run leaves its journal entries and lock trace like every writing command). |
+| `backup verify <id>` | Verifies a backup again from what the backup location holds and records the result next to it. Exit 1 names the failing part or key; stored files the backup lacks since it was taken are named in a warning each and do not change the result; an id the location holds nothing under is reported, and nothing is written under that id (the run leaves its journal entries and lock trace like every writing command). |
 | `backup prune [--dry-run]` | Removes backups beyond the retention of their kind, the objects nothing refers to any more and the saved code and recorded configuration of earlier releases that no rollback of an update needs any more. |
 | `restore --backup <id> [--no-safety-backup]` | Restores a backup over the environment. |
 | `restore (--at <time> \| --generation <name>) [--no-safety-backup]` | Restores the database the replica held at a time, or a whole replica generation, over the environment; originals, the public site and every other stored file stay as they are (see [Restore from the replica](#restore-from-the-replica)). `<time>` is ISO 8601 with its offset, such as `2026-11-27T14:59:00Z`, or epoch milliseconds. |
@@ -220,8 +220,9 @@ A project whose configuration does not load cannot name its areas. The settings 
 and a place without a setting ends the command. So an emergency restore works from a broken project: enter the three
 prefixes, which `areas` in the `manifest.json` of the newest backup names. `update rollback`, `abort`, `accept`, `resume`
 and `cleanup` ask neither the modules nor the settings: they take the places the gate of the deploy recorded in the
-journal, and the settings only for a run of a release that recorded none. `app.foreignPrefixes` is the exception: an entry
-added since the deploy counts for them as well.
+journal, and the settings only for a run of a release that recorded none. `app.foreignPrefixes` is the exception: with an
+entry added since the deploy, the `pre-restore` backup leaves the files there out as well. The rollback still puts back a
+file there that the cutover backup holds and the store lacks, because the release it undoes may have deleted it.
 
 When only some modules could name their areas, for example because the host finds no file for one of them, the named
 places apply, a warning gives the reason, and the files of the others are stored content.
@@ -230,8 +231,11 @@ A stored file the store does not hand out, for example because access to it is d
 its `precopy` step before the stop, with exit 1 and the code `stored-file-uncopied`; the message names the file. The `pre-restore` backup, which
 `restore` and `update rollback` take of what they replace, goes on without it: a warning and `stored.unreadable` in its
 `manifest.json` name the file and the reason. In the same way a restore or rollback goes on when a stored file cannot be
-compared or put back. The warning names it, and so does the journal, in `stored.failed` of the `restore-delivery` record of
-a rollback and in `storedFailed` of a restore. The database, the originals and the public site are not covered by this: a
+compared or put back, and such a restore never reports that nothing differed. The warning names the first five files, the
+journal all of them: those that could not be compared or put back, those that changed and stay, and those a restore leaves
+out because the areas of today keep something else there. They stand in `failed`, `kept` and `left` under `stored` of the
+`restore-delivery` record of a rollback, which `update status` shows, and in `storedFailed`, `storedKept` and `storedLeft`
+of a restore. The database, the originals and the public site are not covered by this: a
 failure there ends the command, and running it again repeats the step.
 
 `backup create` and the gate of a deploy warn when a place differs from the newest backup's, which happens when the
@@ -239,7 +243,9 @@ project they run in is of another release than the app. After a module moves to 
 earlier one are stored content, and backups keep holding them until you delete them.
 
 Credentials that may list only parts of the store work as well: the areas are listed one by one, and a warning says that
-files outside them are unknown.
+files outside them are unknown. The manifest keeps the reason in `stored.incomplete`, as it does when the listing of the whole
+store fails for another reason during a `pre-restore` backup. `backup verify` names what a backup lacks for one of these
+reasons in `lacks` and in a warning each; that alone does not make it fail.
 
 ## Targets
 A target stops, starts and describes the app. `local` runs it on this machine: `command` is started in `dir`
