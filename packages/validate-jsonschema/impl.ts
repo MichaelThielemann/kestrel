@@ -8,6 +8,7 @@ import type { Problem, Validate, Validation } from "@michaelthielemann/kestrel-c
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import type { Logger } from "@michaelthielemann/kestrel/logger";
 import { compileWithGaps, type CompiledWithGaps } from "./gaps.ts";
+import { addRulesKeyword } from "./rules.ts";
 import { sanitize, sanitizeBySchema } from "./sanitize.ts";
 
 export type { Problem, Validation };
@@ -213,6 +214,7 @@ function newAjv(): Ajv2020 {
     validate: validateAscending,
     metaSchema: { type: "array", minItems: 2, items: { type: "string" } },
   });
+  addRulesKeyword(ajv);
   return ajv;
 }
 

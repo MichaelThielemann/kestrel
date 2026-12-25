@@ -788,6 +788,11 @@ section and later are checked against the rule reference.
 
 ### Added
 
+- `validate-jsonschema`: the keyword `x-kestrel-rules` on a string schema lists rules on an existing input,
+  `noEmptyContent`, `email` and `url`. Each broken rule is one problem at the path of the value; an empty value is never
+  judged and no value is changed. A schema without the keyword behaves as before.
+- `contracts`: `helpers/value-rules` holds these rules and their sentences for a server and a browser alike
+  (`brokenValueRules`, `valueRuleSentence`, `valueRuleOfSentence`), `testing/valueRuleCases` their shared cases.
 - `images-default`: saving a focus or crop against the version that was read. `images.attach` gives a signed-in reader
   `framing.updatedAt`, a save whose content is stored already succeeds, and an import of a transfer file keeps a framing
   somebody set meanwhile and reports it as `framing-kept`. The fit of a crop to another picture is exported as

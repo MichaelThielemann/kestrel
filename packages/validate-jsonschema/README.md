@@ -53,6 +53,31 @@ A missing or `null` value, or values of different types, are not compared; `type
 The problem has the path of the later property (`/to`) and the message `must not be smaller than "from"`. The list
 needs at least two property names, all strings, or the schema fails to compile.
 
+### Rules on a string value
+
+`"x-kestrel-rules": ["noEmptyContent", "email"]` on a string schema says which existing input is allowed. The list names at
+least one rule, each once. An unknown name, a name twice or any other form stops the boot. Each broken rule is one problem
+at the path of the value, with a fixed sentence that names it. A rule never judges an empty value (`""`), so clearing a
+field always passes it, and no rule changes the value. `null` beside a string in `anyOf` has no rule.
+
+| Rule | Allows |
+|---|---|
+| `noEmptyContent` | at least one character without the Unicode property `White_Space`. With `"format": "html"` next to it: text outside tags and comments that holds such a character, or an `img` element; `&nbsp;` and references to white space count as white space |
+| `email` | exactly one address, a valid e-mail address as the WHATWG HTML standard defines it. Spaces around it make it invalid |
+| `url` | an absolute address that starts with `http://` or `https://` and that the WHATWG URL parser accepts. Any white space or control character makes it invalid. Relative paths, `mailto:`, `javascript:`, `data:` and every other scheme are refused |
+
+Characters without width, such as U+200B, are not white space and count as content. `email` accepts ASCII only: an address
+with an umlaut or another non-ASCII letter is refused, in the part before the `@` as well as in the domain; write such a
+domain in its punycode form (`xn--…`).
+
+At a schema node with `"format": "html"` the rules judge the value as `validate.sanitize` would leave it, so a value that
+holds only what the sanitizer drops is empty; elsewhere they judge the value itself. `email` and `url` read the markup as
+part of the value, so they belong on plain strings.
+
+The rules and their sentences are exported by `@michaelthielemann/kestrel-contracts/helpers/value-rules`
+(`brokenValueRules`, `valueRuleSentence`, `valueRuleOfSentence`), which a browser can use as well, and
+`@michaelthielemann/kestrel-contracts/testing/valueRuleCases` lists cases to run another check of the same rules against.
+
 ### Places that must be filled before content goes live
 
 JSON Schema's `required` asks for a member at every write, and an empty text passes it. Two keywords say what must be
