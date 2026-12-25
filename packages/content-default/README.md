@@ -217,7 +217,8 @@ missing.
   under one without its texts, and an entry it refuses expires in the trash. With the argument these places count as gaps,
   so the entry comes back offline. This concerns above all a type whose languages share slug and state: a document comes
   back in the default language first, its translations after it. Leave it out where the route sets
-  `requireTranslatedFields: false`; everywhere else `site-default` warns at boot about a restore without it.
+  `requireTranslatedFields: false`; everywhere else `site-default` warns at boot about a restore without it, in a model
+  with more than one locale.
 - **An import**: `transfer-default` derives `&origin=import` for its import pipelines. An entry that is not live yet and
   would go live with a gap is written in the state `initial`, with a note in the job's report. One that would put a gap
   into live content is refused, also one of a type without a state. Where the languages share the state, the others are

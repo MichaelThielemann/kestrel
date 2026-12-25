@@ -68,9 +68,9 @@ describe("site/default routed: an entry that comes back from the trash", () => {
     rmSync(dir, { recursive: true, force: true });
   });
 
-  async function start(fields: Fields, { requireTranslatedFields = true, address = "&address=slug", restores = restoring, liveWhen = { status: "published" } }: { requireTranslatedFields?: boolean; address?: string; restores?: Restores; liveWhen?: Record<string, string | boolean> } = {}): Promise<void> {
+  async function start(fields: Fields, { requireTranslatedFields = true, address = "&address=slug", restores = restoring, liveWhen = { status: "published" }, locales = ["de", "en", "fr"] }: { requireTranslatedFields?: boolean; address?: string; restores?: Restores; liveWhen?: Record<string, string | boolean>; locales?: string[] } = {}): Promise<void> {
     await kestrel?.stop();
-    const model = { locales: ["de", "en", "fr"], defaultLocale: "de", types: { pages: { kind: "multi", fields } }, trashRetentionDays: 30 };
+    const model = { locales, defaultLocale: "de", types: { pages: { kind: "multi", fields } }, trashRetentionDays: 30 };
     kestrel = await boot({
       config: {
         modules: [{ use: "persistence", config: { file: join(dir, "data.db") } }, { use: "content", config: model }, { use: "site", config: { routes: { pages: { liveWhen, requireTranslatedFields } } } }, { use: "events" }, { use: "direct" }],
@@ -204,6 +204,21 @@ describe("site/default routed: an entry that comes back from the trash", () => {
     it("is named where the pipeline judges nothing at all", async () => {
       await start(shared, { restores: unjudged });
       expect(warned().map(({ pipeline }) => pipeline)).toEqual(["restorePage"]);
+    });
+
+    it("is named for a type with an address per language, whose translation can be refused", async () => {
+      await start({ slug: OWN_SLUG, status: SHARED_STATE, ...REQUIRED }, { address: "" });
+      expect(warned().map(({ pipeline }) => pipeline)).toEqual(["restorePage", "restoreTranslation"]);
+    });
+
+    it("is not named in a project with one language, where the entry comes back live", async () => {
+      await start(shared, { address: "", locales: ["de"] });
+      expect(warned()).toEqual([]);
+
+      const id = await page({ de: { slug: "seite", title: "Seite" } });
+      await done(publish(id));
+      await done(run("deletePage", { params: { id } }));
+      expect(await done(restore("restorePage", (await trashed()).id))).toMatchObject({ status: "published" });
     });
 
     it("is told to change the route where no state can take the entry offline", async () => {

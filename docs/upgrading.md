@@ -586,7 +586,7 @@ A restore writes the default locale first and the translations after it. Where t
 published document would be live in every locale at once, the others without their translated fields. With
 `requireTranslatedFields`, `true` by default from 7.0, `site.indexPath` refuses that with `400`, at every attempt, and the
 document is deleted for good when its time in the trash is over. Boot warns about each pipeline this can happen to
-(`restore-without-address`).
+(`restore-without-address`). A model with one locale is not affected.
 
 Only a project that wrote its restore pipelines itself has to change them. Add `content.complete` before the write, in its
 atomic group, and give `content.requireRestorable` the same `initial` and `address`, the slug field of the route:

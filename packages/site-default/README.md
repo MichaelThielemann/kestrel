@@ -198,7 +198,7 @@ reads it with a `home` or `slugField` the route does not have.
 A pipeline that restores entries of the trash of a routed type runs `content.complete:<t>?…&origin=trash&address=<slugField>`
 before the write, unless the route sets `requireTranslatedFields: false`. Without it `site.indexPath` refuses a published
 document whose locales share slug and state at every attempt, until it is deleted for good; boot warns
-(`restore-without-address`).
+(`restore-without-address`). A model with one locale needs no such step.
 
 **Resolve steps carry the route's filter.** `site.resolve:<t>` on a routed type with a `liveWhen` must name every
 field of it as an argument, with the value the route publishes: `liveWhen: { status: "published" }` needs

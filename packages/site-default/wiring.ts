@@ -155,9 +155,11 @@ export function missingPathRefusals(manifest: ReturnType<Introspection["describe
 /**
  * Every pipeline that restores entries of the trash of a type whose route needs translated fields, and leaves its
  * `content.complete` with `origin=trash` or the `address` of that step out; shaped for `kestrel.warn`. `site.indexPath`
- * refuses what such a pipeline would store live, so the entry stays in the trash until it expires.
+ * refuses what such a pipeline would store live, so the entry stays in the trash until it expires. A model with one
+ * locale has no translation that could be refused.
  */
 export function restoresWithoutAddress(manifest: ReturnType<Introspection["describe"]>, config: RoutesConfig, model: ContentModel): Array<{ check: string; pipeline: string; message: string; hint: string }> {
+  if ((model.locales ?? []).length < 2) return [];
   return manifest.pipelines.flatMap((pipeline) => {
     const runs = pipeline.steps.map((step) => ({ name: step.name, ...argumentOf(step.spec) }));
     const restored = runs.flatMap(({ name, target }) => (name === "content.dropTrash" ? [target] : []));
