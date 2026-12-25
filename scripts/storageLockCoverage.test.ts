@@ -1,4 +1,5 @@
-import { readdirSync, readFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
@@ -11,26 +12,18 @@ const EXEMPT: Readonly<Record<string, string>> = {
   upgrade: "reads collections of a database copy and owns none",
 };
 
-function sourceFiles(dir: string): string[] {
-  return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
-    if (entry.name === "node_modules" || entry.name === "dist") return [];
-    const path = join(dir, entry.name);
-    if (entry.isDirectory()) return sourceFiles(path);
-    return entry.name.endsWith(".ts") && !entry.name.endsWith(".test.ts") ? [path] : [];
-  });
+const tracked = execFileSync("git", ["ls-files", "-z", "--", "packages"], { cwd: workspace, encoding: "utf-8", maxBuffer: 64 * 1024 * 1024 }).split("\0").filter((path) => path.endsWith(".ts") && !path.endsWith(".test.ts"));
+
+function sourceFiles(name: string): string[] {
+  return tracked.filter((path) => path.startsWith(`packages/${name}/`)).map((path) => join(workspace, path));
 }
 
 function packagesCallingEnsureCollection(): string[] {
-  const packagesDir = join(workspace, "packages");
-  return readdirSync(packagesDir, { withFileTypes: true })
-    .filter((entry) => entry.isDirectory())
-    .map((entry) => entry.name)
-    .filter((name) => sourceFiles(join(packagesDir, name)).some((file) => readFileSync(file, "utf8").includes("ensureCollection(")))
-    .sort();
+  return [...new Set(tracked.map((path) => path.split("/")[1] ?? ""))].filter((name) => sourceFiles(name).some((file) => readFileSync(file, "utf8").includes("ensureCollection("))).sort();
 }
 
 function ownedBy(name: string, collection: string): boolean {
-  return sourceFiles(join(workspace, "packages", name)).some((file) => readFileSync(file, "utf8").includes(`"${collection}"`));
+  return sourceFiles(name).some((file) => readFileSync(file, "utf8").includes(`"${collection}"`));
 }
 
 describe("the storage-shape lock", () => {
