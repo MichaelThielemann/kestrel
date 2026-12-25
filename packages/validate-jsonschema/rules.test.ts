@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { patternRuleSentence, valueRuleSentence } from "@michaelthielemann/kestrel-contracts/helpers/value-rules";
+import { brokenValueRules, patternRuleSentence, valueRuleSentence } from "@michaelthielemann/kestrel-contracts/helpers/value-rules";
 import { PATTERN_RULE_CASES, VALUE_RULE_CASES } from "@michaelthielemann/kestrel-contracts/testing/valueRuleCases";
 import { createValidator } from "./impl.ts";
+import { sanitize } from "./sanitize.ts";
 
 const logger = { step() {}, info() {}, error() {} };
 
@@ -22,12 +23,12 @@ describe("x-kestrel-rules", () => {
   it("reports one problem per broken rule at the path of the value, next to the other keywords", async () => {
     const v = await validator({
       type: "array",
-      items: { type: "object", properties: { contact: { type: "string", maxLength: 0, "x-kestrel-rules": ["url", "email"] } } },
+      items: { type: "object", properties: { contact: { type: "string", minLength: 2, "x-kestrel-rules": ["url", "email"] } } },
     });
     expect(v.check("notes.field", [{}, { contact: " " }]).problems).toEqual([
-      { path: "/1/contact", message: "must NOT have more than 0 characters" },
       { path: "/1/contact", message: url },
       { path: "/1/contact", message: email },
+      { path: "/1/contact", message: "must NOT have fewer than 2 characters" },
     ]);
   });
 
@@ -110,13 +111,13 @@ describe("x-kestrel-rules", () => {
     expect(v.check("notes.field", "<p>a</p><script>b</script>").ok).toBe(true);
   });
 
-  it("matches no pattern against a value above maxLength, counted in code points", async () => {
+  it("judges no rule on a value that maxLength refuses, counted in code points", async () => {
     const v = await validator({ type: "string", maxLength: 2, "x-kestrel-rules": [{ pattern: "^z" }, "email"] });
-    expect(v.check("notes.field", "abc").problems).toEqual([
-      { path: "/", message: "must NOT have more than 2 characters" },
+    expect(v.check("notes.field", "abc").problems).toEqual([{ path: "/", message: "must NOT have more than 2 characters" }]);
+    expect(v.check("notes.field", "\u{1f600}\u{1f600}").problems).toEqual([
+      { path: "/", message: patternRuleSentence(1) },
       { path: "/", message: email },
     ]);
-    expect(v.check("notes.field", "\u{1f600}\u{1f600}").problems).toContainEqual({ path: "/", message: patternRuleSentence(1) });
   });
 
   it.each(["(a+)+$", "(.*a){12}$"])("matches %s against the largest allowed value quickly", async (pattern) => {
@@ -142,5 +143,58 @@ describe("x-kestrel-rules", () => {
     await expect(validator({ type: "object", properties: { code: { type: "string", "x-kestrel-rules": [{ pattern: "a" }] } } })).rejects.toThrow(
       /notes\.field: x-kestrel-rules at #\/properties\/code: a pattern rule needs maxLength beside it.*; add maxLength/,
     );
+  });
+
+  it.each([
+    "<p></p>",
+    "<p> </p>",
+    "<p>a</p>",
+    "<b><b><b>",
+    "<x></x>",
+    "<x>a</x>",
+    "<p",
+    "<p ",
+    "<!-- c -->",
+    "<!-- c --><p></p>",
+    "<script>a</script><p></p>",
+    "<style>a</style>",
+    "<textarea><p>a</p></textarea>",
+    "<option>a</option><br>",
+    "<title><p></p></title>",
+    "<xmp><p></p></xmp>",
+    "<img>",
+    "<br><br/>&nbsp;",
+    "<p><? a ?></p>",
+    "<!-- <p> -->",
+  ])("answers for the html value %j as for its sanitized form", async (value) => {
+    const v = await validator({ type: "string", format: "html", "x-kestrel-rules": ["noEmptyContent"] });
+    expect(v.check("notes.field", value).ok).toBe(brokenValueRules(sanitize(value), ["noEmptyContent"], "html").length === 0);
+  });
+
+  it.each([
+    ["<b> repeated without maxLength", "<b>".repeat(100_000), {}],
+    ["<b> repeated and a letter", `${"<b>".repeat(100_000)}a`, {}],
+    ["a value above maxLength", "<script>".repeat(40_000), { maxLength: 100 }],
+  ])("answers quickly for %s", async (_name, value, bound) => {
+    const v = await validator({ type: "string", format: "html", "x-kestrel-rules": ["noEmptyContent"], ...bound });
+    const started = performance.now();
+    v.check("notes.field", value);
+    expect(performance.now() - started).toBeLessThan(200);
+  });
+
+  it.each([
+    ["an object node", { type: "object", "x-kestrel-rules": ["email"] }, "#"],
+    ["a list node", { type: "object", properties: { a: { type: "array", "x-kestrel-rules": ["email"] } } }, "#/properties/a"],
+    ["a node without a type", { "x-kestrel-rules": ["email"] }, "#"],
+    ["a node around alternatives", { anyOf: [{ type: "string" }, { type: "null" }], "x-kestrel-rules": ["email"] }, "#"],
+  ])("stops the boot for the keyword on %s, with the node and the fix", async (_name, schema, place) => {
+    const failure = await validator(schema).then(() => "", (err: unknown) => String(err));
+    expect(failure).toContain(`x-kestrel-rules at ${place} is on a node that is no string; put it on a node with "type": "string"`);
+  });
+
+  it("stops the boot for the keyword beside a $ref, which would hide the html of the referenced node", async () => {
+    const schema = { $defs: { rich: { type: "string", format: "html" } }, type: "object", properties: { a: { type: "string", $ref: "#/$defs/rich", "x-kestrel-rules": ["noEmptyContent"] } } };
+    const failure = await validator(schema).then(() => "", (err: unknown) => String(err));
+    expect(failure).toContain("x-kestrel-rules at #/properties/a stands beside $ref; put it on the referenced node");
   });
 });

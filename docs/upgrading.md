@@ -732,10 +732,25 @@ reports each one before the update as [`cron/syntax`](#cron-syntax), with the fi
 ### Patterns of your own schemas
 
 `validate-jsonschema` runs `pattern` and `patternProperties` on re2js, so no value can make a match take longer than
-linear time. A pattern with a lookahead, lookbehind or back reference, with `\u…` (write the character or `\x{…}`) or
-with more than 1000 repetitions does not boot. `\s` and `\S` stand for ASCII white space only, and `.` matches `\r`,
-U+2028 and U+2029. [`validate/schema-pattern`](#validate-schema-pattern) lists the patterns concerned before the update;
-the whole table of differences is in the README of `validate-jsonschema`.
+linear time. A pattern that does not compile as RE2 syntax does not boot, and some that do mean something else.
+[`validate/schema-pattern`](#validate-schema-pattern) lists the patterns concerned before the update. The differences:
+
+| In a pattern of 6.x | From 7.0.0 | Write instead |
+|---|---|---|
+| lookahead, lookbehind | does not boot | a further pattern under `allOf` or `not` |
+| `\1`, `\k<name>` | does not boot | the alternatives, such as `(?:aa\|bb)` |
+| `\u00e9` | does not boot | the character itself |
+| more than 1000 repetitions, nested counts multiplied | does not boot | `maxLength` for the length, or `a{1000}a` for `a{1001}` |
+| `\p{Letter}`, `\p{General_Category=L}` | does not boot | `\p{L}` |
+| `\p{Script=Greek}`, `\p{Emoji}` | does not boot | the characters as ranges of a class |
+| `[^]` | does not boot | `[\p{L}\P{L}]` |
+| `\cJ` | does not boot | `\x0a` |
+| `[\b]` | does not boot | `[\x08]` |
+| `\s`, `\S` | ASCII white space only | `[\t\n\v\f\r\p{Z}<U+FEFF>]`, negated with `^` |
+| `.` | also matches `\r`, U+2028, U+2029 | `[^\n\r\p{Zl}\p{Zp}]` |
+
+`<U+FEFF>` stands for that character itself, written `\uFEFF` in a JSON or JavaScript string. The forms of the last
+column work on 6.x as well, so you can change them before the update.
 
 ### Time zone of cron expressions
 
@@ -1597,10 +1612,10 @@ another value (error); which one fits is yours to decide.
 
 #### validate-schema-pattern
 `validate/schema-pattern` reads the `schemas` of the `validate-jsonschema` entry, inline ones and files, and compiles
-every `pattern` and `patternProperties` key as RE2 syntax. One that does not compile is an error: 7.0 refuses to start
-with it. One with `\s` or `\S` is a warning: it boots and matches ASCII white space only. To keep what it matched, write
-`[\s\v\p{Z}\x{feff}]` for `\s` and `[^\s\v\p{Z}\x{feff}]` for `\S`; inside a class, `\s\v\p{Z}\x{feff}` for `\s`. No
-fix is written. A schema file that cannot be read is left to the boot check.
+every `pattern` and `patternProperties` key as RE2 syntax, also behind a local `$ref`. One that does not compile is an
+error: 7.0 refuses to start with it. One with `\s` or `\S` is a warning: it boots and matches ASCII white space only.
+The finding names the form to write; the table under [Patterns of your own schemas](#patterns-of-your-own-schemas) has
+them all. No fix is written. A schema file that cannot be read is left to the boot check.
 
 #### authn-password-hash
 A three-part `scrypt$<salt>$<hash>` whose salt or hash is not hex of even length, whose hash is under 16 bytes, or

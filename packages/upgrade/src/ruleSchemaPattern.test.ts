@@ -1,14 +1,13 @@
-import { readFileSync } from "node:fs";
 import { rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
-import { createValidator } from "@michaelthielemann/kestrel-validate-jsonschema/impl";
+import { compilePattern } from "@michaelthielemann/kestrel-validate-jsonschema/patterns";
+import { Ajv2020 } from "ajv/dist/2020.js";
 import type { RuleContext } from "./plugin.ts";
 import { upgradingDocs } from "./ruleHelpers.ts";
-import { schemaPatternRule } from "./ruleSchemaPattern.ts";
+import { classEscapeIn, schemaPatternRule } from "./ruleSchemaPattern.ts";
 import { DEFAULT_RULES, readFileOrUndefined } from "./rules.ts";
-import { classEscapeIn, schemaPatterns } from "./schemaPatterns.ts";
 import { tempDir } from "../../../test-fixtures/tempDir.ts";
 
 const USE = "@michaelthielemann/kestrel-validate-jsonschema";
@@ -48,7 +47,7 @@ describe("validate/schema-pattern", () => {
   it("warns for \\s and \\S, with the written-out class", async () => {
     const findings = await schemaPatternRule.check(context({ "notes.text": { type: "string", pattern: "^\\S+$" } }));
     expect(findings.map((f) => [f.severity, f.where.path])).toEqual([["warning", "notes.text #/pattern"]]);
-    expect(findings[0]?.suggestion).toContain("[^\\s\\v\\p{Z}\\x{feff}]");
+    expect(findings[0]?.suggestion).toContain("[^\\t\\n\\v\\f\\r\\p{Z}\ufeff]");
   });
 
   it("stays silent for other patterns, a schema file that cannot be read and a project without the module", async () => {
@@ -56,34 +55,62 @@ describe("validate/schema-pattern", () => {
     const without = boundaryCast<RuleContext>({ project: { input: { config: { modules: [] } } } }, "host");
     expect(await schemaPatternRule.check(without)).toEqual([]);
   });
-});
 
-describe("what the rule shares with validate-jsonschema", () => {
-  const bad = { pattern: "(?=a)" };
-  it.each([
-    { $defs: { a: bad } },
-    { definitions: { b: bad } },
-    { properties: { "a/b~": { items: bad } } },
-    { items: [bad] },
-    { contains: bad },
-    { propertyNames: bad },
-    { additionalProperties: bad },
-    { patternProperties: { "(?=a)": true } },
-    { allOf: [{ then: bad }] },
-    { prefixItems: [{ else: bad }] },
-    { "x-kestrel-filled-unless": bad },
-  ])("finds a pattern where the start of the module finds it: %j", async (schema) => {
-    const logger = { step() {}, info() {}, error() {} };
-    const started = createValidator({ schemas: { "notes.field": schema }, maxDepth: 32, maxNodes: 20_000 }, ".", logger);
-    const failure = await started.then(() => "", (err: unknown) => String(err));
-    expect(schemaPatterns(schema)).toHaveLength(1);
-    expect(failure).toContain(`the pattern at ${schemaPatterns(schema)[0]?.place} does not compile`);
+  it("reports a pattern behind a reference into another container", async () => {
+    const findings = await schemaPatternRule.check(context({ "notes.text": { properties: { a: { $ref: "#/shared/x" } }, shared: { x: { pattern: "(?=a)" } } } }));
+    expect(findings.map((f) => f.where.path)).toEqual(["notes.text #/shared/x/pattern"]);
   });
 
-  it("compiles with the same version of the engine", () => {
-    const version = (name: string) => boundaryCast<{ dependencies: Record<string, string> }>(JSON.parse(readFileSync(new URL(`../../${name}/package.json`, import.meta.url), "utf8")), "json").dependencies.re2js;
-    expect(version("upgrade")).toMatch(/^\d+\.\d+\.\d+$/);
-    expect(version("upgrade")).toBe(version("validate-jsonschema"));
+  async function findingsFor(pattern: string) {
+    return schemaPatternRule.check(context({ "notes.text": { type: "string", pattern } }));
+  }
+
+  function compilesOnSix(pattern: string): boolean {
+    const ajv = new Ajv2020({ allErrors: true, strict: false, allowUnionTypes: true, discriminator: true });
+    return typeof ajv.compile({ type: "string", pattern }) === "function";
+  }
+
+  it("advises classes for \\s and \\S that match what JavaScript matched, on both versions, and clear the finding", async () => {
+    const [found] = await findingsFor("\\s");
+    const forms = [...(found?.suggestion.matchAll(/\[\^?\\t\\n[^\]]*\]/g) ?? [])].map(([form]) => form);
+    expect(forms).toHaveLength(2);
+    const [space = "", other = ""] = forms;
+    for (const [form, java] of [[space, /^\s$/u], [other, /^\S$/u]] as const) {
+      const anchored = `^${form}$`;
+      expect(await findingsFor(anchored)).toEqual([]);
+      expect(compilesOnSix(anchored)).toBe(true);
+      const old = new RegExp(anchored, "u");
+      const engine = compilePattern(anchored);
+      const differing: number[] = [];
+      for (let code = 0; code <= 0xffff; code += 1) {
+        const char = String.fromCharCode(code);
+        if (old.test(char) !== java.test(char) || engine.test(char) !== java.test(char)) differing.push(code);
+      }
+      expect(differing).toEqual([]);
+    }
+    const inside = `^[a${space.slice(1, -1)}]$`;
+    expect(await findingsFor(inside)).toEqual([]);
+    expect(compilesOnSix(inside)).toBe(true);
+  });
+
+  it.each([
+    ["(?=a)b", "lookahead", ["^b$"]],
+    ["(a)\\1", "back reference", ["(?:aa|bb)"]],
+    ["\\u00e9", "\\u", ["\u00e9"]],
+    ["a{1001}", "1000", ["a{1000}a"]],
+    ["\\p{Letter}+", "\\p{L}", ["\\p{L}+"]],
+    ["\\p{Script=Greek}", "characters themselves", ["[\u0370-\u03ff]"]],
+    ["[^]", "[\\p{L}\\P{L}]", ["[\\p{L}\\P{L}]"]],
+    ["\\cJ", "\\x0a", ["\\x0a"]],
+    ["[\\b]", "\\x08", ["[\\x08]"]],
+  ])("advises for %s a form that boots on both versions", async (pattern, named, forms) => {
+    const [found] = await findingsFor(pattern);
+    expect(found?.severity).toBe("error");
+    expect(found?.suggestion).toContain(named);
+    for (const form of forms) {
+      expect(await findingsFor(form)).toEqual([]);
+      expect(compilesOnSix(form)).toBe(true);
+    }
   });
 
   it("names \\s and \\S as class escapes, not an escaped backslash before an s", () => {

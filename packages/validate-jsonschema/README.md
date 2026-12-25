@@ -57,7 +57,8 @@ needs at least two property names, all strings, or the schema fails to compile.
 
 `"x-kestrel-rules": ["noEmptyContent", "email"]` on a string schema says which existing input is allowed. The list holds at
 least one rule, each once: a name of the table or `{ "pattern": "<RE2 syntax>" }`, several of which may be listed. An unknown
-name, a rule twice or any other form stops the boot. Each broken rule is one problem
+name, a rule twice or any other form stops the boot, and so does the keyword on a node without `"type": "string"` (or a
+list of types that holds it) or beside a `$ref`. Each broken rule is one problem
 at the path of the value, with a fixed sentence that names it. A rule never judges an empty value (`""`), so clearing a
 field always passes it, and no rule changes the value. `null` beside a string in `anyOf` has no rule.
 
@@ -83,7 +84,12 @@ domain in its punycode form (`xn--…`).
 
 At a schema node with `"format": "html"` the rules judge the value as `validate.sanitize` would leave it, so a value that
 holds only what the sanitizer drops is empty; elsewhere they judge the value itself. `email` and `url` read the markup as
-part of the value, so they belong on plain strings.
+part of the value, so they belong on plain strings. No rule judges a value that `maxLength` beside it refuses.
+
+Like the other keywords, the rules apply to every write that runs `validate.check`: restoring a version, an import and a
+migration that writes the field refuse stored content that breaks a rule. Restoring from the trash does not judge rules.
+Before you set a rule on a field that has content, run `kestrel upgrade data`, which reports what the checks of a host
+package find in stored values, and fix those values; kestrel's own data checks do not judge these rules.
 
 The rules and their sentences are exported by `@michaelthielemann/kestrel-contracts/helpers/value-rules`
 (`brokenValueRules`, `valueRuleSentence`, `patternRuleSentence`, `valueRuleOfSentence`), which a browser can use as well;
@@ -94,19 +100,27 @@ pass it `matchesPattern` of the subpath `patterns` for pattern rules, which it l
 
 `pattern` and `patternProperties` of every schema in the config, and the pattern rules above, are run by [re2js](https://github.com/le0pard/re2js), the RE2 syntax, and not by JavaScript's `RegExp`, which can
 take minutes for a short value with a pattern such as `(a+)+$`. A pattern that does not compile stops the boot with
-schema, place and cause. A pattern that relies on JavaScript's `\s` writes `[\s\v\p{Z}\x{feff}]` instead. The formats of
-`ajv-formats` are not affected; the meta schema still wants a `pattern` to be a valid JavaScript expression too.
+schema, place and cause, also one behind a local `$ref`. The formats of `ajv-formats` are not affected.
 `@michaelthielemann/kestrel-validate-jsonschema/patterns`
-(`compilePattern`, `matchesPattern`, `PatternError`) is the same engine for a browser; it imports nothing but re2js.
+(`compilePattern`, `matchesPattern`, `PatternError`, `schemaPatterns`) is the same engine for a browser; it imports nothing but re2js.
 
 | In a pattern | RE2, as used here | JavaScript `RegExp` |
 |---|---|---|
 | lookahead and lookbehind `(?=…)`, `(?<=…)`, `(?!…)` | do not compile | supported |
 | back references `\1`, `\k<name>` | do not compile | supported |
-| `\u00e9` | does not compile: write the character itself or `\x{e9}` | the character |
+| `\u00e9` | does not compile: write the character itself, in a JSON or JavaScript string `\u00e9` with one backslash | the character |
 | repeat counts above 1000, also nested ones such as `(a{100}){100}` | do not compile | supported |
-| `\s`, `\S` | tab, line feed, form feed, carriage return and space only | every Unicode white space |
+| `\s`, `\S` | tab, line feed, form feed, carriage return and space only: write `[\t\n\v\f\r\p{Z}<U+FEFF>]` for what JavaScript matches | every Unicode white space |
 | `.` | every character but the line feed | also not `\r`, U+2028 and U+2029 |
+| `\p{Letter}`, `\p{General_Category=L}` | do not compile: write `\p{L}` | the category |
+| `\p{Script=Greek}` | does not compile: write the characters as ranges of a class (`\p{Greek}` does not compile in JavaScript) | the script |
+| other properties such as `\p{Emoji}` | do not compile: write the characters as ranges | the property |
+| `[^]` | does not compile: write `[\p{L}\P{L}]` | any character |
+| `\cJ` | does not compile: write `\x0a` | a control character |
+| `[\b]` | does not compile: write `[\x08]` | backspace |
+
+`<U+FEFF>` stands for that character itself, written `\uFEFF` in a JSON or JavaScript string; these forms mean the same to
+both engines.
 
 ### Places that must be filled before content goes live
 

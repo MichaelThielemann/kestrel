@@ -8,10 +8,9 @@ import type { Problem, Validate, Validation } from "@michaelthielemann/kestrel-c
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import type { Logger } from "@michaelthielemann/kestrel/logger";
 import { compileWithGaps, type CompiledWithGaps } from "./gaps.ts";
-import { compilePattern } from "./patterns.ts";
+import { compilePattern, schemaPatterns } from "./patterns.ts";
 import { addRulesKeyword } from "./rules.ts";
 import { sanitize, sanitizeBySchema } from "./sanitize.ts";
-import { schemaPatterns } from "./schema-patterns.ts";
 
 export type { Problem, Validation };
 

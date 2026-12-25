@@ -1,13 +1,39 @@
 import { dirname, resolve } from "node:path";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
-import { RE2JS } from "re2js";
+import { compilePattern, schemaPatterns } from "@michaelthielemann/kestrel-validate-jsonschema/patterns";
 import { isRecord } from "./guards.ts";
 import type { Rule, RuleContext } from "./plugin.ts";
 import type { Finding } from "./report.ts";
 import { finding, moduleEntry, upgradingDocs } from "./ruleHelpers.ts";
-import { classEscapeIn, schemaPatterns } from "./schemaPatterns.ts";
 
 const ID = "validate/schema-pattern";
+
+const SPACE = "\\t\\n\\v\\f\\r\\p{Z}\uFEFF";
+const SPACE_ADVICE = `to keep what it matched, write [${SPACE}] for \\s and [^${SPACE}] for \\S, inside a class ${SPACE} for \\s (\\S has no form inside a class: split it into alternatives); the last character of each is U+FEFF itself, \\uFEFF in a JSON or JavaScript string`;
+
+const escaped = (rest: string): RegExp => new RegExp(`(?<!\\\\)(?:\\\\\\\\)*\\\\(?:${rest})`);
+
+const ADVICE: ReadonlyArray<readonly [RegExp, string]> = [
+  [/\(\?<?[=!]/, "RE2 has no lookahead or lookbehind: state the condition as a further pattern under allOf or not"],
+  [escaped("[1-9]|k<"), "RE2 has no back reference: write the alternatives out, such as (?:aa|bb)"],
+  [escaped("u"), "write the character itself instead of \\u…, in a JSON or JavaScript string with one backslash"],
+  [/\{(?:\d{4,}|\d*,\d{4,})/, "RE2 repeats at most 1000 times, nested counts multiplied: bound the length with maxLength, or write a{1001} as a{1000}a"],
+  [escaped("[pP]\\{(?:Script|Script_Extensions|sc|scx)="), "no spelling of a script boots on 6.x and 7.0: write the characters themselves as ranges of a class"],
+  [escaped("[pP]\\{(?!(?:Script|Script_Extensions|sc|scx)=)[A-Za-z_=]{3,}\\}"), "name a category by its short form, such as \\p{L} for \\p{Letter}; write other properties as ranges of characters"],
+  [/\[\^\]/, "write [\\p{L}\\P{L}] for [^]"],
+  [escaped("c[A-Za-z]"), "write a control escape as \\x and two hex digits, \\x0a for \\cJ"],
+  [/\[(?:[^\]\\]|\\.)*\\b/, "write \\x08 for \\b inside a class"],
+];
+
+function adviceFor(pattern: string): string {
+  const matched = ADVICE.flatMap(([when, advice]) => (when.test(pattern) ? [advice] : []));
+  return ["write it in RE2 syntax", ...matched].join("; ");
+}
+
+/** Whether `pattern` uses `\s` or `\S`, which RE2 reads as ASCII white space only. */
+export function classEscapeIn(pattern: string): boolean {
+  return escaped("[sS]").test(pattern);
+}
 
 function schemaAt(ctx: RuleContext, source: unknown): { schema: unknown; file: string } {
   if (typeof source !== "string") return { schema: source, file: ctx.project.configFile };
@@ -22,7 +48,7 @@ function schemaAt(ctx: RuleContext, source: unknown): { schema: unknown; file: s
 
 function compileError(pattern: string): string | undefined {
   try {
-    RE2JS.compile(pattern);
+    compilePattern(pattern);
     return undefined;
   } catch (err) {
     return err instanceof Error ? err.message : String(err);
@@ -50,10 +76,7 @@ export const schemaPatternRule: Rule = {
           error === undefined
             ? `the pattern ${JSON.stringify(pattern)} of ${target} at ${place} uses \\s or \\S; from 7.0.0 on they stand for ASCII white space only, no longer for every Unicode white space`
             : `the pattern ${JSON.stringify(pattern)} of ${target} at ${place} is no RE2 syntax (${error}); from 7.0.0 on the start fails with it`;
-        const suggestion =
-          error === undefined
-            ? "to keep what it matched, write [\\s\\v\\p{Z}\\x{feff}] for \\s and [^\\s\\v\\p{Z}\\x{feff}] for \\S, inside a class \\s\\v\\p{Z}\\x{feff} for \\s"
-            : "write it in RE2 syntax: no lookahead, lookbehind or back reference, the character itself or \\x{…} instead of \\u…, at most 1000 repetitions";
+        const suggestion = error === undefined ? SPACE_ADVICE : adviceFor(pattern);
         findings.push(finding(`${ID}:${target}:${place}`, ID, message, suggestion, { file, ...(entry === undefined ? {} : { module: entry.use }), path: `${target} ${place}` }, undefined, upgradingDocs("validate-schema-pattern"), error === undefined ? "warning" : "error"));
       }
     }
