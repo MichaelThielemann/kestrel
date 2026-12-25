@@ -1,10 +1,12 @@
 import type { Filter } from "@michaelthielemann/kestrel-contracts/persistence2";
 import { failure, type KestrelError } from "@michaelthielemann/kestrel/errors";
 import { err, isErr, ok, type Result } from "@michaelthielemann/kestrel/result";
+import { errorData, logWarn } from "@michaelthielemann/kestrel/logger";
+import type { FramingRefit } from "./refit.ts";
 import type { Runtime } from "./runtime.ts";
 import type { Images, ImagesStatus, Variant } from "./types.ts";
 import { failureCodeOf } from "./failureCodes.ts";
-import { FAILURE_SAMPLE, PAGE, parseSize, sameRect, UNDECODABLE } from "./helpers.ts";
+import { FAILURE_SAMPLE, originalHashOf, PAGE, parseSize, sameRect, UNDECODABLE } from "./helpers.ts";
 import { VARIANTS } from "./collections.ts";
 import { type Framing, parseFraming } from "./framing.ts";
 import { eligible } from "./generate.ts";
@@ -200,14 +202,25 @@ export function createAdmin(rt: Runtime) {
     });
   };
 
-  const reframe: Images["reframe"] = async (mediaId) => {
+  const fitToOriginal = async (mediaId: string): Promise<Result<FramingRefit | null, KestrelError>> => {
+    const row = await rt.store.framingRowOf(mediaId);
+    if (isErr(row)) return row;
+    if (row.value === null) return ok(null);
     const media = await rt.store.readMedia(mediaId);
     if (isErr(media)) return media;
     if (media.value === null || !eligible(media.value.contentType)) return ok(null);
     const dims = await rt.planning.originalDimensions(media.value);
     if (isErr(dims)) return dims;
-    const known = dims.value?.decodable === true ? { width: dims.value.ow, height: dims.value.oh } : null;
-    return rt.store.refitStored(mediaId, known);
+    if (dims.value === null) return ok(null);
+    const { decodable, ow, oh, original } = dims.value;
+    return rt.store.refitStored(mediaId, decodable ? { width: ow, height: oh } : null, originalHashOf(original.data));
+  };
+
+  const reframe: Images["reframe"] = async (mediaId, options = {}) => {
+    const refit = await fitToOriginal(mediaId);
+    if (!isErr(refit) || options.bestEffort !== true) return refit;
+    logWarn(rt.env.logger, `images: the stored framing of media/${mediaId} was not fitted to its new original: ${refit.error.message}; the images.refresh that follows the replacement fits it again`, { mediaId, ...errorData(refit.error) });
+    return ok(null);
   };
 
   const setFraming: Images["setFraming"] = async (mediaId, input, options = {}) => {
@@ -224,7 +237,7 @@ export function createAdmin(rt: Runtime) {
       const absent = await rt.planning.missingOriginal(media.value);
       return isErr(absent) ? absent : notFound();
     }
-    const { decodable, ow, oh } = dims.value;
+    const { decodable, ow, oh, original } = dims.value;
     const parsed = parseFraming(input, decodable ? { width: ow, height: oh } : undefined);
     if (!parsed.ok) return err(failure("VALIDATION", `images: ${parsed.error}`));
     const framing = parsed.value;
@@ -239,7 +252,7 @@ export function createAdmin(rt: Runtime) {
       if (hiddenMeanwhile.value) return notFound();
       const previous = await rt.store.readFraming(mediaId);
       if (isErr(previous)) return previous;
-      const written = await rt.store.writeFraming(mediaId, framing, ow, oh, options.expectedUpdatedAt);
+      const written = await rt.store.writeFraming(mediaId, framing, { width: ow, height: oh, hash: originalHashOf(original.data) }, options.expectedUpdatedAt);
       if (isErr(written)) return written;
       updatedAt = written.value;
       stored = true;

@@ -1,4 +1,5 @@
 import { isErr } from "@michaelthielemann/kestrel/result";
+import { logWarn } from "@michaelthielemann/kestrel/logger";
 import type { Config, Images, ImagesDeps } from "./types.ts";
 import { Runtime } from "./runtime.ts";
 import { prepareEnv } from "./setup.ts";
@@ -27,7 +28,11 @@ export async function createImages(config: Config, deps: ImagesDeps, now: () => 
     refresh: async (mediaId, options = {}) => {
       const refit = await rt.admin.reframe(mediaId);
       if (isErr(refit)) return refit;
-      if (refit.value !== null) options.reframed?.(refit.value);
+      if (refit.value !== null) {
+        const { limited, removed } = refit.value;
+        logWarn(deps.logger, `images: the new original of media/${mediaId} does not match the shape of stored crops, so they were narrowed (${limited.join(", ") || "none"}) or removed (${removed.join(", ") || "none"}); the earlier rectangles are not kept`, { mediaId, limited, removed });
+        options.reframed?.(refit.value);
+      }
       return rt.runs.refresh(mediaId, options);
     },
     reframe: rt.admin.reframe,

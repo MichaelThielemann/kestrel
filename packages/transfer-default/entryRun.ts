@@ -59,9 +59,10 @@ export function givenUp(row: EntryRow): Partial<EntryRow> {
 }
 
 const TEXT_KEPT = "text-kept";
+const FRAMING_KEPT = "framing-kept";
 const MEDIA_TEXTS = ["alt", "title", "description"] as const;
 
-const isSameText = (line: TransferReportLine): boolean => line.reason === TEXT_KEPT && line.value !== undefined && line.value === line.written;
+const isSameText = (line: TransferReportLine): boolean => line.reason === TEXT_KEPT && line.value === line.written;
 
 /** The notes of an entry with the lines a run reported, each line once, without those on a text of a medium that is the one of the file already. */
 export function withLines(stored: TransferReportLine[] | null, lines: TransferReportLine[]): Partial<Pick<EntryRow, "notes">> {
@@ -70,11 +71,11 @@ export function withLines(stored: TransferReportLine[] | null, lines: TransferRe
   return added.length === 0 ? {} : { notes: [...(stored ?? []), ...added] };
 }
 
-/** How the texts or the framing of a medium end whose run wrote none of the texts of the file and left at least one out, because the medium holds another one: `skipped`, with the reason of its `lines`; a framing that was left out ends the same way. Nothing for any other run. */
+/** How the texts or the framing of a medium end whose run wrote none of the texts of the file and left at least one out, because the medium holds another one: `skipped`, with the reason of its `lines`; a framing that was left out ends the same way, as `framing-kept`. Nothing for any other run. */
 export function textsKept(row: EntryRow, lines: readonly TransferReportLine[]): Partial<Pick<EntryRow, "outcome" | "reason">> {
   const about = lines.filter((line) => line.reason === TEXT_KEPT);
   const unwritten = new Set(about.map((line) => line.field));
-  if (row.area === "framing") return about.length === 0 ? {} : { outcome: "skipped", reason: TEXT_KEPT };
+  if (row.area === "framing") return lines.some((line) => line.reason === FRAMING_KEPT) ? { outcome: "skipped", reason: FRAMING_KEPT } : {};
   const given = MEDIA_TEXTS.filter((field) => typeof row.data[field] === "string" && row.data[field] !== "");
   return row.area === "details" && !about.every(isSameText) && given.every((field) => unwritten.has(field)) ? { outcome: "skipped", reason: TEXT_KEPT } : {};
 }

@@ -85,6 +85,8 @@ export interface FramingRow extends Document {
   width: number;
   height: number;
   updatedAt: number;
+  /** The hash of the original the framing was last set on or fitted to; `null` for a row stored without it. */
+  originalHash: string | null;
 }
 
 /** The lease on one media item: only its holder places, renders or writes the paths of the item's variants. */
@@ -201,8 +203,8 @@ export interface Images extends ImageVariants {
   hidden(mediaIds: string[]): Promise<Result<Set<string>, KestrelError>>;
   /** Replaces the framing of an eligible, ready, not hidden item (`NOT_FOUND` otherwise; `VALIDATION` for an invalid one, see `parseFraming`; `CONFLICT` with `details` `{ reason: "stale", updatedAt }` when `expectedUpdatedAt` names another version than the stored one, `0` for none, and the content differs) and re-plans the item: each `cover` size whose crop changes renders again at its path. An empty framing removes the stored one. */
   setFraming(mediaId: string, input: unknown, options?: { expectedUpdatedAt?: number }): Promise<Result<{ id: string; framing: Framing & { updatedAt: number | null } }, KestrelError>>;
-  /** For a replaced original: brings the stored dimensions to the new picture, narrows each crop that does not fit it to the picture or removes it, and raises the stamp. `null` when no crop changed. */
-  reframe(mediaId: string): Promise<Result<FramingRefit | null, KestrelError>>;
+  /** For a replaced original: brings the stored dimensions to the new picture, narrows each crop that does not fit it to the picture or removes it, and raises the stamp; once per original, and without reading it where nothing is stored. `null` when no crop changed. With `bestEffort` a failure is logged and answers `null` too. */
+  reframe(mediaId: string, options?: { bestEffort?: boolean }): Promise<Result<FramingRefit | null, KestrelError>>;
   /** The framing of each id with one entry per ratio of the effective `cover` sizes; an id without a stored framing gets the empty one. */
   framingsOf(mediaIds: string[]): Promise<Result<Map<string, StampedFramingView>, KestrelError>>;
   attach(kestrel: AttachContext): void;

@@ -59,7 +59,7 @@ export async function prepareEnv(config: Config, deps: ImagesDeps, now: () => nu
     [RETIRED, RETIRED_SCHEMA],
     [PRUNED, PRUNED_SCHEMA],
     [HIDDEN, { mediaId: { type: "string", unique: true }, hidden: "boolean", version: "number", updatedAt: "number" }],
-    [FRAMING, { mediaId: { type: "string", unique: true }, focus: "json", crops: "json", width: "number", height: "number", updatedAt: "number" }],
+    [FRAMING, { mediaId: { type: "string", unique: true }, focus: "json", crops: "json", width: "number", height: "number", updatedAt: "number", originalHash: "string" }],
     [ITEMS, { mediaId: { type: "string", unique: true }, writer: "string", writerUntil: "number", request: "string", redo: "boolean", updatedAt: "number" }],
   ];
   for (const [collection, schema] of collections) {

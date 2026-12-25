@@ -199,8 +199,8 @@ the text of the file in `value` and the one that stays in `written`. An entry of
 with the same reason; a text the medium already holds as the file does needs no writing and gets no note.
 
 **The framing of a picture.** Focus and crops are written with `images.importFraming`, only where none is stored. A framing
-somebody set by then stays: the entry is `skipped` with `text-kept` and the note `{ reason: "text-kept", document, field:
-"framing" }`. One that is stored as the file has it needs no writing and gets no note.
+somebody set by then stays: the entry is `skipped` with `framing-kept` and the note `{ reason: "framing-kept", document,
+field: "framing" }`. One that is stored as the file has it needs no writing and gets no note.
 
 **What a refused entry leaves.** An entry whose check run is refused leaves a stored document or medium as it is, and the
 document's other languages and the entries that refer to it are still imported. A medium is found under its id, a stored
@@ -491,7 +491,8 @@ of this list.
 | `target-not-imported` | the entry is written without a reference, because the import did not write the entry it refers to |
 | `exists-possibly-written-by-this-job` | an entry with this id is stored, and an earlier run of this job may have written it |
 | `written-before-lost-outcome` | an earlier run of this job wrote the entry, and its outcome was lost |
-| `text-kept` | a note, and the reason of an entry of which nothing was written: the media item holds another text in this language, or another framing, so the one of the file was left out |
+| `text-kept` | a note, and the reason of an entry of which no text was written: the media item holds another text in this language, so the text of the file was left out |
+| `framing-kept` | a note, and the reason of the entry of a framing that was not written: the media item holds another focus or other crops, so those of the file were left out |
 | `state-not-kept` | a note: the workflow state of the file was not kept |
 | `differs` | the site holds the entry with other content |
 | `unique` | another stored entry holds a value that must be unique |

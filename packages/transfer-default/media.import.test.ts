@@ -271,7 +271,7 @@ describe("transfer/default media import", () => {
     expect((await kestrel.run("retryTransfer", { trigger: http, headers: as, params: { id } })).status).toBe(200);
     await until(kestrel, as, id, "finished");
     const again = (await reportOf(kestrel, as, id)).find((entry) => entry.area === "framing");
-    expect(again).toMatchObject({ outcome: "skipped", reason: "text-kept", notes: [{ reason: "text-kept", document: IMAGE, field: "framing" }], failure: null });
+    expect(again).toMatchObject({ outcome: "skipped", reason: "framing-kept", notes: [{ reason: "framing-kept", document: IMAGE, field: "framing" }], failure: null });
     const read = record((await kestrel.run("readMedia", { trigger: http, params: { id: IMAGE } })).result);
     expect(read).toMatchObject({ id: IMAGE });
     expect((await kestrel.run("readFramed", { trigger: http, params: { id: IMAGE } })).result).toMatchObject({ framing: { focus: typed.focus } });

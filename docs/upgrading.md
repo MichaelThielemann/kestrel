@@ -841,6 +841,7 @@ it for example, therefore belongs in the renderer.
   succeeds. Without the parameter nothing changes for a client; to refuse such a request, put `images.expectFraming` in
   front of `images.setFraming`, and then a script of your own that sets crops sends the parameter. Where the admin
   replaces originals, `images.reframe` behind `media.replace` fits the stored crops to the new picture and names them.
+  `images_framing` gets the column `originalHash` at start-up; a stored row needs no converting.
 - **Texts of a file are written against the version that was read** (`media-default`). `media.update` takes
   `?expectedUpdatedAt=`, the `updatedAt` of the item as the client read it, and answers `409` with
   `details: { reason: "stale", updatedAt }` when the item changed since; read it again and compare. Without the

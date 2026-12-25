@@ -1,5 +1,7 @@
 import sharp from "sharp";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { createPersistenceSqlite } from "@michaelthielemann/kestrel-persistence-sqlite/impl";
 import type { Blobstore } from "@michaelthielemann/kestrel-contracts/blobstore";
 import type { MediaFiles } from "@michaelthielemann/kestrel-contracts/media";
 import { createFakeMedia } from "@michaelthielemann/kestrel-contracts/testing/fakeMedia";
@@ -11,8 +13,9 @@ import { failure } from "@michaelthielemann/kestrel/errors";
 import type { Logger } from "@michaelthielemann/kestrel/logger";
 import { err, isErr, ok } from "@michaelthielemann/kestrel/result";
 import { validateSchema } from "@michaelthielemann/kestrel/schema";
+import { tempDir } from "../../test-fixtures/tempDir.ts";
 import module from "./module.ts";
-import { DEFAULT_DECODE_ONCE_MAX_BYTES, DEFAULT_LIMIT_INPUT_PIXELS, DEFAULT_RENDER_CONCURRENCY, DEFAULT_RENDER_TIMEOUT_MS, createImages, type Config, type Images } from "./impl.ts";
+import { DEFAULT_DECODE_ONCE_MAX_BYTES, DEFAULT_LIMIT_INPUT_PIXELS, DEFAULT_RENDER_CONCURRENCY, DEFAULT_RENDER_TIMEOUT_MS, FRAMING, createImages, type Config, type FramingRow, type Images } from "./impl.ts";
 import type { Renderer } from "./generate.ts";
 import type { Size } from "./sizes.ts";
 
@@ -28,11 +31,18 @@ function memoryBlobs(): Blobstore {
 }
 
 const quiet: Logger = { step() {}, info() {}, error() {} };
+
+const containing = (text: string): unknown => expect.stringContaining(text);
+
+function recording(): Logger & { warnings: Array<{ message: string; data: unknown }> } {
+  const warnings: Array<{ message: string; data: unknown }> = [];
+  return { ...quiet, warnings, warn: (message, data) => { warnings.push({ message, data }); } };
+}
 const SQUARE: Size = { name: "square", width: 100, height: 100, fit: "cover", format: "webp", quality: 82 };
 const WIDE: Size = { name: "wide", width: 160, height: 90, fit: "cover", format: "webp", quality: 82 };
 const CONFIG: Config = { prefix: "media-variants/", publicPath: "/media", publicCopy: { prefix: "site/" }, chunk: 5, staleAfterMs: 60000, maxAttempts: 2, renderTimeoutMs: DEFAULT_RENDER_TIMEOUT_MS, limitInputPixels: DEFAULT_LIMIT_INPUT_PIXELS, decodeOnceMaxBytes: DEFAULT_DECODE_ONCE_MAX_BYTES, renderConcurrency: DEFAULT_RENDER_CONCURRENCY, sizes: [SQUARE, WIDE] };
 
-const jpeg = async (width: number, height: number): Promise<Uint8Array> => new Uint8Array(await sharp({ create: { width, height, channels: 3, background: "#557799" } }).jpeg().toBuffer());
+const jpeg = async (width: number, height: number, background = "#557799"): Promise<Uint8Array> => new Uint8Array(await sharp({ create: { width, height, channels: 3, background } }).jpeg().toBuffer());
 
 const LEFT = { crops: { "1:1": { x: 0, y: 0, w: 0.6, h: 1 } } };
 const RIGHT = { crops: { "1:1": { x: 0.4, y: 0, w: 0.6, h: 1 } } };
@@ -45,9 +55,13 @@ async function world() {
   const fake = createFakeMedia();
   fake.add({ id: "m1", contentType: "image/jpeg", data: await jpeg(1000, 600), filename: "photo.jpg", createdAt: 1000 });
   let replaced: Uint8Array | undefined;
+  let outage = false;
+  let loads = 0;
   const media: MediaFiles = {
     ...fake,
     async load(id) {
+      loads += 1;
+      if (outage) return err(failure("TRANSIENT", "the blob store does not answer"));
       const loaded = await fake.load(id);
       return isErr(loaded) || loaded.value === null || replaced === undefined ? loaded : ok({ ...loaded.value, data: replaced });
     },
@@ -57,11 +71,14 @@ async function world() {
     renders += 1;
     return { data: new TextEncoder().encode(`${renders}`), width: planned.width, height: planned.height, format: planned.format, ext: planned.format, contentType: `image/${planned.format}` };
   };
-  const open = (): Promise<Images> => createImages(CONFIG, { blobs, db, media, logger: quiet, render }, () => NOW);
+  const logger = recording();
+  const open = (): Promise<Images> => createImages(CONFIG, { blobs, db, media, logger, render }, () => NOW);
   const images = await open();
   const stamp = async (): Promise<number | null> => expectOk(await images.framingsOf(["m1"])).get("m1")!.updatedAt;
   const view = async () => expectOk(await images.framingsOf(["m1"])).get("m1")!;
-  return { images, open, db, stamp, view, renders: () => renders, replaceOriginal: async (width: number, height: number) => { replaced = await jpeg(width, height); } };
+  const replaceOriginal = async (width: number, height: number, background?: string) => { replaced = await jpeg(width, height, background); };
+  const replaceBytes = (data: Uint8Array) => { replaced = data; };
+  return { images, open, db, stamp, view, logger, loads: () => loads, breakStore: () => { outage = true; }, renders: () => renders, replaceOriginal, replaceBytes };
 }
 
 const stale = (result: Parameters<typeof expectErr>[0], updatedAt: number) => {
@@ -239,5 +256,120 @@ describe("images/default framing steps and the version", () => {
     const refreshed = expectOk(await steps.refresh(ctx({ params: { id: "m1" } })));
     expect(refreshed.result).toMatchObject({ id: "m1", framingRefit: { limited: ["1:1"], removed: [] } });
     await w.images.close();
+  });
+});
+
+describe("images/default fitting a framing once per original", () => {
+  it("leaves the stamp alone when the original is the one the framing was fitted to", async () => {
+    const w = await world();
+    expectOk(await w.images.setFraming("m1", LEFT));
+    expectOk(await w.images.reframe("m1"));
+    expect(await w.stamp()).toBe(NOW);
+    await w.replaceOriginal(400, 800);
+    expectOk(await w.images.reframe("m1"));
+    const fitted = (await w.stamp())!;
+    expectOk(await w.images.refresh("m1"));
+    expect(await w.stamp()).toBe(fitted);
+    await w.images.close();
+  });
+
+  it("raises the stamp for another original of the same size", async () => {
+    const w = await world();
+    expectOk(await w.images.setFraming("m1", LEFT));
+    await w.replaceOriginal(1000, 600, "#995544");
+    expectOk(await w.images.refresh("m1"));
+    expect((await w.stamp())!).toBeGreaterThan(NOW);
+    await w.images.close();
+  });
+
+  it("fits a row without a recorded original once", async () => {
+    const w = await world();
+    expectOk(await w.db.createOne<FramingRow>(FRAMING, { mediaId: "m1", focus: null, crops: LEFT.crops, width: 1000, height: 600, updatedAt: 1 }));
+    expectOk(await w.images.reframe("m1"));
+    expect(await w.stamp()).toBe(NOW);
+    expectOk(await w.images.reframe("m1"));
+    expect(await w.stamp()).toBe(NOW);
+    await w.images.close();
+  });
+
+  it("keeps the crops for a replacement that cannot be decoded and fits them to the decodable one that follows", async () => {
+    const w = await world();
+    expectOk(await w.images.setFraming("m1", LEFT));
+    w.replaceBytes(new TextEncoder().encode("no picture"));
+    expect(expectOk(await w.images.reframe("m1"))).toBeNull();
+    expect((await w.view()).crops).toEqual(LEFT.crops);
+    expect((await w.stamp())!).toBeGreaterThan(NOW);
+    await w.replaceOriginal(400, 800);
+    expect(expectOk(await w.images.reframe("m1"))).toEqual({ limited: ["1:1"], removed: [] });
+    expect([(await w.view()).width, (await w.view()).height]).toEqual([400, 800]);
+    await w.images.close();
+  });
+
+  it("clears a stored row that is invalid when the framing is reset", async () => {
+    const w = await world();
+    expectOk(await w.db.createOne<FramingRow>(FRAMING, { mediaId: "m1", focus: null, crops: { "2:2": { x: 0, y: 0, w: 1, h: 1 } }, width: 1000, height: 600, updatedAt: 1 }));
+    expectOk(await w.images.setFraming("m1", {}));
+    expect(expectOk(await w.db.findOne<FramingRow>(FRAMING, { mediaId: "m1" }))?.crops).toEqual({});
+    await w.images.close();
+  });
+
+  it("does not read the original of a picture without a framing", async () => {
+    const w = await world();
+    w.breakStore();
+    expect(expectOk(await w.images.reframe("m1"))).toBeNull();
+    await w.images.close();
+  });
+
+  it("lets the reframe step go on and logs why, while refresh still fails", async () => {
+    const w = await world();
+    expectOk(await w.images.setFraming("m1", LEFT));
+    w.breakStore();
+    const steps = boundaryCast<{ reframe: Step }>(module.steps!(w.images), "host");
+    const context = { ...createContext({ trigger: { kind: "http", name: "t" } }), params: { id: "m1" }, result: { id: "m1" } };
+    expect(expectOk(await steps.reframe(context)).result).toEqual({ id: "m1" });
+    const record: unknown = expect.objectContaining({ mediaId: "m1" });
+    expect(w.logger.warnings).toEqual([{ message: containing("media/m1"), data: record }]);
+    expectErr(await w.images.refresh("m1"), "TRANSIENT");
+    await w.images.close();
+  });
+
+  it("warns once with the ratio keys when a refresh changes the crops, and is silent after a reframe", async () => {
+    const w = await world();
+    expectOk(await w.images.setFraming("m1", LEFT));
+    await w.replaceOriginal(400, 800);
+    expectOk(await w.images.refresh("m1"));
+    expectOk(await w.images.refresh("m1"));
+    expect(w.logger.warnings).toEqual([{ message: containing("1:1"), data: { mediaId: "m1", limited: ["1:1"], removed: [] } }]);
+    w.logger.warnings.length = 0;
+    await w.replaceOriginal(1000, 600);
+    expectOk(await w.images.reframe("m1"));
+    expectOk(await w.images.refresh("m1"));
+    expect(w.logger.warnings).toEqual([]);
+    await w.images.close();
+  });
+
+  it("lets one of two connections to the same database file write", async () => {
+    const dir = tempDir("images-framing-");
+    const file = join(dir, "site.db");
+    const first = createPersistenceSqlite({ file });
+    const second = createPersistenceSqlite({ file });
+    const media = createFakeMedia();
+    media.add({ id: "m1", contentType: "image/jpeg", data: await jpeg(1000, 600), filename: "photo.jpg", createdAt: 1000 });
+    const open = (db: ReturnType<typeof createPersistenceSqlite>): Promise<Images> => createImages(CONFIG, { blobs: memoryBlobs(), db, media, logger: quiet }, () => NOW);
+    const a = await open(first);
+    const b = await open(second);
+    try {
+      expectOk(await a.setFraming("m1", FOCUS, { expectedUpdatedAt: 0 }));
+      const read = expectOk(await a.framingsOf(["m1"])).get("m1")!.updatedAt!;
+      const results = await Promise.all([a.setFraming("m1", LEFT, { expectedUpdatedAt: read }), b.setFraming("m1", RIGHT, { expectedUpdatedAt: read })]);
+      expect(results.filter(isErr).map((result) => result.error.code)).toEqual(["CONFLICT"]);
+      const stored = expectOk(await b.framingsOf(["m1"])).get("m1")!;
+      expect(stored.updatedAt!).toBeGreaterThan(read);
+    } finally {
+      await a.close();
+      await b.close();
+      first.close();
+      second.close();
+    }
   });
 });

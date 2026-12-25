@@ -12803,7 +12803,7 @@
       "factory": false,
       "description": {
         "effect": "write",
-        "summary": "After the original of the item params.id was replaced: fit its stored framing to the new picture, narrowing or removing each crop that does not fit, raise its version and add framingRefit to the result when a crop changed. Place it behind media.replace; images.refresh does the same",
+        "summary": "After the original of the item params.id was replaced: fit its stored framing to the new picture, narrowing or removing each crop that does not fit, raise its version and add framingRefit to the result when a crop changed. It does this once per original and reads it only where a framing is stored; a failure is logged and the run goes on without framingRefit. Place it behind media.replace; images.refresh does the same",
         "reads": [
           "params.id",
           "result?"
@@ -13740,7 +13740,7 @@
       "factory": false,
       "description": {
         "effect": "write",
-        "summary": "Write the framing a transfer file holds for the item params.id, only where none is stored; another stored one stays and is named in the job's report (text-kept, field framing), and the step then ends the pipeline itself (200) with an empty answer, so no following step runs",
+        "summary": "Write the framing a transfer file holds for the item params.id, only where none is stored; another stored one stays and is named in the job's report (framing-kept), and the step then ends the pipeline itself (200) with an empty answer, so no following step runs",
         "reads": [
           "params.id",
           "payload",

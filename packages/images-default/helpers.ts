@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { publicFormOf } from "@michaelthielemann/kestrel-contracts/helpers/mediaType";
 import { STORAGE_REASONS, storageReasonOf } from "@michaelthielemann/kestrel-contracts/helpers/storage-reason";
 import { failure, type KestrelError } from "@michaelthielemann/kestrel/errors";
@@ -110,6 +111,11 @@ export function versionToken(id: string, renders: number): string {
 export function sameRect(a: Rect | null, b: Rect | null): boolean {
   if (a === null || b === null) return a === b;
   return a.x === b.x && a.y === b.y && a.w === b.w && a.h === b.h;
+}
+
+/** The hash that tells one original from another. */
+export function originalHashOf(data: Uint8Array): string {
+  return createHash("sha256").update(data).digest("hex");
 }
 
 /** How often a write of a framing reads it again when another call changed it in between. */
