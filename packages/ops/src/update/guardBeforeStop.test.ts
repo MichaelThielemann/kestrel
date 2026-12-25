@@ -101,6 +101,7 @@ const parts: Record<string, (run: Started) => Promise<{ key: string; change: (ru
   "a damaged list of the originals": async (run) => ({ key: LOCATION + keys.blobs((await runOf(run.s, run.runId)).cutoverBackup ?? ""), change: (r, key) => r.s.h.bucket?.tamper(key, NO_FRAMES), problem: /blobs\.jsonl of the cutover backup \S+ is damaged: / }),
   "a shorter list of the delivery keys": async (run) => ({ key: LOCATION + keys.site((await runOf(run.s, run.runId)).cutoverBackup ?? ""), change: (r, key) => r.s.h.bucket?.tamper(key, new Uint8Array()), problem: /site\.jsonl of the cutover backup \S+ is damaged: / }),
   "no list of the derived keys": async (run) => ({ key: LOCATION + keys.derived((await runOf(run.s, run.runId)).cutoverBackup ?? ""), change: (r, key) => void r.s.h.bucket?.objects.delete(key), problem: /derived\.jsonl of the cutover backup \S+ is missing/ }),
+  "no list of the other stored files": async (run) => ({ key: LOCATION + keys.stored((await runOf(run.s, run.runId)).cutoverBackup ?? ""), change: (r, key) => void r.s.h.bucket?.objects.delete(key), problem: /stored\.jsonl of the cutover backup \S+ is missing/ }),
   "a damaged recorded configuration": async (run) => ({ key: LOCATION + updateKeys.configuration("prod", run.runId), change: (r, key) => r.s.h.bucket?.tamper(key, NO_FRAMES), problem: /the recorded configuration of run \S+ cannot be read: it is no valid JSON/ }),
 };
 

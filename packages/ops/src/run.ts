@@ -307,7 +307,7 @@ export interface ContextRequest {
   root: string;
   /** This process's run id, for the lock, the journal and the working directory. */
   runId: string;
-  /** A writing command has its environment's prefixes checked and listens for SIGINT and SIGTERM. */
+  /** A writing command listens for SIGINT and SIGTERM and, unless it reads the places from a journal (`areas`), has its environment's prefixes checked. */
   writing: boolean;
   /**
    * How the settings of the environment and the areas of the host name the places of the files together. `checked`:
@@ -345,7 +345,7 @@ export async function openContext(options: RunOptions, request: ContextRequest):
   const { envName, environment, redactor, runId } = request;
   const clock = options.clock ?? Date.now;
   const env = options.env ?? process.env;
-  const problems = request.writing ? environmentProblems(environment) : [];
+  const problems = request.writing && request.areas !== "settings" ? environmentProblems(environment) : [];
   if (problems.length > 0) throw new OpsError(`${ENVIRONMENTS_FILE}: ${problems.join("; ")}`, 2, ENVIRONMENTS_FILE);
   const { env: placed, findings, notice } = request.areas === "settings" ? resolveEnvironment(environment, { unavailable: "this command does not ask them, and the journal names no place", ...options.host }, true) : resolveEnvironment(environment, options.host ?? {});
   const overlaps = environmentProblems(environment, placed.app.areas);

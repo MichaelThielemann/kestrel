@@ -130,7 +130,7 @@ export async function checkCutover(ctx: UpdateContext, run: UpdateRun, manifest:
   await checkClockForPromotion(ctx);
   const problem = integrityProblem(await cutoverDatabase(ctx, manifest));
   if (problem !== null) throw new OpsError(`the database of the cutover backup ${manifest.id} ${problem.text}`, 1, manifest.id, { cause: problem.cause });
-  for (const list of ["blobs", "site", "derived"] as const) await cutoverEntries(ctx, manifest, list);
+  for (const list of ["blobs", "site", "derived", "stored"] as const) await cutoverEntries(ctx, manifest, list);
   await recordedConfiguration(ctx, run.runId);
 }
 

@@ -4,13 +4,22 @@ import { fixedText, literal } from "./redact.ts";
 import type { ObjectInfo } from "./store.ts";
 
 /**
- * A part of the app's blob store, by the prefix of its keys, as a module of the project names it. `role` says what the
+ * A part of a store by its keys. A `prefix` that ends with `/` stands for every key under it, any other one for the one
+ * file of that name. With `rest`, a regular expression, it stands for the keys that begin with `prefix` and whose
+ * remainder the expression matches as a whole; `.*` makes a prefix without `/` stand for every key that begins with it.
+ */
+export interface KeySpan {
+  prefix: string;
+  rest?: string;
+}
+
+/**
+ * A part of the app's blob store as a module of the project names it. `role` says what the
  * files are to a backup: `replica` (the generations of the database), `originals` (uploaded files), `delivery` (files of
  * the public site), `derived` (files the app writes again, which a backup only lists) or `transient` (files of running
  * work, which a backup leaves out). Files under any other role are stored content, like files in no area at all.
  */
-export interface BlobArea {
-  prefix: string;
+export interface BlobArea extends KeySpan {
   role: string;
   /** The module that names the area. */
   module: string;
@@ -30,9 +39,9 @@ export interface SiteAreas {
   originals: string | null;
   delivery: string | null;
   /** More areas of the public site outside `delivery`, such as a redirect list with a prefix of its own. */
-  furtherDelivery: string[];
-  derived: string[];
-  transient: string[];
+  furtherDelivery: KeySpan[];
+  derived: KeySpan[];
+  transient: KeySpan[];
   /** Areas whose files a backup copies and no command deletes: a second place for originals or a replica, and every area with a role this kestrel-ops does not know. */
   stored: BlobArea[];
   /** `app.foreignPrefixes`: files of other systems in the same store, which no command reads or changes. A file in one of the areas above is never foreign. */
@@ -69,7 +78,6 @@ export type AppSettings = Omit<Environment["app"], "replicaPrefix" | "mediaPrefi
   readonly replicaPrefix: string;
   readonly mediaPrefix: string;
   readonly deliveryPrefix: string;
-  readonly derivedPrefixes: string[];
   readonly areas: SiteAreas;
 };
 
@@ -81,17 +89,41 @@ export interface ResolvedEnvironment {
   env: OpsEnvironment;
   /** What keeps a writing command from running. */
   findings: AreaFinding[];
-  /** Why the modules could not name their areas while the environment names them all; null otherwise. */
+  /** Why modules could not name their areas while every place is known all the same; null otherwise. */
   notice: string | null;
 }
 
-const within = (prefix: string, outer: string): boolean => prefix.startsWith(outer);
+const ANY_REST = ".*";
 
-const isArea = (value: unknown): value is BlobArea => typeof value === "object" && value !== null && ["prefix", "role", "module"].every((member) => typeof Reflect.get(value, member) === "string");
+const wholeRest = (rest: string): RegExp => new RegExp(`^(?:${rest})$`, "s");
+
+function isSpan(value: unknown): value is KeySpan {
+  if (typeof value !== "object" || value === null || typeof Reflect.get(value, "prefix") !== "string") return false;
+  const rest: unknown = Reflect.get(value, "rest");
+  if (typeof rest !== "string") return rest === undefined;
+  try {
+    return wholeRest(rest) instanceof RegExp;
+  } catch {
+    return false;
+  }
+}
+
+const isArea = (value: unknown): value is BlobArea => isSpan(value) && ["role", "module"].every((member) => typeof Reflect.get(value, member) === "string");
+
+const sameSpan = (a: KeySpan, b: KeySpan): boolean => a.prefix === b.prefix && a.rest === b.rest;
+
+const isFolder = ({ prefix, rest }: KeySpan): boolean => (rest === undefined ? prefix === "" || prefix.endsWith("/") : rest === ANY_REST);
+
+const within = (span: KeySpan, outer: KeySpan): boolean => (isFolder(outer) ? span.prefix.startsWith(outer.prefix) : sameSpan(span, outer));
+
+const eachOnce = (spans: readonly KeySpan[]): KeySpan[] => spans.filter((span, i) => spans.findIndex((other) => sameSpan(span, other)) === i).map(({ prefix, rest }) => (rest === undefined ? { prefix } : { prefix, rest }));
+
+/** The prefixes to list for the files of `spans`, each once. */
+export const prefixesOf = (spans: readonly KeySpan[]): string[] => [...new Set(spans.map((span) => span.prefix))];
 
 function outermost(areas: readonly BlobArea[]): BlobArea[] {
   const found: BlobArea[] = [];
-  for (const area of [...areas].sort((a, b) => a.prefix.length - b.prefix.length)) if (!found.some((outer) => within(area.prefix, outer.prefix))) found.push(area);
+  for (const area of [...areas].sort((a, b) => a.prefix.length - b.prefix.length || Number(isFolder(b)) - Number(isFolder(a)))) if (!found.some((outer) => within(area, outer))) found.push(area);
   return found.sort((a, b) => (a.prefix < b.prefix ? -1 : 1));
 }
 
@@ -102,13 +134,13 @@ const listed = (areas: readonly BlobArea[]): string => joined(areas.map((area) =
 
 function readFacts(facts: AreaFacts): { areas: BlobArea[]; problem: string | null } {
   const areas: unknown = facts.blobAreas ?? [];
-  if (!Array.isArray(areas) || !areas.every(isArea)) return { areas: [], problem: "the host names an area without a prefix, a role or a module" };
+  if (!Array.isArray(areas) || !areas.every(isArea)) return { areas: [], problem: "the host names an area without a prefix, a role or a module, or with a pattern that is no regular expression" };
   return { areas, problem: facts.blobAreasProblem ?? (facts.blobAreas === undefined ? facts.unavailable : undefined) ?? null };
 }
 
 function placeOf(role: SingleRole, entry: string | undefined, areas: readonly BlobArea[], unnamed: string): { prefix: string | null; finding: AreaFinding | null } {
   const setting = `app.${SETTINGS[role]}`;
-  const own = outermost(areas.filter((area) => area.role === role));
+  const own = outermost(areas.filter((area) => area.role === role && isFolder(area)));
   const whole = own.find((area) => area.prefix === "");
   if (whole !== undefined) return { prefix: entry ?? null, finding: wholeStore(setting, HOLDS[role], whole) };
   if (own.length === 0) {
@@ -119,8 +151,7 @@ function placeOf(role: SingleRole, entry: string | undefined, areas: readonly Bl
     if (own.some((area) => area.prefix === entry)) return { prefix: entry, finding: null };
     return { prefix: entry, finding: { code: "area-differs", setting, message: fixedText`${literal(setting)} is ${literal(entry)}, but the configuration of the modules puts ${literal(HOLDS[role])} under ${listed(own)}`, hint: fixedText`remove the line ${literal(SETTINGS[role])} from app of the environment; the prefix of the module then applies` } };
   }
-  const folders = own.filter((area) => area.prefix.endsWith("/"));
-  const [only, ...others] = folders.length > 0 ? folders : own;
+  const [only, ...others] = own;
   if (only !== undefined && others.length === 0) return { prefix: only.prefix, finding: null };
   return { prefix: null, finding: { code: "area-several", setting, message: fixedText`the modules keep ${literal(HOLDS[role])} in several places, ${listed(own)}, and ${literal(setting)} does not name the one with ${literal(MAIN[role])}`, hint: fixedText`add ${literal(SETTINGS[role])} to app of the environment, with the prefix of ${literal(MAIN[role])}` } };
 }
@@ -147,18 +178,17 @@ export function resolveEnvironment(environment: Environment, facts: AreaFacts, p
     return prefix;
   };
   const places = { replica: place("replica"), originals: place("originals"), delivery: place("delivery") };
-  const besides = (role: SingleRole): BlobArea[] => outermost(known.filter((area) => area.role === role)).filter((area) => area.prefix !== "" && (places[role] === null || !within(area.prefix, places[role])));
-  const prefixesOf = (role: string): string[] => known.filter((area) => area.role === role && area.prefix !== "").map((area) => area.prefix);
+  const besides = (role: SingleRole): BlobArea[] => outermost(known.filter((area) => area.role === role)).filter((area) => area.prefix !== "" && (places[role] === null || !within(area, { prefix: places[role], rest: ANY_REST })));
+  const spansOf = (role: string): BlobArea[] => known.filter((area) => area.role === role && area.prefix !== "");
   const areas: SiteAreas = {
     ...places,
-    furtherDelivery: besides("delivery").map((area) => area.prefix),
-    derived: [...new Set([...(app.derivedPrefixes ?? []), ...prefixesOf("derived")])],
-    transient: [...new Set(prefixesOf("transient"))],
+    furtherDelivery: eachOnce(besides("delivery")),
+    derived: eachOnce([...(app.derivedPrefixes ?? []).map((prefix) => ({ prefix })), ...spansOf("derived")]),
+    transient: eachOnce(spansOf("transient")),
     stored: [...besides("replica"), ...besides("originals"), ...known.filter((area) => !KNOWN_ROLES.has(area.role) && area.prefix !== "")],
     foreign: [...app.foreignPrefixes],
   };
-  const complete = SINGLE_ROLES.every((role) => app[SETTINGS[role]] !== undefined);
-  return { env: withAreas(environment, areas, findings), findings, notice: problem === null || !complete ? null : fixedText`the modules of the project could not name where they keep their files: ${problem}; the prefixes of kestrel.environments.json apply, and files under none of them count as stored content` };
+  return { env: withAreas(environment, areas, findings), findings, notice: problem === null || SINGLE_ROLES.some((role) => places[role] === null) ? null : named.length > 0 ? fixedText`not every module of the project could name where it keeps its files: ${problem}; files outside the named places count as stored content` : fixedText`the modules of the project could not name where they keep their files: ${problem}; the prefixes of kestrel.environments.json apply, and files under none of them count as stored content` };
 }
 
 /** `environment` with `areas` in place of what its settings and the modules name; `findings` say why one of them is null. */
@@ -181,7 +211,6 @@ export function withAreas(environment: Environment, areas: SiteAreas, findings: 
       get deliveryPrefix() {
         return placed("delivery");
       },
-      derivedPrefixes: areas.derived,
       areas,
     },
   };
@@ -205,9 +234,24 @@ export const AREAS_NOTICE_HINT = fixedText`repair the configuration of the proje
 /** What the files of one key are to a backup. */
 export type KeyRole = "replica" | "originals" | "delivery" | "derived" | "transient" | "stored" | "foreign" | "backups";
 
+interface MappedArea {
+  prefix: string;
+  role: KeyRole;
+  module: string | null;
+  holds: (key: string) => boolean;
+}
+
+function holderOf(span: KeySpan): (key: string) => boolean {
+  const { prefix, rest } = span;
+  if (isFolder(span)) return (key) => key.startsWith(prefix);
+  if (rest === undefined) return (key) => key === prefix;
+  const pattern = wholeRest(rest);
+  return (key) => key.startsWith(prefix) && pattern.test(key.slice(prefix.length));
+}
+
 /** Tells the role of every key of the app's store: that of the longest area that holds the key, `foreign` for one only `app.foreignPrefixes` holds, and `stored` for a key in none. */
 export class AreaMap {
-  private readonly areas: ReadonlyArray<{ prefix: string; role: KeyRole; module: string | null }>;
+  private readonly areas: readonly MappedArea[];
 
   /** The map of environment `env`, with its backup location. */
   static of(env: OpsEnvironment): AreaMap {
@@ -215,17 +259,19 @@ export class AreaMap {
   }
 
   constructor(areas: SiteAreas, backups: string | null) {
-    const of = (role: KeyRole, prefixes: ReadonlyArray<string | null>): Array<{ prefix: string; role: KeyRole; module: string | null }> => prefixes.flatMap((prefix) => (prefix === null ? [] : [{ prefix, role, module: null }]));
+    const of = (role: KeyRole, spans: readonly KeySpan[]): MappedArea[] => spans.map((span) => ({ prefix: span.prefix, role, module: null, holds: holderOf(span) }));
+    const at = (role: KeyRole, prefix: string | null): MappedArea[] => (prefix === null ? [] : of(role, [{ prefix, rest: ANY_REST }]));
     const named = [
-      ...of("backups", [backups]),
-      ...areas.stored.map((area) => ({ prefix: area.prefix, role: "stored" as const, module: area.module })),
-      ...of("originals", [areas.originals]),
-      ...of("replica", [areas.replica]),
-      ...of("delivery", [areas.delivery, ...areas.furtherDelivery]),
+      ...at("backups", backups),
+      ...areas.stored.map((area) => ({ prefix: area.prefix, role: "stored" as const, module: area.module, holds: holderOf(area) })),
+      ...at("originals", areas.originals),
+      ...at("replica", areas.replica),
+      ...at("delivery", areas.delivery),
+      ...of("delivery", areas.furtherDelivery),
       ...of("derived", areas.derived),
       ...of("transient", areas.transient),
     ].sort((a, b) => b.prefix.length - a.prefix.length);
-    this.areas = [...named, ...of("foreign", areas.foreign)];
+    this.areas = [...named, ...areas.foreign.flatMap((prefix) => at("foreign", prefix))];
   }
 
   roleOf(key: string): KeyRole {
@@ -254,8 +300,8 @@ export class AreaMap {
     return [...groups.values()].sort((a, b) => (a.prefix < b.prefix ? -1 : 1));
   }
 
-  private areaOf(key: string): { prefix: string; role: KeyRole; module: string | null } | undefined {
-    return this.areas.find((area) => key.startsWith(area.prefix));
+  private areaOf(key: string): MappedArea | undefined {
+    return this.areas.find((area) => area.holds(key));
   }
 }
 
@@ -282,7 +328,7 @@ const sizeText = (bytes: number): string => (bytes < KIB ? `${bytes} bytes` : by
 export function describeAreas(areas: SiteAreas): string {
   const place = (what: string, prefixes: readonly string[]): string => fixedText`${literal(what)} ${prefixes.length === 0 ? literal("unknown") : prefixes.join(", ")}`;
   const one = (prefix: string | null): string[] => (prefix === null ? [] : [prefix]);
-  return joined([place("replica", one(areas.replica)), place("originals", one(areas.originals)), place("public site", [...one(areas.delivery), ...areas.furtherDelivery])]);
+  return joined([place("replica", one(areas.replica)), place("originals", one(areas.originals)), place("public site", [...one(areas.delivery), ...prefixesOf(areas.furtherDelivery)])]);
 }
 
 /** `<n> file(s) (<size>)`. */
@@ -309,24 +355,23 @@ export function movedAreas(before: SiteAreas, now: SiteAreas): string[] {
   const place = (prefix: string | null): string[] => (prefix === null ? [] : [prefix]);
   say("the files of the replica", place(before.replica), place(now.replica));
   say(HOLDS.originals, place(before.originals), place(now.originals));
-  say(HOLDS.delivery, [...place(before.delivery), ...before.furtherDelivery], [...place(now.delivery), ...now.furtherDelivery]);
-  say("the files the app writes again", before.derived, now.derived);
+  say(HOLDS.delivery, [...place(before.delivery), ...prefixesOf(before.furtherDelivery)], [...place(now.delivery), ...prefixesOf(now.furtherDelivery)]);
+  say("the files the app writes again", prefixesOf(before.derived), prefixesOf(now.derived));
   return moved;
 }
 
-const isTexts = (value: unknown): value is string[] => Array.isArray(value) && value.every((item) => typeof item === "string");
+const isListOf = (value: unknown, isItem: (item: unknown) => boolean): boolean => Array.isArray(value) && value.every(isItem);
 
 /** True for a value that holds the areas {@link SiteAreas} describes, as a journal or a manifest carries them. */
 export function isSiteAreas(value: unknown): value is SiteAreas {
   if (typeof value !== "object" || value === null) return false;
-  const stored: unknown = Reflect.get(value, "stored");
   return (
     SINGLE_ROLES.every((role) => {
       const prefix: unknown = Reflect.get(value, role);
       return prefix === null || (typeof prefix === "string" && prefix !== "");
     }) &&
-    ["furtherDelivery", "derived", "transient", "foreign"].every((member) => isTexts(Reflect.get(value, member))) &&
-    Array.isArray(stored) &&
-    stored.every(isArea)
+    ["furtherDelivery", "derived", "transient"].every((member) => isListOf(Reflect.get(value, member), isSpan)) &&
+    isListOf(Reflect.get(value, "stored"), isArea) &&
+    isListOf(Reflect.get(value, "foreign"), (item) => typeof item === "string")
   );
 }

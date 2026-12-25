@@ -1,7 +1,10 @@
 import { afterEach, describe, expect, it } from "vitest";
+import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import type { BlobArea } from "../areas.ts";
-import { fromJsonl, keys, parseJsonOrNull } from "../layout.ts";
+import { deniedStore, type DeniedCall } from "../deniedStore.fixture.ts";
+import { fromJsonl, keys, parseJsonOrNull, type Manifest } from "../layout.ts";
 import { MemoryBucket, memoryStore } from "../memoryStore.ts";
+import type { ObjectStore } from "../store.ts";
 import { CloudFoundryRun, RUN_LOCATION, RUN_PREFIXES, RUN_SETTINGS, type CommandRun } from "./cloudFoundryRun.fixture.ts";
 import { UPDATE_EXIT, type HostFacts } from "./types.ts";
 
@@ -14,6 +17,8 @@ const AREAS: BlobArea[] = [
 const NAMED: HostFacts = { blobAreas: AREAS };
 const MOVED: HostFacts = { blobAreas: AREAS.map((area) => (area.role === "originals" ? { ...area, prefix: "uploads/" } : area)) };
 const BROKEN: HostFacts = { blobAreasProblem: "the configuration does not load" };
+
+const DENIED: unknown = expect.stringContaining("access");
 
 const encode = (text: string): Uint8Array => new TextEncoder().encode(text);
 
@@ -69,7 +74,7 @@ describe("the places of the files during an update", { timeout: 120_000 }, () =>
 
   it("records at the gate what the modules named, and rolls back from the journal while the project no longer loads", async () => {
     const { s, runId } = await deployed({}, NAMED);
-    expect((await s.run(runId)).areas).toMatchObject({ replica: RUN_PREFIXES.replica, originals: RUN_PREFIXES.media, delivery: RUN_PREFIXES.delivery, derived: [RUN_PREFIXES.derived] });
+    expect((await s.run(runId)).areas).toMatchObject({ replica: RUN_PREFIXES.replica, originals: RUN_PREFIXES.media, delivery: RUN_PREFIXES.delivery, derived: [{ prefix: RUN_PREFIXES.derived }] });
     const status = await s.update(["status"], { app: {}, host: BROKEN });
     expect(status.code, status.stderr).toBe(0);
     await expectRolledBack(s, await s.update(["rollback"], { app: {}, host: BROKEN, answers: { "rollback-accepted": "accept" } }));
@@ -140,5 +145,106 @@ describe("the places of the files during an update", { timeout: 120_000 }, () =>
     expect(rolled.code, rolled.stderr).toBe(0);
     expect((await s.store.list(RUN_PREFIXES.delivery)).map((info) => info.key)).toEqual(expect.arrayContaining(pages));
     expect(await textOf(s, "public/index.html")).toBeNull();
+  });
+
+  const denying = (denies: (call: DeniedCall) => boolean, name?: string) => ({ store: (inner: ObjectStore): ObjectStore => deniedStore(inner, denies, name) });
+  const cutoverOf = async (s: CloudFoundryRun, runId: string): Promise<string> => (await s.run(runId)).cutoverBackup ?? "";
+  const deliveryRecord = async (s: CloudFoundryRun, runId: string): Promise<unknown> => (await s.run(runId)).records.find((r) => r.step === "restore-delivery" && r.state === "done")?.data;
+  const safetyManifest = async (s: CloudFoundryRun, runId: string): Promise<Manifest> => {
+    const id = (await s.run(runId)).records.find((r) => r.step === "rollback-guard" && r.state === "done")?.data.backupId;
+    return boundaryCast<Manifest>(parseJsonOrNull((await s.store.get(RUN_LOCATION + keys.manifest(String(id)))) ?? new Uint8Array()), "json");
+  };
+
+  it("refuses a rollback before anything stops when the cutover backup's list of stored files is damaged", async () => {
+    const { s, runId } = await deployed({}, NAMED);
+    await s.store.put(RUN_LOCATION + keys.stored(await cutoverOf(s, runId)), encode('{"key":'));
+    const refused = await s.update(["rollback"], { app: {} });
+    expect(refused.code).not.toBe(0);
+    expect(refused.json.message).toMatch(/stored\.jsonl of the cutover backup .* is damaged: .*nothing was stopped or changed/);
+    expect([s.current().version, (await s.run(runId)).state]).toEqual(["6.0.1", "verified"]);
+  });
+
+  it("goes on after the stop without the stored files when their list can no longer be read", async () => {
+    const { s, runId } = await deployed({}, NAMED);
+    const list = RUN_LOCATION + keys.stored(await cutoverOf(s, runId));
+    let reads = 0;
+    const rolled = await s.update(["rollback"], { app: {}, ...denying(({ call, key }) => call === "get" && key === list && ++reads > 1) });
+    expect(rolled.code, rolled.stderr).toBe(0);
+    expect(s.current().version).toBe("6.0.0");
+    expect(rolled.stderr).toContain("1 stored file(s) could not be compared or put back");
+    expect(await deliveryRecord(s, runId)).toMatchObject({ stored: { written: 0, kept: 0, failed: [{ key: list, reason: DENIED }] } });
+    expect(await textOf(s, "inbox/gone.txt")).toBeNull();
+  });
+
+  it("goes on when a stored file cannot be put back, names it in a warning and the journal, and puts back the others", async () => {
+    const { s, runId } = await deployed({}, NAMED);
+    await s.store.delete("inbox/kept.txt");
+    const rolled = await s.update(["rollback"], { app: {}, ...denying(({ call, target }) => call === "copy" && target === "inbox/gone.txt") });
+    expect(rolled.code, rolled.stderr).toBe(0);
+    expect(s.current().version).toBe("6.0.0");
+    expect(rolled.stderr).toMatch(/warning: 1 stored file\(s\) could not be compared or put back.*inbox\/gone\.txt/);
+    expect(await deliveryRecord(s, runId)).toMatchObject({ stored: { written: 1, kept: 1, failed: [{ key: "inbox/gone.txt" }] } });
+    expect([await textOf(s, "inbox/kept.txt"), await textOf(s, "inbox/gone.txt")]).toEqual(["kept", null]);
+  });
+
+  it("takes the pre-restore backup without a stored file nobody can read, and names it in the manifest", async () => {
+    const { s, runId } = await deployed({}, NAMED);
+    const rolled = await s.update(["rollback"], { app: {}, ...denying(({ call, key }) => call === "copy" && key === "inbox/later.txt") });
+    await expectRolledBack(s, rolled);
+    expect(rolled.stderr).toMatch(/warning: 1 stored file\(s\) could not be copied, so the backup lacks them.*inbox\/later\.txt/);
+    const { stored } = await safetyManifest(s, runId);
+    expect(stored).toMatchObject({ count: 2, unreadable: [{ key: "inbox/later.txt", reason: DENIED }] });
+  });
+
+  it("takes the pre-restore backup from the named places when the whole store cannot be listed", async () => {
+    const { s, runId } = await deployed({}, NAMED);
+    const rolled = await s.update(["rollback"], { app: {}, ...denying(({ call, key }) => call === "list" && key === "", "SlowDown") });
+    expect(rolled.code, rolled.stderr).toBe(0);
+    expect(s.current().version).toBe("6.0.0");
+    expect(rolled.stderr).toContain("the whole store could not be listed");
+    expect(await safetyManifest(s, runId)).toMatchObject({ stored: { count: 0 } });
+    expect([await textOf(s, "inbox/gone.txt"), await textOf(s, "inbox/changed.txt")]).toEqual(["gone", "changed by the new release"]);
+  });
+
+  it("leaves out files of another system that kestrel.environments.json names only now", async () => {
+    const { s, runId } = await deployed({}, NAMED);
+    const rolled = await s.update(["rollback"], { app: { foreignPrefixes: ["inbox/"] }, ...denying(({ call, key }) => call === "copy" && key.startsWith("inbox/")) });
+    expect(rolled.code, rolled.stderr).toBe(0);
+    expect(await safetyManifest(s, runId)).toMatchObject({ stored: { count: 0, groups: [] }, areas: { originals: RUN_PREFIXES.media, foreign: ["inbox/"] } });
+    expect(await textOf(s, "inbox/gone.txt")).toBeNull();
+  });
+
+  it("goes on when the files the app writes again cannot be compared", async () => {
+    const { s, runId } = await deployed({}, NAMED);
+    const rolled = await s.update(["rollback"], { app: {}, ...denying(({ call, key }) => call === "list" && key === RUN_PREFIXES.derived) });
+    await expectRolledBack(s, rolled);
+    expect(rolled.stderr).toContain("could not be compared with the cutover backup");
+    expect(await deliveryRecord(s, runId)).toMatchObject({ derived: { problem: DENIED } });
+    expect((await s.update(["status"], { app: {}, json: false })).stdout).toContain("derived keys after the rollback: not compared, ");
+  });
+
+  it("starts the previous release again when the store stops answering for the stored files after the stop of a deploy", async () => {
+    const s = await CloudFoundryRun.create(memoryStore(new MemoryBucket("kestrel-test")), { version: "6.0.0" });
+    runs.push(s);
+    s.addRelease({ version: "6.0.1" });
+    await s.store.put("inbox/kept.txt", encode("kept"));
+    expect((await s.update(["prepare"], { app: {}, host: NAMED })).code).toBe(0);
+    const stopped = (): boolean => s.cf.actions.some(({ action }) => action === "stop") && !s.cf.actions.some(({ action }) => action === "start");
+    const deploy = await s.update(["deploy"], { app: {}, host: NAMED, ...denying(({ call, key }) => call === "list" && key === "" && stopped(), "SlowDown") });
+    expect(deploy.code, deploy.stderr).toBe(UPDATE_EXIT.rolledBack);
+    expect([s.current().version, s.cf.actions.at(-1)?.action, (await s.run(runIdOf(deploy))).state]).toEqual(["6.0.0", "start", "rolled-back"]);
+    expect(await textOf(s, "inbox/kept.txt")).toBe("kept");
+  });
+
+  it("rolls back, accepts and cleans up although the prefixes of the settings lie inside each other by then", async () => {
+    const overlapping = { ...RUN_SETTINGS, mediaPrefix: `${RUN_PREFIXES.delivery}media/` };
+    const rolledBack = await deployed({}, NAMED);
+    await expectRolledBack(rolledBack.s, await rolledBack.s.update(["rollback"], { app: overlapping }));
+    const { s } = await deployed({}, NAMED);
+    const accepted = await s.update(["accept"], { app: overlapping });
+    expect(accepted.code, accepted.stderr).toBe(0);
+    const cleaned = await s.update(["cleanup"], { app: overlapping, update: { cleanupAfterDays: 0 }, answers: { "cleanup-delete": "accept" } });
+    expect(cleaned.code, cleaned.stderr).toBe(0);
+    expect((await s.update(["prepare"], { app: overlapping })).code).toBe(UPDATE_EXIT.usage);
   });
 });

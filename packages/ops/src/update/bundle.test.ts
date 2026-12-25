@@ -78,6 +78,17 @@ describe("the update bundle", () => {
     expect(Object.keys(info.packages)).toEqual(expect.arrayContaining(["@michaelthielemann/kestrel-persistence-sqlite", "@michaelthielemann/kestrel-sanitize-svg"]));
   }, 120_000);
 
+  it("says on writing it why modules could not name the places of their files, and keeps the reason for the machine that deploys", async () => {
+    const root = project();
+    let stderr = "";
+    const host = { blobAreasProblem: "kestrel.config.ts: SITE_BUCKET must be set" };
+    expect(await runUpdate(["bundle"], { cwd: root, host, stdout: () => undefined, stderr: (text) => (stderr += text) })).toBe(0);
+    expect(stderr).toMatch(/^warning: the bundle lacks the places where modules of the project keep their files: kestrel\.config\.ts: SITE_BUCKET must be set; /);
+    expect(stderr).toContain("hint: repair the configuration of the project");
+    const info = boundaryCast<BundleInfo>(JSON.parse(readFileSync(join(root, ".kestrel-ops", "bundle.json"), "utf8")), "json");
+    expect(info.hostFacts).toEqual(host);
+  }, 120_000);
+
   it("refuses with exit 2 a target manifest outside the project or missing", () => {
     for (const manifest of ["../elsewhere.yml", "deploy/absent.yml"]) {
       const root = project(manifest);

@@ -1,7 +1,7 @@
 import { readFileSync, statSync, writeFileSync } from "node:fs";
 import { failureOf, REPLICATION_PACKAGE, runtimeVersion, startAfterFailure, startTarget, type OpsContext } from "./context.ts";
 import { beforeStop, checkFreeze, liveSeal, refuseDamaged, refuseLiveReplica } from "./beforeStop.ts";
-import { AreaMap } from "./areas.ts";
+import { AreaMap, prefixesOf } from "./areas.ts";
 import { copyInto } from "./copies.ts";
 import { messageOf, OpsError } from "./errors.ts";
 import { fixedLines, fixedText, literal } from "./redact.ts";
@@ -156,21 +156,21 @@ async function writeBackup(ctx: OpsContext, options: BackupOptions, mode: Exclud
   }
 
   const existing = await listMap(ctx.backups, `${ctx.location}objects/`);
-  const listing = await listStore(ctx);
+  const safety = options.kind === "pre-restore";
+  const listing = await listStore(ctx, safety);
   const areas = AreaMap.of(ctx.env);
   const live = new Map(areas.only("originals", listing.files).map((info) => [info.key, info]));
   const blobs: BlobEntry[] = [];
   const missing: string[] = [];
   const mismatched = new Map<string, string>();
-  const keepMismatch = options.kind === "pre-restore";
   const refs = dbFile === null ? [...live.keys()].map((key) => ({ key, sha256: null })) : referencedBlobs(dbFile, app.media);
   for (const ref of refs) {
     const info = live.get(ref.key) ?? (await ctx.app.head(ref.key));
-    const copied = info === null ? null : await copyInto(ctx, info, existing, { checksum: ref.sha256, mismatch: keepMismatch ? (found) => mismatched.set(ref.key, found) : undefined });
+    const copied = info === null ? null : await copyInto(ctx, info, existing, { checksum: ref.sha256, mismatch: safety ? (found) => mismatched.set(ref.key, found) : undefined });
     if (copied === null) missing.push(ref.key);
     else blobs.push({ ...copied.entry, sha256: ref.sha256 });
   }
-  if (keepMismatch) {
+  if (safety) {
     for (const entry of sampledOriginals(blobs)) {
       if (mismatched.has(entry.key)) continue;
       const bytes = await ctx.backups.get(ctx.location + entry.object);
@@ -184,12 +184,12 @@ async function writeBackup(ctx: OpsContext, options: BackupOptions, mode: Exclud
   }
   const derived: DerivedEntry[] = [];
   const derivedTotals: Manifest["derived"] = {};
-  for (const prefix of app.derivedPrefixes) {
+  for (const prefix of prefixesOf(app.areas.derived)) {
     const listed = areas.only("derived", listing.files).filter((info) => info.key.startsWith(prefix));
     derivedTotals[prefix] = { count: listed.length, bytes: listed.reduce((n, i) => n + i.size, 0) };
     for (const info of listed) derived.push({ key: info.key, size: info.size, etag: info.etag });
   }
-  const stored = await backUpStored(ctx, listing, new Set(blobs.map((entry) => entry.key)));
+  const stored = await backUpStored(ctx, listing, new Set(blobs.map((entry) => entry.key)), safety);
 
   if (dbFile !== null) await putNew(ctx.backups, ctx.location + keys.db(id), new Uint8Array(readFileSync(dbFile)), "application/vnd.sqlite3");
   await putNew(ctx.backups, ctx.location + keys.blobs(id), toJsonl(blobs), "application/x-ndjson");

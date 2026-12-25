@@ -1,16 +1,19 @@
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import { afterEach, describe, expect, it } from "vitest";
 import { AreaMap, resolveEnvironment, type AreaFacts, type BlobArea } from "./areas.ts";
+import { deniedStore, type DeniedCall } from "./deniedStore.fixture.ts";
 import { loadEnvironments, type Environment } from "./environments.ts";
 import { createHarness, LOCATION, PREFIXES, type Harness, type RunOutcome } from "./harness.fixture.ts";
 import { fromJsonl, keys, type Manifest } from "./layout.ts";
 import { MemoryBucket, memoryStore } from "./memoryStore.ts";
-import { StoreError } from "./store.ts";
+import { StoreError, type ObjectStore } from "./store.ts";
 
 const REPLICA: BlobArea = { prefix: PREFIXES.replica, role: "replica", module: "replication/sqlite" };
 const ORIGINALS: BlobArea = { prefix: PREFIXES.media, role: "originals", module: "media/default" };
 const DELIVERY: BlobArea = { prefix: PREFIXES.delivery, role: "delivery", module: "delivery/static" };
 const DERIVED: BlobArea = { prefix: PREFIXES.derived, role: "derived", module: "images/default" };
+const REDIRECTS: BlobArea = { prefix: "redirects.json", role: "delivery", module: "redirects/default" };
+const COPIES: BlobArea = { prefix: "copies/site.db", rest: "(-sha256)?(\\.[0-9]{4})?", role: "derived", module: "backup/blobstore" };
 const NAMED = [REPLICA, ORIGINALS, DELIVERY, DERIVED];
 
 const harnesses: Harness[] = [];
@@ -48,7 +51,7 @@ describe("the places of the files when the settings and the modules name them", 
     const host = { blobAreas: NAMED };
     const created = await h.run(["backup", "create", "--json"], { host });
     expect(created.code, created.stderr).toBe(0);
-    expect(created.json).toMatchObject({ manifest: { site: { prefix: PREFIXES.delivery }, stored: { count: 0 }, areas: { replica: PREFIXES.replica, originals: PREFIXES.media, delivery: PREFIXES.delivery, derived: [PREFIXES.derived] } } });
+    expect(created.json).toMatchObject({ manifest: { site: { prefix: PREFIXES.delivery }, stored: { count: 0 }, areas: { replica: PREFIXES.replica, originals: PREFIXES.media, delivery: PREFIXES.delivery, derived: [{ prefix: PREFIXES.derived }] } } });
     expect(await listOf(h, keys.blobs(idOf(created)))).toContain(`${PREFIXES.media}m1/harbour.jpg`);
     const status = await h.run(["status", "--json"], { host });
     expect(status.json).toMatchObject({ ok: true, problems: [], warnings: [], areas: { originals: PREFIXES.media } });
@@ -140,9 +143,37 @@ describe("resolving the areas of an environment", () => {
   const areasOf = (app: Partial<Environment["app"]>, facts: AreaFacts): unknown => resolveEnvironment(environment(app), facts).env.app.areas;
 
   it("adds up areas of one role inside each other, and keeps a single file of the public site beside its folder", () => {
-    const blobAreas = [REPLICA, ORIGINALS, DELIVERY, { prefix: `${PREFIXES.delivery}media/`, role: "delivery", module: "images/default" }, { prefix: "redirects.json", role: "delivery", module: "redirects/default" }];
+    const blobAreas = [REPLICA, ORIGINALS, DELIVERY, { prefix: `${PREFIXES.delivery}media/`, role: "delivery", module: "images/default" }, REDIRECTS];
     expect(codes({}, { blobAreas })).toEqual([]);
-    expect(areasOf({}, { blobAreas })).toMatchObject({ delivery: PREFIXES.delivery, furtherDelivery: ["redirects.json"] });
+    expect(areasOf({}, { blobAreas })).toMatchObject({ delivery: PREFIXES.delivery, furtherDelivery: [{ prefix: "redirects.json" }] });
+  });
+
+  it("takes a single file for no place of the public site, neither beside a setting nor without one", () => {
+    const blobAreas = [REPLICA, ORIGINALS, REDIRECTS];
+    expect(codes({ deliveryPrefix: PREFIXES.delivery }, { blobAreas })).toEqual([]);
+    expect(codes({}, { blobAreas })).toEqual(["area-unnamed app.deliveryPrefix"]);
+  });
+
+  it("holds in an area with a pattern only the keys the pattern matches as a whole", () => {
+    const map = AreaMap.of(resolveEnvironment(environment(), { blobAreas: [...NAMED, REDIRECTS, COPIES] }).env);
+    const roles = (names: string[]): string[] => names.map((key) => map.roleOf(key));
+    expect(roles(["redirects.json", "redirects.json.old-list", "redirects.json/a"])).toEqual(["delivery", "stored", "stored"]);
+    expect(roles(["copies/site.db", "copies/site.db-sha256", "copies/site.db.2026", "copies/site.db-sha256.2026"])).toEqual(["derived", "derived", "derived", "derived"]);
+    expect(roles(["copies/site.db.notes", "copies/site.db.2026.txt", "copies/site.db-shm", "copies/other.db"])).toEqual(["stored", "stored", "stored", "stored"]);
+  });
+
+  it("takes a prefix without a slash for a place only when the module says that everything beginning with it is its own", () => {
+    const blobAreas = [{ ...REPLICA, prefix: "database", rest: ".*" }, ORIGINALS, DELIVERY];
+    expect(codes({}, { blobAreas })).toEqual([]);
+    const map = AreaMap.of(resolveEnvironment(environment(), { blobAreas }).env);
+    expect(["databasegen/1/snapshot", "data"].map((key) => map.roleOf(key))).toEqual(["replica", "stored"]);
+    expect(codes({}, { blobAreas: [{ ...REPLICA, prefix: "database" }, ORIGINALS, DELIVERY] })).toEqual(["area-unnamed app.replicaPrefix"]);
+  });
+
+  it("goes on with the areas some modules named and says which others it lacks", () => {
+    const { findings, notice } = resolveEnvironment(environment(), { blobAreas: NAMED, blobAreasProblem: "kestrel.config.ts: the module shop cannot be found" });
+    expect(findings).toEqual([]);
+    expect(notice).toBe("not every module of the project could name where it keeps its files: kestrel.config.ts: the module shop cannot be found; files outside the named places count as stored content");
   });
 
   it("asks for the main place when the modules name several, and keeps the others once it is named", () => {
@@ -176,6 +207,8 @@ describe("resolving the areas of an environment", () => {
   it("does not take facts that are no areas", () => {
     const { findings } = resolveEnvironment(environment(), boundaryCast<AreaFacts>(JSON.parse('{ "blobAreas": [{ "prefix": "media/" }] }'), "json"));
     expect(findings[0]?.message).toContain("the host names an area without a prefix, a role or a module");
+    const broken = resolveEnvironment(environment(), { blobAreas: [...NAMED, { ...REDIRECTS, rest: "(" }] });
+    expect(broken.findings[0]?.message).toContain("the host names an area without a prefix, a role or a module, or with a pattern that is no regular expression");
   });
 });
 
@@ -254,7 +287,7 @@ describe("files in no named place", () => {
     await h.store.delete(LOCATION + keys.stored(backup));
     await h.store.put("redirects.json", encode("[]"));
     await h.store.put(`${PREFIXES.delivery}later/index.html`, encode("later page"));
-    const host = { blobAreas: [...NAMED, { prefix: "redirects.json", role: "delivery", module: "redirects/default" }] };
+    const host = { blobAreas: [...NAMED, REDIRECTS] };
     expect((await h.run(["backup", "verify", backup, "--json"], { host })).json).toMatchObject({ ok: true });
     const restored = await h.run(["restore", "--backup", backup, "--yes", "--answers", h.answers({ "access-changes": "accept" }), "--json"], { host });
     expect(restored.code, restored.stderr).toBe(0);
@@ -313,8 +346,97 @@ describe("files in no named place", () => {
     expect(created.json).toMatchObject({ manifest: { blobs: { missingAtBackup: [] } } });
   });
 
+  it("neither deletes nor hides a neighbour whose name begins like a file of a module", async () => {
+    const h = await project(null);
+    const host = { blobAreas: [...NAMED, REDIRECTS, COPIES] };
+    await h.store.put("redirects.json", encode("[]"));
+    await h.store.put("copies/site.db", encode("a copy of the database"));
+    const backup = idOf(await h.run(["backup", "create", "--json"], { host }));
+    expect(await listOf(h, keys.site(backup))).toContain("redirects.json");
+    const neighbours = ["copies/site.db.notes", "redirects.json.old-list"];
+    for (const key of neighbours) await h.store.put(key, encode("kept by hand"));
+    await h.store.put("redirects.json", encode("[1]"));
+    const restored = await h.run(["restore", "--backup", backup, "--yes", "--answers", h.answers({ "access-changes": "accept" }), "--json"], { host });
+    expect(restored.code, restored.stderr).toBe(0);
+    expect([await textOf(h, "redirects.json"), ...(await Promise.all(neighbours.map((key) => textOf(h, key))))]).toEqual(["[]", "kept by hand", "kept by hand"]);
+    const again = await h.run(["backup", "create", "--json"], { host });
+    expect(await listOf(h, keys.stored(idOf(again)))).toEqual(neighbours);
+    expect(again.stderr).toContain("copies/ (1)");
+    expect((await h.run(["status", "--json"], { host })).json).toMatchObject({ warnings: [expect.stringContaining("the top of the store (1), copies/ (1)")] });
+  });
+
   it("reads kestrel.environments.json files with and without the prefixes", async () => {
     const h = await project({});
     expect(loadEnvironments(h.root).prod?.app).toMatchObject({ foreignPrefixes: [] });
+  });
+});
+
+describe("a stored file the store refuses", () => {
+  const LOCKED = "inbox/locked.txt";
+  const DENIED: unknown = expect.stringContaining("access");
+  const UNCOPIED: unknown = expect.stringMatching(/^the stored file inbox\/locked\.txt could not be copied, so there is no backup: .*access/);
+  const GONE = "inbox/gone.txt";
+
+  async function guardedProject(): Promise<{ h: Harness; deny: (denies: ((call: DeniedCall) => boolean) | null) => void }> {
+    let rule: ((call: DeniedCall) => boolean) | null = null;
+    const store: ObjectStore = deniedStore(memoryStore(new MemoryBucket("areas-denied")), (call) => rule?.(call) ?? false);
+    const h = await project(null, store);
+    await h.store.put(LOCKED, encode("first"));
+    await h.store.put(GONE, encode("gone"));
+    return { h, deny: (denies) => (rule = denies) };
+  }
+
+  const restore = (h: Harness, backup: string): Promise<RunOutcome> => h.run(["restore", "--backup", backup, "--yes", "--answers", h.answers({ "access-changes": "accept" }), "--json"]);
+
+  it("ends an ordinary backup with its key, the cause and both ways out", async () => {
+    const { h, deny } = await guardedProject();
+    deny(({ call, key }) => call === "copy" && key === LOCKED);
+    const refused = await h.run(["backup", "create", "--json"]);
+    expect(refused.code).toBe(1);
+    expect(refused.json).toMatchObject({ code: "stored-file-uncopied", element: LOCKED, message: UNCOPIED });
+    expect(refused.stderr).toMatch(/hint: .*read.*app\.foreignPrefixes/);
+  });
+
+  it("is named in the pre-restore backup and stays as it is, and the restore goes on", async () => {
+    const { h, deny } = await guardedProject();
+    const backup = idOf(await h.run(["backup", "create", "--json"]));
+    await h.store.put(LOCKED, encode("second version"));
+    await h.store.delete(GONE);
+    deny(({ call, key }) => (call === "copy" || call === "get") && key === LOCKED);
+    const restored = await restore(h, backup);
+    expect(restored.code, restored.stderr).toBe(0);
+    expect(restored.json).toMatchObject({ stored: { written: [GONE], kept: [LOCKED], failed: [] } });
+    const manifest = boundaryCast<Manifest>(JSON.parse((await textOf(h, LOCATION + keys.manifest(String(restored.json.safetyBackup)))) ?? "{}"), "json");
+    expect(manifest.stored).toMatchObject({ count: 0, unreadable: [{ key: LOCKED }] });
+    deny(null);
+    expect(await textOf(h, LOCKED)).toBe("second version");
+    expect((await h.app.status()).state).toBe("started");
+  });
+
+  it("does not leave the app stopped when it cannot be written back", async () => {
+    const { h, deny } = await guardedProject();
+    const backup = idOf(await h.run(["backup", "create", "--json"]));
+    await h.store.delete(LOCKED);
+    await h.store.delete(GONE);
+    deny(({ call, target }) => call === "copy" && target === LOCKED);
+    const restored = await restore(h, backup);
+    expect(restored.code, restored.stderr).toBe(0);
+    expect(restored.json).toMatchObject({ stored: { written: [GONE], failed: [{ key: LOCKED, reason: DENIED }] } });
+    expect(restored.stderr).toMatch(/warning: 1 stored file\(s\) could not be compared or put back.*inbox\/locked\.txt/);
+    expect((await h.app.status()).state).toBe("started");
+  });
+
+  it("does not leave the app stopped when the lists of the pre-restore backup cannot be read again", async () => {
+    const { h, deny } = await guardedProject();
+    const backup = idOf(await h.run(["backup", "create", "--json"]));
+    await h.store.put(LOCKED, encode("second version"));
+    await h.store.delete(GONE);
+    let reads = 0;
+    deny(({ call, key }) => call === "get" && key.endsWith("/stored.jsonl") && !key.includes(backup) && ++reads > 1);
+    const restored = await restore(h, backup);
+    expect(restored.code, restored.stderr).toBe(0);
+    expect(restored.json).toMatchObject({ stored: { written: [GONE], kept: [LOCKED] } });
+    expect(restored.stderr).toContain("could not be read again, so no stored file that changed since is replaced");
+    expect((await h.app.status()).state).toBe("started");
   });
 });

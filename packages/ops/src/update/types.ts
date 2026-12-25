@@ -6,6 +6,7 @@ import type { Journal } from "../journal.ts";
 import type { SealState } from "../layout.ts";
 import type { FailureNotes } from "../errors.ts";
 import type { SealReport } from "../replica.ts";
+import type { StoredRestore } from "../stored.ts";
 import type { ReadyProbe, UpdateTarget } from "./target.ts";
 
 /**
@@ -333,16 +334,17 @@ export interface RollbackResult {
   generation: string;
   seal: SealState;
   delivery: { written: string[]; removed: string[]; relisted: number };
-  /** Files outside the originals and the public site: those that were gone and are back, and those that differ from the cutover backup and stay; absent when there was no cutover backup to compare with. */
-  stored?: { written: string[]; kept: string[] };
+  /** Files outside the originals and the public site: those that were gone and are back, those that differ from the cutover backup and stay, and those that could be neither compared nor put back; absent when there was no cutover backup to compare with. */
+  stored?: StoredRestore;
   originalsRestored: string[];
   configuration: { set: string[]; removed: string[]; unrestorable: string[] };
-  /** Keys of the derived prefixes compared with the cutover backup's ETag listing: live but not in the listing, with another ETag or size, and listed but gone. */
-  derived: { added: string[]; changed: string[]; missing: string[] };
+  /** Keys of the derived prefixes compared with the cutover backup's ETag listing: live but not in the listing, with another ETag or size, and listed but gone; or the `problem` that kept them from being compared. */
+  derived: { added: string[]; changed: string[]; missing: string[]; problem?: string };
 }
 
-/** How the derived prefixes compared with the cutover backup's ETag listing in a rollback: counts, and up to 20 keys of each. */
+/** How the derived prefixes compared with the cutover backup's ETag listing in a rollback: counts, and up to 20 keys of each, or the `problem` that kept them from being compared. */
 export interface DerivedReport {
+  problem?: string;
   added: number;
   changed: number;
   missing: number;

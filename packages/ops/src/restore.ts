@@ -24,7 +24,7 @@ import { describeLoss } from "./lossText.ts";
 import { prepareStop, stopTarget, type BeforeStop, type Stopped } from "./stop.ts";
 import { deleteSessions, hasAccessChanges, integrityProblem, lossReport, scrubAccounts, sha256, vacuumInto, type LossReport, type ScrubbedRows } from "./sqlite.ts";
 import { listMap, transfer, type ObjectStore } from "./store.ts";
-import { deliveryFiles, heldVersions, restoreStored, sortBackedUp, storedEntries, warnKept, type BackedUpFiles, type StoredRestore } from "./stored.ts";
+import { deliveryFiles, heldVersions, restoreStored, sortBackedUp, storedEntries, warnFailed, warnKept, type BackedUpFiles, type StoredRestore } from "./stored.ts";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 
 /** Options of {@link restoreBackup}. */
@@ -243,6 +243,8 @@ export async function readCurrent(ctx: OpsContext, stop: Stopped, accepted: bool
   return { kind: "readable", seal, file, unfinished };
 }
 
+const NO_COPY = "no backup holds their present version";
+
 async function restoreStopped(ctx: OpsContext, { manifest, restoredDb, blobs, files, unreadableAccepted }: PreparedBackup, stop: Stopped, state: RestoreState, options: RestoreOptions): Promise<Omit<RestoreResult, "secrets">> {
   const current = await readCurrent(ctx, stop, unreadableAccepted);
   const originals = await restoreOriginals(ctx, blobs, true);
@@ -266,7 +268,8 @@ async function restoreStopped(ctx: OpsContext, { manifest, restoredDb, blobs, fi
       state.started = true;
     });
     await recordQuietly(ctx, "restore", "done", { backupId: manifest.id, noop: true });
-    warnKept(ctx, manifest.id, planned.kept);
+    warnKept(ctx, manifest.id, planned.kept, NO_COPY);
+    warnFailed(ctx, manifest.id, planned.failed);
     return { ...base, noop: true };
   }
 
@@ -279,8 +282,9 @@ async function restoreStopped(ctx: OpsContext, { manifest, restoredDb, blobs, fi
   await restoreDelivery(ctx, files, false, beforeWrite);
   const held = safetyBackup === null || files.stored.length === 0 ? new Map<string, string>() : await heldVersions(ctx, safetyBackup);
   const stored = await restoreStored(ctx, files.stored, { replaces: (current) => held.get(current.key) === current.etag, beforeWrite });
-  warnKept(ctx, manifest.id, stored.kept);
-  await ctx.journal.record("blobs", "done", { originals: originals.length, deliveryWritten: delivery.written.length, deliveryRemoved: delivery.removed.length, storedWritten: stored.written.length, storedKept: stored.kept.length });
+  warnKept(ctx, manifest.id, stored.kept, NO_COPY);
+  warnFailed(ctx, manifest.id, stored.failed);
+  await ctx.journal.record("blobs", "done", { originals: originals.length, deliveryWritten: delivery.written.length, deliveryRemoved: delivery.removed.length, storedWritten: stored.written.length, storedKept: stored.kept.length, storedFailed: stored.failed });
 
   const placed = await placeAndStart(ctx, restoredDb, clock, manifest.id, state);
   await recordQuietly(ctx, "restore", "done", { backupId: manifest.id, safetyBackup, acknowledgement: placed.acknowledgement });

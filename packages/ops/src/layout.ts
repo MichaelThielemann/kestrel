@@ -107,6 +107,12 @@ export interface DerivedEntry {
 /** How a backup knows the source database was complete: `sealed` (teardown wrote a seal), `placed` (a generation a restore placed with `origin.json` and started no app from, as its journal shows, so its snapshot is the whole database), `unsealed` (no seal, e.g. a kill), `live` (taken while the app ran), `unreadable` (the stopped replica could not be read, so the backup has no database). `unsupported` and `unknown` are read from backups a release before 7 wrote without a seal: a runtime before 6, or one whose version nothing told. */
 export type SealState = "sealed" | "placed" | "unsealed" | "unsupported" | "unknown" | "live" | "unreadable";
 
+/** A file a command could not read or write, and why. */
+export interface FileFailure {
+  key: string;
+  reason: string;
+}
+
 /** `manifest.json`, written once after every other file of the backup. */
 export interface Manifest {
   schema: "kestrel-ops/backup@1";
@@ -136,8 +142,8 @@ export interface Manifest {
   blobs: { count: number; bytes: number; missingAtBackup: string[]; mismatchAtBackup?: Array<{ key: string; sha256: string }> };
   site: { prefix: string; count: number; bytes: number; pathsSha256: string };
   derived: Record<string, { count: number; bytes: number }>;
-  /** Files outside the originals, the public site and the derived prefixes, listed in `stored.jsonl`, by where they are; `changing` names files that changed each time they were copied, which the backup lacks. Absent in a backup of a release before 7. */
-  stored?: { count: number; bytes: number; groups: StoredGroup[]; changing?: string[] };
+  /** Files outside the originals, the public site and the derived prefixes, listed in `stored.jsonl`, by where they are. The backup lacks the files in `changing`, which changed each time they were copied, and, only in a `pre-restore` backup, those in `unreadable`, which could not be copied; a key there that ends with `/` stands for an area that could not be listed. Absent in a backup of a release before 7. */
+  stored?: { count: number; bytes: number; groups: StoredGroup[]; changing?: string[]; unreadable?: FileFailure[] };
   /** The areas the backup was taken with; absent in a backup of a release before 7. */
   areas?: SiteAreas;
   target: Record<string, unknown>;

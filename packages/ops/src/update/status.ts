@@ -210,7 +210,8 @@ function runLines(status: UpdateRunStatus): string[] {
   const derived = status.report.derived;
   if (derived !== undefined) {
     const sample = [...derived.keys.added, ...derived.keys.changed, ...derived.keys.missing].slice(0, 5);
-    lines.push(fixedText`  derived keys after the rollback: ${derived.added} added, ${derived.changed} changed, ${derived.missing} missing${sample.length === 0 ? literal("") : fixedText`, such as ${sample.join(", ")}`}`);
+    if (derived.problem !== undefined) lines.push(fixedText`  derived keys after the rollback: not compared, ${derived.problem}`);
+    else lines.push(fixedText`  derived keys after the rollback: ${derived.added} added, ${derived.changed} changed, ${derived.missing} missing${sample.length === 0 ? literal("") : fixedText`, such as ${sample.join(", ")}`}`);
   }
   lines.push(status.next === null ? fixedText`  nothing to do` : fixedText`  next: ${status.next}`);
   return lines;

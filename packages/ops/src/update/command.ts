@@ -1,8 +1,8 @@
 import { resolve } from "node:path";
-import { requirePlaces, withAreas } from "../areas.ts";
+import { AREAS_NOTICE_HINT, requirePlaces, withAreas, type OpsEnvironment, type SiteAreas } from "../areas.ts";
 import { failureOf, type UncheckedRebuild } from "../context.ts";
 import { projectFacts, releaseVersions, writeBundle } from "../bundle.ts";
-import { updateSettings } from "../environments.ts";
+import { updateSettings, type Environment } from "../environments.ts";
 import { messageOf, notesOf, OpsError } from "../errors.ts";
 import { Interrupted } from "../interrupt.ts";
 import { hex } from "../layout.ts";
@@ -104,6 +104,8 @@ const PHASE: Record<Exclude<UpdateSubcommand, "status" | "bundle">, UpdatePhase>
   cleanup: "cleanup",
 };
 
+const placedAsRecorded = (environment: Environment, areas: SiteAreas): OpsEnvironment => withAreas(environment, { ...areas, foreign: [...new Set([...areas.foreign, ...environment.app.foreignPrefixes])] });
+
 function formatMs(ms: number): string {
   const seconds = Math.round(ms / 1000);
   return seconds < 60 ? `${seconds} s` : `${Math.floor(seconds / 60)} min ${seconds % 60} s`;
@@ -168,6 +170,7 @@ export async function runUpdate(argv: readonly string[], options: RunOptions = {
     if (sub === "bundle") {
       const outDir = resolve(root, flagValue(parsed, "--out") ?? ".");
       const bundle = writeBundle(root, outDir, options.host ?? {}, clock);
+      if (options.host?.blobAreasProblem !== undefined) out.warn(fixedText`the bundle lacks the places where modules of the project keep their files: ${options.host.blobAreasProblem}; a command run from it takes them from kestrel.environments.json, and files under none of them count as stored content`, { hint: AREAS_NOTICE_HINT });
       out.info(`wrote ${bundle.dir} with ${Object.keys(bundle.packages).length} package(s)`);
       emit(schema, { ok: true, exitCode: 0, dir: bundle.dir, packages: bundle.packages });
       return 0;
@@ -195,7 +198,7 @@ export async function runUpdate(argv: readonly string[], options: RunOptions = {
     };
     if (sub === "status") {
       const recorded = (await latestDeployRun(ctx, envName))?.areas ?? null;
-      if (recorded !== null) ctx = { ...ctx, env: withAreas(environment, recorded) };
+      if (recorded !== null) ctx = { ...ctx, env: placedAsRecorded(environment, recorded) };
       const report = await updateStatus(ctx, flagValue(parsed, "--run"));
       for (const line of renderStatus(report)) out.info(line);
       emit(schema, { ok: true, exitCode: 0, ...report });
@@ -212,7 +215,7 @@ export async function runUpdate(argv: readonly string[], options: RunOptions = {
     const continued = fresh ? null : await openRun(ctx, flagValue(parsed, "--run"));
     if (continued !== null) {
       if (continued.areas === null && sub !== "accept") requirePlaces(ctx.env);
-      ctx = { ...ctx, journal: continueJournal(ctx, continued), run: { id: continued.runId }, ...(continued.areas === null ? {} : { env: withAreas(environment, continued.areas) }) };
+      ctx = { ...ctx, journal: continueJournal(ctx, continued), run: { id: continued.runId }, ...(continued.areas === null ? {} : { env: placedAsRecorded(environment, continued.areas) }) };
       await ctx.journal.record(RUN_STEP, "started", opening);
       journaled = true;
     }
