@@ -82,6 +82,8 @@ export interface EntryFailure {
   details?: Record<string, unknown>;
   /** What to do, for a failure the module itself found. */
   fix?: string;
+  /** Set when the change is stored although the entry failed, since a later step failed or its run was lost behind the change. Absent when nothing was written, and for a medium also when that is not known: a step between the action and its event failed, or every run was lost. */
+  written?: true;
   /** The run to look for in the log, for a failure without a cause the user could act on. */
   runId?: string;
 }

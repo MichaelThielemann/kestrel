@@ -32,11 +32,11 @@ export function failureOf(event: RunEndEvent): EntryFailure {
 
 /** The failure of an entry whose change was made before a later step failed, so that it is not made again; `left` names what that run did not carry out. */
 export function madeAlready(event: RunEndEvent, left = event.step ?? "the failed step"): EntryFailure {
-  return { ...failureOf(event), fix: `the change is stored and is not made again; look for the run in the log and make up for what ${left} left open`, runId: event.runId };
+  return { ...failureOf(event), fix: `the change is stored and is not made again; look for the run in the log and make up for what ${left} left open`, written: true, runId: event.runId };
 }
 
 /** The failure of an entry whose job was stored without the version its action compares now. */
-export function versionMissing(): Required<Omit<EntryFailure, "runId" | "step">> {
+export function versionMissing(): Required<Pick<EntryFailure, "code" | "message" | "details" | "fix">> {
   const reason: BulkEntryReason = "version-missing";
   return { code: "VALIDATION", message: "the job was stored without the updatedAt the entry was read with, which the action compares with the stored one before it writes, so nothing was written", details: { reason }, fix: "select the entry anew and start the action again" };
 }
@@ -72,6 +72,7 @@ export function carriedOut(unsure: readonly string[], route: Pick<BulkRoute, "ki
     message: `the change is stored, and its run ended before it reported an outcome, as when the server ends during it; whether ${unsure.join(", ")} ran is not known, so what follows from the change, such as the public page or the audit entry, may be missing`,
     details: { reason, steps: [...unsure] },
     fix: catchUp(route),
+    written: true,
   };
   return { state: "failed", retryable: false, failure };
 }

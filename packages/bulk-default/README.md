@@ -86,8 +86,11 @@ A start is refused with a `details.reason` of its own per cause (`BULK_REQUEST_R
 
 `bulk.job` answers the counts (`total`, `done`, `failed`, `open`), the `state`, one page of the failed entries and one of the
 entries without an outcome. A failed entry carries the `code`, the `message`, the `step` and the `details` the single action would
-have answered; `step` is absent when no step refused it, such as for a lost run. `state`, `action`, `selection.kind` and the codes are open lists: a client treats a value it does not know as
-neutral.
+have answered; `step` is absent when no step refused it, such as for a lost run. `written: true` says that the change is stored
+although the entry is listed as failed: a step behind the write failed, or the run was lost there. Without it nothing was
+written; only for a medium it is also absent when that is not known, since a step between the action and its event failed or
+every run was lost. `state`, `action`, `selection.kind` and the codes are open lists: a client treats a value it does not know
+as neutral.
 
 - **There is no transaction over the job.** What was done stays when a later entry fails or the job is cancelled.
 - **Cancel** takes effect before the next entry. The one under way ends.

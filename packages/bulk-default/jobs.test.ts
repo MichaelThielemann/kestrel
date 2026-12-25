@@ -55,6 +55,7 @@ describe.each(["direct", "queue"] as const)("a bulk job with events-%s", (delive
     const job = await site.until("owner", id, "finished");
     expect(single).toMatchObject({ status: 409, step: "references.guard:pages" });
     expect(job.failures.items).toEqual([{ id: target.id, code: single.code, message: single.error, step: single.step, details: single.details, retryable: false }]);
+    expect(job.failures.items[0]).not.toHaveProperty("written");
     expect((await site.entryRows(id))[0]?.attempts).toBe(1);
   });
 
@@ -166,6 +167,7 @@ describe.each(["direct", "queue"] as const)("a bulk job with events-%s", (delive
     const { id } = await site.start("startPublishPages", "owner", pages);
     const job = await site.until("owner", id, "finished");
     expect(tries).toBe(3);
+    expect(job.failures.items[0]).not.toHaveProperty("written");
     expect(job).toMatchObject({ done: 1, failed: 1, retryable: 1, failures: { items: [{ id: pages[0]?.id, code: "TRANSIENT", message: "the store is busy", step: "test.hook:before", retryable: true, runId: expect.any(String) as unknown }] } });
     isBusy = false;
     expect(await site.answered("retryBulkJob", "owner", { params: { id } })).toMatchObject({ state: "running", failed: 0, open: 1 });
@@ -183,7 +185,7 @@ describe.each(["direct", "queue"] as const)("a bulk job with events-%s", (delive
     };
     const { id } = await site.start("startPublishPages", "owner", pages);
     const job = await site.until("owner", id, "finished");
-    expect(job.failures.items).toEqual([{ id: pages[0]?.id, code: "TRANSIENT", message: "the store is busy", step: "test.hook:after", fix: expect.stringContaining("the change is stored") as unknown, retryable: false, runId: expect.any(String) as unknown }]);
+    expect(job.failures.items).toEqual([{ id: pages[0]?.id, code: "TRANSIENT", message: "the store is busy", step: "test.hook:after", fix: expect.stringContaining("the change is stored") as unknown, retryable: false, written: true, runId: expect.any(String) as unknown }]);
     expect(job).toMatchObject({ done: 0, failed: 1, retryable: 0 });
     expect(writes).toBe(1);
     expect(await statuses(site, pages)).toEqual(["published"]);

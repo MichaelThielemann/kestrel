@@ -41,6 +41,7 @@ const FAILURE: JsonSchema = {
     details: { type: "object", additionalProperties: true },
     fix: { type: "string" },
     retryable: { type: "boolean" },
+    written: { type: "boolean", description: "true when the change is stored although the entry failed, since a later step failed or its run was lost behind the change; absent when nothing was written, and for a medium also when that is not known: a step between the action and its event failed, or every run was lost" },
     runId: { type: "string", description: "The run to look for in the log, for a failure with status 500 or above" },
   },
   required: ["id", "code", "message", "retryable"],

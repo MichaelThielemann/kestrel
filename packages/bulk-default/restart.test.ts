@@ -32,7 +32,7 @@ async function endsAt(site: Site, moment: "before" | "after" | "end", id: string
   return next;
 }
 
-const lostBehindTheWrite = (id: string | undefined, steps: readonly string[], fix: string) => ({ id, code: "TRANSIENT", message: expect.stringContaining(`the change is stored, and its run ended before it reported an outcome, as when the server ends during it; whether ${steps.join(", ")} ran is not known`) as unknown, details: { reason: "written-before-lost-outcome", steps }, fix: expect.stringContaining(fix) as unknown, retryable: false });
+const lostBehindTheWrite = (id: string | undefined, steps: readonly string[], fix: string) => ({ id, code: "TRANSIENT", message: expect.stringContaining(`the change is stored, and its run ended before it reported an outcome, as when the server ends during it; whether ${steps.join(", ")} ran is not known`) as unknown, details: { reason: "written-before-lost-outcome", steps }, fix: expect.stringContaining(fix) as unknown, retryable: false, written: true });
 const SAVE_AGAIN = "save the entry once more";
 
 describe.each(["direct", "queue"] as const)("a bulk job and the end of the process with events-%s", (delivery) => {
@@ -139,7 +139,7 @@ describe.each(["direct", "queue"] as const)("a bulk job and the end of the proce
       const { id } = await site.start(pipeline, "owner", await site.listed([medium]), { body });
       const job = await site.until("owner", id, "finished");
       expect(refusals).toBe(1);
-      expect(job.failures.items).toEqual(behind.length === 0 ? [] : [{ id: medium, code: "TRANSIENT", message: "the store is busy", step: "bulk.recordWrite", fix: expect.stringMatching(/the change is stored.*test\.touch:index/) as unknown, retryable: false, runId: expect.any(String) as unknown }]);
+      expect(job.failures.items).toEqual(behind.length === 0 ? [] : [{ id: medium, code: "TRANSIENT", message: "the store is busy", step: "bulk.recordWrite", fix: expect.stringMatching(/the change is stored.*test\.touch:index/) as unknown, retryable: false, written: true, runId: expect.any(String) as unknown }]);
       expect(job).toMatchObject({ done: 1 - behind.length, retryable: 0 });
       expect((await site.entryRows(id))[0]?.attempts).toBe(1);
       await expect.poll(() => site.audited()).toEqual([`${event} ${medium}`]);
@@ -335,7 +335,7 @@ describe("a bulk job on media", () => {
     };
     const { id } = await site.start("startDeleteMedias", "owner", [{ id: medium }]);
     const job = await site.until("owner", id, "finished");
-    expect(job.failures.items).toEqual([{ id: medium, code: "TRANSIENT", message: "the relay is busy", step: "test.hook:end", fix: expect.stringContaining("the change is stored") as unknown, retryable: false, runId: expect.any(String) as unknown }]);
+    expect(job.failures.items).toEqual([{ id: medium, code: "TRANSIENT", message: "the relay is busy", step: "test.hook:end", fix: expect.stringContaining("the change is stored") as unknown, retryable: false, written: true, runId: expect.any(String) as unknown }]);
     expect(failures).toBe(1);
     expect(await site.audited()).toEqual([`media.deleted ${medium}`]);
   });
