@@ -8,13 +8,14 @@ import type { Blobstore } from "@michaelthielemann/kestrel-contracts/blobstore";
 import type { Content } from "@michaelthielemann/kestrel-contracts/content";
 import type { Events } from "@michaelthielemann/kestrel-contracts/events";
 import type { MediaFiles } from "@michaelthielemann/kestrel-contracts/media";
+import { failureLine } from "@michaelthielemann/kestrel-contracts/helpers/jobs.advancing";
+import { createEntryRuns } from "@michaelthielemann/kestrel-contracts/helpers/jobs.entries";
 import type { Persistence } from "@michaelthielemann/kestrel-contracts/persistence2";
 import type { FoundRef, TransferReportLine } from "@michaelthielemann/kestrel-contracts/transferContext";
 import { cancelledImports, closeCancelled, isClaimed, resumeClaim, stopEntries, UNLINKED_YET } from "./claims.ts";
 import type { TransferConfig } from "./config.ts";
 import { checkPipelineOf, CONTENT_KINDS, scheduledEvent, type RouteKind, type TransferRoute, isCompletenessStep } from "./derive.ts";
 import { documentOf, dropSettledNotes, eventData, givenUp, isStored, isSuperseded, LANDED, putBack, withLines, withoutLostRun } from "./entryRun.ts";
-import { failureLine } from "./failureLine.ts";
 import { omittedFields, storedHiddenBlocks } from "./hidden-blocks.ts";
 import { createAdvancing } from "./advancing.ts";
 import { whileHeld } from "./hold.ts";
@@ -66,6 +67,7 @@ export function createScheduler(config: TransferConfig, deps: SchedulerDeps, inf
   const advancing = createAdvancing(deps.logger, "jobs", () => advanceAll());
   const { nudge } = advancing;
   const hold = { now, stuckMs, staysHeld: advancing.staysHeld };
+  const runs = createEntryRuns<EntryRow>(db, ENTRIES, now);
   const reported = new Map<string, TransferReportLine[]>();
 
   const settle = async (row: EntryRow, patch: Partial<EntryRow>): Promise<KestrelError | null> => {
@@ -122,10 +124,9 @@ export function createScheduler(config: TransferConfig, deps: SchedulerDeps, inf
   };
 
   const raise = async (job: JobRow, row: EntryRow, route: string, pass: Pass): Promise<KestrelError | null> => {
-    const generation = row.generation + 1;
-    const claimed = await db.updateMany<EntryRow>(ENTRIES, { id: row.id, state: row.state, generation: row.generation }, { state: "scheduled", pass, ...(pass === "check" ? { route } : {}), generation, updatedAt: now() });
-    if (isErr(claimed)) return claimed.error;
-    if (claimed.value === 1) await emit(job, row, route, pass, generation);
+    const raised = await runs.raise(row, { pass, ...(pass === "check" ? { route } : {}) });
+    if (isErr(raised)) return raised.error;
+    if (raised.value !== null) await emit(job, row, route, pass, raised.value);
     return null;
   };
 
@@ -294,16 +295,8 @@ export function createScheduler(config: TransferConfig, deps: SchedulerDeps, inf
   };
 
   const release = async (job: JobRow): Promise<KestrelError | null> => {
-    const stale = now() - stuckMs;
-    const stuck = await db.findMany<EntryRow>(ENTRIES, { jobId: job.id, state: { in: ["running", "scheduled", "retrying"] }, updatedAt: { lt: stale } }, { limit: config.raiseBatch });
-    if (isErr(stuck)) return stuck.error;
-    for (const row of stuck.value.items) {
-      const spent = row.state !== "scheduled" && row.attempts >= config.maxAttempts;
-      const patch: Partial<EntryRow> = row.state === "retrying" || spent ? givenUp(row) : putBack(row);
-      const updated = await db.updateMany<EntryRow>(ENTRIES, { id: row.id, state: row.state, updatedAt: row.updatedAt }, { ...patch, updatedAt: now() });
-      if (isErr(updated)) return updated.error;
-    }
-    return null;
+    const released = await runs.release({ filter: { jobId: job.id }, stuckMs, maxAttempts: config.maxAttempts, limit: config.raiseBatch, putBack, givenUp });
+    return isErr(released) ? released.error : null;
   };
 
   const parentMissing = async (job: JobRow, row: EntryRow): Promise<Result<string | null, KestrelError>> => {
@@ -433,7 +426,7 @@ export function createScheduler(config: TransferConfig, deps: SchedulerDeps, inf
   };
 
   const recordEnd = async (event: RunEndEvent, lines: TransferReportLine[]): Promise<KestrelError | null> => {
-    const found = await db.findOne<EntryRow>(ENTRIES, { runId: event.runId, state: "running" });
+    const found = await runs.heldBy(event.runId);
     if (isErr(found)) return found.error;
     const row = found.value;
     if (row === null) return null;
@@ -467,7 +460,7 @@ export function createScheduler(config: TransferConfig, deps: SchedulerDeps, inf
     } else {
       patch = { state: "settled", outcome: "failed", ...withoutLostRun(row), failure: fail, passes };
     }
-    const updated = await db.updateMany<EntryRow>(ENTRIES, { id: row.id, runId: event.runId, state: "running" }, { ...patch, updatedAt: now() });
+    const updated = await runs.end(row, event.runId, patch);
     if (isErr(updated)) return updated.error;
     if (deps.content === undefined || row.area !== "content" || (row.parent === null && row.notes === null) || row.pass === "check" || event.status >= 400) return null;
     const entries = await entriesOf(row);
@@ -531,9 +524,9 @@ export function createScheduler(config: TransferConfig, deps: SchedulerDeps, inf
       if (isErr(ids)) return ids;
       const since = await sinceCheck(deps, row, route.kind, target, incoming, ids.value);
       if (isErr(since)) return since;
-      const claimed = await db.updateMany<EntryRow>(ENTRIES, { id: row.id, state: { in: ["scheduled", "retrying"] }, generation: event.generation, attempts: row.attempts }, { state: "running", runId, claimedAt: now(), attempts: row.attempts + 1, claims: row.claims + (event.pass === "import" ? 1 : 0), targetId: target, ...since.value.held, updatedAt: now() });
+      const claimed = await runs.claim(row, runId, { claimedAt: now(), claims: row.claims + (event.pass === "import" ? 1 : 0), targetId: target, ...since.value.held });
       if (isErr(claimed)) return claimed;
-      if (claimed.value !== 1) return ok({ skipped: "claimed by another run" });
+      if (!claimed.value) return ok({ skipped: "claimed by another run" });
       const ownAccount = (route.kind === "updateUser" || route.kind === "activateUser" || route.kind === "deactivateUser") && target === job.value.userId;
       const ends: Partial<EntryRow> | undefined = ownAccount ? { state: "settled", outcome: "skipped", reason: "own-account" } : since.value.ends;
       if (ends !== undefined) {

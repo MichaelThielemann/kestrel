@@ -277,6 +277,13 @@ certain), `helpers/directory` (`createDirectory`, `createDirectorySync` — a fo
 an error names the cause that `mkdir` with `recursive` reports as a missing folder),
 `helpers/entry-failure` (`createEntryLoop`, `countWrites`, `causedOutsideEntry` — a loop over entries that goes on past one
 entry the store refuses and halts at its place when the store refuses every entry),
+`helpers/jobs.steps` (`moveJob`, `advanceInSteps`, `stepOf`, `WAITS`, `RESTS`), `helpers/jobs.advancing`
+(`createAdvancing`, `failureLine`), `helpers/jobs.hold` (`whileHeld`), `helpers/jobs.entries` (`createEntryRuns`,
+`isSuperseded`) and `helpers/jobs.pipelines` (`stepNameOf`, `stepTargetOf`, `mapSteps`, `moduleOfSteps`,
+`requestBoundSteps`, `manifestPipelines`, `compareWithBooted`, `IDENTIFYING_STEPS`) — the parts of a module that works
+through the entries of stored jobs, each entry in a run of its own: one pass over the jobs at a time, a job held
+by one process, an entry raised, claimed, ended and released, and pipelines derived from booted ones and compared with
+what the server boots. They write through `persistence@2` and know the collections only by the names they are given —,
 `helpers/paging` (`eachPage` — visits the rows of a collection page by page in `id` order, with an optional
 first `id` and an early end when the visitor answers `"stop"`; a page's error and the visitor's come back unchanged),
 `helpers/mediaType` (`parseMediaType`, `mediaTypeEssence`, `canonicalMediaType`, `publicFormOf`,

@@ -774,6 +774,11 @@ section and later are checked against the rule reference.
 
 ### Added
 
+- `contracts`: the helpers `helpers/jobs.steps`, `helpers/jobs.advancing`, `helpers/jobs.hold`, `helpers/jobs.entries` and
+  `helpers/jobs.pipelines`, for a module that works through the entries of stored jobs, each entry in a run of its own: one
+  pass over the running jobs at a time, a job held by one process, an entry raised, claimed, ended and released, and
+  pipelines derived from booted ones and compared with what the server boots. `transfer-default` runs on them and behaves
+  as before.
 - `core`: the config key `cron.timezone` names the IANA time zone the cron expressions are read in. Without it they are
   read in the time zone of the process, as before. A name the runtime does not know stops the boot with
   `unknown-time-zone`. In a zone with daylight saving time, a time in the skipped hour does not run that day and a time

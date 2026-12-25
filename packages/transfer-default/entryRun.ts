@@ -1,6 +1,7 @@
 import type { ImportedDocument } from "@michaelthielemann/kestrel-contracts/importGaps";
 import type { TransferReportLine } from "@michaelthielemann/kestrel-contracts/transferContext";
 import type { Content } from "@michaelthielemann/kestrel-contracts/content";
+import { isSuperseded as isEarlierRun } from "@michaelthielemann/kestrel-contracts/helpers/jobs.entries";
 import type { Persistence } from "@michaelthielemann/kestrel-contracts/persistence2";
 import type { KestrelError } from "@michaelthielemann/kestrel/errors";
 import { isErr, ok, type Result } from "@michaelthielemann/kestrel/result";
@@ -25,13 +26,9 @@ export function eventData(value: Record<string, unknown>): { jobId: string; entr
   return { jobId, entry, pass, nonce, generation };
 }
 
-/**
- * Whether an event of the entry's job was raised for an earlier run of the entry than the one it is at: each time the
- * entry is raised its generation goes up by one, and an entry that waits to be raised has no run under way. It proves
- * nothing about an event whose nonce is not the job's.
- */
+/** Whether an event of the entry's job was raised for an earlier run of the entry than the one it is at. It proves nothing about an event whose nonce is not the job's. */
 export function isSuperseded(row: EntryRow, event: { generation: number }): boolean {
-  return row.generation !== event.generation || row.state === "staged" || row.state === "pending";
+  return isEarlierRun(row, event, ["staged", "pending"]);
 }
 
 const WRITTEN: Record<Pass, string> = { check: "", import: ", so whether it was written is not known", relink: ", so whether its cut references were filled in is not known" };
