@@ -9,6 +9,10 @@ section and later are checked against the rule reference.
 
 ### Breaking
 
+- `validate-jsonschema`: `pattern` and `patternProperties` of the schemas in its config are run by re2js, the RE2 syntax,
+  where JavaScript's `RegExp` ran them. A pattern with a lookahead, a lookbehind, a back reference, `\u…` or more than
+  1000 repetitions stops the boot, and `\s`, `\S` and `.` differ. See `docs/upgrading.md` § Patterns of your own schemas.
+  Upgrade rule: `validate/schema-pattern`
 - `persistence-sqlite`, `replication-sqlite`, `backup-blobstore`, `contracts`, `ops`: a new database file and every new
   copy of it (snapshot, prepared or rebuilt restore, the restore `kestrel-ops` places on a local target) is created for
   its owner only, `0600`, where the user mask decided before. Where the directory lets its group write, the group reads

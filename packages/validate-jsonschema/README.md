@@ -92,8 +92,11 @@ pass it `matchesPattern` of the subpath `patterns` for pattern rules, which it l
 
 ### Patterns
 
-Patterns are run by [re2js](https://github.com/le0pard/re2js), the RE2 syntax, and not by JavaScript's `RegExp`, which can
-take minutes for a short value with a pattern such as `(a+)+$`. `@michaelthielemann/kestrel-validate-jsonschema/patterns`
+`pattern` and `patternProperties` of every schema in the config, and the pattern rules above, are run by [re2js](https://github.com/le0pard/re2js), the RE2 syntax, and not by JavaScript's `RegExp`, which can
+take minutes for a short value with a pattern such as `(a+)+$`. A pattern that does not compile stops the boot with
+schema, place and cause. A pattern that relies on JavaScript's `\s` writes `[\s\v\p{Z}\x{feff}]` instead. The formats of
+`ajv-formats` are not affected; the meta schema still wants a `pattern` to be a valid JavaScript expression too.
+`@michaelthielemann/kestrel-validate-jsonschema/patterns`
 (`compilePattern`, `matchesPattern`, `PatternError`) is the same engine for a browser; it imports nothing but re2js.
 
 | In a pattern | RE2, as used here | JavaScript `RegExp` |

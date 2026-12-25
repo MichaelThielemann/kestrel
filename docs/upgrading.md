@@ -729,6 +729,14 @@ example `-30 3 * * *` as `0-30 3 * * *`. Look in the log of the running 6.x proc
 `kestrel check` against the 7.0 packages, which lists every expression that fails. `kestrel upgrade check`
 reports each one before the update as [`cron/syntax`](#cron-syntax), with the file, the line and the part.
 
+### Patterns of your own schemas
+
+`validate-jsonschema` runs `pattern` and `patternProperties` on re2js, so no value can make a match take longer than
+linear time. A pattern with a lookahead, lookbehind or back reference, with `\u…` (write the character or `\x{…}`) or
+with more than 1000 repetitions does not boot. `\s` and `\S` stand for ASCII white space only, and `.` matches `\r`,
+U+2028 and U+2029. [`validate/schema-pattern`](#validate-schema-pattern) lists the patterns concerned before the update;
+the whole table of differences is in the README of `validate-jsonschema`.
+
 ### Time zone of cron expressions
 
 Nothing to change: without `cron.timezone` the expressions are read in the time zone of the process, as in 6.x. With
@@ -1455,6 +1463,7 @@ old entry's `defaults`, because they belong to the module being removed.
 | [`contracts/renderer-v2`](#contracts-renderer-v2) | source | manual (error) | a module of the project that provides, requires or optionally uses `renderer@1` |
 | [`contracts/insights-v2`](#contracts-insights-v2) | source | manual (error) | a module of the project that provides, requires or optionally uses `insights@1` |
 | [`steps/effect`](#steps-effect) | source | manual (warning / error) | a step of a project module whose `describe()` entry declares no `effect`, or one other than `none`, `read` and `write` |
+| [`validate/schema-pattern`](#validate-schema-pattern) | load | manual (error / warning) | a `pattern` or `patternProperties` key of a `validate-jsonschema` schema that is no RE2 syntax (error) or uses `\s` or `\S` (warning) |
 | [`authn/password-hash`](#authn-password-hash) | load | manual | a three-part `scrypt$` hash in authn-single's `passwordHash` or authn-multi's `bootstrap.passwordHash` that checks no password or has further parts |
 | [`authn/hash-format`](#authn-hash-format) | load | none (info) | authn-multi without `hashFormat`, which writes `scrypt2` from 7.0.0 on |
 | [`runtime/bus-subscriber-queue`](#runtime-bus-subscriber-queue) | source | none (info) | a local `events.on` subscriber under `events-queue` |
@@ -1585,6 +1594,13 @@ the field counts as a write: authz-roles refuses to boot a pipeline an HTTP trig
 an identity reaches it (see [`pipelines/public-write`](#pipelines-public-write)). Boot refuses any other value
 with `invalid-effect`. The rule lists each step of the project's own modules that declares no effect (warning) or
 another value (error); which one fits is yours to decide.
+
+#### validate-schema-pattern
+`validate/schema-pattern` reads the `schemas` of the `validate-jsonschema` entry, inline ones and files, and compiles
+every `pattern` and `patternProperties` key as RE2 syntax. One that does not compile is an error: 7.0 refuses to start
+with it. One with `\s` or `\S` is a warning: it boots and matches ASCII white space only. To keep what it matched, write
+`[\s\v\p{Z}\x{feff}]` for `\s` and `[^\s\v\p{Z}\x{feff}]` for `\S`; inside a class, `\s\v\p{Z}\x{feff}` for `\s`. No
+fix is written. A schema file that cannot be read is left to the boot check.
 
 #### authn-password-hash
 A three-part `scrypt$<salt>$<hash>` whose salt or hash is not hex of even length, whose hash is under 16 bytes, or

@@ -8,8 +8,10 @@ import type { Problem, Validate, Validation } from "@michaelthielemann/kestrel-c
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import type { Logger } from "@michaelthielemann/kestrel/logger";
 import { compileWithGaps, type CompiledWithGaps } from "./gaps.ts";
+import { compilePattern } from "./patterns.ts";
 import { addRulesKeyword } from "./rules.ts";
 import { sanitize, sanitizeBySchema } from "./sanitize.ts";
+import { schemaPatterns } from "./schema-patterns.ts";
 
 export type { Problem, Validation };
 
@@ -202,7 +204,9 @@ function isTimeZoneName(value: string): boolean {
 }
 
 function newAjv(): Ajv2020 {
-  const ajv = new Ajv2020({ allErrors: true, strict: false, allowUnionTypes: true, discriminator: true });
+  const engine = (pattern: string) => ({ ...compilePattern(pattern), toString: () => pattern });
+  const regExp = Object.assign(engine, { code: "compilePattern" });
+  const ajv = new Ajv2020({ allErrors: true, strict: false, allowUnionTypes: true, discriminator: true, code: { regExp } });
   addFormats.default(ajv);
   ajv.addFormat("html", () => true);
   ajv.addFormat("timezone", isTimeZoneName);
@@ -222,7 +226,18 @@ interface Compiled extends CompiledWithGaps {
   schema: Record<string, unknown>;
 }
 
+function checkPatterns(schema: Record<string, unknown>): void {
+  for (const { place, pattern } of schemaPatterns(schema)) {
+    try {
+      compilePattern(pattern);
+    } catch (err) {
+      throw new Error(`the pattern at ${place} does not compile: ${err instanceof Error ? err.message : String(err)}; write it in RE2 syntax`, { cause: err });
+    }
+  }
+}
+
 function compileSchema(schema: Record<string, unknown>): Compiled {
+  checkPatterns(schema);
   return { schema, ...compileWithGaps(newAjv(), boundaryCast<object>(withDiscriminators(schema), "json")) };
 }
 
