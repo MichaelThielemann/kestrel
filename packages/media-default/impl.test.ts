@@ -692,7 +692,7 @@ describe("media/default", () => {
     const kept = expectOk(await media.update(item.id, { alt: "5 < 6 & 7 > 6", title: " \u0007\u001b\u0085\u2028\ufffe ", description: "Zeile 1\r\nZeile 2\tEnde\u0000\ud800" }));
     expect(kept).toMatchObject({ alt: "5 < 6 & 7 > 6", title: " \u0007\u001b\u0085\u2028\ufffe ", description: "Zeile 1\r\nZeile 2\tEnde" });
     for (const field of ["alt", "title", "description"] as const) {
-      expect(expectErr(await media.update(item.id, { [field]: "a".repeat(2001) }), "VALIDATION").message).toMatch(new RegExp(`${field} must be plain text \\(max 2000 chars\\)`));
+      expect(expectErr(await media.update(item.id, { [field]: "a".repeat(2001) }), "VALIDATION")).toMatchObject({ message: `media/default: ${field} has 2001 characters, more than the 2000 allowed`, details: { reason: "too-long", field, limit: 2000 } });
     }
   });
 

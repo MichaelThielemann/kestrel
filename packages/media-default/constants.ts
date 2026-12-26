@@ -78,5 +78,3 @@ export const PUBLIC_COPY_HINT = `${ORIGINAL_HINT}, then run media.syncPublic`;
 export const PIXELS_HINT = "scale the picture down, or raise maxPixels";
 
 export const ORIGINS = new Set<string>(["human", "ai", "mixed", "unknown"]);
-
-export const MAX_TEXT_CHARS = 2000;

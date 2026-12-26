@@ -9888,19 +9888,22 @@
               "type": [
                 "string",
                 "null"
-              ]
+              ],
+              "x-kestrel-max-length": 2000
             },
             "title": {
               "type": [
                 "string",
                 "null"
-              ]
+              ],
+              "x-kestrel-max-length": 2000
             },
             "description": {
               "type": [
                 "string",
                 "null"
-              ]
+              ],
+              "x-kestrel-max-length": 2000
             },
             "textOrigin": {
               "type": "object",
@@ -10410,19 +10413,22 @@
               "type": [
                 "string",
                 "null"
-              ]
+              ],
+              "x-kestrel-max-length": 2000
             },
             "title": {
               "type": [
                 "string",
                 "null"
-              ]
+              ],
+              "x-kestrel-max-length": 2000
             },
             "description": {
               "type": [
                 "string",
                 "null"
-              ]
+              ],
+              "x-kestrel-max-length": 2000
             },
             "textOrigin": {
               "type": "object",
@@ -57354,19 +57360,22 @@
                   "type": [
                     "string",
                     "null"
-                  ]
+                  ],
+                  "x-kestrel-max-length": 2000
                 },
                 "title": {
                   "type": [
                     "string",
                     "null"
-                  ]
+                  ],
+                  "x-kestrel-max-length": 2000
                 },
                 "description": {
                   "type": [
                     "string",
                     "null"
-                  ]
+                  ],
+                  "x-kestrel-max-length": 2000
                 },
                 "textOrigin": {
                   "type": "object",

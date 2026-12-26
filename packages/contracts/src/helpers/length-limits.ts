@@ -18,6 +18,10 @@ export const LENGTH_LIMITS = {
   fileName: 255,
   /** The tool or the model a text or a file was made with. */
   aiTool: 200,
+  /** The alternative text, the title or the description of a file. */
+  mediaText: 2000,
+  /** The name an editor gives a version. */
+  versionName: 200,
   /** A code that proves a sign-in or a set-up. */
   oneTimeCode: 64,
   /** A checksum of a file, as hexadecimal digits. */

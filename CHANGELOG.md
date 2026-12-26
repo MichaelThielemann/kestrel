@@ -900,6 +900,11 @@ section and later are checked against the rule reference.
   a folder inside it would get too long. A folder that exists is taken at any length. See `docs/upgrading.md` § One length
   limit per kind of value.
   Upgrade rule: `data/media-length`
+- `media-default`: an `alt`, `title` or `description` with more than 2000 characters is refused with `details.reason`
+  `too-long`, `field` and `limit` like every other long value, and the message is `media/default: alt has 2005 characters,
+  more than the 2000 allowed` instead of `media/default: alt must be plain text (max 2000 chars)`. The number has not
+  changed.
+  Upgrade rule: none, by hand
 - `media-default`: `media.upload`, `media.uploadWithId` and `media.update` name in `_corrected` a file name that is stored in
   another form than it was sent, with one or more of the changes `address-form`, `control-characters` and, when a part of
   it was lost, `shortened`; before, only the stored `filename` told. Most uploads have one. An upload points at the file
@@ -950,7 +955,8 @@ section and later are checked against the rule reference.
 - `redirects-default`: a refusal of `redirects.validate` carries `details.fields`, `[{ field, path, message }]`, with the
   list field of its `field` config and the JSON Pointer to the refused value, such as `/rules/1/to`, or `/rules` for a
   list refused as a whole. The other members of `details` are unchanged.
-- `contracts`: `helpers/length-limits` holds the greatest length of each kind of value (`LENGTH_LIMITS`) for a server and a
+- `contracts`: `helpers/length-limits` holds the greatest length of each kind of value (`LENGTH_LIMITS`), the texts of a
+  file and the name of a version included, for a server and a
   browser alike, the refusal of a longer one (`tooLong`, `details.reason` `too-long`) and `textOfAtMost`, which declares a
   limit the step judges once it has corrected the text, as `x-kestrel-max-length`.
 - `upgrade`: `data/name-length` lists the accounts whose name or role has more than 200 characters, `data/media-length`

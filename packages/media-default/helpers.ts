@@ -7,7 +7,7 @@ import { isLongerThan, LENGTH_LIMITS, tooLong } from "@michaelthielemann/kestrel
 import type { Filter } from "@michaelthielemann/kestrel-contracts/persistence2";
 import { err, failure, type KestrelError, ok, type Result } from "@michaelthielemann/kestrel-contracts/errors";
 import type { MediaError, MediaItem, MediaKind, MetadataState, Origin, Provenance, SortField } from "./types.ts";
-import { AVAILABLE, MAX_TEXT_CHARS, METADATA_FORMATS, NAMING_STEPS, ORIGINS, READY, REMOVING, SANITIZE_STEP, STORE_HINT, STRIPPABLE_TYPES, TRASHED, UPLOAD_STEPS } from "./constants.ts";
+import { AVAILABLE, METADATA_FORMATS, NAMING_STEPS, ORIGINS, READY, REMOVING, SANITIZE_STEP, STORE_HINT, STRIPPABLE_TYPES, TRASHED, UPLOAD_STEPS } from "./constants.ts";
 import type { StripResult } from "./stripMetadata.ts";
 import { safeName } from "./names.ts";
 import { publishedFileOf } from "./publicNames.ts";
@@ -192,7 +192,7 @@ export function parseProvenance(value: unknown, held?: unknown): Result<Provenan
 }
 
 export function checkPlainText(field: string, value: string): Result<void, MediaError> {
-  if (isLongerThan(value, MAX_TEXT_CHARS)) return err(failure("VALIDATION", `media/default: ${field} must be plain text (max ${MAX_TEXT_CHARS} chars)`));
+  if (isLongerThan(value, LENGTH_LIMITS.mediaText)) return err(tooLong("media/default", field, value, LENGTH_LIMITS.mediaText));
   return ok();
 }
 

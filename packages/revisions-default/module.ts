@@ -13,6 +13,7 @@ import { correctedOutput, NOTES_CORRECTIONS, unmergedCorrections, withCorrection
 import { correctSentTexts } from "@michaelthielemann/kestrel-contracts/helpers/corrections.texts";
 import { maskedPersistence } from "@michaelthielemann/kestrel-contracts/helpers/persistence.masked";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
+import { LENGTH_LIMITS } from "@michaelthielemann/kestrel-contracts/helpers/length-limits";
 import { ABSORB_QUERY, COPY_SCHEMA, EXPECTED_QUERY, FLAGGED, KEEP_QUERY, MARK, PAGE, READ_COPY, READ_QUERY, SAVE_QUERY, applyCopyStep, dropCopyStep, keepLiveStep, listCopiesStep, markCopiesStep, readCopyStep, saveCopyStep } from "./copies.steps.ts";
 import { workingCopyProblems } from "./copies.attach.ts";
 import { parseStepArgument } from "@michaelthielemann/kestrel-contracts/helpers/step-argument";
@@ -61,7 +62,7 @@ const RESTORE_SCHEMA: JsonSchema = {
 const REVISION_SCHEMA: JsonSchema = { type: "object", properties: { ...SUMMARY_PROPERTIES, snapshot: { type: ["object", "null"] }, restore: RESTORE_SCHEMA }, required: [...Object.keys(SUMMARY_PROPERTIES), "snapshot"] };
 const PAGE_SCHEMA: JsonSchema = { type: "object", properties: { items: { type: "array", items: SUMMARY_SCHEMA }, total: { type: "number" }, head: { type: ["string", "null"] } }, required: ["items", "total", "head"] };
 const REPORT_SCHEMA: JsonSchema = { type: "object", properties: { inspected: { type: "number" }, removed: { type: "number" } }, required: ["inspected", "removed"] };
-const LABEL_SCHEMA: JsonSchema = { type: "object", properties: { label: { type: ["string", "null"], maxLength: 200 } }, required: ["label"], additionalProperties: false };
+const LABEL_SCHEMA: JsonSchema = { type: "object", properties: { label: { type: ["string", "null"], maxLength: LENGTH_LIMITS.versionName } }, required: ["label"], additionalProperties: false };
 const LOCALE_QUERY: Record<string, JsonSchema> = { locale: { type: "string" } };
 const TARGET_SCHEMA: JsonSchema = { type: ["object", "null"], properties: { id: { type: "string" }, name: { type: "string" } }, required: ["id", "name"] };
 const REASSIGN_SCHEMA: JsonSchema = { type: "object", properties: { from: { type: "string" }, to: TARGET_SCHEMA, revisions: { type: "number" } }, required: ["from", "to", "revisions"] };

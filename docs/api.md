@@ -276,14 +276,16 @@ without Nuxt: [`../examples/h3`](../examples/h3).
   | media folder, the whole path with its slashes | 1024 |
   | name of a file at a rename, without the folders before it | 255 |
   | AI tool and model of a file or a text | 200 |
+  | alternative text, title and description of a file | 2000 |
+  | name of a version | 200 |
   | one-time code | 64 |
   | slug (`SLUG_MAX_LENGTH`) | 255 |
 
   A length counts characters as `maxLength` of a JSON Schema does (`textLength` of `helpers/field-bounds`), so an emoji
   is one. A name and a folder are judged in the form they are stored in, after the correction above. The name of a file
   at a rename is judged without its control characters. A longer value is refused with 400 and never cut, except for the
-  name of an uploaded file, which is shortened and named in `_corrected`. For a name, a role, a folder, a file name and
-  the AI tool and model of a file, `details` holds `reason: "too-long"`, the `field` and the `limit`, and the
+  name of an uploaded file, which is shortened and named in `_corrected`. For a name, a role, a folder, a file name,
+  the texts of a file and its AI tool and model, `details` holds `reason: "too-long"`, the `field` and the `limit`, and the
   description of the operation declares the number as `x-kestrel-max-length` and not as `maxLength`, because the text
   that is sent may be longer than the one that is stored. The number for a file name stands in the words of its
   description, because only the last part of a sent path counts. The others are declared as `maxLength`. What is stored
@@ -764,7 +766,7 @@ a directory: segments only `[A-Za-z0-9._-]`, separated by `/`, leading/trailing 
 Image URL in the frontend: the item's own `path` — never build one from an id. A page references a
 medium via `hero: "<media-id>"`.
 `alt`, `title` and `description` are plain text and are validated as such: at most 2000 characters, otherwise 400
-(`media/default: alt must be plain text (max 2000 chars)`). They are stored as sent, control characters included
+(`media/default: alt has 2005 characters, more than the 2000 allowed`, `details.reason` `too-long`). They are stored as sent, control characters included
 (see [Corrected values](#corrected-values) for the two that are removed). Nothing is sanitized here — an HTML
 sanitizer would corrupt legitimate text such as `5 < 6`; the frontend escapes on output.
 `GET /media?locale=en` and `?ids=…&locale=en` return the texts in that language.
