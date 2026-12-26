@@ -31,7 +31,10 @@ function store(table: string, rows: ReadonlyArray<Record<string, string | null>>
   const db = new DatabaseSync(file);
   try {
     db.exec(`CREATE TABLE "${table}" (${columns.map((column) => `"${column}" TEXT${column === "id" ? " PRIMARY KEY" : ""}`).join(", ")})`);
-    for (const row of rows) db.prepare(`INSERT INTO "${table}" (${columns.map((column) => `"${column}"`).join(", ")}) VALUES (${columns.map(() => "?").join(", ")})`).run(...columns.map((column) => row[column] ?? null));
+    const insert = db.prepare(`INSERT INTO "${table}" (${columns.map((column) => `"${column}"`).join(", ")}) VALUES (${columns.map(() => "?").join(", ")})`);
+    db.exec("BEGIN");
+    for (const row of rows) insert.run(...columns.map((column) => row[column] ?? null));
+    db.exec("COMMIT");
   } finally {
     db.close();
   }
@@ -84,6 +87,22 @@ describe("data/unstorable-characters", () => {
     expect(found).toHaveLength(1);
     expect(found[0]).toMatchObject({ severity: "info", fix: { kind: "none" }, where: { path: "pages" } });
     expect(found[0]?.message).toContain('2 stored text(s) of "pages" in JSON fields hold U+0000 or a surrogate without its partner: p1 (field "seo", /title), p1 (field "seo", /tags/1)');
+  });
+
+  it("names the first places of a value with very many and counts the others, in time with their number", { timeout: 60_000 }, () => {
+    const name = "k".repeat(3_000_000);
+    store("pages", [{ id: "p1", seo: JSON.stringify({ [name]: Array.from({ length: 200_000 }, () => "\0") }) }, { id: "p2", seo: JSON.stringify(["\0"]) }]);
+    const found = unstorableCharacterFindings(file, MODEL);
+    expect(found).toHaveLength(1);
+    const { message = "" } = found[0] ?? {};
+    expect(message).toContain('200001 stored text(s) of "pages"');
+    expect(message.match(/p1 \(field "seo", \/k{511}\u2026k+\/\d+\)/g)).toHaveLength(20);
+    expect(message).toMatch(/\/19\), and 199981 more$/);
+  });
+
+  it("gives every cut text of very many rows", { timeout: 60_000 }, () => {
+    store("pages", Array.from({ length: 150_000 }, (_, i) => ({ id: `p${i}`, body: "a\0" })));
+    expect(unstorableCharacterFindings(file, MODEL)).toHaveLength(150_000);
   });
 
   it("lists the texts with U+FFFD, which a text column keeps for a surrogate without its partner", () => {

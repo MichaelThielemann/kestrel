@@ -70,6 +70,13 @@ describe("content/default: a text with the two characters no store gives back", 
     expect(seen).toEqual([SENT]);
   });
 
+  it("is written by a caller of the contract too where the paths of the value are very long together", async () => {
+    const { content } = await store();
+    const long = { ["k".repeat(9000)]: Array.from({ length: 1000 }, () => "x") };
+    const { id } = expectOk(await content.create("notes", { title: "a", blocks: { ...long, text: "x\u0000" } }));
+    expect(expectOk(await content.get("notes", id))?.blocks).toEqual({ ...long, text: "x" });
+  });
+
   it("is written the same by a caller of the contract, who has nobody to tell", async () => {
     const { content } = await store();
     expect(expectOk(await content.create("notes", SENT))).toMatchObject(STORED);

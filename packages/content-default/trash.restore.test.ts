@@ -56,6 +56,20 @@ async function restore(content: ContentDefault, kind: "document" | "translation"
 
 const JUDGE = ["content.complete:notes?status=published&initial=draft&origin=trash"];
 
+describe("restoring from the trash a text with a character no store gives back", () => {
+  it("brings the entry back without it, however long the paths of the value are together", async () => {
+    const db = createFakePersistence();
+    const content = await boot(db, { notes: { kind: "multi", fields: { slug, blocks: { type: "json" } } } });
+    const id = "0b8f9f0e-3c55-4d7e-9a53-1f2f7d1f6a10";
+    const long = { ["k".repeat(9000)]: Array.from({ length: 1000 }, () => "x") };
+    expectOk(await db.createOne("notes", { id, slug: "old", blocks: { ...long, text: "x\u0000" } }));
+    await remove(content, id);
+    const restored = await restore(content, "document");
+    expect(restored).toMatchObject({ status: 200, result: { _corrected: { corrections: [{ path: "/blocks/text", written: "x" }], total: 1 } } });
+    expect((await rowOf(db, id))?.blocks).toEqual({ ...long, text: "x" });
+  });
+});
+
 describe("restoring from the trash a slug above the greatest length", () => {
   it("refuses the entry and keeps it in the trash", async () => {
     const db = createFakePersistence();

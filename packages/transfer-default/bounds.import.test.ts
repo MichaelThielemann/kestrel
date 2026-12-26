@@ -141,6 +141,7 @@ const HIGH_SCORE = "1c1c1c1c-0000-4000-8000-00000000001c";
 const LONG_GALLERY = "1d1d1d1d-0000-4000-8000-00000000001d";
 const SHORT_GALLERY = "1e1e1e1e-0000-4000-8000-00000000001e";
 const FINE_SCORE = "1f1f1f1f-0000-4000-8000-00000000001f";
+const LONG_PATHS = "2a2a2a2a-0000-4000-8000-00000000002a";
 
 function transferFile(): Uint8Array {
   const pages = [
@@ -150,6 +151,7 @@ function transferFile(): Uint8Array {
     { id: LONG_GALLERY, data: { title: "Gallery", score: 5, gallery: ["a", "b", "c"] } },
     { id: SHORT_GALLERY, data: { title: "Short", score: 5, gallery: ["a"] } },
     { id: FINE_SCORE, data: { title: "Exact", score: 5.25, gallery: [] } },
+    { id: LONG_PATHS, data: { title: "Deep", score: 5, gallery: [], meta: { ["k".repeat(17_000)]: Array.from({ length: 500 }, () => "x") } } },
   ].map(({ id, data }) => ({ id, locales: { de: data } }));
   const manifest = { format: "kestrel-transfer", formatVersion: 1, kestrelVersion: "6.1.0", createdAt: "2026-12-01T10:00:00.000Z", areas: { content: { pages: { kind: "multi", locales: ["de"], fields: { title: "text", score: "number", gallery: "json", meta: "json" }, count: pages.length } }, users: { count: 0 } } };
   return new TextEncoder().encode(JSON.stringify({ manifest, content: { pages }, media: [], users: [] }));
@@ -194,11 +196,21 @@ describe("transfer/default importing content outside a configured field bound", 
     const entries = await report(kestrel, as, id);
     const verdicts = new Map(entries.map((entry) => [entry.sourceId, entry]));
     expect(verdicts.get(FINE)?.check).not.toBe("invalid");
-    for (const [source, field] of [[LONG_TITLE, "pages.title"], [HIGH_SCORE, "pages.score"], [LONG_GALLERY, "pages.gallery"], [SHORT_GALLERY, "pages.gallery"], [FINE_SCORE, "pages.score"]] as const) {
+    for (const [source, field] of [[LONG_TITLE, "pages.title"], [HIGH_SCORE, "pages.score"], [LONG_GALLERY, "pages.gallery"], [SHORT_GALLERY, "pages.gallery"], [FINE_SCORE, "pages.score"], [LONG_PATHS, "pages.meta"]] as const) {
       const entry = verdicts.get(source);
       expect(entry?.check).toBe("invalid");
       expect(JSON.stringify(entry?.failure ?? entry?.reason)).toContain(field);
     }
+  });
+
+  it("refuses an entry whose paths are too long to be read before anything builds them", async () => {
+    const kestrel = await boot();
+    const as = { "x-user-id": await seed(kestrel) };
+    const id = await stage(kestrel, as);
+    expect((await kestrel.run("checkTransfer", { trigger: http, headers: as, params: { id }, body: { mode: "migration" } })).status).toBe(200);
+    await until(kestrel, as, id, "checked");
+    const entry = (await report(kestrel, as, id)).find(({ sourceId }) => sourceId === LONG_PATHS);
+    expect(JSON.stringify(entry?.failure ?? entry?.reason)).toContain("characters long together");
   });
 
   it("writes only the entries within the bounds and names the field of each one it refused", async () => {
@@ -212,7 +224,7 @@ describe("transfer/default importing content outside a configured field bound", 
     const entries = await report(kestrel, as, id);
     const byId = new Map(entries.map((entry) => [entry.sourceId, entry]));
     expect(byId.get(FINE)?.outcome).toBe("created");
-    for (const source of [LONG_TITLE, HIGH_SCORE, LONG_GALLERY, SHORT_GALLERY, FINE_SCORE]) expect(byId.get(source)?.outcome).not.toBe("created");
+    for (const source of [LONG_TITLE, HIGH_SCORE, LONG_GALLERY, SHORT_GALLERY, FINE_SCORE, LONG_PATHS]) expect(byId.get(source)?.outcome).not.toBe("created");
     const stored = await kestrel.contracts.get(CONTENT).list("pages", {});
     if (!stored.ok) throw new Error(stored.error.message);
     expect(stored.value.items.map((page) => record(page).id)).toEqual([FINE]);

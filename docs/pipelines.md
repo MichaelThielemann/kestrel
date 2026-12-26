@@ -239,11 +239,14 @@ into the report of the job, as a note with the reason `corrected` and the member
 1024 characters stands in neither, and neither does one that markup was taken out of.
 A place counts once: when a later step notes the same `path` again, its changes are added to the entry, and the later value is
 the stored one. A step that stores nothing for a part of the request, such as one file of several that it refuses, takes back
-what was noted there with `withoutCorrections(ctx, paths)`.
+what was noted at a place and inside it with `withoutCorrections(ctx, paths)`.
 The answer names the first 50 corrections in the order of the body and counts all of them. The report names the same 50 for
 an entry, and when there are more, a last note with the reason `corrected-more` gives the number of all in `total` and
 the number of each change in `counts`. So a step notes
-every correction, those of one field in the order the field holds them, and leaves the limit to `noteCorrections`.
+every correction, those of one field in the order the field holds them, and leaves the limit to `noteCorrections`. A step
+that may correct very many places in one value gives each as `{ within, key }`, a `Place` linked to the one it is in,
+instead of a pointer: a string for each would repeat the names above it every time. `boundedPointer(place)` is the pointer
+an answer, a report or a log names, exact up to 1024 characters.
 
 `redirects.validate` notes, and `content.create`, `content.createWithId`, `content.set` and `content.update` add what the
 steps before them noted. The steps of `authn-multi`, `media-default` and `revisions-default` do both, and so do the

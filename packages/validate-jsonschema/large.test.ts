@@ -31,7 +31,7 @@ describe("validate/jsonschema over a large value", () => {
 
   it("measures it with next to nothing allocated per value", async () => {
     expect((await allocatedBytes(() => measure(value))) / VALUES).toBeLessThan(16);
-    expect(measure(value)).toEqual({ depth: 1, nodes: VALUES + 1 });
+    expect(measure(value)).toEqual({ depth: 1, nodes: VALUES + 1, pathCharacters: 1_288_890 });
   });
 
   it("looks for an empty text with next to nothing allocated per value", async () => {

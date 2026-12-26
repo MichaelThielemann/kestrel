@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CORRECTIONS_LIMIT } from "@michaelthielemann/kestrel-contracts/helpers/corrections";
+import { CORRECTIONS_LIMIT, PATH_LIMIT } from "@michaelthielemann/kestrel-contracts/helpers/corrections";
 import type { TransferReportLine } from "@michaelthielemann/kestrel-contracts/transferContext";
 import { withLines } from "./entryRun.ts";
 
@@ -27,6 +27,14 @@ describe("transfer/default: the notes of an entry on corrected values", () => {
       at("/rules/0", { value: " a", written: "/a", changes: ["edge-white-space", "address-form"] }),
       at("/rules/1", { changes: ["control-characters", "disallowed-markup"], removed: ["U+0000"], markup }),
     ]);
+  });
+
+  it("are one for each step where the path is cut, since two places can be cut alike", () => {
+    const at = (path: string, value: string) => ({ reason: "corrected", document: "p1", field: "rules", path, value: `${value}\u0000`, written: value });
+    const cut = `/rules/${"k".repeat(505)}\u2026${"k".repeat(512)}`;
+    const exact = cut.slice(0, PATH_LIMIT);
+    expect(withLines({ notes: null, data }, [at(cut, "a"), at(cut, "b")]).notes).toEqual([at(cut, "a"), at(cut, "b")]);
+    expect(withLines({ notes: null, data }, [at(exact, "a"), at(exact, "b")]).notes).toEqual([{ ...at(exact, "b"), value: "a\u0000" }]);
   });
 
   it("take the place of those of an earlier run, which stay when the later one corrects nothing", () => {

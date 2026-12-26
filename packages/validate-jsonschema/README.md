@@ -19,9 +19,12 @@ Recommended on for standalone dev (`pnpm start`), off in production. Step `valid
 each problem at the field's root (`path: "/"`), a matching `details.fields` entry
 (`{ field, message }`); a property the schema does not allow (`additionalProperties: false`) is also listed in
 `details.unknownProperties` (`{ path, property }`: `path` is the object that carries it, `/` for the root, in the form of
-a problem's `path`; a key that only an `anyOf` branch or a branch of an undiscriminated `oneOf` refused is not listed), so a client need not read the message text; an absent or `null` field passes (required-ness is the content
+a problem's `path`; a key that only an `anyOf` branch or a branch of an undiscriminated `oneOf` refused is not listed), so a client need not read the message text; `problems` and `unknownProperties` list at most 100 entries, and where a value has more problems, `details.problemsTotal` and the message say how many, or with `details.problemsTotalIsAtLeast` at least how many, for a value with more problems than are read; a long name is cut in the middle there; an absent or `null` field passes (required-ness is the content
 model's job). The schema itself belongs to the frontend (pagebuilder block library): one file,
 used by the editor for UX and by Kestrel for enforcement.
+In a schema of your own, `uniqueItems` over objects compares every entry with every other, and a recursive `anyOf`, or a
+recursive `oneOf` whose branches no `type` const tells apart, can double the work with every level of the value; bound
+such a list with `maxItems`, or leave these out.
 Besides the formats of `ajv-formats` the check knows `html` (accepts any string, marks the positions
 `validate.sanitize` rewrites) and `timezone` (a string that names an IANA time zone as the running Node's
 `Intl.DateTimeFormat` accepts it, aliases included, a UTC offset such as `+02:00` and a name spelled in another case than `Europe/Berlin` refused).
@@ -411,6 +414,17 @@ offered any more, stays one it accepts: where a rule beside the type refuses `nu
 `then`, the whole value is answered as it is, with all its empty texts, and so is one over `maxDepth` or `maxNodes`. A
 value that no longer fits its schema is read in every branch it may have been saved for.
 
+The JSON Pointers to all values of one field may be 8,000,000 characters long together, and more in proportion where
+`maxNodes` is raised over `20000`. Ordinary content stays far below it; long member names, which only a schema with free
+keys allows, reach it. Such a value counts everywhere like one over `maxNodes`, and `validate.sanitize`, which refuses a
+value over `maxDepth` or `maxNodes` too, stores nothing of it.
+
+A value within these limits can break its schema millions of times, when every entry of a long list lacks 100 required
+members or fits none of the branches of an `anyOf`. A check holds the first 20,000 problems and counts the rest, so its
+memory stays the same, and reads at most 4,000,000 characters of them. The problems at the root of the value, up to 1,000,
+and every option that is not offered any more are held behind them too. `check()` then ends its list with the number of
+problems there are at least.
+
 <!-- kestrel-docs:start -->
 ## Generated from the manifest
 `@michaelthielemann/kestrel-validate-jsonschema` – module `validate/jsonschema`: provides `validate@1`, `completeness@1`.
@@ -425,7 +439,7 @@ value that no longer fits its schema is read in every branch it may have been sa
 
 | Step | Summary | Reads | Writes | Input | Output | Errors | Portable | Atomic-safe |
 |---|---|---|---|---|---|---|---|---|
-| `validate.sanitize:<arg>` | Sanitize HTML at format:"html" positions of payload field <arg> | – | `payload.<arg>?`, `corrections?` | object | – | 400 a text with more than 512 elements inside each other, or a field with more than 1,000 `<iframe>` elements and pieces of text in them, or with formatting around so many blocks that a browser would build more than 20,000 elements for it (`details.reason` `markup-too-deep`, `frames-too-complex`, `formatting-too-complex`) | – | yes |
+| `validate.sanitize:<arg>` | Sanitize HTML at format:"html" positions of payload field <arg> | – | `payload.<arg>?`, `corrections?` | object | – | 400 a text with more than 512 elements inside each other, or a field with more than 1,000 `<iframe>` elements and pieces of text in them, or with formatting around so many blocks that a browser would build more than 20,000 elements for it (`details.reason` `markup-too-deep`, `frames-too-complex`, `formatting-too-complex`), or a value over `maxDepth` or `maxNodes`, or with paths too long together | – | yes |
 | `validate.sanitizeHtml:<arg>` | Sanitize the HTML payload field <arg> | – | `payload.<arg>?`, `corrections?` | object | – | 400 a text with more than 512 elements inside each other, or a field with more than 1,000 `<iframe>` elements and pieces of text in them, or with formatting around so many blocks that a browser would build more than 20,000 elements for it (`details.reason` `markup-too-deep`, `frames-too-complex`, `formatting-too-complex`) | – | yes |
 | `validate.findUnrestorable:<arg>` | Add to restoreOmissions what the steps behind it would refuse of the <arg> entry content.loadTrash put into the payload: each text in HTML that cleaning refuses and each part its schema refuses, or the whole field when it cannot do without them, so that content.requireRestorable asks about all of them at once | `restoreOmissions?` | `restoreOmissions?` | object | – | – | – | yes |
 | `validate.check:<arg>` | Validate payload field <arg> against its JSON Schema | – | – | object | – | 400 schema violation (path and message per problem, and the properties the schema does not allow) | – | yes |

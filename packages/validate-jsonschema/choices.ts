@@ -1,6 +1,6 @@
 import { typeTag } from "@michaelthielemann/kestrel-contracts/helpers/json-schema";
 import type { ErrorObject } from "ajv/dist/2020.js";
-import { isNode, targetOf, unescapePointer, type Node } from "./pointer.ts";
+import { isNode, targetOf, type Node } from "./pointer.ts";
 
 export const CHOICE_KEYWORD = "x-kestrel-choice";
 
@@ -251,20 +251,14 @@ export function choiceNodes(root: Node, honoursMarks: boolean): ReadonlySet<unkn
   return found;
 }
 
-function valueAt(root: unknown, path: string): unknown {
-  let node = root;
-  for (const segment of path.split("/").slice(1)) node = isNode(node) ? node[unescapePointer(segment)] : undefined;
-  return node;
+/** Whether `error` says that a value is none of the options of its choice, which a restore lets pass. `isWhole` says that the field itself is one, see {@link unmarkedChoices}. */
+export function isUnoffered(error: ErrorObject, isWhole: boolean): boolean {
+  if (error.keyword !== "enum" || error.propertyName !== undefined || !(isWhole || (isNode(error.parentSchema) && error.parentSchema[CHOICE_KEYWORD] === true))) return false;
+  const allowed = (error.params as { allowedValues?: unknown }).allowedValues;
+  return isChoice(allowed) && typesOfChoice(allowed).includes(error.data === null ? "null" : typeof error.data);
 }
 
-/** Where `value` holds what its choice does not offer, taken from the `errors` of its validation, as JSON Pointers into it. `isWhole` says that the field itself is one, see {@link unmarkedChoices}. */
-export function unofferedOf(errors: ErrorObject[] | null | undefined, value: unknown, isWhole: boolean): string[] {
-  const found = new Set<string>();
-  for (const e of errors ?? []) {
-    if (e.keyword !== "enum" || !(isWhole || (isNode(e.parentSchema) && e.parentSchema[CHOICE_KEYWORD] === true))) continue;
-    const allowed = (e.params as { allowedValues?: unknown }).allowedValues;
-    const held = valueAt(value, e.instancePath);
-    if (isChoice(allowed) && typesOfChoice(allowed).includes(held === null ? "null" : typeof held)) found.add(e.instancePath);
-  }
-  return [...found];
+/** Where a value holds what its choice does not offer, taken from the `errors` of its validation, as JSON Pointers into it. */
+export function unofferedOf(errors: readonly ErrorObject[], isWhole: boolean): string[] {
+  return [...new Set(errors.filter((error) => isUnoffered(error, isWhole)).map(({ instancePath }) => instancePath))];
 }

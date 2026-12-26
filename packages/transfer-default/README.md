@@ -303,7 +303,7 @@ written. An import keeps the workflow's ordinary rules.
 address, a folder name and the name of a medium as any other write does (see [api.md](../../docs/api.md#corrected-values)). A
 correction is a note of the entry, `{ reason: "corrected", document, field, value, written, path, changes, removed, markup }`:
 `value` is the one of the file and `written` the stored one, each left out when it is longer than 1024 characters, and
-`path`, `changes`, `removed` and `markup` are those of `_corrected`. The outcome of the entry stays what it is.
+`path`, `changes`, `removed` and `markup` are those of `_corrected`; a `field` over 1024 characters is cut as a `path` is. The outcome of the entry stays what it is.
 
 A text of the content or of a medium stays as the file has it, other than U+0000 and a surrogate without its partner, which
 no text column holds. They are removed, and the note names the place and the characters. HTML of the content and an SVG file
@@ -409,8 +409,7 @@ the site does after a save, such as rendering. An entry above `http.maxJsonBodyB
 
 `maxEntryBytes` is the only bound on what one entry costs, and the server answers nothing while it reads, checks or
 saves that entry. An entry of 8 MiB made of millions of small values takes several seconds and several hundred megabytes.
-One whose values break the schema of a field in very many places takes far longer, because the time then grows with the
-square of their number: 40,000 such values, 1.6 MiB, take about ten seconds. Lower `maxEntryBytes` for a container that
+Lower `maxEntryBytes` for a container that
 cannot afford that.
 
 **Security.** There is no second write path: every entry is written by a pipeline derived from the project's own save

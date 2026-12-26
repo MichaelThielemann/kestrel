@@ -12,7 +12,7 @@ const sourcesOf = (folder: string): string[] =>
 const sources = sourcesOf(dir).join("\n");
 
 const CHECK_STEPS = ["authn-multi", "content-default", "media-default", "site-default"].flatMap((name) => sourcesOf(join(dir, "..", name))).join("\n");
-const NOTE_STEPS = [...["content-default", "workflow-default"].map((name) => join(dir, "..", name)), join(dir, "..", "contracts", "src", "helpers")].flatMap(sourcesOf).join("\n");
+const NOTE_STEPS = [...["content-default", "workflow-default"].map((name) => join(dir, "..", name)), ...["helpers", "internal"].map((name) => join(dir, "..", "contracts", "src", name))].flatMap(sourcesOf).join("\n");
 
 const SETS = { TRANSFER_REQUEST_REASONS, TRANSFER_JOB_REASONS, TRANSFER_ENTRY_REASONS };
 const NOT_REASONS: readonly string[] = ["lost", "string"];

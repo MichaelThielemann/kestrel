@@ -6581,7 +6581,8 @@
                     "properties": {
                       "path": {
                         "type": "string",
-                        "description": "JSON Pointer into the sent body; `/files/<n>` for the uploaded file at place n, from 0, and `/files/<n>/filename` for its name"
+                        "maxLength": 1025,
+                        "description": "JSON Pointer into the sent body; `/files/<n>` for the uploaded file at place n, from 0, and `/files/<n>/filename` for its name; one longer than 1024 characters is cut to its first and last 512 with `…` between them"
                       },
                       "written": {
                         "type": "string",
@@ -6763,7 +6764,8 @@
                     "properties": {
                       "path": {
                         "type": "string",
-                        "description": "JSON Pointer into the sent body; `/files/<n>` for the uploaded file at place n, from 0, and `/files/<n>/filename` for its name"
+                        "maxLength": 1025,
+                        "description": "JSON Pointer into the sent body; `/files/<n>` for the uploaded file at place n, from 0, and `/files/<n>/filename` for its name; one longer than 1024 characters is cut to its first and last 512 with `…` between them"
                       },
                       "written": {
                         "type": "string",
@@ -7324,7 +7326,8 @@
                         "properties": {
                           "path": {
                             "type": "string",
-                            "description": "JSON Pointer into the sent body; `/files/<n>` for the uploaded file at place n, from 0, and `/files/<n>/filename` for its name"
+                            "maxLength": 1025,
+                            "description": "JSON Pointer into the sent body; `/files/<n>` for the uploaded file at place n, from 0, and `/files/<n>/filename` for its name; one longer than 1024 characters is cut to its first and last 512 with `…` between them"
                           },
                           "written": {
                             "type": "string",
@@ -7711,7 +7714,8 @@
                         "properties": {
                           "path": {
                             "type": "string",
-                            "description": "JSON Pointer into the sent body; `/files/<n>` for the uploaded file at place n, from 0, and `/files/<n>/filename` for its name"
+                            "maxLength": 1025,
+                            "description": "JSON Pointer into the sent body; `/files/<n>` for the uploaded file at place n, from 0, and `/files/<n>/filename` for its name; one longer than 1024 characters is cut to its first and last 512 with `…` between them"
                           },
                           "written": {
                             "type": "string",
@@ -8026,7 +8030,8 @@
                         "properties": {
                           "path": {
                             "type": "string",
-                            "description": "JSON Pointer into the sent body; `/files/<n>` for the uploaded file at place n, from 0, and `/files/<n>/filename` for its name"
+                            "maxLength": 1025,
+                            "description": "JSON Pointer into the sent body; `/files/<n>` for the uploaded file at place n, from 0, and `/files/<n>/filename` for its name; one longer than 1024 characters is cut to its first and last 512 with `…` between them"
                           },
                           "written": {
                             "type": "string",
@@ -8413,7 +8418,8 @@
                         "properties": {
                           "path": {
                             "type": "string",
-                            "description": "JSON Pointer into the sent body; `/files/<n>` for the uploaded file at place n, from 0, and `/files/<n>/filename` for its name"
+                            "maxLength": 1025,
+                            "description": "JSON Pointer into the sent body; `/files/<n>` for the uploaded file at place n, from 0, and `/files/<n>/filename` for its name; one longer than 1024 characters is cut to its first and last 512 with `…` between them"
                           },
                           "written": {
                             "type": "string",
@@ -8769,7 +8775,8 @@
                     "properties": {
                       "path": {
                         "type": "string",
-                        "description": "JSON Pointer into the sent body; `/files/<n>` for the uploaded file at place n, from 0, and `/files/<n>/filename` for its name"
+                        "maxLength": 1025,
+                        "description": "JSON Pointer into the sent body; `/files/<n>` for the uploaded file at place n, from 0, and `/files/<n>/filename` for its name; one longer than 1024 characters is cut to its first and last 512 with `…` between them"
                       },
                       "written": {
                         "type": "string",
@@ -9093,7 +9100,8 @@
                     "properties": {
                       "path": {
                         "type": "string",
-                        "description": "JSON Pointer into the sent body; `/files/<n>` for the uploaded file at place n, from 0, and `/files/<n>/filename` for its name"
+                        "maxLength": 1025,
+                        "description": "JSON Pointer into the sent body; `/files/<n>` for the uploaded file at place n, from 0, and `/files/<n>/filename` for its name; one longer than 1024 characters is cut to its first and last 512 with `…` between them"
                       },
                       "written": {
                         "type": "string",
@@ -9453,7 +9461,8 @@
                     "properties": {
                       "path": {
                         "type": "string",
-                        "description": "JSON Pointer into the sent body; `/files/<n>` for the uploaded file at place n, from 0, and `/files/<n>/filename` for its name"
+                        "maxLength": 1025,
+                        "description": "JSON Pointer into the sent body; `/files/<n>` for the uploaded file at place n, from 0, and `/files/<n>/filename` for its name; one longer than 1024 characters is cut to its first and last 512 with `…` between them"
                       },
                       "written": {
                         "type": "string",
@@ -9777,7 +9786,8 @@
                     "properties": {
                       "path": {
                         "type": "string",
-                        "description": "JSON Pointer into the sent body; `/files/<n>` for the uploaded file at place n, from 0, and `/files/<n>/filename` for its name"
+                        "maxLength": 1025,
+                        "description": "JSON Pointer into the sent body; `/files/<n>` for the uploaded file at place n, from 0, and `/files/<n>/filename` for its name; one longer than 1024 characters is cut to its first and last 512 with `…` between them"
                       },
                       "written": {
                         "type": "string",
@@ -10358,7 +10368,8 @@
                     "properties": {
                       "path": {
                         "type": "string",
-                        "description": "JSON Pointer into the sent body; `/files/<n>` for the uploaded file at place n, from 0, and `/files/<n>/filename` for its name"
+                        "maxLength": 1025,
+                        "description": "JSON Pointer into the sent body; `/files/<n>` for the uploaded file at place n, from 0, and `/files/<n>/filename` for its name; one longer than 1024 characters is cut to its first and last 512 with `…` between them"
                       },
                       "written": {
                         "type": "string",
@@ -10878,7 +10889,8 @@
                     "properties": {
                       "path": {
                         "type": "string",
-                        "description": "JSON Pointer into the sent body; `/files/<n>` for the uploaded file at place n, from 0, and `/files/<n>/filename` for its name"
+                        "maxLength": 1025,
+                        "description": "JSON Pointer into the sent body; `/files/<n>` for the uploaded file at place n, from 0, and `/files/<n>/filename` for its name; one longer than 1024 characters is cut to its first and last 512 with `…` between them"
                       },
                       "written": {
                         "type": "string",
@@ -11630,7 +11642,8 @@
                     "properties": {
                       "path": {
                         "type": "string",
-                        "description": "JSON Pointer into the sent body; `/files/<n>` for the uploaded file at place n, from 0, and `/files/<n>/filename` for its name"
+                        "maxLength": 1025,
+                        "description": "JSON Pointer into the sent body; `/files/<n>` for the uploaded file at place n, from 0, and `/files/<n>/filename` for its name; one longer than 1024 characters is cut to its first and last 512 with `…` between them"
                       },
                       "written": {
                         "type": "string",
@@ -11776,7 +11789,8 @@
                     "properties": {
                       "path": {
                         "type": "string",
-                        "description": "JSON Pointer into the sent body; `/files/<n>` for the uploaded file at place n, from 0, and `/files/<n>/filename` for its name"
+                        "maxLength": 1025,
+                        "description": "JSON Pointer into the sent body; `/files/<n>` for the uploaded file at place n, from 0, and `/files/<n>/filename` for its name; one longer than 1024 characters is cut to its first and last 512 with `…` between them"
                       },
                       "written": {
                         "type": "string",
@@ -16376,7 +16390,8 @@
                     "properties": {
                       "path": {
                         "type": "string",
-                        "description": "JSON Pointer into the sent body; `/files/<n>` for the uploaded file at place n, from 0, and `/files/<n>/filename` for its name"
+                        "maxLength": 1025,
+                        "description": "JSON Pointer into the sent body; `/files/<n>` for the uploaded file at place n, from 0, and `/files/<n>/filename` for its name; one longer than 1024 characters is cut to its first and last 512 with `…` between them"
                       },
                       "written": {
                         "type": "string",
@@ -16542,7 +16557,8 @@
                     "properties": {
                       "path": {
                         "type": "string",
-                        "description": "JSON Pointer into the sent body; `/files/<n>` for the uploaded file at place n, from 0, and `/files/<n>/filename` for its name"
+                        "maxLength": 1025,
+                        "description": "JSON Pointer into the sent body; `/files/<n>` for the uploaded file at place n, from 0, and `/files/<n>/filename` for its name; one longer than 1024 characters is cut to its first and last 512 with `…` between them"
                       },
                       "written": {
                         "type": "string",
@@ -16769,7 +16785,8 @@
                     "properties": {
                       "path": {
                         "type": "string",
-                        "description": "JSON Pointer into the sent body; `/files/<n>` for the uploaded file at place n, from 0, and `/files/<n>/filename` for its name"
+                        "maxLength": 1025,
+                        "description": "JSON Pointer into the sent body; `/files/<n>` for the uploaded file at place n, from 0, and `/files/<n>/filename` for its name; one longer than 1024 characters is cut to its first and last 512 with `…` between them"
                       },
                       "written": {
                         "type": "string",
@@ -17087,7 +17104,8 @@
                     "properties": {
                       "path": {
                         "type": "string",
-                        "description": "JSON Pointer into the sent body; `/files/<n>` for the uploaded file at place n, from 0, and `/files/<n>/filename` for its name"
+                        "maxLength": 1025,
+                        "description": "JSON Pointer into the sent body; `/files/<n>` for the uploaded file at place n, from 0, and `/files/<n>/filename` for its name; one longer than 1024 characters is cut to its first and last 512 with `…` between them"
                       },
                       "written": {
                         "type": "string",
@@ -17662,7 +17680,7 @@
       "factory": true,
       "description": {
         "errors": {
-          "400": "a text with more than 512 elements inside each other, or a field with more than 1,000 `<iframe>` elements and pieces of text in them, or with formatting around so many blocks that a browser would build more than 20,000 elements for it (`details.reason` `markup-too-deep`, `frames-too-complex`, `formatting-too-complex`)"
+          "400": "a text with more than 512 elements inside each other, or a field with more than 1,000 `<iframe>` elements and pieces of text in them, or with formatting around so many blocks that a browser would build more than 20,000 elements for it (`details.reason` `markup-too-deep`, `frames-too-complex`, `formatting-too-complex`), or a value over `maxDepth` or `maxNodes`, or with paths too long together"
         },
         "effect": "none",
         "summary": "Sanitize HTML at format:\"html\" positions of payload field <arg>",
@@ -17852,7 +17870,8 @@
                     "properties": {
                       "path": {
                         "type": "string",
-                        "description": "JSON Pointer into the sent body; `/files/<n>` for the uploaded file at place n, from 0, and `/files/<n>/filename` for its name"
+                        "maxLength": 1025,
+                        "description": "JSON Pointer into the sent body; `/files/<n>` for the uploaded file at place n, from 0, and `/files/<n>/filename` for its name; one longer than 1024 characters is cut to its first and last 512 with `…` between them"
                       },
                       "written": {
                         "type": "string",
@@ -18029,7 +18048,8 @@
                     "properties": {
                       "path": {
                         "type": "string",
-                        "description": "JSON Pointer into the sent body; `/files/<n>` for the uploaded file at place n, from 0, and `/files/<n>/filename` for its name"
+                        "maxLength": 1025,
+                        "description": "JSON Pointer into the sent body; `/files/<n>` for the uploaded file at place n, from 0, and `/files/<n>/filename` for its name; one longer than 1024 characters is cut to its first and last 512 with `…` between them"
                       },
                       "written": {
                         "type": "string",
@@ -18257,7 +18277,8 @@
                     "properties": {
                       "path": {
                         "type": "string",
-                        "description": "JSON Pointer into the sent body; `/files/<n>` for the uploaded file at place n, from 0, and `/files/<n>/filename` for its name"
+                        "maxLength": 1025,
+                        "description": "JSON Pointer into the sent body; `/files/<n>` for the uploaded file at place n, from 0, and `/files/<n>/filename` for its name; one longer than 1024 characters is cut to its first and last 512 with `…` between them"
                       },
                       "written": {
                         "type": "string",
@@ -18596,7 +18617,8 @@
                     "properties": {
                       "path": {
                         "type": "string",
-                        "description": "JSON Pointer into the sent body; `/files/<n>` for the uploaded file at place n, from 0, and `/files/<n>/filename` for its name"
+                        "maxLength": 1025,
+                        "description": "JSON Pointer into the sent body; `/files/<n>` for the uploaded file at place n, from 0, and `/files/<n>/filename` for its name; one longer than 1024 characters is cut to its first and last 512 with `…` between them"
                       },
                       "written": {
                         "type": "string",
@@ -20999,7 +21021,8 @@
                     "properties": {
                       "path": {
                         "type": "string",
-                        "description": "JSON Pointer into the sent body; `/files/<n>` for the uploaded file at place n, from 0, and `/files/<n>/filename` for its name"
+                        "maxLength": 1025,
+                        "description": "JSON Pointer into the sent body; `/files/<n>` for the uploaded file at place n, from 0, and `/files/<n>/filename` for its name; one longer than 1024 characters is cut to its first and last 512 with `…` between them"
                       },
                       "written": {
                         "type": "string",
@@ -22073,7 +22096,8 @@
                     "properties": {
                       "path": {
                         "type": "string",
-                        "description": "JSON Pointer into the sent body; `/files/<n>` for the uploaded file at place n, from 0, and `/files/<n>/filename` for its name"
+                        "maxLength": 1025,
+                        "description": "JSON Pointer into the sent body; `/files/<n>` for the uploaded file at place n, from 0, and `/files/<n>/filename` for its name; one longer than 1024 characters is cut to its first and last 512 with `…` between them"
                       },
                       "written": {
                         "type": "string",
@@ -27870,7 +27894,8 @@
                     "properties": {
                       "path": {
                         "type": "string",
-                        "description": "JSON Pointer into the sent body; `/files/<n>` for the uploaded file at place n, from 0, and `/files/<n>/filename` for its name"
+                        "maxLength": 1025,
+                        "description": "JSON Pointer into the sent body; `/files/<n>` for the uploaded file at place n, from 0, and `/files/<n>/filename` for its name; one longer than 1024 characters is cut to its first and last 512 with `…` between them"
                       },
                       "written": {
                         "type": "string",
@@ -30092,7 +30117,8 @@
                         "properties": {
                           "path": {
                             "type": "string",
-                            "description": "JSON Pointer into the sent body; `/files/<n>` for the uploaded file at place n, from 0, and `/files/<n>/filename` for its name"
+                            "maxLength": 1025,
+                            "description": "JSON Pointer into the sent body; `/files/<n>` for the uploaded file at place n, from 0, and `/files/<n>/filename` for its name; one longer than 1024 characters is cut to its first and last 512 with `…` between them"
                           },
                           "written": {
                             "type": "string",
@@ -30449,7 +30475,8 @@
                         "properties": {
                           "path": {
                             "type": "string",
-                            "description": "JSON Pointer into the sent body; `/files/<n>` for the uploaded file at place n, from 0, and `/files/<n>/filename` for its name"
+                            "maxLength": 1025,
+                            "description": "JSON Pointer into the sent body; `/files/<n>` for the uploaded file at place n, from 0, and `/files/<n>/filename` for its name; one longer than 1024 characters is cut to its first and last 512 with `…` between them"
                           },
                           "written": {
                             "type": "string",
@@ -30761,7 +30788,7 @@
           "module": "validate/jsonschema",
           "description": {
             "errors": {
-              "400": "a text with more than 512 elements inside each other, or a field with more than 1,000 `<iframe>` elements and pieces of text in them, or with formatting around so many blocks that a browser would build more than 20,000 elements for it (`details.reason` `markup-too-deep`, `frames-too-complex`, `formatting-too-complex`)"
+              "400": "a text with more than 512 elements inside each other, or a field with more than 1,000 `<iframe>` elements and pieces of text in them, or with formatting around so many blocks that a browser would build more than 20,000 elements for it (`details.reason` `markup-too-deep`, `frames-too-complex`, `formatting-too-complex`), or a value over `maxDepth` or `maxNodes`, or with paths too long together"
             },
             "effect": "none",
             "summary": "Sanitize HTML at format:\"html\" positions of payload field pages.body",
@@ -31067,7 +31094,8 @@
                         "properties": {
                           "path": {
                             "type": "string",
-                            "description": "JSON Pointer into the sent body; `/files/<n>` for the uploaded file at place n, from 0, and `/files/<n>/filename` for its name"
+                            "maxLength": 1025,
+                            "description": "JSON Pointer into the sent body; `/files/<n>` for the uploaded file at place n, from 0, and `/files/<n>/filename` for its name; one longer than 1024 characters is cut to its first and last 512 with `…` between them"
                           },
                           "written": {
                             "type": "string",
@@ -31529,7 +31557,8 @@
                         "properties": {
                           "path": {
                             "type": "string",
-                            "description": "JSON Pointer into the sent body; `/files/<n>` for the uploaded file at place n, from 0, and `/files/<n>/filename` for its name"
+                            "maxLength": 1025,
+                            "description": "JSON Pointer into the sent body; `/files/<n>` for the uploaded file at place n, from 0, and `/files/<n>/filename` for its name; one longer than 1024 characters is cut to its first and last 512 with `…` between them"
                           },
                           "written": {
                             "type": "string",
@@ -38790,7 +38819,8 @@
                         "properties": {
                           "path": {
                             "type": "string",
-                            "description": "JSON Pointer into the sent body; `/files/<n>` for the uploaded file at place n, from 0, and `/files/<n>/filename` for its name"
+                            "maxLength": 1025,
+                            "description": "JSON Pointer into the sent body; `/files/<n>` for the uploaded file at place n, from 0, and `/files/<n>/filename` for its name; one longer than 1024 characters is cut to its first and last 512 with `…` between them"
                           },
                           "written": {
                             "type": "string",
@@ -49122,7 +49152,8 @@
                         "properties": {
                           "path": {
                             "type": "string",
-                            "description": "JSON Pointer into the sent body; `/files/<n>` for the uploaded file at place n, from 0, and `/files/<n>/filename` for its name"
+                            "maxLength": 1025,
+                            "description": "JSON Pointer into the sent body; `/files/<n>` for the uploaded file at place n, from 0, and `/files/<n>/filename` for its name; one longer than 1024 characters is cut to its first and last 512 with `…` between them"
                           },
                           "written": {
                             "type": "string",
@@ -51325,7 +51356,7 @@
           "module": "validate/jsonschema",
           "description": {
             "errors": {
-              "400": "a text with more than 512 elements inside each other, or a field with more than 1,000 `<iframe>` elements and pieces of text in them, or with formatting around so many blocks that a browser would build more than 20,000 elements for it (`details.reason` `markup-too-deep`, `frames-too-complex`, `formatting-too-complex`)"
+              "400": "a text with more than 512 elements inside each other, or a field with more than 1,000 `<iframe>` elements and pieces of text in them, or with formatting around so many blocks that a browser would build more than 20,000 elements for it (`details.reason` `markup-too-deep`, `frames-too-complex`, `formatting-too-complex`), or a value over `maxDepth` or `maxNodes`, or with paths too long together"
             },
             "effect": "none",
             "summary": "Sanitize HTML at format:\"html\" positions of payload field pages.body, leaving alone what the schema does not declare any more",
@@ -51655,7 +51686,8 @@
                         "properties": {
                           "path": {
                             "type": "string",
-                            "description": "JSON Pointer into the sent body; `/files/<n>` for the uploaded file at place n, from 0, and `/files/<n>/filename` for its name"
+                            "maxLength": 1025,
+                            "description": "JSON Pointer into the sent body; `/files/<n>` for the uploaded file at place n, from 0, and `/files/<n>/filename` for its name; one longer than 1024 characters is cut to its first and last 512 with `…` between them"
                           },
                           "written": {
                             "type": "string",
@@ -55593,7 +55625,8 @@
                         "properties": {
                           "path": {
                             "type": "string",
-                            "description": "JSON Pointer into the sent body; `/files/<n>` for the uploaded file at place n, from 0, and `/files/<n>/filename` for its name"
+                            "maxLength": 1025,
+                            "description": "JSON Pointer into the sent body; `/files/<n>` for the uploaded file at place n, from 0, and `/files/<n>/filename` for its name; one longer than 1024 characters is cut to its first and last 512 with `…` between them"
                           },
                           "written": {
                             "type": "string",
@@ -56068,7 +56101,8 @@
                         "properties": {
                           "path": {
                             "type": "string",
-                            "description": "JSON Pointer into the sent body; `/files/<n>` for the uploaded file at place n, from 0, and `/files/<n>/filename` for its name"
+                            "maxLength": 1025,
+                            "description": "JSON Pointer into the sent body; `/files/<n>` for the uploaded file at place n, from 0, and `/files/<n>/filename` for its name; one longer than 1024 characters is cut to its first and last 512 with `…` between them"
                           },
                           "written": {
                             "type": "string",
@@ -57205,7 +57239,8 @@
                         "properties": {
                           "path": {
                             "type": "string",
-                            "description": "JSON Pointer into the sent body; `/files/<n>` for the uploaded file at place n, from 0, and `/files/<n>/filename` for its name"
+                            "maxLength": 1025,
+                            "description": "JSON Pointer into the sent body; `/files/<n>` for the uploaded file at place n, from 0, and `/files/<n>/filename` for its name; one longer than 1024 characters is cut to its first and last 512 with `…` between them"
                           },
                           "written": {
                             "type": "string",
@@ -57636,7 +57671,8 @@
                         "properties": {
                           "path": {
                             "type": "string",
-                            "description": "JSON Pointer into the sent body; `/files/<n>` for the uploaded file at place n, from 0, and `/files/<n>/filename` for its name"
+                            "maxLength": 1025,
+                            "description": "JSON Pointer into the sent body; `/files/<n>` for the uploaded file at place n, from 0, and `/files/<n>/filename` for its name; one longer than 1024 characters is cut to its first and last 512 with `…` between them"
                           },
                           "written": {
                             "type": "string",
@@ -59132,7 +59168,8 @@
                         "properties": {
                           "path": {
                             "type": "string",
-                            "description": "JSON Pointer into the sent body; `/files/<n>` for the uploaded file at place n, from 0, and `/files/<n>/filename` for its name"
+                            "maxLength": 1025,
+                            "description": "JSON Pointer into the sent body; `/files/<n>` for the uploaded file at place n, from 0, and `/files/<n>/filename` for its name; one longer than 1024 characters is cut to its first and last 512 with `…` between them"
                           },
                           "written": {
                             "type": "string",
@@ -59617,7 +59654,8 @@
                         "properties": {
                           "path": {
                             "type": "string",
-                            "description": "JSON Pointer into the sent body; `/files/<n>` for the uploaded file at place n, from 0, and `/files/<n>/filename` for its name"
+                            "maxLength": 1025,
+                            "description": "JSON Pointer into the sent body; `/files/<n>` for the uploaded file at place n, from 0, and `/files/<n>/filename` for its name; one longer than 1024 characters is cut to its first and last 512 with `…` between them"
                           },
                           "written": {
                             "type": "string",
@@ -59934,7 +59972,7 @@
           "module": "validate/jsonschema",
           "description": {
             "errors": {
-              "400": "a text with more than 512 elements inside each other, or a field with more than 1,000 `<iframe>` elements and pieces of text in them, or with formatting around so many blocks that a browser would build more than 20,000 elements for it (`details.reason` `markup-too-deep`, `frames-too-complex`, `formatting-too-complex`)"
+              "400": "a text with more than 512 elements inside each other, or a field with more than 1,000 `<iframe>` elements and pieces of text in them, or with formatting around so many blocks that a browser would build more than 20,000 elements for it (`details.reason` `markup-too-deep`, `frames-too-complex`, `formatting-too-complex`), or a value over `maxDepth` or `maxNodes`, or with paths too long together"
             },
             "effect": "none",
             "summary": "Sanitize HTML at format:\"html\" positions of payload field pages.body",
@@ -60260,7 +60298,8 @@
                         "properties": {
                           "path": {
                             "type": "string",
-                            "description": "JSON Pointer into the sent body; `/files/<n>` for the uploaded file at place n, from 0, and `/files/<n>/filename` for its name"
+                            "maxLength": 1025,
+                            "description": "JSON Pointer into the sent body; `/files/<n>` for the uploaded file at place n, from 0, and `/files/<n>/filename` for its name; one longer than 1024 characters is cut to its first and last 512 with `…` between them"
                           },
                           "written": {
                             "type": "string",
@@ -60721,7 +60760,8 @@
                         "properties": {
                           "path": {
                             "type": "string",
-                            "description": "JSON Pointer into the sent body; `/files/<n>` for the uploaded file at place n, from 0, and `/files/<n>/filename` for its name"
+                            "maxLength": 1025,
+                            "description": "JSON Pointer into the sent body; `/files/<n>` for the uploaded file at place n, from 0, and `/files/<n>/filename` for its name; one longer than 1024 characters is cut to its first and last 512 with `…` between them"
                           },
                           "written": {
                             "type": "string",
@@ -61255,7 +61295,8 @@
                             "properties": {
                               "path": {
                                 "type": "string",
-                                "description": "JSON Pointer into the sent body; `/files/<n>` for the uploaded file at place n, from 0, and `/files/<n>/filename` for its name"
+                                "maxLength": 1025,
+                                "description": "JSON Pointer into the sent body; `/files/<n>` for the uploaded file at place n, from 0, and `/files/<n>/filename` for its name; one longer than 1024 characters is cut to its first and last 512 with `…` between them"
                               },
                               "written": {
                                 "type": "string",
@@ -61642,7 +61683,8 @@
                             "properties": {
                               "path": {
                                 "type": "string",
-                                "description": "JSON Pointer into the sent body; `/files/<n>` for the uploaded file at place n, from 0, and `/files/<n>/filename` for its name"
+                                "maxLength": 1025,
+                                "description": "JSON Pointer into the sent body; `/files/<n>` for the uploaded file at place n, from 0, and `/files/<n>/filename` for its name; one longer than 1024 characters is cut to its first and last 512 with `…` between them"
                               },
                               "written": {
                                 "type": "string",
@@ -61957,7 +61999,8 @@
                             "properties": {
                               "path": {
                                 "type": "string",
-                                "description": "JSON Pointer into the sent body; `/files/<n>` for the uploaded file at place n, from 0, and `/files/<n>/filename` for its name"
+                                "maxLength": 1025,
+                                "description": "JSON Pointer into the sent body; `/files/<n>` for the uploaded file at place n, from 0, and `/files/<n>/filename` for its name; one longer than 1024 characters is cut to its first and last 512 with `…` between them"
                               },
                               "written": {
                                 "type": "string",
@@ -62344,7 +62387,8 @@
                             "properties": {
                               "path": {
                                 "type": "string",
-                                "description": "JSON Pointer into the sent body; `/files/<n>` for the uploaded file at place n, from 0, and `/files/<n>/filename` for its name"
+                                "maxLength": 1025,
+                                "description": "JSON Pointer into the sent body; `/files/<n>` for the uploaded file at place n, from 0, and `/files/<n>/filename` for its name; one longer than 1024 characters is cut to its first and last 512 with `…` between them"
                               },
                               "written": {
                                 "type": "string",

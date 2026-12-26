@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { createContext, type Context } from "@michaelthielemann/kestrel/context";
 import type { TransferReportLine } from "../transferContext.ts";
 import { correctSentTexts, correctText, correctTexts, storableTexts } from "./corrections.texts.ts";
-import { CORRECTIONS_LIMIT, WRITTEN_LIMIT, withCorrections } from "./corrections.ts";
+import { boundedPointer, CORRECTIONS_LIMIT, WRITTEN_LIMIT, withCorrections } from "./corrections.ts";
 
 const TYPED = "\u0007 \u001b[2J\t\r\n\u0085\u2028\ufffe\u200b ";
 const LONG = "x".repeat(WRITTEN_LIMIT + 1);
@@ -15,15 +15,15 @@ describe("a text on its way into the store", () => {
     expect(correctText(` a\u0000b\ud800\u0007 `)).toEqual({ value: " ab\u0007 ", changes: ["control-characters"], removed: ["U+0000", "U+D800"] });
   });
 
-  it("is corrected wherever it stands in a value, with a pointer to each place", () => {
+  it("is corrected wherever it stands in a value, with the place of each", () => {
     const value = { title: "a\u0000", blocks: [{ text: TYPED }, { "a/b": ["ok", "\udc00c"], n: 1, off: null, on: true }] };
-    expect(correctTexts(value, "/body")).toEqual({
-      value: { title: "a", blocks: [{ text: TYPED }, { "a/b": ["ok", "c"], n: 1, off: null, on: true }] },
-      corrected: [
-        { path: "/body/title", value: "a", changes: ["control-characters"], removed: ["U+0000"] },
-        { path: "/body/blocks/1/a~1b/1", value: "c", changes: ["control-characters"], removed: ["U+DC00"] },
-      ],
-    });
+    const { value: stored, corrected } = correctTexts(value, "/body");
+    expect(stored).toEqual({ title: "a", blocks: [{ text: TYPED }, { "a/b": ["ok", "c"], n: 1, off: null, on: true }] });
+    expect(corrected.map((one) => ({ ...one, path: boundedPointer(one.path) }))).toEqual([
+      { path: "/body/title", value: "a", changes: ["control-characters"], removed: ["U+0000"] },
+      { path: "/body/blocks/1/a~1b/1", value: "c", changes: ["control-characters"], removed: ["U+DC00"] },
+    ]);
+    expect(correctTexts("a\u0000", "").corrected).toEqual([{ path: "", value: "a", changes: ["control-characters"], removed: ["U+0000"] }]);
   });
 
   it("answers the value itself when nothing is to be corrected, and leaves names of members, bytes and dates alone", () => {

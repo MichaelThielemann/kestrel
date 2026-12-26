@@ -15,11 +15,12 @@ import type { ModuleWarningInput } from "@michaelthielemann/kestrel/defineModule
 import type { Logger } from "@michaelthielemann/kestrel/logger";
 import { checkAddressParts, correctAddresses, marksAddresses } from "./addresses.ts";
 import { heldBackChoices, heldBounds, withoutBounds } from "./bounds.ts";
-import { checkChoiceMarks, unmarkedChoices, unofferedOf } from "./choices.ts";
+import { checkChoiceMarks, isUnoffered, unmarkedChoices, unofferedOf } from "./choices.ts";
 import { addDecimalsKeyword } from "./decimals.ts";
 import { nullForEmptyTexts, type PartCheck } from "./emptyTexts.ts";
 import { prepareRecord } from "./evaluated.ts";
-import { compileWithGaps, type CompiledWithGaps } from "./gaps.ts";
+import { collectInLists, withErrorLists, type ErrorList, type IsNeeded } from "./errorList.ts";
+import { compileWithGaps, FILLED_KEYWORD, type CompiledWithGaps } from "./gaps.ts";
 import { compilePattern, matchesPattern, PatternError, schemaPatterns, unfollowedRefs } from "./patterns.ts";
 import { isNode, targetOf, unescapePointer, type Node } from "./pointer.ts";
 import { addRulesKeyword } from "./rules.ts";
@@ -28,7 +29,8 @@ import { inspectRest, omissionsIn, type RestoredInspection, type StoredOrigin } 
 import { declaredPart, undeclaredParts, unreadOf } from "./undeclared.ts";
 import { mixedTexts } from "./unions.ts";
 import { htmlFields, type HtmlField } from "./writes.ts";
-import { measure } from "./measure.ts";
+import { measure, SIZE_LIMITS } from "./measure.ts";
+import { format, LISTED } from "./problems.ts";
 
 export { measure };
 
@@ -36,8 +38,7 @@ export type { Problem, Validation };
 export type { UncleanText };
 export { fieldText, htmlFields, uncleanedWrites, type HtmlField, type UncleanedWrite, type WritingManifest } from "./writes.ts";
 
-/** The size of a value the module looks into when its config says nothing else. */
-export const SIZE_LIMITS = { maxDepth: 32, maxNodes: 20_000 } as const;
+export { SIZE_LIMITS };
 
 export interface Config {
   schemas: Record<string, string | Record<string, unknown>>;
@@ -54,8 +55,17 @@ export interface UnknownProperty {
   property: string;
 }
 
+/** A value `sanitize` refuses to read: over `maxDepth`, `maxNodes` or the length of its paths. The message says which. */
+export class ValueTooLarge extends Error {
+  override name = "ValueTooLarge";
+}
+
 export interface Inspection extends Validation {
   unknownProperties: UnknownProperty[];
+  /** How many problems the value has, set where `problems` names only the first of them. */
+  total?: number;
+  /** Set where the value has so many problems that `total` is only the number of those read. */
+  atLeast?: true;
   /** Where a stored value stands that its choice does not offer, as JSON Pointers into the inspected value; missing when there is none. */
   unoffered?: string[];
   /** Set when a rule had to read HTML that cleaning refuses; `problems` then names that text only. */
@@ -72,7 +82,7 @@ export interface Validator extends Validate, Completeness {
   restoredInspector(target: string, origin: StoredOrigin): (value: unknown) => RestoredInspection;
   /** What `sanitize` and `restoredInspector` would refuse of `value`, which an entry of the trash holds, so that the entry can come back without it: see `omissionsIn` of `./restored.ts`. A value over the size limits is not looked into. */
   omissions(target: string, value: unknown): RestoreOmission[];
-  /** `value` cleaned where its schema marks HTML, see `sanitizeBySchema` of `./sanitize.ts`. Throws `MarkupRefused` of `kestrel-contracts/helpers/markup`, as `sanitizeHtml` does. */
+  /** `value` cleaned where its schema marks HTML, see `sanitizeBySchema` of `./sanitize.ts`. Throws `MarkupRefused` of `kestrel-contracts/helpers/markup`, as `sanitizeHtml` does, and {@link ValueTooLarge} for a value it does not read. */
   sanitize(target: string, value: unknown, onChange?: (path: ValuePath, cleaned: CleanedHtml) => void, origin?: StoredOrigin): unknown;
   sanitizeHtml(html: string, keepsAddresses?: boolean): CleanedHtml;
   /** Whether the schema of `target` marks an address with `x-kestrel-address`. */
@@ -90,35 +100,6 @@ export interface Validator extends Validate, Completeness {
 
 export class SchemaLoadError extends Error {}
 
-function reportsNothing(e: ErrorObject): boolean {
-  if (e.keyword === "oneOf") return !Array.isArray((e.params as { passingSchemas?: unknown }).passingSchemas);
-  return e.keyword === "anyOf" || e.keyword === "if";
-}
-
-function messageOf(e: ErrorObject): string {
-  if (e.keyword === "oneOf") return "does not match the schema: more than one alternative of oneOf matches";
-  if (e.keyword === "discriminator") return `unknown type ${JSON.stringify((e.params as { tagValue?: unknown }).tagValue)}`;
-  if (e.keyword === "additionalProperties") return `unexpected property "${String((e.params as { additionalProperty?: string }).additionalProperty)}"`;
-  return e.message ?? e.keyword;
-}
-
-function format(errors: ErrorObject[] | null | undefined): Problem[] {
-  const out: (Problem & { nullBranch: boolean })[] = [];
-  const seen = new Set<string>();
-  for (const e of errors ?? []) {
-    if (reportsNothing(e)) continue;
-    const place = e.keyword === "discriminator" ? `${e.instancePath}/type` : e.instancePath;
-    const problem = { path: place === "" ? "/" : place, message: messageOf(e) };
-    const key = `${problem.path}|${problem.message}`;
-    if (seen.has(key)) continue;
-    seen.add(key);
-    out.push({ ...problem, nullBranch: e.keyword === "type" && (e.params as { type?: unknown }).type === "null" });
-  }
-  const kept = out.filter((p) => !p.nullBranch || !out.some((other) => other !== p && other.path.startsWith(`${p.path}/`)));
-  const problems = kept.map(({ path, message }) => ({ path, message }));
-  return problems.length > 0 ? problems : [{ path: "/", message: "does not match the schema: cause unknown; compare the value with the schema" }];
-}
-
 function inAlternative(root: unknown, schemaPath: string): boolean {
   let node = root;
   const segments = schemaPath.replace(/^#\/?/, "").split("/").filter((segment) => segment !== "").map(unescapePointer);
@@ -130,9 +111,10 @@ function inAlternative(root: unknown, schemaPath: string): boolean {
   return false;
 }
 
-function unknownPropertiesOf(errors: ErrorObject[] | null | undefined, root: unknown): UnknownProperty[] {
+function unknownPropertiesOf(errors: readonly ErrorObject[], root: unknown): UnknownProperty[] {
   const found = new Map<string, UnknownProperty>();
-  for (const e of errors ?? []) {
+  for (const e of errors) {
+    if (found.size >= LISTED) break;
     if (e.keyword !== "additionalProperties" || inAlternative(root, e.schemaPath)) continue;
     const property = String((e.params as { additionalProperty?: string }).additionalProperty);
     const path = e.instancePath === "" ? "/" : e.instancePath;
@@ -233,10 +215,10 @@ function isTimeZoneName(value: string): boolean {
   }
 }
 
-function newAjv(reading: HtmlReading): Ajv2020 {
+function newAjv(reading: HtmlReading, isNeeded: IsNeeded): Ajv2020 {
   const engine = (pattern: string) => ({ ...compilePattern(pattern), toString: () => pattern });
   const regExp = Object.assign(engine, { code: "compilePattern" });
-  const ajv = new Ajv2020({ allErrors: true, strict: false, allowUnionTypes: true, discriminator: true, verbose: true, code: { regExp } });
+  const ajv = collectInLists(new Ajv2020({ allErrors: true, strict: false, allowUnionTypes: true, discriminator: true, verbose: true, code: { regExp, process: withErrorLists } }), isNeeded);
   addFormats.default(ajv);
   ajv.addFormat("html", () => true);
   ajv.addFormat("timezone", isTimeZoneName);
@@ -271,7 +253,8 @@ function checkPatterns(schema: Record<string, unknown>): void {
 function compileChecked(schema: Record<string, unknown>): CompiledWithGaps {
   try {
     const reading = new HtmlReading();
-    const ajv = newAjv(reading);
+    const isWhole = unmarkedChoices(schema).length > 0;
+    const ajv = newAjv(reading, (error) => error.keyword === FILLED_KEYWORD || isUnoffered(error, isWhole));
     prepareRecord(ajv, schema);
     return compileWithGaps(ajv, boundaryCast<object>(withDiscriminators(schema), "json"), reading);
   } catch (err) {
@@ -307,7 +290,7 @@ function compiledOrNull(schema: Record<string, unknown>): CompiledWithGaps | nul
 
 function accepts(compiled: CompiledWithGaps | null, value: unknown): boolean {
   try {
-    return compiled?.judge(value) === true;
+    return compiled !== null && compiled.judge(value) === undefined;
   } catch {
     return false;
   }
@@ -496,34 +479,45 @@ export async function createValidator(config: Config, root: string, logger: Logg
     return found;
   }
 
-  function inspect(target: string, value: unknown, { fn, judge }: CompiledWithGaps = compiledFor(target)): Inspection {
+  function tooLargeOf(value: unknown): string | undefined {
     const size = measure(value);
-    if (size.depth > config.maxDepth) return { ok: false, problems: [{ path: "/", message: `nesting deeper than ${config.maxDepth}` }], unknownProperties: [] };
-    if (size.nodes > config.maxNodes) return { ok: false, problems: [{ path: "/", message: `more than ${config.maxNodes} nodes` }], unknownProperties: [] };
-    let ok: boolean;
+    if (size.depth > config.maxDepth) return `nesting deeper than ${config.maxDepth}; take out lists and objects that only wrap others, or raise maxDepth`;
+    if (size.nodes > config.maxNodes) return `more than ${config.maxNodes} nodes; spread the content over several entries, or raise maxNodes`;
+    const unread = unreadOf(size, config);
+    return unread === undefined ? undefined : `${unread.cause}; ${unread.fix}`;
+  }
+
+  const isUnread = (value: unknown): boolean => unreadOf(measure(value), config) !== undefined;
+
+  function inspect(target: string, value: unknown, { judge, checked }: CompiledWithGaps = compiledFor(target), listed: number = LISTED, read: (errors: ErrorList) => void = () => {}): Inspection {
+    const tooLarge = tooLargeOf(value);
+    if (tooLarge !== undefined) return { ok: false, problems: [{ path: "/", message: tooLarge }], unknownProperties: [] };
+    let errors: ErrorList | undefined;
     try {
-      ok = judge(value);
+      errors = judge(value);
     } catch (thrown) {
       if (!(thrown instanceof MarkupRefused)) throw thrown;
-      fn.errors = null;
       return { ok: false, problems: [{ path: thrown.path === "" ? "/" : thrown.path, message: thrown.message }], unknownProperties: [], refused: thrown };
     }
-    return ok ? { ok: true, problems: [], unknownProperties: [] } : { ok: false, problems: format(fn.errors), unknownProperties: unknownPropertiesOf(fn.errors, fn.schema) };
+    if (errors === undefined) return { ok: true, problems: [], unknownProperties: [] };
+    read(errors);
+    return { ok: false, ...format(errors, listed), unknownProperties: unknownPropertiesOf(errors.held(), checked) };
   }
 
-  function inspectTrashed(target: string, value: unknown): Inspection {
-    const judged = inspect(target, value);
+  function inspectTrashed(target: string, value: unknown, listed: number): Inspection {
+    const { schema, unbounded } = compiledFor(target);
+    let unoffered: string[] = [];
+    const judged = inspect(target, value, undefined, listed, (errors) => {
+      unoffered = unofferedOf(errors.held(), unmarkedChoices(schema).length > 0);
+    });
     if (judged.ok) return judged;
-    const { fn, schema, unbounded } = compiledFor(target);
-    const errors = fn.errors;
-    const stored = inspect(target, value, unbounded());
-    const unoffered = stored.ok ? unofferedOf(errors, value, unmarkedChoices(schema).length > 0) : [];
-    return unoffered.length === 0 ? stored : { ...stored, unoffered };
+    const stored = inspect(target, value, unbounded(), listed);
+    return stored.ok && unoffered.length > 0 ? { ...stored, unoffered } : stored;
   }
 
-  function restoredInspector(target: string, origin: StoredOrigin): (value: unknown) => RestoredInspection {
+  function restoredInspector(target: string, origin: StoredOrigin, listed: number = LISTED): (value: unknown) => RestoredInspection {
     if (origin === "trash") compiledFor(target).unbounded();
-    const judge = (value: unknown): Inspection => (origin === "trash" ? inspectTrashed(target, value) : inspect(target, value));
+    const judge = (value: unknown): Inspection => (origin === "trash" ? inspectTrashed(target, value, listed) : inspect(target, value, undefined, listed));
     return (value) => {
       const judged = judge(value);
       if (judged.ok || unreadOf(measure(value), config) !== undefined) return judged;
@@ -533,39 +527,39 @@ export async function createValidator(config: Config, root: string, logger: Logg
 
   return {
     targets: () => [...compiled.keys()],
-    sanitize: (target, value, onChange, origin) => sanitizeBySchema(compiledFor(target).schema, value, onChange, false, origin),
+    sanitize: (target, value, onChange, origin) => {
+      const tooLarge = tooLargeOf(value);
+      if (tooLarge !== undefined) throw new ValueTooLarge(tooLarge);
+      return sanitizeBySchema(compiledFor(target).schema, value, onChange, false, origin);
+    },
     sanitizeHtml: cleanHtml,
     marksAddresses: (target) => marksAddresses(compiledFor(target).schema),
     correctAddresses(target, value, isRestored) {
-      const { depth, nodes } = measure(value);
-      if (depth > config.maxDepth || nodes > config.maxNodes) return { value, corrected: [] };
+      if (isUnread(value)) return { value, corrected: [] };
       return correctAddresses(compiledFor(target).schema, target.slice(target.indexOf(".") + 1), value, isRestored);
     },
     warnings: () => [...compiled].flatMap(([target, { schema }]) => [...mixedTextWarnings(target, schema), ...choiceWarnings(target, schema), ...boundWarnings(target, schema)]),
     htmlFields: fields,
     rawHtml,
     inspect: (target, value) => inspect(target, value),
-    restoredInspector,
+    restoredInspector: (target, origin) => restoredInspector(target, origin),
     omissions(target, value) {
       if (unreadOf(measure(value), config) !== undefined) return [];
-      return omissionsIn(target.slice(target.indexOf(".") + 1), compiledFor(target).schema, value, restoredInspector(target, "trash"));
+      return omissionsIn(target.slice(target.indexOf(".") + 1), compiledFor(target).schema, value, restoredInspector(target, "trash", Number.POSITIVE_INFINITY));
     },
     check(target, value) {
-      const { ok, problems } = inspect(target, value);
-      return { ok, problems };
+      const { ok, problems, total, atLeast } = inspect(target, value, compiledFor(target), Number.POSITIVE_INFINITY);
+      return { ok, problems: atLeast === true ? [...problems, { path: "/", message: `and more that were not read, at least ${String(total)} problems in all` }] : problems };
     },
     gaps(target, value, limit) {
       const { findGaps } = compiledFor(target);
       if (!Number.isInteger(limit) || limit < 0) throw new Error(`validate/jsonschema: the limit of paths must be a whole number from 0, not ${limit}`);
       if (findGaps === undefined || value === null || value === undefined) return { paths: [], total: 0 };
-      const { depth, nodes } = measure(value);
-      const paths = depth > config.maxDepth || nodes > config.maxNodes ? [""] : findGaps(value);
-      return { paths: paths.slice(0, limit), total: paths.length };
+      return isUnread(value) ? { paths: [""].slice(0, limit), total: 1 } : findGaps(value, limit);
     },
     withoutEmptyTexts(target, value) {
       const { schema, ...compiled } = compiledFor(target);
-      const { depth, nodes } = measure(value);
-      if (depth > config.maxDepth || nodes > config.maxNodes) return value;
+      if (isUnread(value)) return value;
       return nullForEmptyTexts(schema, value, (one) => accepts(compiled, one), (one) => accepts(compiled.unbounded(), one), partCheckOf(schema));
     },
     withoutUndeclared(target, value) {

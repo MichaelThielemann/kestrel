@@ -2,11 +2,13 @@ import type { Declared, Undeclared } from "@michaelthielemann/kestrel-contracts/
 import { pointerTo } from "@michaelthielemann/kestrel-contracts/helpers/corrections";
 import { JSON_DEPTH_LIMIT } from "@michaelthielemann/kestrel-contracts/helpers/json-depth";
 import { schemaWalk, type ValuePath } from "@michaelthielemann/kestrel-contracts/helpers/schema-walk";
+import { PATH_CHARACTERS_LIMIT, PATHS_TOO_LONG_FIX, pathsTooLongCause, SIZE_LIMITS } from "./measure.ts";
 import { matchesPattern } from "./patterns.ts";
 
 interface Size {
   depth: number;
   nodes: number;
+  pathCharacters: number;
 }
 
 /** The size limits of the module's config. */
@@ -25,6 +27,8 @@ export function unreadOf(size: Size, limits: SizeLimits): { cause: string; fix: 
     return { cause: `it nests ${size.depth} levels deep and ${isOwn ? `maxDepth ${OF_THE_MODULE} allows` : "a json field may have"} ${deepest}`, fix: `take out lists and objects that only wrap others${isOwn ? ", or raise maxDepth" : ""}` };
   }
   if (size.nodes > limits.maxNodes) return { cause: `it holds ${size.nodes} values and maxNodes ${OF_THE_MODULE} allows ${limits.maxNodes}`, fix: "spread the content over several entries, or raise maxNodes" };
+  const most = Math.round(PATH_CHARACTERS_LIMIT * Math.max(1, limits.maxNodes / SIZE_LIMITS.maxNodes));
+  if (size.pathCharacters > most) return { cause: pathsTooLongCause(size.pathCharacters, most), fix: PATHS_TOO_LONG_FIX };
   return undefined;
 }
 

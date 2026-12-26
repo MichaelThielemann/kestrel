@@ -1,6 +1,6 @@
 import type { JsonSchema } from "@michaelthielemann/kestrel/defineModule";
 import { GAP_LIMIT } from "@michaelthielemann/kestrel-contracts/helpers/completeness";
-import { CORRECTED_OUTPUT } from "@michaelthielemann/kestrel-contracts/helpers/corrections";
+import { CORRECTED_OUTPUT, PATH_LIMIT } from "@michaelthielemann/kestrel-contracts/helpers/corrections";
 import { LENGTH_LIMITS, textOfAtMost } from "@michaelthielemann/kestrel-contracts/helpers/length-limits";
 import { REPLACED_ANSWER, REPLACED_CHOICES } from "@michaelthielemann/kestrel-contracts/helpers/trash-restore";
 
@@ -64,7 +64,7 @@ const FAILURE: JsonSchema = {
 
 const { _corrected: CORRECTED } = CORRECTED_OUTPUT.properties;
 const { corrections: CORRECTIONS } = CORRECTED.properties;
-const { changes, removed, markup } = CORRECTIONS.items.properties;
+const { path, changes, removed, markup } = CORRECTIONS.items.properties;
 
 const CORRECTED_ENTRY: JsonSchema = {
   type: "object",
@@ -76,7 +76,7 @@ const CORRECTED_ENTRY: JsonSchema = {
       description: "The values stored in another form than the action gave them, or than the trash held them, in the document and its translations together",
       properties: {
         ...CORRECTED.properties,
-        corrections: { ...CORRECTIONS, description: `The first ${CORRECTIONS.maxItems} of them, in the order they came back`, items: { ...CORRECTIONS.items, properties: { path: { type: "string", description: "JSON Pointer into the body of the entry, or into the fields the trash held; the document holds the value" }, changes, removed, markup, locale: { type: "string", description: "The language the value was written in; absent in a collection without languages" } } } },
+        corrections: { ...CORRECTIONS, description: `The first ${CORRECTIONS.maxItems} of them, in the order they came back`, items: { ...CORRECTIONS.items, properties: { path: { ...path, description: `JSON Pointer into the body of the entry, or into the fields the trash held; one longer than ${PATH_LIMIT} characters is cut to its first and last ${PATH_LIMIT / 2} with \`…\` between them; the document holds the value` }, changes, removed, markup, locale: { type: "string", description: "The language the value was written in; absent in a collection without languages" } } } },
       },
     },
   },

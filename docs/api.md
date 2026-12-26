@@ -233,7 +233,9 @@ without Nuxt: [`../examples/h3`](../examples/h3).
   Every write that corrects a value answers this form. `corrections` holds the first 50 in the order of the sent body, one
   for each corrected value, and `total` is the exact number of all; a client that shows the list says how many it leaves out
   when `total` is greater. `path` is a JSON Pointer into the sent body; an uploaded file has `/files/<n>` and its name
-  `/files/<n>/filename`, with `n` the place of the file in the request, from 0, also when only one is sent. `written` is the
+  `/files/<n>/filename`, with `n` the place of the file in the request, from 0, also when only one is sent. It is exact up
+  to 1024 characters. A longer one, which takes long member names, has its first and last 512 with `…` between them: at
+  1025 characters it leads nowhere, and its start still names the field. `written` is the
   stored value; it is absent when that is longer than 1024 characters and when `changes` holds `disallowed-markup`, and the
   document in the answer then holds it. `changes` holds one or more of
   `edge-white-space`, `control-characters`, `unicode-form` (a name was put in Unicode NFC), `address-form` (a slash

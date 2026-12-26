@@ -12,11 +12,12 @@ import type { RestoreOmission } from "@michaelthielemann/kestrel-contracts/helpe
 import { VALIDATE } from "@michaelthielemann/kestrel-contracts/validate";
 import { stepFactory, type Context } from "@michaelthielemann/kestrel/context";
 import { defineModule } from "@michaelthielemann/kestrel/defineModule";
-import type { KestrelError } from "@michaelthielemann/kestrel/errors";
+import { failure, type KestrelError } from "@michaelthielemann/kestrel/errors";
 import { ok } from "@michaelthielemann/kestrel/result";
 import { checkStoredWiring, checkArgument, findArgument } from "./argument.ts";
-import { createValidator, SIZE_LIMITS, type Validator } from "./impl.ts";
+import { createValidator, SIZE_LIMITS, ValueTooLarge, type Inspection, type Validator } from "./impl.ts";
 import type { RestoredInspection, StoredOrigin } from "./restored.ts";
+import { answerable } from "./problems.ts";
 import { checkHtmlWrites } from "./rawHtml.ts";
 import { correctedHtml, type CleanedHtml } from "./sanitize.ts";
 
@@ -43,6 +44,8 @@ function summaryOf(arg: string, corrects: boolean): string {
 }
 
 const REFUSED = { 400: "a text with more than 512 elements inside each other, or a field with more than 1,000 `<iframe>` elements and pieces of text in them, or with formatting around so many blocks that a browser would build more than 20,000 elements for it (`details.reason` `markup-too-deep`, `frames-too-complex`, `formatting-too-complex`)" };
+const OVER_SIZE = "a value over `maxDepth` or `maxNodes`, or with paths too long together";
+const SANITIZE_REFUSED = { 400: `${REFUSED[400]}, or ${OVER_SIZE}` };
 
 function refusedMarkup(ctx: Context, field: string, origin: StoredOrigin | undefined, thrown: unknown): KestrelError {
   if (!(thrown instanceof MarkupRefused)) throw thrown;
@@ -61,6 +64,11 @@ function refusedReason(v: Validator, html: string): MarkupReason | undefined {
     if (!(thrown instanceof MarkupRefused)) throw thrown;
     return thrown.reason;
   }
+}
+
+function notListed({ problems, total, atLeast }: Inspection): string {
+  if (total === undefined) return "";
+  return atLeast === true ? `; and more, at least ${total} problems in all` : `; and ${total - problems.length} more, ${total} problems in all`;
 }
 
 function leftOver(v: Validator, target: string, value: unknown): string {
@@ -99,7 +107,9 @@ export default defineModule({
         try {
           cleaned = v.sanitize(target, ctx.payload[field], (path, text) => void corrected.push(...correctedHtml(pointerTo(field, ...path), text)), origin);
         } catch (thrown) {
-          return ctx.fail(refusedMarkup(ctx, field, origin, thrown));
+          if (!(thrown instanceof ValueTooLarge)) return ctx.fail(refusedMarkup(ctx, field, origin, thrown));
+          const message = `${target}: / ${thrown.message}`;
+          return ctx.fail(refusedKept(ctx, type, [field], message) ?? failure("VALIDATION", message, { details: { problems: [{ path: "/", message: thrown.message }], fields: [{ field, message: thrown.message }] } }));
         }
         return ok({ ...noteCorrections(ctx, corrected, ctx.params.id ?? type), payload: { ...ctx.payload, [field]: cleaned } });
       };
@@ -157,12 +167,15 @@ export default defineModule({
           });
         }
         if (result.refused !== undefined) return ctx.fail(refusedMarkup(ctx, field, origin, result.refused));
-        const message = `${target}: ${result.problems.map((p) => `${p.path} ${p.message}`).join("; ")}${origin === undefined ? leftOver(v, target, ctx.payload[field]) : ""}`;
+        const answered = answerable(result);
+        const message = `${target}: ${answered.problems.map((p) => `${p.path} ${p.message}`).join("; ")}${notListed(result)}${origin === undefined ? leftOver(v, target, ctx.payload[field]) : ""}`;
         const kept = refusedKept(ctx, type, [field], message);
         if (kept !== undefined) return ctx.fail(kept);
-        const details: Record<string, unknown> = { problems: result.problems };
-        if (result.unknownProperties.length > 0) details.unknownProperties = result.unknownProperties;
-        const rootProblems = result.problems.filter((p) => p.path === "/");
+        const details: Record<string, unknown> = { problems: answered.problems };
+        if (result.total !== undefined) details.problemsTotal = result.total;
+        if (result.atLeast === true) details.problemsTotalIsAtLeast = true;
+        if (answered.unknownProperties.length > 0) details.unknownProperties = answered.unknownProperties;
+        const rootProblems = answered.problems.filter((p) => p.path === "/");
         if (rootProblems.length > 0) details.fields = rootProblems.map((p) => ({ field, message: p.message }));
         return ctx.fail("VALIDATION", message, details);
       };
@@ -172,7 +185,7 @@ export default defineModule({
   describe: (v) => ({
     sanitize: (arg: string) => {
       const { target, field, origin } = checkArgument(arg, "validate.sanitize");
-      return { errors: REFUSED, effect: "none" as const, summary: `Sanitize HTML at format:"html" positions of payload field ${target}${origin === "trash" ? KEEPS_ADDRESSES : ""}${origin === undefined ? "" : ", leaving alone what the schema does not declare any more"}`, reads: [], writes: [`payload.${field}?`, NOTES_CORRECTIONS], input: { type: "object", additionalProperties: true }, atomicSafe: true };
+      return { errors: SANITIZE_REFUSED, effect: "none" as const, summary: `Sanitize HTML at format:"html" positions of payload field ${target}${origin === "trash" ? KEEPS_ADDRESSES : ""}${origin === undefined ? "" : ", leaving alone what the schema does not declare any more"}`, reads: [], writes: [`payload.${field}?`, NOTES_CORRECTIONS], input: { type: "object", additionalProperties: true }, atomicSafe: true };
     },
     sanitizeHtml: (arg: string) => {
       const { target: field, origin } = checkArgument(arg, "validate.sanitizeHtml");

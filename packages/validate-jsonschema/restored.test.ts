@@ -84,7 +84,7 @@ describe("validate/jsonschema restoredInspector", () => {
 
   it("refuses a value over maxDepth or maxNodes as a save does, whatever part of it is too large", async () => {
     const inspect = (await make(BLOCKS, { maxNodes: 4 })).restoredInspector("notes.body", "trash");
-    expect(inspect([GONE])).toEqual({ ok: false, problems: [{ path: "/", message: "more than 4 nodes" }], unknownProperties: [] });
+    expect(inspect([GONE])).toEqual({ ok: false, problems: [{ path: "/", message: "more than 4 nodes; spread the content over several entries, or raise maxNodes" }], unknownProperties: [] });
   });
 
   it("names a text whose HTML a rule cannot read where it stands in the stored value", async () => {

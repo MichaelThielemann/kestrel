@@ -1,21 +1,26 @@
-import type { Ajv2020, ErrorObject, ValidateFunction } from "ajv/dist/2020.js";
+import type { Ajv2020, ErrorObject } from "ajv/dist/2020.js";
+import { boundaryCast } from "@michaelthielemann/kestrel/cast";
+import type { Gaps } from "@michaelthielemann/kestrel-contracts/completeness";
 import { isEmptyMember } from "@michaelthielemann/kestrel-contracts/helpers/completeness";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
+import type { ErrorList } from "./errorList.ts";
+import { pointerTo } from "@michaelthielemann/kestrel-contracts/helpers/corrections";
+import { unescapePointer } from "./pointer.ts";
 import type { HtmlReading } from "./sanitize.ts";
 
-const FILLED_KEYWORD = "x-kestrel-filled";
+export const FILLED_KEYWORD = "x-kestrel-filled";
 const FILLED_UNLESS_KEYWORD = "x-kestrel-filled-unless";
 const EXEMPT_KEYWORD = "x-kestrel-filled-unless:matched";
 
-/** Lists the empty required places inside a value as JSON Pointers, in the order `completeness@1` gives them. Throws `MarkupRefused` for HTML that a rule cannot read. */
-export type GapFinder = (value: unknown) => string[];
+/** Lists the first empty required places inside a value as JSON Pointers, in the order `completeness@1` gives them, and counts all of them. Throws `MarkupRefused` for HTML that a rule cannot read. */
+export type GapFinder = (value: unknown, limit: number) => Gaps;
 
 /** A schema compiled once for both questions. */
 export interface CompiledWithGaps {
-  /** The check of a write, to which both keywords say nothing. Its errors are those of the last {@link CompiledWithGaps.judge}. */
-  fn: ValidateFunction;
-  /** Runs `fn` as one check of its own. Throws `MarkupRefused` for HTML that a rule cannot read. */
-  judge: (value: unknown) => boolean;
+  /** The check of a write, to which both keywords say nothing: the errors of `value`, or `undefined` for one that passes. Throws `MarkupRefused` for HTML that a rule cannot read. */
+  judge: (value: unknown) => ErrorList | undefined;
+  /** The schema `judge` was compiled from, which the paths of its errors lead into. */
+  checked: unknown;
   /** Missing for a schema that asks for no filled place. */
   findGaps: GapFinder | undefined;
 }
@@ -44,46 +49,47 @@ function isExempt(path: string, exempt: ReadonlySet<string>): boolean {
   return exempt.has("");
 }
 
-interface Segment {
-  name: string;
-  place: number;
+interface Holder {
+  names: readonly string[];
+  below: Map<string, Holder>;
 }
 
-function compareSegments(a: readonly Segment[], b: readonly Segment[]): number {
-  for (const [index, { name, place }] of a.entries()) {
-    const other = b[index];
-    if (other === undefined) return 1;
-    if (name === other.name) continue;
-    if (place !== other.place) return place < other.place ? -1 : 1;
-    return name < other.name ? -1 : 1;
+const holderOf = (): Holder => ({ names: [], below: new Map() });
+
+function keysIn(value: unknown): Map<string, number> {
+  return new Map(isObject(value) ? Object.keys(value).map((key, index) => [key, index]) : []);
+}
+
+function* inOrder({ names, below }: Holder, value: unknown, keys: readonly string[] = []): Generator<string> {
+  const places = keysIn(value);
+  const placed = [...new Set([...names, ...below.keys()])].map((name) => ({ name, place: places.get(name) ?? Number.POSITIVE_INFINITY }));
+  placed.sort((a, b) => (a.place === b.place ? (a.name < b.name ? -1 : 1) : a.place - b.place));
+  const own = new Set(names);
+  for (const { name } of placed) {
+    if (own.has(name)) yield pointerTo(...keys, name);
+    const inside = below.get(name);
+    if (inside !== undefined) yield* inOrder(inside, isObject(value) ? value[name] : undefined, [...keys, name]);
   }
-  return a.length - b.length;
 }
 
-function inOrderOf(value: unknown, paths: readonly string[]): string[] {
-  const places = new Map<object, Map<string, number>>();
-  const placeOf = (node: object, name: string): number => {
-    let known = places.get(node);
-    if (known === undefined) {
-      known = new Map(Object.keys(node).map((key, index) => [key, index]));
-      places.set(node, known);
+function gapsOf(value: unknown, found: ReadonlyMap<string, readonly string[]>, limit: number): Gaps {
+  const whole = holderOf();
+  let total = 0;
+  for (const [path, names] of found) {
+    total += names.length;
+    let holder = whole;
+    for (const key of path.split("/").slice(1).map(unescapePointer)) {
+      const inside = holder.below.get(key) ?? holderOf();
+      holder.below.set(key, inside);
+      holder = inside;
     }
-    return known.get(name) ?? Number.POSITIVE_INFINITY;
-  };
-  const segmentsOf = (path: string): Segment[] => {
-    let node = value;
-    return path.split("/").slice(1).map((segment) => {
-      const name = segment.replaceAll("~1", "/").replaceAll("~0", "~");
-      if (!isObject(node)) return { name, place: Number.POSITIVE_INFINITY };
-      const place = placeOf(node, name);
-      node = node[name];
-      return { name, place };
-    });
-  };
-  return paths
-    .map((path) => ({ path, segments: segmentsOf(path) }))
-    .sort((a, b) => compareSegments(a.segments, b.segments))
-    .map(({ path }) => path);
+    holder.names = names;
+  }
+  const paths: string[] = [];
+  if (limit > 0) {
+    for (const path of inOrder(whole, value)) if (paths.push(path) >= limit) break;
+  }
+  return { paths, total };
 }
 
 /**
@@ -95,10 +101,11 @@ export function compileWithGaps(ajv: Ajv2020, schema: object, reading: HtmlReadi
 
   const validateFilled: KeywordValidate = (required, data, _parent, ctx) => {
     if (round?.judges !== true || !isRecord(data) || !Array.isArray(required)) return true;
-    const empty = required.map(String).filter((name) => isEmptyMember(data, name));
-    const path = ctx?.instancePath ?? "";
-    if (empty.length === 0 || isExempt(path, round.exempt)) return true;
-    validateFilled.errors = empty.map((name) => ({ keyword: FILLED_KEYWORD, instancePath: `${path}/${name.replaceAll("~", "~0").replaceAll("/", "~1")}`, params: {}, message: "holds nothing" }));
+    const names = boundaryCast<readonly string[]>(required, "json");
+    const empty = names.every((name) => isEmptyMember(data, name)) ? names : names.filter((name) => isEmptyMember(data, name));
+    const instancePath = ctx?.instancePath ?? "";
+    if (empty.length === 0 || isExempt(instancePath, round.exempt)) return true;
+    validateFilled.errors = [{ keyword: FILLED_KEYWORD, instancePath, params: { names: empty }, message: "holds nothing" }];
     return false;
   };
   const validateExempt: KeywordValidate = (_schema, _data, _parent, ctx) => {
@@ -119,36 +126,48 @@ export function compileWithGaps(ajv: Ajv2020, schema: object, reading: HtmlReadi
     macro: (condition: unknown) => ({ not: { if: { type: "object", allOf: [condition] }, then: { [EXEMPT_KEYWORD]: true }, else: false } }),
   });
   const fn = ajv.compile(schema);
-  const judge = (value: unknown): boolean => reading.during(() => fn(value));
-  if (!names(schema, FILLED_KEYWORD)) return { fn, judge, findGaps: undefined };
+  const errorsOf = (value: unknown): ErrorList | undefined => {
+    if (fn(value)) return undefined;
+    const found = boundaryCast<ErrorList>(fn.errors, "host");
+    fn.errors = null;
+    return found;
+  };
+  const judge = (value: unknown): ErrorList | undefined => reading.during(() => errorsOf(value));
+  if (!names(schema, FILLED_KEYWORD)) return { checked: fn.schema, judge, findGaps: undefined };
 
   const exempts = names(schema, FILLED_UNLESS_KEYWORD);
 
   return {
-    fn,
+    checked: fn.schema,
     judge,
-    findGaps(value) {
+    findGaps(value, limit) {
       const exempt = new Set<string>();
-      const isComplete = (): boolean => {
+      const incomplete = (): ErrorList | undefined => {
         if (exempts) {
           round = { exempt, judges: false };
-          fn(value);
+          errorsOf(value);
         }
         round = { exempt, judges: true };
         let known: number;
+        let errors: ErrorList | undefined;
         do {
           known = exempt.size;
-          if (fn(value)) return true;
-        } while (exempt.size > known);
-        return false;
+          errors = errorsOf(value);
+        } while (errors !== undefined && exempt.size > known);
+        return errors;
       };
+      const found = new Map<string, readonly string[]>();
       try {
-        if (reading.during(isComplete)) return [];
+        for (const { keyword, instancePath, params } of reading.during(incomplete)?.held() ?? []) {
+          if (keyword !== FILLED_KEYWORD) continue;
+          const { names } = boundaryCast<{ names: readonly string[] }>(params, "host");
+          const known = found.get(instancePath);
+          found.set(instancePath, known === undefined ? names : [...new Set([...known, ...names])]);
+        }
       } finally {
         round = undefined;
       }
-      const found = new Set((fn.errors ?? []).filter((error) => error.keyword === FILLED_KEYWORD).map((error) => error.instancePath));
-      return inOrderOf(value, [...found]);
+      return gapsOf(value, found, limit);
     },
   };
 }

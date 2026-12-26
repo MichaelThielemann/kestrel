@@ -2,6 +2,7 @@ import { DatabaseSync } from "node:sqlite";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import { printable } from "@michaelthielemann/kestrel/logger";
 import { localizedColumn } from "@michaelthielemann/kestrel-contracts/helpers/content-locale";
+import { boundedPointer } from "@michaelthielemann/kestrel-contracts/helpers/corrections";
 import { correctTexts } from "@michaelthielemann/kestrel-contracts/helpers/corrections.texts";
 import { IDENTIFIER, existingColumns } from "./dataColumns.ts";
 import type { DataContentModel } from "./plugin.ts";
@@ -19,10 +20,20 @@ interface TextColumn {
   suggestion?: string;
 }
 
+interface Listed {
+  first: string[];
+  total: number;
+}
+
 interface Places {
   cut: Finding[];
-  inJson: string[];
-  replaced: string[];
+  inJson: Listed;
+  replaced: Listed;
+}
+
+function list(places: Listed, found: readonly string[], total = found.length): void {
+  places.first.push(...found.slice(0, SHOWN - places.first.length));
+  places.total += total;
 }
 
 const TEXTS_BESIDE_THE_MODEL: Readonly<Record<string, readonly TextColumn[]>> = {
@@ -78,14 +89,16 @@ function read(db: DatabaseSync, table: string, column: TextColumn, places: Place
     const stored = new TextDecoder("utf-8", { ignoreBOM: true }).decode(row.bytes);
     const place = `${printable(id)} (${column.named}`;
     const value = column.json ? parsed(stored) : undefined;
-    if (value !== undefined) places.inJson.push(...correctTexts(value, "").corrected.map(({ path }) => `${place}, ${printable(path)})`));
-    else if (column.text && stored.includes("\0")) places.cut.push(cutFinding(table, id, column, stored));
-    else if (column.text && stored.includes(REPLACEMENT)) places.replaced.push(`${place})`);
+    if (value !== undefined) {
+      const { corrected } = correctTexts(value, "");
+      list(places.inJson, corrected.slice(0, SHOWN).map(({ path }) => `${place}, ${printable(boundedPointer(path))})`), corrected.length);
+    } else if (column.text && stored.includes("\0")) places.cut.push(cutFinding(table, id, column, stored));
+    else if (column.text && stored.includes(REPLACEMENT)) list(places.replaced, [`${place})`]);
   }
 }
 
-function listFinding(id: string, table: string, places: readonly string[], message: string, suggestion: string): Finding[] {
-  if (places.length === 0) return [];
+function listFinding(id: string, table: string, { first, total }: Listed, message: string, suggestion: string): Finding[] {
+  if (total === 0) return [];
   return [
     {
       id: `data/unstorable-characters:${table}:${id}`,
@@ -93,7 +106,7 @@ function listFinding(id: string, table: string, places: readonly string[], messa
       severity: "info",
       tier: "data",
       where: { path: table },
-      message: `${places.length} stored text(s) of "${table}" ${message}: ${places.slice(0, SHOWN).join(", ")}${places.length > SHOWN ? `, and ${places.length - SHOWN} more` : ""}`,
+      message: `${total} stored text(s) of "${table}" ${message}: ${first.join(", ")}${total > first.length ? `, and ${total - first.length} more` : ""}`,
       suggestion,
       fix: { kind: "none" },
       docs: upgradingDocs("data-unstorable-characters"),
@@ -113,15 +126,15 @@ export function unstorableCharacterFindings(file: string, model: DataContentMode
   for (const [table, columns] of Object.entries(tables)) {
     const existing = existingColumns(file, table);
     if (existing === undefined || !existing.has("id")) continue;
-    const places: Places = { cut: [], inJson: [], replaced: [] };
+    const places: Places = { cut: [], inJson: { first: [], total: 0 }, replaced: { first: [], total: 0 } };
     const db = new DatabaseSync(file, { readOnly: true });
     try {
       for (const column of columns.filter((one) => IDENTIFIER.test(one.column) && existing.has(one.column))) read(db, table, column, places);
     } finally {
       db.close();
     }
+    for (const finding of places.cut) findings.push(finding);
     findings.push(
-      ...places.cut,
       ...listFinding("json", table, places.inJson, "in JSON fields hold U+0000 or a surrogate without its partner", "nothing is lost and nothing has to be done: the text reads in full, and the next save takes these characters out and names the text in its answer"),
       ...listFinding("replaced", table, places.replaced, "hold U+FFFD, the character a text column keeps in place of a surrogate without its partner", "read the text at that place and correct it by hand where a character is missing; the original character is not stored, and a U+FFFD that was entered as such is no mistake"),
     );

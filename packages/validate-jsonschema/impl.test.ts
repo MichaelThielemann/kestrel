@@ -219,15 +219,15 @@ describe("validate/jsonschema", () => {
     expect(v.check("pages.body", { blocks: [{ type: "text", html: "x" }], deep }).problems[0]?.message).toMatch(/nesting deeper than 5/);
     const many = { blocks: Array.from({ length: 30 }, () => ({ type: "text", html: "x" })) };
     expect(v.check("pages.body", many).problems[0]?.message).toMatch(/more than 50 nodes/);
-    expect(measure({ a: [1, { b: 2 }] })).toEqual({ depth: 3, nodes: 5 });
+    expect(measure({ a: [1, { b: 2 }] })).toEqual({ depth: 3, nodes: 5, pathCharacters: 16 });
   });
 
   it("rejects a payload nested far deeper than maxDepth with VALIDATION instead of overflowing the stack", async () => {
     const v = await createValidator(config, dir, stubLogger());
     let deep: unknown = "x";
     for (let i = 0; i < 100_000; i++) deep = [deep];
-    expect(measure(deep)).toEqual({ depth: 100_000, nodes: 100_001 });
-    expect(v.check("pages.body", deep)).toEqual({ ok: false, problems: [{ path: "/", message: "nesting deeper than 5" }] });
+    expect(measure(deep)).toEqual({ depth: 100_000, nodes: 100_001, pathCharacters: 10_000_100_000 });
+    expect(v.check("pages.body", deep)).toEqual({ ok: false, problems: [{ path: "/", message: "nesting deeper than 5; take out lists and objects that only wrap others, or raise maxDepth" }] });
 
     const ctx: Context = {
       runId: "test",
@@ -249,10 +249,10 @@ describe("validate/jsonschema", () => {
     const result = await check(ctx);
     if (!isErr(result)) throw new Error("expected an Err");
     expect(result.error.code).toBe("VALIDATION");
-    expect(result.error.message).toBe("pages.body: / nesting deeper than 5");
+    expect(result.error.message).toBe("pages.body: / nesting deeper than 5; take out lists and objects that only wrap others, or raise maxDepth");
     expect(result.error.details).toEqual({
-      problems: [{ path: "/", message: "nesting deeper than 5" }],
-      fields: [{ field: "body", message: "nesting deeper than 5" }],
+      problems: [{ path: "/", message: "nesting deeper than 5; take out lists and objects that only wrap others, or raise maxDepth" }],
+      fields: [{ field: "body", message: "nesting deeper than 5; take out lists and objects that only wrap others, or raise maxDepth" }],
     });
   });
 

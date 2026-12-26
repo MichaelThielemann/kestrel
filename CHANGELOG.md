@@ -9,6 +9,17 @@ section and later are checked against the rule reference.
 
 ### Security
 
+- `validate-jsonschema`: a value that breaks its schema in very many places stopped the server: the check took time with
+  the square of the number of places, seconds for a value within the default `maxNodes` and minutes for one of a few
+  MiB with a higher limit. Whoever may save such a field, or import it, could send one. The check now takes time with the
+  size of the value, and accepts and refuses the same values. A long name in a value, which a schema with free keys
+  allows, made the answer and the time grow further. A refusal lists at most 100 problems and 100 unknown properties,
+  names those at the root of the value first, lists the empty required places under a long name in time, cuts long names in the middle and gives the number of problems in the
+  message and as `details.problemsTotal`. A value could also stop the process, by using up its memory: 57 KB were enough where
+  the schema asks 100 members of every entry of a list, or 15 branches of an `anyOf` refuse each, and 1 MiB with long names.
+  A check now holds the first 20,000 problems and counts the rest, `gaps` holds the empty required places by the object
+  that lacks them, and the paths to all values of one field may be 8,000,000 characters long together (more where
+  `maxNodes` is raised). Affected: up to 6.1.0.
 - `validate-jsonschema`: `validate.sanitize` cleans HTML at every place a schema marks with `format: "html"`. In 5.0.0 to
   6.1.0 it stored HTML as it was sent, a script or an event attribute included, where the mark stands in `allOf`,
   `prefixItems` or `patternProperties`, in a branch of `oneOf` or `anyOf` behind another branch for the same type, in a
@@ -126,6 +137,18 @@ section and later are checked against the rule reference.
 - `authn-multi`: deactivating, deleting or taking roles from the last active account that can give a declared role answers 409
   `LAST_GRANTOR` with `details.roles`, beside `LAST_ADMIN`. Give another account the rights of these roles first. See `docs/upgrading.md`
   § Accounts with more rights.
+  Upgrade rule: none, by hand
+- `validate-jsonschema`: the JSON Pointers to all values of one field may be 8,000,000 characters long together, more in
+  proportion where `maxNodes` is raised. A longer one, which takes long member names, counts like a value over
+  `maxNodes`: `validate.check` refuses it, `gaps` answers one gap and `completeness@1` does not look into it.
+  `validate.sanitize` now refuses with 400 a value over this sum, `maxDepth` or `maxNodes`; before, it cleaned it.
+  `check()` of `validate@1` reads at most 20,000 problems and 4,000,000 characters of them, and ends a list it did not
+  read to the end with one problem that says how many there are at least.
+  Upgrade rule: none, by hand
+- `validate-jsonschema`: a refusal of `validate.check` lists at most 100 entries in `details.problems` and
+  `details.unknownProperties`, and cuts long names and messages in them in the middle. Before, it named every one in
+  full. A client that takes `details.problems` for the whole list reads `details.problemsTotal`, which is set where there
+  are more, and `details.problemsTotalIsAtLeast`, set where that number is only a lower bound.
   Upgrade rule: none, by hand
 - `validate-jsonschema`: `validate.sanitize` and `validate.sanitizeHtml` refuse a text with more than 512 elements inside each other
   with 400 and `details.reason` `markup-too-deep`, and so does `validate.check` where a rule reads the text. Elements that cleaning
@@ -1012,7 +1035,8 @@ section and later are checked against the rule reference.
   `from` and `to` of a redirect and a folder name are stored without control characters and without white space at the
   edges. User and role names are stored in Unicode NFC, an address inside the site with a slash at the start, a `from`
   without slashes at the end and a folder name without empty parts. The answer of the write names what was changed in
-  `_corrected: { corrections: [{ path, written?, changes, removed?, markup? }], total }`, the first 50 one by one. 6.x stored a
+  `_corrected: { corrections: [{ path, written?, changes, removed?, markup? }], total }`, the first 50 one by one, with a
+  `path` that is exact up to 1024 characters and cut in the middle beyond them. 6.x stored a
   control character in a user name and a redirect as it was sent, and answered `400` for `"editor "`, for a control
   character in a role name, a redirect or a folder name and for a space at the edge of a folder part. A `from` or `to` of
   slashes and white space only, such as `/ /`, answers `400` with the reason `only-slashes`. A client that refuses unknown
@@ -2619,8 +2643,7 @@ section and later are checked against the rule reference.
   with a large `json` field takes less time and memory, with and without a schema for the field; a block body of 1 MiB
   with a schema saves in about half the time. The walk along a schema built lists and copies for every value, the
   reference walk ran up to four times in one step, and measuring the value and `transfer.stage` cost something for every
-  value in it. `mapStrings` of `contracts` now answers the value itself, not a copy, where nothing changes. A value that
-  breaks its schema in very many places is as slow as before. Affected: 6.1.0.
+  value in it. `mapStrings` of `contracts` now answers the value itself, not a copy, where nothing changes. Affected: 6.1.0.
 - `transfer-default`: an import with `events-direct` lets the server answer between two entries, in the check and in the
   import; a pass ran up to `raiseBatch` entries in one go, during which no request was answered, the health check
   included. Affected: 6.1.0. The passes over all entries of a file (staging, the verdict of the check and the planning

@@ -1,9 +1,10 @@
 import type { Context } from "@michaelthielemann/kestrel/context";
 import type { JsonSchema } from "@michaelthielemann/kestrel/defineModule";
 import { failure, type KestrelError } from "@michaelthielemann/kestrel/errors";
+import { correctedFields } from "../internal/corrections.ts";
 import type { KeptFields } from "../keptFields.ts";
 import { incompleteIn, type GapRules, type Incomplete, type JudgedDocument } from "./completeness.ts";
-import { fieldAt, withoutCorrections } from "./corrections.ts";
+import { fieldAt, pointerTo, withoutCorrections } from "./corrections.ts";
 
 /** The values `details.reason` takes in the refusals of this file, with the situation each one stands for. */
 export const KEPT_REASONS = {
@@ -100,9 +101,9 @@ export function refusedKept(ctx: Pick<Context, "keptFields" | "body">, type: str
 
 /** `ctx` without the corrections noted in fields the run must leave as they are, which its answer may not name. */
 export function withoutKeptCorrections(ctx: Context): Context {
-  const { keptFields: kept, corrections } = ctx;
-  if (kept === undefined || corrections === undefined) return ctx;
-  return withoutCorrections(ctx, [...corrections.paths.keys()].filter((path) => isKept(kept, fieldAt(path))));
+  const { keptFields: kept } = ctx;
+  if (kept === undefined) return ctx;
+  return withoutCorrections(ctx, correctedFields(ctx).filter((field) => isKept(kept, field)).map((field) => pointerTo(field)));
 }
 
 /** The gaps of documents as {@link incompleteIn} finds them, parted by whether an answer may name them. */

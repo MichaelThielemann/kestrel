@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { Context } from "@michaelthielemann/kestrel/context";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import type { KeptFields } from "../keptFields.ts";
-import { noteCorrections } from "./corrections.ts";
+import { noteCorrections, withCorrections } from "./corrections.ts";
 import { heldFields, isKept, keptFailure, partedGaps, refusedKept, refusedSentFields, withoutKept, withoutKeptCorrections } from "./kept-fields.ts";
 
 const kept: KeptFields = { except: ["title", "updatedAt"] };
@@ -52,10 +52,11 @@ describe("kept fields", () => {
   it("leaves the corrections in them out of what the answer merges", () => {
     const at = (path: string) => ({ path, value: "a", changes: ["edge-white-space" as const] });
     const noted = noteCorrections(boundaryCast<Context>({ keptFields: kept, params: {}, payload: {} }, "host"), [at("/title"), at("/remark/0/text"), at("/sku")]);
-    expect([...(withoutKeptCorrections(noted).corrections?.paths.keys() ?? [])]).toEqual(["/title"]);
+    const answered = (ctx: Context) => withCorrections(withoutKeptCorrections(ctx), {})._corrected;
+    expect(answered(noted)).toEqual({ corrections: [{ path: "/title", written: "a", changes: ["edge-white-space"] }], total: 1 });
     const { keptFields: _all, ...open } = noted;
     void _all;
-    expect([...(withoutKeptCorrections(boundaryCast<Context>(open, "host")).corrections?.paths.keys() ?? [])]).toEqual(["/title", "/remark/0/text", "/sku"]);
+    expect(answered(boundaryCast<Context>(open, "host"))).toMatchObject({ corrections: [{ path: "/title" }, { path: "/remark/0/text" }, { path: "/sku" }], total: 3 });
   });
 
   it("judges by every gap and shows only those outside them", () => {

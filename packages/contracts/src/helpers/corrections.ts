@@ -1,24 +1,22 @@
 import type { PipelineManifest, PipelineStepManifest } from "@michaelthielemann/kestrel";
 import type { Context } from "@michaelthielemann/kestrel/context";
 import type { JsonSchema } from "@michaelthielemann/kestrel/defineModule";
+import { CORRECTIONS_LIMIT, correctionNotes, EVERY_CHANGE, finderOf, inBits, PATH_LIMIT, WRITTEN_LIMIT } from "../internal/corrections.ts";
+import { type Place, PlaceBits } from "../internal/places.ts";
 import type { TransferReportLine } from "../transferContext.ts";
 import { isRecord } from "./guards.ts";
 import { CORRECTION_CHANGES, type CorrectedValue, type CorrectionChange } from "./identifiers.ts";
 import { stepTargetOf } from "./jobs.pipelines.ts";
-import { MARKUP_LIMIT, MARKUP_NAME_LENGTH, markupLoss, mergedMarkupLoss, type MarkupLoss, type MarkupPart } from "./markup.ts";
+import { MARKUP_LIMIT, MARKUP_NAME_LENGTH, type MarkupLoss, type MarkupPart } from "./markup.ts";
 import { REMOVED_LIMIT } from "./text-characters.ts";
 
+export { boundedPointer, CORRECTIONS_LIMIT, fieldAt, firstInBody, keysOf, PATH_LIMIT, pointerTo, valueAtPointer, WRITTEN_LIMIT } from "../internal/corrections.ts";
+export type { Place } from "../internal/places.ts";
 export { CORRECTION_CHANGES, type CorrectionChange } from "./identifiers.ts";
-
-/** The length up to which a value stands in {@link Correction.written} and in the report of an import, counted as `String.length` counts. */
-export const WRITTEN_LIMIT = 1024;
-
-/** How many corrections an answer, and the report of an import about one entry, name one by one; both give the number of all. */
-export const CORRECTIONS_LIMIT = 50;
 
 /** One value a write stored in another form than it was sent. It names no secret: a password is never corrected. */
 export interface Correction {
-  /** Where the value stands in the sent body, as a JSON Pointer such as `/rules/1/from`; inside a JSON field it goes on to the text itself, such as `/blocks/0/text`. An uploaded file has `/files/<n>`, with `n` its place among the sent files, from 0, and its name `/files/<n>/filename`. */
+  /** Where the value stands in the sent body, as a JSON Pointer such as `/rules/1/from`; inside a JSON field it goes on to the text itself, such as `/blocks/0/text`. An uploaded file has `/files/<n>`, with `n` its place among the sent files, from 0, and its name `/files/<n>/filename`. One longer than {@link PATH_LIMIT} is cut as {@link boundedPointer} cuts it. */
   path: string;
   /** The stored value. Absent when it is longer than {@link WRITTEN_LIMIT} and when `changes` holds `disallowed-markup`: such a text is not repeated, and the stored document holds it. */
   written?: string;
@@ -42,8 +40,10 @@ export interface Corrections {
 export interface NotedCorrections extends Corrections {
   /** How many of `total` have each change; a value with two of them counts for both. */
   changes: Readonly<Record<CorrectionChange, number>>;
-  /** Every path corrected, also those `corrections` leaves out, with its changes. */
-  paths: ReadonlyMap<string, readonly CorrectionChange[]>;
+  /** Every place corrected, also those `corrections` leaves out, for the functions of this file. */
+  places: PlaceBits;
+  /** The places of `corrections` in the same order, none of them cut. */
+  named: ReadonlyArray<CorrectedAt["path"]>;
 }
 
 /** A line of an import's report about one corrected value, `corrected`: what {@link Correction} names, as data beside the value of the file. */
@@ -57,9 +57,10 @@ export interface CorrectedMoreLine extends TransferReportLine {
   counts: Readonly<Partial<Record<CorrectionChange, number>>>;
 }
 
-/** A value a step has corrected, and the {@link pointerTo} its place in the sent body. */
+/** A value a step has corrected, and its place in the sent body. */
 export interface CorrectedAt extends Omit<CorrectedValue, "value"> {
-  path: string;
+  /** The {@link pointerTo} the place, or a {@link Place} where a value may hold very many of them: a string for each would repeat the names above it every time. */
+  path: string | Place;
   /** The value in the form it is stored in; a file has none. */
   value?: string;
   /** What cleaning took out, by the names that were sent; {@link Correction.markup} bounds them. Given with the change `disallowed-markup`. */
@@ -79,7 +80,6 @@ declare global {
 
 const MEMBER = "_corrected";
 const NOTES = "corrections";
-const CLEANED = "disallowed-markup" satisfies CorrectionChange;
 
 /** The `writes` entry of a step that calls {@link noteCorrections}; {@link unmergedCorrections} recognizes the step by it. */
 export const NOTES_CORRECTIONS = `${NOTES}?`;
@@ -99,7 +99,7 @@ export const CORRECTED_OUTPUT = {
           items: {
             type: "object",
             properties: {
-              path: { type: "string", description: "JSON Pointer into the sent body; `/files/<n>` for the uploaded file at place n, from 0, and `/files/<n>/filename` for its name" },
+              path: { type: "string", maxLength: PATH_LIMIT + 1, description: `JSON Pointer into the sent body; \`/files/<n>\` for the uploaded file at place n, from 0, and \`/files/<n>/filename\` for its name; one longer than ${PATH_LIMIT} characters is cut to its first and last ${PATH_LIMIT / 2} with \`…\` between them` },
               written: { type: "string", maxLength: WRITTEN_LIMIT, description: `the stored value; absent when it is longer than ${WRITTEN_LIMIT} characters and when markup was taken out of it` },
               changes: { type: "array", items: { type: "string", enum: [...CORRECTION_CHANGES] } },
               removed: { type: "array", maxItems: REMOVED_LIMIT, items: { type: "string" }, description: "the control characters that were removed, such as U+0007, each once" },
@@ -143,99 +143,6 @@ export function correctedOutput(schema: JsonSchema): JsonSchema {
   return { ...schema, properties: { ...(isRecord(schema.properties) ? schema.properties : {}), ...CORRECTED_OUTPUT.properties }, ...(schema.required === undefined ? { required: [] } : {}) };
 }
 
-/** The JSON Pointer to the place the `keys` lead to. */
-export function pointerTo(...keys: ReadonlyArray<string | number>): string {
-  return keys.map((key) => `/${String(key).replaceAll("~", "~0").replaceAll("/", "~1")}`).join("");
-}
-
-const unescaped = (key: string): string => key.replaceAll("~1", "/").replaceAll("~0", "~");
-
-/** The keys a JSON Pointer names on its way, as {@link pointerTo} takes them; a place in a list as text. */
-export function keysOf(pointer: string): string[] {
-  return pointer.split("/").slice(1).map(unescaped);
-}
-
-/** The name of the member a JSON Pointer into a body starts with: `blocks` for `/blocks/0/text`. */
-export function fieldAt(pointer: string): string {
-  const end = pointer.indexOf("/", 1);
-  return unescaped(pointer.slice(1, end < 0 ? undefined : end));
-}
-
-const fieldOf = ({ path }: { path: string }): string => fieldAt(path);
-
-/**
- * The first {@link CORRECTIONS_LIMIT} of `list` in the order `body` holds the fields `field` names; those of one field
- * keep their order, and those of a field the body does not have come last.
- */
-export function firstInBody<T>(body: Readonly<Record<string, unknown>>, list: readonly T[], field: (one: T) => string | undefined): T[] {
-  const places = new Map(Object.keys(body).map((key, i) => [key, i]));
-  const placeOf = (one: T): number => places.get(field(one) ?? "") ?? places.size;
-  return [...list].sort((a, b) => placeOf(a) - placeOf(b)).slice(0, CORRECTIONS_LIMIT);
-}
-
-/** The value inside `value` at the place `pointer` names; `undefined` when there is none. */
-export const valueAtPointer = (value: unknown, pointer: string): unknown => valueAt(value, keysOf(pointer));
-
-function valueAt(value: unknown, keys: readonly string[]): unknown {
-  return keys.reduce((inside: unknown, key) => (isRecord(inside) && Object.hasOwn(inside, key) ? inside[key] : Array.isArray(inside) ? inside[Number(key)] : undefined), value);
-}
-
-const fits = (value: unknown): value is string => typeof value === "string" && value.length <= WRITTEN_LIMIT;
-
-function correctionOf({ path, value, changes, removed, markup }: CorrectedAt): Correction {
-  const isRepeated = fits(value) && !changes.includes(CLEANED);
-  return { path, ...(isRepeated ? { written: value } : {}), changes, ...(removed === undefined ? {} : { removed }), ...(markup === undefined ? {} : { markup: markupLoss(markup) }) };
-}
-
-function bothChanges(first: readonly CorrectionChange[], second: readonly CorrectionChange[]): CorrectionChange[] {
-  return CORRECTION_CHANGES.filter((change) => first.includes(change) || second.includes(change));
-}
-
-function mergedCorrection(first: Correction | undefined, last: Correction): Correction {
-  if (first === undefined) return last;
-  const { written, path } = last;
-  const changes = bothChanges(first.changes, last.changes);
-  const removed = [...new Set([...(first.removed ?? []), ...(last.removed ?? [])])].slice(0, REMOVED_LIMIT);
-  const markup = first.markup !== undefined && last.markup !== undefined ? mergedMarkupLoss(first.markup, last.markup) : (first.markup ?? last.markup);
-  return { path, ...(written === undefined || changes.includes(CLEANED) ? {} : { written }), changes, ...(removed.length === 0 ? {} : { removed }), ...(markup === undefined ? {} : { markup }) };
-}
-
-interface Noted {
-  correction: Correction;
-  sent?: CorrectedAt["sent"];
-}
-
-function byPlace(list: readonly CorrectedAt[]): Map<string, Noted> {
-  const places = new Map<string, Noted>();
-  for (const one of list) {
-    if (one.changes.length === 0) continue;
-    const known = places.get(one.path);
-    const sent = known === undefined ? one.sent : known.sent;
-    places.set(one.path, { correction: mergedCorrection(known?.correction, correctionOf(one)), ...(sent === undefined ? {} : { sent }) });
-  }
-  return places;
-}
-
-function correctedLine(ctx: Context, correction: Correction, sent: CorrectedAt["sent"], isFirst: boolean): Omit<CorrectedLine, "reason" | "document"> {
-  const keys = keysOf(correction.path);
-  const field = sent?.field ?? keys[0];
-  const value = sent === undefined ? valueAt(ctx.payload, keys) : sent.value;
-  const isRepeated = isFirst && fits(value) && !correction.changes.includes(CLEANED);
-  return { ...(field === undefined ? {} : { field }), ...(isRepeated ? { value } : {}), ...correction };
-}
-
-const NONE: NotedCorrections["changes"] = { "edge-white-space": 0, "control-characters": 0, "unicode-form": 0, "address-form": 0, shortened: 0, "disallowed-markup": 0 };
-
-function closingLine({ total, changes }: NotedCorrections): Omit<CorrectedMoreLine, "reason" | "document"> {
-  const each = CORRECTION_CHANGES.filter((change) => changes[change] > 0);
-  return {
-    value: `${total} corrected values, each as sent in the file`,
-    written: `each as stored in the entry; changes: ${each.map((change) => `${changes[change]} ${change}`).join(", ")}`,
-    total,
-    counts: Object.fromEntries(each.map((change) => [change, changes[change]])),
-  };
-}
-
 /**
  * `ctx` with every value of `list` that was changed noted for the answer of the write: the first
  * {@link CORRECTIONS_LIMIT} in the order of the body one by one, all of them in the total. `list` holds the values of one
@@ -249,44 +156,25 @@ function closingLine({ total, changes }: NotedCorrections): Omit<CorrectedMoreLi
  * first line has.
  * Called with the context the values were sent in, before a corrected payload replaces them.
  */
-export function noteCorrections(ctx: Context, list: readonly CorrectedAt[], document: string = ctx.params.id ?? ""): Context {
-  const changed = byPlace(list);
-  if (changed.size === 0) return ctx;
-  const before = ctx.corrections;
-  const paths = new Map(before?.paths);
-  const changes = { ...(before?.changes ?? NONE) };
-  for (const [path, { correction }] of changed) {
-    const known = paths.get(path) ?? [];
-    for (const change of correction.changes) if (!known.includes(change)) changes[change] += 1;
-    paths.set(path, bothChanges(known, correction.changes));
-  }
-  const listed = new Map(before?.corrections.map((one) => [one.path, one]));
-  const first = firstInBody(ctx.payload, [...changed.values()], ({ correction }) => fieldOf(correction));
-  for (const { correction } of first) {
-    const { path } = correction;
-    if (listed.has(path) || before?.paths.has(path) !== true) listed.set(path, mergedCorrection(listed.get(path), correction));
-  }
-  const corrections: NotedCorrections = { corrections: firstInBody(ctx.payload, [...listed.values()], fieldOf), total: paths.size, changes, paths };
-  for (const { correction, sent } of first) {
-    const { path } = correction;
-    ctx.transferJob?.report({ reason: "corrected", document, ...correctedLine(ctx, listed.get(path) ?? correction, sent, before?.paths.has(path) !== true) });
-  }
-  if (corrections.total > CORRECTIONS_LIMIT) ctx.transferJob?.report({ reason: "corrected-more", document, ...closingLine(corrections) });
-  return { ...ctx, corrections };
+export function noteCorrections(ctx: Context, list: readonly CorrectedAt[], document?: string): Context {
+  const notes = correctionNotes(ctx, document);
+  for (const one of list) notes.add(one);
+  return notes.noted();
 }
 
-/** `ctx` without what was noted at the paths `refused`: for a step that stores nothing there, such as one file of several that it refuses. */
+/** `ctx` without what was noted at the paths `refused` and inside them: for a step that stores nothing there, such as one file of several that it refuses. */
 export function withoutCorrections(ctx: Context, refused: readonly string[]): Context {
   const { corrections: noted, ...rest } = ctx;
-  if (noted === undefined || !refused.some((path) => noted.paths.has(path))) return ctx;
-  const paths = new Map(noted.paths);
+  if (noted === undefined || refused.length === 0) return ctx;
+  const places = new PlaceBits(noted.places, EVERY_CHANGE);
+  const placeAt = finderOf(places);
+  const taken = places.take(refused.map(placeAt));
+  if (taken.length === 0) return ctx;
+  if (taken.length === noted.total) return rest;
   const changes = { ...noted.changes };
-  for (const path of refused) {
-    for (const change of paths.get(path) ?? []) changes[change] -= 1;
-    paths.delete(path);
-  }
-  if (paths.size === 0) return rest;
-  return { ...rest, corrections: { corrections: noted.corrections.filter(({ path }) => paths.has(path)), total: paths.size, changes, paths } };
+  for (const bits of taken) for (const change of inBits(bits)) changes[change] -= 1;
+  const isLeft = noted.named.map((path) => places.at(placeAt(path)) !== 0);
+  return { ...rest, corrections: { corrections: noted.corrections.filter((_, i) => isLeft[i]), named: noted.named.filter((_, i) => isLeft[i]), total: noted.total - taken.length, changes, places } };
 }
 
 /** `result`, the answer of a write, with everything the steps of the run have noted under `_corrected`; `result` itself when they noted nothing. */

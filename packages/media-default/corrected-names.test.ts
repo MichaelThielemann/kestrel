@@ -70,6 +70,23 @@ describe("media/default: a file name stored in another form than it was sent", (
     expect(await rename(id, { filename: sent })).toMatchObject({ filename: stored, _corrected: corrected("/filename") });
   });
 
+  it("names a text corrected in a provenance whose paths are very long together, on every way that takes one", async () => {
+    const { steps, context, upload } = await setUp();
+    const { id } = await upload([file("a.txt")]);
+    const provenance = JSON.stringify({ origin: "human", ["k".repeat(9000)]: Array.from({ length: 1000 }, () => "x"), tool: "x\u0000" });
+    const ways = [
+      () => steps.upload(context({ files: [file("b.txt")], payload: { provenance } })),
+      () => steps.uploadWithId(context({ files: [file("c.txt")], params: { id: randomUUID() }, payload: { provenance } })),
+      () => steps.replace(context({ files: [file("d.txt")], params: { id }, payload: { provenance } })),
+      () => steps.update(context({ params: { id }, payload: { provenance } })),
+    ];
+    for (const way of ways) {
+      const answer = boundaryCast<{ provenance: unknown; _corrected: Corrections }>(expectOk(await way()).result, "host");
+      expect(answer.provenance).toEqual({ origin: "human", tool: "x" });
+      expect(answer._corrected.corrections).toContainEqual({ path: "/provenance/tool", written: "x", changes: ["control-characters"], removed: ["U+0000"] });
+    }
+  });
+
   it("judges the length of a new name without its control characters", async () => {
     const { steps, context, upload, rename } = await setUp();
     const { id } = await upload([file("a.txt")]);

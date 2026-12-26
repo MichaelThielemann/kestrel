@@ -72,6 +72,19 @@ describe("persistence/sqlite module via runPipeline", () => {
     instance.close();
   });
 
+  it("createOne and updateOne correct a text in a payload whose paths are very long together", async () => {
+    const instance = await boot();
+    await instance.ensureCollection("deep", { a: "json", b: "json", c: "json" });
+    const under = (name: string) => ({ [name.repeat(9000)]: Array.from({ length: 400 }, () => "x") });
+    const body = { a: under("a"), b: under("b"), c: { ...under("c"), text: "x\u0000" } };
+    const _corrected = { corrections: [{ path: "/c/text", changes: ["control-characters"], removed: ["U+0000"], written: "x" }], total: 1 };
+    const created = await runPipeline(definePipeline({ name: "create", steps: ["persistence.createOne:deep"] }), { body }, { modules: [{ module, instance }] });
+    expect(created).toMatchObject({ status: 200, result: { _corrected } });
+    const { id } = boundaryCast<{ id: string }>(created.result, "host");
+    expect(await runPipeline(definePipeline({ name: "update", steps: ["persistence.updateOne:deep"] }), { params: { id }, body }, { modules: [{ module, instance }] })).toMatchObject({ status: 200, result: { _corrected } });
+    instance.close();
+  });
+
   it("createOne and updateOne correct a value of the query too, since they store it", async () => {
     const instance = await boot();
     const _corrected = { corrections: [{ path: "/a", changes: ["control-characters"], removed: ["U+0000"], written: "xy" }], total: 1 };

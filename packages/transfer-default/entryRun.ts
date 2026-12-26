@@ -1,7 +1,7 @@
 import type { ImportedDocument } from "@michaelthielemann/kestrel-contracts/importGaps";
 import type { TransferReportLine } from "@michaelthielemann/kestrel-contracts/transferContext";
 import type { Content } from "@michaelthielemann/kestrel-contracts/content";
-import { firstInBody, type CorrectionChange } from "@michaelthielemann/kestrel-contracts/helpers/corrections";
+import { firstInBody, PATH_LIMIT, type CorrectionChange } from "@michaelthielemann/kestrel-contracts/helpers/corrections";
 import { isSuperseded as isEarlierRun } from "@michaelthielemann/kestrel-contracts/helpers/jobs.entries";
 import type { Persistence } from "@michaelthielemann/kestrel-contracts/persistence2";
 import type { KestrelError } from "@michaelthielemann/kestrel/errors";
@@ -75,7 +75,8 @@ const repeatsNoText = (line: TransferReportLine): boolean => "changes" in line &
 function perPlace(lines: readonly TransferReportLine[]): TransferReportLine[] {
   const places = new Map<unknown, TransferReportLine>();
   for (const line of lines) {
-    const place = "path" in line ? line.path : line;
+    const isExact = "path" in line && typeof line.path === "string" && line.path.length <= PATH_LIMIT;
+    const place = isExact ? line.path : line;
     const value = places.get(place)?.value;
     places.set(place, value === undefined || repeatsNoText(line) ? line : { ...line, value });
   }
