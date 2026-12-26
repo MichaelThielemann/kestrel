@@ -48,6 +48,10 @@ export function thrownExport(cause: unknown): DeliveryError {
   return failure("TRANSIENT", "delivery/static: the export stopped on an unexpected error", { cause, ...(reason === null ? {} : { details: { reason } }) });
 }
 
+export function waitsForPaths(error: KestrelError): boolean {
+  return error.details?.reason === "site-paths-building";
+}
+
 export function errorText(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }

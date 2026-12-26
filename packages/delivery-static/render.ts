@@ -10,7 +10,7 @@ import { sha256 } from "./encoding.ts";
 import { statusIdOf, type OutputRef } from "./keys.ts";
 import { KEPT_HASHES, STATUS } from "./constants.ts";
 import type { Delivery, DeliveryError, Failure, Flight, PublishStatus, RenderOutcome, RenderUpload, StatusRow, Withheld, Work } from "./types.ts";
-import { bytes, errorText, filesKept, hashesOf, keyFor, reservedMatch, transientOnly } from "./helpers.ts";
+import { bytes, errorText, filesKept, hashesOf, keyFor, reservedMatch, transientOnly, waitsForPaths } from "./helpers.ts";
 import { failureOf, NO_PUBLIC_PATH, pendingOf, storeFailure } from "./leftfiles.ts";
 import { deliveryReasonOf, storageCauseOf } from "./reasons.ts";
 import type { Runtime } from "./runtime.ts";
@@ -244,7 +244,7 @@ export function createRender(rt: Runtime) {
     const wanted = locales.length > 0 ? locales : [undefined];
     for (const [at, locale] of wanted.entries()) {
       const outcome = await publishLocale(type, id, locale);
-      if (isErr(outcome) && outcome.error.details?.reason === "site-paths-building") {
+      if (isErr(outcome) && waitsForPaths(outcome.error)) {
         for (const unsent of wanted.slice(at)) {
           const owed = await rt.marking.owe({ type, docId: id, locale: unsent ?? "" });
           if (isErr(owed)) return owed;

@@ -200,6 +200,21 @@ describe("while another process replaces the stored paths", () => {
     other.close();
   });
 
+  it("counts no attempt against a page while it only waits, so it is delivered after any length of wait", { timeout: 60_000 }, async () => {
+    const { dir, site, other, rebuild, arm, taken } = await locked();
+    const id = await site.create("patient");
+    await expect.poll(() => title(dir, "/patient")).toBe("patient – Kestrel");
+
+    arm();
+    await site.attempt("updatePage", { id, payload: { title: "after" } });
+    await expect.poll(taken).toBe(true);
+    await pause(8_000);
+
+    await rebuild.release();
+    await expect.poll(() => title(dir, "/patient"), { timeout: 15_000 }).toBe("after – Kestrel");
+    other.close();
+  });
+
   it("answers a read of a page with the links it has", async () => {
     const { site, other, rebuild, take } = await locked();
     const target = await site.create("target");

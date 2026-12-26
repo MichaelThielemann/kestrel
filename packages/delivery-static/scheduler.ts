@@ -3,8 +3,8 @@ import { errorData, type ErrorData } from "@michaelthielemann/kestrel/logger";
 import { err, isErr, ok, type KestrelError, type Result } from "@michaelthielemann/kestrel-contracts/errors";
 import { createBackgroundLoop, type PassOutcome } from "./loop.ts";
 import type { Delivery, DeliveryError, Failure, RenderOutcome, StatusRow } from "./types.ts";
-import { DATA_STALE, INDEXES_COALESCE_KEY, INDEXES_STALE, LLMS_COALESCE_KEY, LLMS_STALE, LOOP_BATCH, PATHS_CHANGED, PATHS_COALESCE_KEY, SEARCH_COALESCE_KEY, SEARCH_STALE, STATUS } from "./constants.ts";
-import { errorText, transient } from "./helpers.ts";
+import { DATA_STALE, INDEXES_COALESCE_KEY, INDEXES_STALE, LLMS_COALESCE_KEY, LLMS_STALE, LOOP_BATCH, PATHS_CHANGED, PATHS_COALESCE_KEY, PATHS_WAIT_MS, SEARCH_COALESCE_KEY, SEARCH_STALE, STATUS } from "./constants.ts";
+import { errorText, transient, waitsForPaths } from "./helpers.ts";
 import { adoption, failureOf, isRemovalMark } from "./leftfiles.ts";
 import type { DeferredExport, Runtime } from "./runtime.ts";
 
@@ -39,6 +39,12 @@ export function createScheduler(rt: Runtime) {
     logger.error("delivery/static: re-render failed", { type: row.type, docId: row.docId, locale: row.locale, attempts, ...(cause === undefined ? {} : errorData(cause)), error });
   };
 
+  const waitForPaths = async (row: StatusRow): Promise<void> => {
+    if (row.staleToken === null) return;
+    const deferred = await db.updateMany<StatusRow>(STATUS, { id: row.id, staleToken: row.staleToken }, { staleRetryAt: now() + Math.max(backoffMs(1), PATHS_WAIT_MS) });
+    if (isErr(deferred)) logger.error("delivery/static: could not put off a re-render that waits for the stored paths", { id: row.id, ...errorData(deferred.error) });
+  };
+
   const renderMarked = async (row: StatusRow): Promise<Result<RenderOutcome, DeliveryError>> => {
     let outcome: Result<RenderOutcome, DeliveryError>;
     try {
@@ -46,7 +52,8 @@ export function createScheduler(rt: Runtime) {
     } catch (error) {
       outcome = err(transient(`delivery/static: rendering ${row.type}/${row.docId}/${row.locale} threw: ${errorText(error)}`, error));
     }
-    if (isErr(outcome)) await recordFailure(row, failureOf(outcome.error), outcome.error);
+    if (isErr(outcome) && waitsForPaths(outcome.error)) await waitForPaths(row);
+    else if (isErr(outcome)) await recordFailure(row, failureOf(outcome.error), outcome.error);
     else if (outcome.value.failure !== null) await recordFailure(row, outcome.value.failure, outcome.value.cause);
     return outcome;
   };

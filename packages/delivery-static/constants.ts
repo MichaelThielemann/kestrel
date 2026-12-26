@@ -30,6 +30,8 @@ export const PAGE = 100;
 export const MARK_CHUNK = 200;
 export const ROW_PAGE = 500;
 export const LOOP_BATCH = 5;
+/** The shortest wait before a re-render that found the stored paths being replaced runs again. */
+export const PATHS_WAIT_MS = 1000;
 export const START_EXPORT_DELAY_MS = 1000;
 export const RESUME_MIN_AGE_MS = 60_000;
 export const UNPUBLISH_TRIES = 5;
