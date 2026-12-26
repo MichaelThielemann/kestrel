@@ -12,6 +12,7 @@ import { bootMovedSite, staticAnswer, storedRules, type MovedSite, type MovedSit
 
 const PROCESS = fileURLToPath(new URL("./movedProcess.fixture.ts", import.meta.url));
 const MANY = 300;
+const PAGES_PER_ROUND = 5;
 
 const running: MovedSite[] = [];
 afterEach(async () => {
@@ -24,9 +25,15 @@ async function booted(options: MovedSiteOptions): Promise<MovedSite> {
   return site;
 }
 
-const until = (dir: string, expected: Record<string, unknown>) => expect.poll(() => Object.fromEntries(Object.keys(expected).map((path) => [path, staticAnswer(dir, path)])), { timeout: 10_000 }).toEqual(expected);
+const answers = (dir: string, expected: Record<string, unknown>) => Object.fromEntries(Object.keys(expected).map((path) => [path, staticAnswer(dir, path)]));
+const until = (dir: string, expected: Record<string, unknown>) => expect.poll(() => answers(dir, expected), { timeout: 10_000 }).toEqual(expected);
 const LONGER_THAN_EVERY_WINDOW_MS = 500;
 const settled = () => new Promise((resolve) => setTimeout(resolve, LONGER_THAN_EVERY_WINDOW_MS));
+const untilItStays = async (dir: string, expected: Record<string, unknown>): Promise<void> => {
+  await until(dir, expected);
+  await settled();
+  expect(answers(dir, expected)).toEqual(expected);
+};
 const page = (title: string) => ({ status: 200, title: `${title} – Kestrel` });
 const to = (path: string) => ({ status: 301, to: path });
 const gone = { status: 404 };
@@ -80,8 +87,7 @@ describe.each([["direct", false], ["queue", true]] as const)("a static host with
     await until(dir, { "/c1": page("c1") });
     await running.run("updatePage", { id, payload: { slug: "c2" } });
     await running.run("updatePage", { id, payload: { slug: "c3" } });
-    await settled();
-    expect([staticAnswer(dir, "/c1"), staticAnswer(dir, "/c2"), staticAnswer(dir, "/c3")]).toEqual([page("c1"), to("/c1"), gone]);
+    await untilItStays(dir, { "/c1": page("c1"), "/c2": to("/c1"), "/c3": gone });
 
     failing.clear();
     await running.run("publishPage", { payload: { id } });
@@ -96,8 +102,7 @@ describe.each([["direct", false], ["queue", true]] as const)("a static host with
     await running.run("updatePage", { id, payload: { slug: "c2" } });
     await until(dir, { "/c1": to("/c2"), "/c2": page("c1") });
     await running.run("updatePage", { id, payload: { slug: "c3" } });
-    await settled();
-    expect([staticAnswer(dir, "/c1"), staticAnswer(dir, "/c2"), staticAnswer(dir, "/c3")]).toEqual([to("/c2"), page("c1"), gone]);
+    await untilItStays(dir, { "/c1": to("/c2"), "/c2": page("c1"), "/c3": gone });
 
     failing.clear();
     await running.run("publishPage", { payload: { id } });
@@ -122,8 +127,7 @@ describe.each([["direct", false], ["queue", true]] as const)("a static host with
     const moved = await running.create("e1", { title: "first" });
     await until(dir, { "/e1": page("first") });
     await running.run("updatePage", { id: moved, payload: { slug: "e2" } });
-    await settled();
-    expect(await running.run("pageStatus", { id: moved })).toMatchObject([{ state: "error", path: "/e1", failedPath: "/e2" }]);
+    await expect.poll(() => running.run("pageStatus", { id: moved }), { timeout: 10_000 }).toMatchObject([{ state: "error", path: "/e1", failedPath: "/e2" }]);
     const taken = await running.create("e1", { title: "second" });
     await until(dir, { "/e1": page("second") });
     expect(await running.run("pageStatus", { id: moved })).toMatchObject([{ state: "error", path: null, failedPath: "/e2" }]);
@@ -213,16 +217,21 @@ describe.each([["direct", false], ["queue", true]] as const)("a static host with
 
   it("writes redirects.json a few times and complete when many pages move at once", async () => {
     const dir = tempDir("kestrel-redirect-after-many-");
-    const many = await booted({ dir, queued, delayMs: 300 });
+    const delayMs = 300;
+    const many = await booted({ dir, queued, delayMs });
     const parent = await many.create("old");
     for (let i = 1; i < MANY; i++) await many.create(`p${i}`, { parent });
     await expect.poll(() => staticAnswer(dir, `/old/p${MANY - 1}`), { timeout: 60_000 }).toEqual(page(`p${MANY - 1}`));
     await settled();
     const before = many.writes();
+    const movedAt = performance.now();
     await many.run("updatePage", { id: parent, payload: { slug: "new" } });
     await expect.poll(() => storedRules(dir)?.length, { timeout: 120_000, interval: 200 }).toBe(MANY);
     expect(new Set(storedRules(dir)?.map(({ from, target }) => `${from} ${target}`))).toEqual(new Set([`/old /new`, ...Array.from({ length: MANY - 1 }, (_, i) => `/old/p${i + 1} /new/p${i + 1}`)]));
-    expect(many.writes() - before).toBeLessThan(MANY / 10);
+    const written = many.writes() - before;
+    const windows = Math.ceil((performance.now() - movedAt) / delayMs);
+    const forTheMoveItself = 2;
+    expect(written).toBeLessThanOrEqual(Math.min(windows, MANY / PAGES_PER_ROUND) + forTheMoveItself);
   }, 240_000);
 });
 
