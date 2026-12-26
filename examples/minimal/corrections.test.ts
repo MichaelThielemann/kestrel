@@ -239,6 +239,16 @@ describe("examples/minimal: a write that corrects a name or an address says so",
     expect(changed._corrected).toEqual(named({ path: "/body/0/props/body", changes: ["disallowed-markup"], markup: { removed: [{ element: "a", attribute: "href", count: 1 }], total: 1 } }));
   });
 
+  it("stores the letters and the start of a list together, small and capital letters apart", async () => {
+    const lists = ["a", "A", "i", "I", "1"].map((type) => `<ol start="3" type="${type}"><li>Hall</li></ol>`);
+    const kept = await saved("POST", "/pages", { status: "draft", title: "Lettered", slug: "lettered", body: prose(...lists) });
+    expect(kept).not.toHaveProperty("_corrected");
+    expect(kept.body).toEqual(prose(...lists));
+    const page = await saved("POST", "/pages", { status: "draft", title: "Dotted", slug: "dotted", body: prose('<ol start="3" type="disc"><li>Hall</li></ol>') });
+    expect(page.body).toEqual(prose('<ol start="3"><li>Hall</li></ol>'));
+    expect(page._corrected).toEqual(named({ path: "/body/0/props/body", changes: ["disallowed-markup"], markup: { removed: [{ element: "ol", attribute: "type", count: 1 }], total: 1 } }));
+  });
+
   it("stores the number a list starts at, and names a start that is none", async () => {
     const list = '<ol start="3"><li>Hall</li></ol>';
     const kept = await saved("POST", "/pages", { status: "draft", title: "Listed", slug: "listed", body: prose(list) });

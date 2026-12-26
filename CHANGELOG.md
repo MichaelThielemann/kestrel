@@ -1915,9 +1915,9 @@ section and later are checked against the rule reference.
 
 ### Changed
 
-- `contracts`, `validate-jsonschema`: cleaning keeps the `start` of an `ol` when it is a whole number, so a numbered list that
-  begins at 3 still does after the save. 6.x removed it. `HTML_ALLOWED_ATTRIBUTES` names it, and `normalizeHtmlAttributes`
-  drops any other value.
+- `contracts`, `validate-jsonschema`: cleaning keeps the `start` of an `ol` when it is a whole number, and its `type` when it is `1`,
+  `a`, `A`, `i` or `I`, so a list that begins at 3 or counts in letters still does after the save. 6.x removed both.
+  `HTML_ALLOWED_ATTRIBUTES` names them, and `normalizeHtmlAttributes` drops any other value.
 - `content-default`, `site-default`, `contracts`: the steps declare a `richtext` field with `format: "html"`, so `describe()`
   and the OpenAPI document tell it from a `text` field.
 - `core`: a value other than `null` in a nullable place (`anyOf` with one branch that is not `null`) answers that

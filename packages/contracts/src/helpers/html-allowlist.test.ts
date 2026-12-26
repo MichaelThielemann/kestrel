@@ -7,7 +7,7 @@ describe("html allowlist data", () => {
     expect(HTML_ALLOWED_TAGS).toContain("a");
     expect(HTML_ALLOWED_TAGS).not.toContain("script");
     expect(HTML_ALLOWED_ATTRIBUTES.a).toEqual(["href", "title", "target", "rel", "data-kestrel-broken"]);
-    expect(HTML_ALLOWED_ATTRIBUTES.ol).toEqual(["start"]);
+    expect(HTML_ALLOWED_ATTRIBUTES.ol).toEqual(["start", "type"]);
     expect(HTML_ALLOWED_ATTRIBUTES["*"]).toEqual(["id", "class", "lang", "dir"]);
     expect(HTML_ALLOWED_SCHEMES).toEqual(["http", "https", "mailto", "tel", "kestrel"]);
     expect(HTML_IMG_SCHEMES).toEqual(["http", "https", "data"]);
@@ -96,6 +96,12 @@ describe("normalizeHtmlAttributes", () => {
     for (const start of ["3", "1", "0", "-2", "007", "4000000000"]) expect(normalizeHtmlAttributes("ol", { start, class: "c" }), start).toEqual({ start, class: "c" });
     for (const start of ["", "NaN", "3.5", "1e3", "+3", " 3", "3 ", "3\n", "--3", "-", "3a", "a", "\u0663"]) expect(normalizeHtmlAttributes("ol", { start, class: "c" }), JSON.stringify(start)).toEqual({ class: "c" });
     expect(normalizeHtmlAttributes("OL", { START: "x" })).toEqual({});
+  });
+
+  it("keeps the type of a numbered list as it was sent while it is one of the five, and drops any other", () => {
+    for (const type of ["1", "a", "A", "i", "I"]) expect(normalizeHtmlAttributes("ol", { type, start: "3" }), type).toEqual({ type, start: "3" });
+    for (const type of ["", "2", "aa", " a", "a ", "a\n", "11", "disc", "__proto__", "constructor", "\u0131"]) expect(normalizeHtmlAttributes("ol", { type, start: "3" }), JSON.stringify(type)).toEqual({ start: "3" });
+    expect(normalizeHtmlAttributes("OL", { TYPE: "disc" })).toEqual({});
   });
 
   it("matches attribute and tag names without regard to case and does not touch other tags' target", () => {

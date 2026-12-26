@@ -27,6 +27,12 @@ describe("what cleaning took out of a text", () => {
     expect(removedFrom('<ol start="NaN" reversed><li value="4">a</li></ol><ul start="2"></ul>')).toEqual(["1 start on <ol>", "1 reversed on <ol>", "1 value on <li>", "1 start on <ul>"]);
   });
 
+  it("counts the type of a numbered list that is none of the five, and tells small letters from capital ones", () => {
+    const lettered = '<ol type="a"><li>a</li></ol><ol type="A" start="4"><li>b</li></ol>';
+    expect(cleanHtml(lettered)).toEqual({ html: lettered, removed: [] });
+    expect(removedFrom('<ol type="disc" start="2"><li type="a">a</li></ol><ul type="a"></ul><ol type="">b</ol>')).toEqual(["1 type on <ol>", "1 type on <li>", "1 type on <ul>"]);
+  });
+
   it("names no attribute of an element that is taken out itself", () => {
     expect(removedFrom('<iframe src="https://a.example" allow="b"></iframe><font color="red">c</font>')).toEqual(["1 <iframe>", "1 <font>"]);
     expect(removedFrom('<p lang="en">a</p><option><p lang="de">b</p></option>')).toEqual(["1 <p>", "1 <option>"]);
