@@ -249,6 +249,33 @@ const UNSAFE_DECLARATION = /[\\&!]|expression[ \t\n\r\f]*\(|javascript[ \t\n\r\f
 
 const XML_WHITESPACE = /[ \t\n\r]+/;
 
+const COMMENT_OR_SECTION = /<!(?:--|\[CDATA\[)/g;
+const SECTION_START = "<![CDATA[";
+const SECTION_END = "]]>";
+const COMMENT_END = "-->";
+
+function escaped(text: string): string {
+  return text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
+}
+
+function sectionsAsText(svg: string): string {
+  if (!svg.includes(SECTION_START)) return svg;
+  const starts = new RegExp(COMMENT_OR_SECTION);
+  let read = "";
+  let at = 0;
+  for (let start = starts.exec(svg); start !== null; start = starts.exec(svg)) {
+    const isSection = start[0] === SECTION_START;
+    const inside = starts.lastIndex;
+    const end = svg.indexOf(isSection ? SECTION_END : COMMENT_END, inside);
+    if (end === -1 && !isSection) break;
+    const after = end === -1 ? svg.length : end + SECTION_END.length;
+    read += isSection ? svg.slice(at, start.index) + escaped(svg.slice(inside, end === -1 ? undefined : end)) : svg.slice(at, after);
+    at = after;
+    starts.lastIndex = after;
+  }
+  return read + svg.slice(at);
+}
+
 interface Declared {
   readonly value: string;
   readonly important: boolean;
@@ -378,11 +405,13 @@ function opensIn(svg: string): string[] {
 }
 
 /**
- * `svg` cleaned, and the elements and attributes that were taken out, in the order the elements first stand in it. A
+ * `file` cleaned, and the elements and attributes that were taken out, in the order the elements first stand in it. A
  * `style` counts only when a part of it was not carried over to the elements as attributes, a tag that is cut off at the
  * end of the file counts as an element, and comments, declarations and allowed attributes without a value count as nothing.
+ * The text of a CDATA section is kept as escaped text.
  */
-export function cleanSvg(svg: string): { svg: string; removed: MarkupPart[] } {
+export function cleanSvg(file: string): { svg: string; removed: MarkupPart[] } {
+  const svg = sectionsAsText(file);
   const sheet = collectStyleSheet(svg);
   const tally = tallyMarkup();
   let opened = 0;

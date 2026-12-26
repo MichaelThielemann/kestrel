@@ -41,6 +41,23 @@ describe("what cleaning took out of an SVG", () => {
     expect(removedFrom(sanitizeSvg(svg('<a href="/b"><rect onload="c"/></a><script>d</script>')))).toEqual([]);
   });
 
+  it("keeps the text of a CDATA section, and reads no markup in it", () => {
+    const kept: [string, string][] = [
+      ["<text><![CDATA[Label]]></text>", "<text>Label</text>"],
+      ["<text>a<![CDATA[b > c & <b onclick='d()'>e</b> &amp;]]>f</text>", "<text>ab &gt; c &amp; &lt;b onclick='d()'&gt;e&lt;/b&gt; &amp;amp;f</text>"],
+      ["<text><![CDATA[a]]b]>c]]><![CDATA[]]><![CDATA[d]]></text>", "<text>a]]b]&gt;cd</text>"],
+      ["<!-- <![CDATA[ --><text>a</text><!-- ]]> -->", "<text>a</text>"],
+      ["<text>a &lt;![CDATA[b]]&gt;</text>", "<text>a &lt;![CDATA[b]]&gt;</text>"],
+    ];
+    for (const [inside, stored] of kept) {
+      expect(cleanSvg(svg(inside)), inside).toEqual({ svg: svg(stored), removed: [] });
+      expect(removedFrom(svg(stored)), stored).toEqual([]);
+    }
+    expect(cleanSvg("<svg><text><![CDATA[a</text><script>b()</script></svg>")).toEqual({ svg: "<svg><text>a&lt;/text&gt;&lt;script&gt;b()&lt;/script&gt;&lt;/svg&gt;</text></svg>", removed: [] });
+    expect(cleanSvg(svg('<script><![CDATA["</script><rect onload=c()/>"]]></script>'))).toEqual({ svg: svg(""), removed: [{ element: "script", count: 1 }] });
+    expect(removedFrom(svg("<style><![CDATA[.a{fill:red}/* > */]]></style><rect class='a'/>"))).toEqual([]);
+  });
+
   it("counts what stands in front of the drawing, and a tag that is cut off at the end", () => {
     expect(removedFrom(`<rect/>${svg("<rect/>")}`)).toEqual(["1 <rect>"]);
     expect(removedFrom('<svg><rect width="1"/><path d="M0 0')).toEqual(["1 <path>"]);
@@ -50,7 +67,7 @@ describe("what cleaning took out of an SVG", () => {
 
   it("takes a time that grows with the length of the file", () => {
     const measure = (count: number): number => {
-      const text = svg(Array.from({ length: count }, (_, i) => `<x${i} y${i}="1"/><rect y${i}="1"/>`).join(""));
+      const text = svg(Array.from({ length: count }, (_, i) => `<x${i} y${i}="1"/><rect y${i}="1"/><!-- a --><![CDATA[b]]>`).join(""));
       const start = performance.now();
       cleanSvg(text);
       return performance.now() - start;

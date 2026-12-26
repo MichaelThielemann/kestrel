@@ -2233,6 +2233,8 @@ section and later are checked against the rule reference.
   failures names it with the reason `paths-replaced`, and `health()` of `site-default` notes a wait of over a minute. A
   project with one process is not concerned. This holds for 6.0.0 to 6.1.0 with `routes`;
   pages that lost their files are written again by `delivery.publishAll`.
+- `sanitize-svg`: the text of a CDATA section in an uploaded SVG is kept, as in `<text><![CDATA[Label]]></text>`. With
+  `sanitize-html` 2.18.2 or later installed, which the range of 6.1.0 and before allows, it was lost without a word.
 - `redirects-default`, `delivery-static`: a page that got a new address no longer becomes unreachable on a static host when its
   render there fails. In 6.0.0, 6.0.1 and 6.1.0 `redirects.json` named the redirect as soon as the page was saved, so the old
   address led to one without a page, although the last version still lay there. With `waitForDelivery: true` and
