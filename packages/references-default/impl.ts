@@ -11,8 +11,9 @@ import { isGeneratedId } from "@michaelthielemann/kestrel-contracts/helpers/tran
 import { mediaTypeMatches } from "@michaelthielemann/kestrel-contracts/helpers/mediaType";
 import { acceptProblems, carriesAccept, isAcceptPattern, markProblems, schemaRefPositions, walkedProjection, type SchemaRefAt, type ValuePath } from "./schema-refs.ts";
 import { createPacer, type Building } from "@michaelthielemann/kestrel-contracts/helpers/background-work";
-import { createRebuild, INDEX, META, type IndexBasis, type ReadFindings, type Rebuilt, type Reconciled } from "./rebuild.ts";
-import { replaceRows, type Store } from "./rows.ts";
+import { createIndexOwner } from "./owner.ts";
+import { createRebuild, INDEX, type IndexBasis, type ReadFindings, type Rebuilt, type Reconciled } from "./rebuild.ts";
+import { replaceRows, type Store, type Written } from "./rows.ts";
 import { fieldWalk, type FieldRef } from "./walk.ts";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 import { contentFieldDefinition } from "@michaelthielemann/kestrel-contracts/helpers/content-schema";
@@ -26,7 +27,8 @@ export const MEDIA_TYPE_NOT_ACCEPTED = "MEDIA_TYPE_NOT_ACCEPTED";
 /** The status of {@link MEDIA_TYPE_NOT_ACCEPTED}. */
 export const MEDIA_TYPE_NOT_ACCEPTED_STATUS = 400;
 
-export { INDEX, INDEX_BUILDING, INDEX_MIGRATION_PENDING, META } from "./rebuild.ts";
+export { META } from "./owner.ts";
+export { INDEX, INDEX_BUILDING, INDEX_MIGRATION_PENDING, INDEX_TAKEN_OVER } from "./rebuild.ts";
 export type { Building } from "@michaelthielemann/kestrel-contracts/helpers/background-work";
 
 /** Part of the extraction hash; changes whenever what the index extracts from a document changes. */
@@ -335,19 +337,25 @@ export function createReferencesDefault(config: Config, content: Content, db: St
     return ok(out);
   };
 
+  const extraction = extractionHash(config, model);
+  const owner = createIndexOwner(db, extraction);
   const ready = (async () => {
     const prepared = await db.ensureCollection(INDEX, { fromType: "string", fromId: "string", field: "string", locale: "string", toTarget: "string", toId: "string", via: "string", broken: "boolean", checkedAt: "number" }, { indexes: [["fromType", "fromId"], ["toTarget", "toId"]] });
     if (isErr(prepared)) throw new Error(`references/default: cannot prepare collection "${INDEX}": ${prepared.error.message}`);
-    const meta = await db.ensureCollection(META, { hash: "string" });
-    if (isErr(meta)) throw new Error(`references/default: cannot prepare collection "${META}": ${meta.error.message}`);
+    const state = await owner.prepare();
+    if (isErr(state)) throw new Error(`references/default: cannot prepare the collections of the state of the index: ${state.error.message}`);
   })();
 
   const withVia = (row: IndexEntry): IndexEntry => (row.via === "body" ? row : { ...row, via: "field" });
 
-  const write = (type: string, id: string): Promise<Result<number, ReferencesError>> => replaceRows<IndexEntry, ReferencesError>(db, INDEX, { type, id, read: () => entriesOf(type, id) });
+  const write = async (type: string, id: string): Promise<Result<Written, ReferencesError>> => {
+    const written = await replaceRows<IndexEntry, ReferencesError>(db, INDEX, { type, id, read: () => entriesOf(type, id), owned: () => owner.isOwn() });
+    if (isErr(written) || written.value.own) return written;
+    const noted = await owner.note(type, id);
+    return isErr(noted) ? noted : written;
+  };
 
   const types = Object.keys(model.types).filter((type) => refFields(type).length > 0 || bodyFields(type).length > 0);
-  const extraction = extractionHash(config, model);
   const basisNow = async (): Promise<Result<IndexBasis, ReferencesError>> => {
     const listed = await migrations?.list();
     if (listed === undefined) return ok({ hash: extraction, pending: [] });
@@ -355,7 +363,7 @@ export function createReferencesDefault(config: Config, content: Content, db: St
     const applied = listed.value.applied.map(({ id }) => id).sort();
     return ok({ hash: applied.length === 0 ? extraction : createHash("sha256").update(JSON.stringify([extraction, applied])).digest("hex"), pending: listed.value.pending });
   };
-  const whole = createRebuild({ db, content, basisNow, types, ready, write });
+  const whole = createRebuild({ db, content, basisNow, types, ready, owner, write });
 
   const referrersOf = async (target: string, id: string): Promise<Result<Referrer[], ReferencesError>> => {
     const page = await db.findMany<IndexEntry>(INDEX, { toTarget: target, toId: id }, { sort: { fromType: "asc", fromId: "asc" } });
@@ -373,14 +381,14 @@ export function createReferencesDefault(config: Config, content: Content, db: St
     const found = new Map<string, Referrer[]>();
     if (ids.length === 0) return ok(found);
     await ready;
-    const readable = await whole.readable();
-    if (isErr(readable)) return readable;
-    for (const id of new Set(ids)) {
-      const referrers = await referrersOf(target, id);
-      if (isErr(referrers)) return referrers;
-      found.set(id, referrers.value);
-    }
-    return ok(found);
+    return whole.reading(async () => {
+      for (const id of new Set(ids)) {
+        const referrers = await referrersOf(target, id);
+        if (isErr(referrers)) return referrers;
+        found.set(id, referrers.value);
+      }
+      return ok(found);
+    });
   };
 
   return {
@@ -458,7 +466,8 @@ export function createReferencesDefault(config: Config, content: Content, db: St
     async index(type, id) {
       knownType(type);
       await ready;
-      return whole.saving(type, id, () => write(type, id));
+      const written = await whole.saving(type, id, () => write(type, id));
+      return isErr(written) ? written : ok(written.value.entries);
     },
     async unindex(type, id) {
       knownType(type);
@@ -502,11 +511,8 @@ export function createReferencesDefault(config: Config, content: Content, db: St
     async report(target) {
       if (target !== undefined && !Object.hasOwn(config.targets, target)) return err(failure("VALIDATION", `references/default: unknown target "${target}"`));
       await ready;
-      const readable = await whole.readable();
-      if (isErr(readable)) return readable;
-      const page = await db.findMany<IndexEntry>(INDEX, target === undefined ? { broken: true } : { broken: true, toTarget: target }, { sort: { fromType: "asc", fromId: "asc" } });
-      if (isErr(page)) return page;
-      return ok(page.value.items.map(withVia));
+      const page = await whole.reading(() => db.findMany<IndexEntry>(INDEX, target === undefined ? { broken: true } : { broken: true, toTarget: target }, { sort: { fromType: "asc", fromId: "asc" } }));
+      return isErr(page) ? page : ok(page.value.items.map(withVia));
     },
     rebuild: whole.rebuild,
     reconcile: whole.reconcile,

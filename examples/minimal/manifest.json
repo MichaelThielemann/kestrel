@@ -22360,7 +22360,7 @@
         "errors": {
           "400": "missing id",
           "409": "still referenced",
-          "503": "the reference index is being built after an update, a change of its configuration or a call of `references.rebuild` (`details.reason` `reference-index-building`, with `done` and `total`), or a migration is not applied (`reference-index-migration-pending`, with the ids in `migrations`)"
+          "503": "the reference index is being built after an update, a change of its configuration or a call of `references.rebuild` (`details.reason` `reference-index-building`, with `done` and `total`), another process on the same store has changed it (the same reason, with `cause`), or a migration is not applied (`reference-index-migration-pending`, with the ids in `migrations`)"
         },
         "atomicSafe": true
       }
@@ -22380,7 +22380,7 @@
         ],
         "errors": {
           "400": "missing id",
-          "503": "the reference index is being built after an update, a change of its configuration or a call of `references.rebuild` (`details.reason` `reference-index-building`, with `done` and `total`), or a migration is not applied (`reference-index-migration-pending`, with the ids in `migrations`)"
+          "503": "the reference index is being built after an update, a change of its configuration or a call of `references.rebuild` (`details.reason` `reference-index-building`, with `done` and `total`), another process on the same store has changed it (the same reason, with `cause`), or a migration is not applied (`reference-index-migration-pending`, with the ids in `migrations`)"
         },
         "output": {
           "type": "object",
@@ -22504,7 +22504,7 @@
         },
         "errors": {
           "400": "missing ids or more than 200 ids",
-          "503": "the reference index is being built after an update, a change of its configuration or a call of `references.rebuild` (`details.reason` `reference-index-building`, with `done` and `total`), or a migration is not applied (`reference-index-migration-pending`, with the ids in `migrations`)"
+          "503": "the reference index is being built after an update, a change of its configuration or a call of `references.rebuild` (`details.reason` `reference-index-building`, with `done` and `total`), another process on the same store has changed it (the same reason, with `cause`), or a migration is not applied (`reference-index-migration-pending`, with the ids in `migrations`)"
         },
         "atomicSafe": true
       }
@@ -22522,7 +22522,7 @@
         "writes": [],
         "errors": {
           "409": "still referenced",
-          "503": "the reference index is being built after an update, a change of its configuration or a call of `references.rebuild` (`details.reason` `reference-index-building`, with `done` and `total`), or a migration is not applied (`reference-index-migration-pending`, with the ids in `migrations`)"
+          "503": "the reference index is being built after an update, a change of its configuration or a call of `references.rebuild` (`details.reason` `reference-index-building`, with `done` and `total`), another process on the same store has changed it (the same reason, with `cause`), or a migration is not applied (`reference-index-migration-pending`, with the ids in `migrations`)"
         }
       }
     },
@@ -22575,7 +22575,7 @@
           ]
         },
         "errors": {
-          "503": "the reference index is being built after an update, a change of its configuration or a call of `references.rebuild` (`details.reason` `reference-index-building`, with `done` and `total`), or a migration is not applied (`reference-index-migration-pending`, with the ids in `migrations`)"
+          "503": "the reference index is being built after an update, a change of its configuration or a call of `references.rebuild` (`details.reason` `reference-index-building`, with `done` and `total`), another process on the same store has changed it (the same reason, with `cause`), or a migration is not applied (`reference-index-migration-pending`, with the ids in `migrations`)"
         }
       }
     },
@@ -22591,7 +22591,7 @@
           "result"
         ],
         "errors": {
-          "503": "the reference index is being built after an update, a change of its configuration or a call of `references.rebuild` (`details.reason` `reference-index-building`, with `done` and `total`), or a migration is not applied (`reference-index-migration-pending`, with the ids in `migrations`)"
+          "503": "the reference index is being built after an update, a change of its configuration or a call of `references.rebuild` (`details.reason` `reference-index-building`, with `done` and `total`), another process on the same store has changed it (the same reason, with `cause`), or a migration is not applied (`reference-index-migration-pending`, with the ids in `migrations`)"
         },
         "output": {
           "type": "object",
@@ -22628,7 +22628,7 @@
         },
         "errors": {
           "400": "unknown target",
-          "503": "the reference index is being built after an update, a change of its configuration or a call of `references.rebuild` (`details.reason` `reference-index-building`, with `done` and `total`), or a migration is not applied (`reference-index-migration-pending`, with the ids in `migrations`)"
+          "503": "the reference index is being built after an update, a change of its configuration or a call of `references.rebuild` (`details.reason` `reference-index-building`, with `done` and `total`), another process on the same store has changed it (the same reason, with `cause`), or a migration is not applied (`reference-index-migration-pending`, with the ids in `migrations`)"
         },
         "output": {
           "type": "array",
@@ -22722,6 +22722,9 @@
         "writes": [
           "result"
         ],
+        "errors": {
+          "503": "a process with another configuration builds the index meanwhile (`details.reason` `reference-index-taken-over`)"
+        },
         "output": {
           "type": "object",
           "properties": {
@@ -29167,7 +29170,7 @@
             },
             "errors": {
               "400": "unknown target",
-              "503": "the reference index is being built after an update, a change of its configuration or a call of `references.rebuild` (`details.reason` `reference-index-building`, with `done` and `total`), or a migration is not applied (`reference-index-migration-pending`, with the ids in `migrations`)"
+              "503": "the reference index is being built after an update, a change of its configuration or a call of `references.rebuild` (`details.reason` `reference-index-building`, with `done` and `total`), another process on the same store has changed it (the same reason, with `cause`), or a migration is not applied (`reference-index-migration-pending`, with the ids in `migrations`)"
             },
             "output": {
               "type": "array",
@@ -31701,7 +31704,7 @@
             "errors": {
               "400": "missing id",
               "409": "still referenced",
-              "503": "the reference index is being built after an update, a change of its configuration or a call of `references.rebuild` (`details.reason` `reference-index-building`, with `done` and `total`), or a migration is not applied (`reference-index-migration-pending`, with the ids in `migrations`)"
+              "503": "the reference index is being built after an update, a change of its configuration or a call of `references.rebuild` (`details.reason` `reference-index-building`, with `done` and `total`), another process on the same store has changed it (the same reason, with `cause`), or a migration is not applied (`reference-index-migration-pending`, with the ids in `migrations`)"
             },
             "atomicSafe": true
           }
@@ -31965,7 +31968,7 @@
             "writes": [],
             "errors": {
               "409": "still referenced",
-              "503": "the reference index is being built after an update, a change of its configuration or a call of `references.rebuild` (`details.reason` `reference-index-building`, with `done` and `total`), or a migration is not applied (`reference-index-migration-pending`, with the ids in `migrations`)"
+              "503": "the reference index is being built after an update, a change of its configuration or a call of `references.rebuild` (`details.reason` `reference-index-building`, with `done` and `total`), another process on the same store has changed it (the same reason, with `cause`), or a migration is not applied (`reference-index-migration-pending`, with the ids in `migrations`)"
             }
           }
         },
@@ -32763,7 +32766,7 @@
             "errors": {
               "400": "missing id",
               "409": "still referenced",
-              "503": "the reference index is being built after an update, a change of its configuration or a call of `references.rebuild` (`details.reason` `reference-index-building`, with `done` and `total`), or a migration is not applied (`reference-index-migration-pending`, with the ids in `migrations`)"
+              "503": "the reference index is being built after an update, a change of its configuration or a call of `references.rebuild` (`details.reason` `reference-index-building`, with `done` and `total`), another process on the same store has changed it (the same reason, with `cause`), or a migration is not applied (`reference-index-migration-pending`, with the ids in `migrations`)"
             },
             "atomicSafe": true
           },
@@ -34448,7 +34451,7 @@
               ]
             },
             "errors": {
-              "503": "the reference index is being built after an update, a change of its configuration or a call of `references.rebuild` (`details.reason` `reference-index-building`, with `done` and `total`), or a migration is not applied (`reference-index-migration-pending`, with the ids in `migrations`)"
+              "503": "the reference index is being built after an update, a change of its configuration or a call of `references.rebuild` (`details.reason` `reference-index-building`, with `done` and `total`), another process on the same store has changed it (the same reason, with `cause`), or a migration is not applied (`reference-index-migration-pending`, with the ids in `migrations`)"
             }
           }
         },
@@ -42070,7 +42073,7 @@
             ],
             "errors": {
               "400": "missing id",
-              "503": "the reference index is being built after an update, a change of its configuration or a call of `references.rebuild` (`details.reason` `reference-index-building`, with `done` and `total`), or a migration is not applied (`reference-index-migration-pending`, with the ids in `migrations`)"
+              "503": "the reference index is being built after an update, a change of its configuration or a call of `references.rebuild` (`details.reason` `reference-index-building`, with `done` and `total`), another process on the same store has changed it (the same reason, with `cause`), or a migration is not applied (`reference-index-migration-pending`, with the ids in `migrations`)"
             },
             "output": {
               "type": "object",
@@ -42357,7 +42360,7 @@
             },
             "errors": {
               "400": "missing ids or more than 200 ids",
-              "503": "the reference index is being built after an update, a change of its configuration or a call of `references.rebuild` (`details.reason` `reference-index-building`, with `done` and `total`), or a migration is not applied (`reference-index-migration-pending`, with the ids in `migrations`)"
+              "503": "the reference index is being built after an update, a change of its configuration or a call of `references.rebuild` (`details.reason` `reference-index-building`, with `done` and `total`), another process on the same store has changed it (the same reason, with `cause`), or a migration is not applied (`reference-index-migration-pending`, with the ids in `migrations`)"
             },
             "atomicSafe": true
           }
@@ -43287,7 +43290,7 @@
             ],
             "errors": {
               "400": "missing id",
-              "503": "the reference index is being built after an update, a change of its configuration or a call of `references.rebuild` (`details.reason` `reference-index-building`, with `done` and `total`), or a migration is not applied (`reference-index-migration-pending`, with the ids in `migrations`)"
+              "503": "the reference index is being built after an update, a change of its configuration or a call of `references.rebuild` (`details.reason` `reference-index-building`, with `done` and `total`), another process on the same store has changed it (the same reason, with `cause`), or a migration is not applied (`reference-index-migration-pending`, with the ids in `migrations`)"
             },
             "output": {
               "type": "object",
@@ -43719,7 +43722,7 @@
             },
             "errors": {
               "400": "missing ids or more than 200 ids",
-              "503": "the reference index is being built after an update, a change of its configuration or a call of `references.rebuild` (`details.reason` `reference-index-building`, with `done` and `total`), or a migration is not applied (`reference-index-migration-pending`, with the ids in `migrations`)"
+              "503": "the reference index is being built after an update, a change of its configuration or a call of `references.rebuild` (`details.reason` `reference-index-building`, with `done` and `total`), another process on the same store has changed it (the same reason, with `cause`), or a migration is not applied (`reference-index-migration-pending`, with the ids in `migrations`)"
             },
             "atomicSafe": true
           }
@@ -45884,7 +45887,7 @@
               ]
             },
             "errors": {
-              "503": "the reference index is being built after an update, a change of its configuration or a call of `references.rebuild` (`details.reason` `reference-index-building`, with `done` and `total`), or a migration is not applied (`reference-index-migration-pending`, with the ids in `migrations`)"
+              "503": "the reference index is being built after an update, a change of its configuration or a call of `references.rebuild` (`details.reason` `reference-index-building`, with `done` and `total`), another process on the same store has changed it (the same reason, with `cause`), or a migration is not applied (`reference-index-migration-pending`, with the ids in `migrations`)"
             }
           }
         },
@@ -46190,7 +46193,7 @@
               ]
             },
             "errors": {
-              "503": "the reference index is being built after an update, a change of its configuration or a call of `references.rebuild` (`details.reason` `reference-index-building`, with `done` and `total`), or a migration is not applied (`reference-index-migration-pending`, with the ids in `migrations`)"
+              "503": "the reference index is being built after an update, a change of its configuration or a call of `references.rebuild` (`details.reason` `reference-index-building`, with `done` and `total`), another process on the same store has changed it (the same reason, with `cause`), or a migration is not applied (`reference-index-migration-pending`, with the ids in `migrations`)"
             }
           }
         },
@@ -47315,6 +47318,9 @@
             "writes": [
               "result"
             ],
+            "errors": {
+              "503": "a process with another configuration builds the index meanwhile (`details.reason` `reference-index-taken-over`)"
+            },
             "output": {
               "type": "object",
               "properties": {
@@ -47344,7 +47350,7 @@
               "result"
             ],
             "errors": {
-              "503": "the reference index is being built after an update, a change of its configuration or a call of `references.rebuild` (`details.reason` `reference-index-building`, with `done` and `total`), or a migration is not applied (`reference-index-migration-pending`, with the ids in `migrations`)"
+              "503": "the reference index is being built after an update, a change of its configuration or a call of `references.rebuild` (`details.reason` `reference-index-building`, with `done` and `total`), another process on the same store has changed it (the same reason, with `cause`), or a migration is not applied (`reference-index-migration-pending`, with the ids in `migrations`)"
             },
             "output": {
               "type": "object",
@@ -47855,6 +47861,9 @@
             "writes": [
               "result"
             ],
+            "errors": {
+              "503": "a process with another configuration builds the index meanwhile (`details.reason` `reference-index-taken-over`)"
+            },
             "output": {
               "type": "object",
               "properties": {
@@ -52991,7 +53000,7 @@
               "result"
             ],
             "errors": {
-              "503": "the reference index is being built after an update, a change of its configuration or a call of `references.rebuild` (`details.reason` `reference-index-building`, with `done` and `total`), or a migration is not applied (`reference-index-migration-pending`, with the ids in `migrations`)"
+              "503": "the reference index is being built after an update, a change of its configuration or a call of `references.rebuild` (`details.reason` `reference-index-building`, with `done` and `total`), another process on the same store has changed it (the same reason, with `cause`), or a migration is not applied (`reference-index-migration-pending`, with the ids in `migrations`)"
             },
             "output": {
               "type": "object",

@@ -861,6 +861,12 @@ starts over at its next start.
 The same holds from every call of `references.rebuild`, by a route or on `migrations.applied`, until it is complete,
 and after a migration that was applied while the server runs, whether or not anything calls `references.rebuild`.
 
+Several processes on one database, with `allowConcurrentProcesses: true`, refuse the same way while one of them builds the
+index, and `details.cause` names the reason. After an update without a stop, the earlier release or configuration may
+save entries whose references the new one has to read again: the first request that needs the index is refused with
+`entries-outdated`, the server reads those entries, and the next one is answered. The log warns each time with the cause
+and what ends it, which is to end the processes that still run with the other configuration.
+
 While a migration is not applied, which only `mode: "off"` of `migrations-default` lets a start pass with, the same requests are
 refused with the `details.reason` `reference-index-migration-pending`, and the start warns with `migration-not-applied`.
 This does not end by itself: apply the migration with a start in `mode: "apply"` or a pipeline with `migrations.apply`.

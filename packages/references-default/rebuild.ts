@@ -2,11 +2,11 @@ import type { Content } from "@michaelthielemann/kestrel-contracts/content";
 import { err, failure, isErr, ok, type KestrelError, type Result } from "@michaelthielemann/kestrel-contracts/errors";
 import { createBesideWork, createEntryTurns, createPacer, dropRowsOfMissing, eachEntryPage, progressText, RETRY_AFTER_SECONDS, type Building, type Pace } from "@michaelthielemann/kestrel-contracts/helpers/background-work";
 import type { PendingMigration } from "@michaelthielemann/kestrel-contracts/migrations";
-import type { Document, Persistence } from "@michaelthielemann/kestrel-contracts/persistence2";
 import { logWarn, type Logger } from "@michaelthielemann/kestrel/logger";
+import type { Doubt, IndexOwner } from "./owner.ts";
+import { isShared, type Store, type Written } from "./rows.ts";
 
 export const INDEX = "references_index";
-export const META = "references_meta";
 
 /** `details.reason` of the refusal every read of the index answers with while the index is not complete. */
 export const INDEX_BUILDING = "reference-index-building";
@@ -14,8 +14,8 @@ export const INDEX_BUILDING = "reference-index-building";
 /** `details.reason` of the refusal while a migration is not applied, which only applying it ends. */
 export const INDEX_MIGRATION_PENDING = "reference-index-migration-pending";
 
-const EXTRACTION = "extraction";
-const UNFINISHED = "";
+/** `details.reason` of a rebuild that was given up, because a process with another configuration built the index meanwhile. */
+export const INDEX_TAKEN_OVER = "reference-index-taken-over";
 
 type RebuildError = KestrelError<"VALIDATION" | "NOT_FOUND" | "CONFLICT" | "TRANSIENT" | "INTERNAL">;
 
@@ -31,6 +31,29 @@ function buildingRefusal(building: Building): KestrelError<"TRANSIENT"> {
     hint: failed ? "remove the cause the log line \"references/default: the reference index could not be built\" names; the next attempt starts by itself" : "wait until the index is built and send the request again; `kestrel status` shows how far it is",
   });
 }
+
+const RUN_ONE_CONFIGURATION = "end the processes that still run with another configuration or release; until then each of them builds the index for itself before it reads it";
+
+const DOUBTS: Readonly<Record<Doubt, { text: string; hint: string }>> = {
+  "other-process": { text: "another process is building it", hint: "wait until it is built and send the request again" },
+  "stopped-halfway": { text: "the process that built it stopped halfway, so it is built anew", hint: "wait until it is built and send the request again" },
+  "other-configuration": { text: "a process with another configuration has built it, so it is built anew", hint: RUN_ONE_CONFIGURATION },
+  "entries-outdated": { text: "a process with another configuration has saved entries, whose references are read again first", hint: RUN_ONE_CONFIGURATION },
+};
+
+const doubtText = (doubt: Doubt): string => `the reference index cannot be read: ${DOUBTS[doubt].text}`;
+
+function doubtRefusal(doubt: Doubt): KestrelError<"TRANSIENT"> {
+  return failure("TRANSIENT", `references/default: ${doubtText(doubt)}`, {
+    details: { reason: INDEX_BUILDING, cause: doubt, done: 0, total: 0, retryAfterSeconds: RETRY_AFTER_SECONDS },
+    hint: DOUBTS[doubt].hint,
+  });
+}
+
+const isTakenOver = ({ details }: RebuildError): boolean => details?.reason === INDEX_TAKEN_OVER;
+
+const takenOver = (): KestrelError<"TRANSIENT"> =>
+  failure("TRANSIENT", "references/default: the rebuild of the reference index was given up, because a process with another configuration builds it now", { details: { reason: INDEX_TAKEN_OVER }, hint: "end the processes that still run with another configuration or release, then run `references.rebuild` again" });
 
 const APPLY_HINT = "apply the migration: run a pipeline with `migrations.apply`, or start once with `mode: \"apply\"` in the config of the migrations module";
 
@@ -61,21 +84,22 @@ export interface IndexBasis {
 
 /** What a read of the index may find wrong with it. */
 export interface ReadFindings {
-  /** A migration was applied after the index was built, so it has to be built anew. */
-  outdated: () => void;
+  /** The index has to be built anew or in part: a migration was applied after the build, or `doubt` says what another process did. */
+  outdated: (doubt?: Doubt) => void;
   /** `migrations` are not applied, so the read is refused. */
   pending: (migrations: readonly PendingMigration[]) => void;
 }
 
 export interface RebuildInput {
-  db: Persistence;
+  db: Store;
   content: Content;
   basisNow: () => Promise<Result<IndexBasis, RebuildError>>;
   /** The types whose entries have rows. */
   types: readonly string[];
   ready: Promise<void>;
-  /** Replaces the rows of one entry by what its stored content holds. */
-  write: (type: string, id: string) => Promise<Result<number, RebuildError>>;
+  owner: IndexOwner;
+  /** Replaces the rows of one entry by what its stored content holds, or notes the entry when the index is another configuration's. */
+  write: (type: string, id: string) => Promise<Result<Written, RebuildError>>;
 }
 
 /**
@@ -83,11 +107,12 @@ export interface RebuildInput {
  * or deleted meanwhile moves no other one out of a page. An entry whose rows a save writes at the same moment is read
  * again after it, and the save never waits for the walk, since it may hold the store in an atomic group.
  *
- * From the call of a rebuild the index counts as incomplete: here through `building`, and for the next start through a
- * stored hash that matches none, written ahead of the first changed row. Only the build of the newest call ends that,
- * and its result is the answer to every call that is still open.
+ * From the call of a rebuild the index counts as incomplete: here through `building`, and for the next start and for
+ * other processes through a stored state that matches none, written ahead of the first changed row. Only the build of the
+ * newest call ends that, and its result is the answer to every call that is still open. A build that finds the index in
+ * the hands of another configuration gives up; the next read builds it anew.
  */
-export function createRebuild({ db, content, basisNow, types, ready, write }: RebuildInput) {
+export function createRebuild({ db, content, basisNow, types, ready, owner, write }: RebuildInput) {
   const turns = createEntryTurns();
   let building: Building | null = null;
   let pending: readonly PendingMigration[] = [];
@@ -134,8 +159,9 @@ export function createRebuild({ db, content, basisNow, types, ready, write }: Re
           if (end !== null) return err(end);
           const count = await turns.walking(type, id, () => write(type, id));
           if (isErr(count)) return count;
+          if (!count.value.own) return err(takenOver());
           documents += 1;
-          entries += count.value;
+          entries += count.value.entries;
           indexed();
         }
         return ok();
@@ -145,22 +171,21 @@ export function createRebuild({ db, content, basisNow, types, ready, write }: Re
     return ok({ documents, entries });
   };
 
+  const leaveTo = (hash: string): void => {
+    builtWith = hash;
+    building = null;
+  };
+
   const readBasis = async (): Promise<Result<IndexBasis, RebuildError>> => {
     const basis = await basisNow();
     if (!isErr(basis)) pending = basis.value.pending;
     return basis;
   };
 
-  const readHash = async (): Promise<Result<string | null, RebuildError>> => {
-    const row = await db.findOne<Document & { hash: string }>(META, { id: EXTRACTION });
-    return isErr(row) ? row : ok(row.value?.hash ?? null);
-  };
-
   const markUnfinished = (): Promise<Result<void, RebuildError>> =>
     marking(async () => {
       await ready;
-      const stored = await readHash();
-      const marked: Result<unknown, RebuildError> = isErr(stored) || stored.value === null || stored.value === UNFINISHED ? stored : await db.updateOne(META, EXTRACTION, { hash: UNFINISHED });
+      const marked = await owner.claim();
       if (!isErr(marked)) return ok();
       return err(failure("TRANSIENT", `references/default: the reference index was not rebuilt, and a start before the next attempt may take it for complete, because it could not be marked as unfinished: ${marked.error.message}`, { cause: marked.error }));
     });
@@ -168,22 +193,34 @@ export function createRebuild({ db, content, basisNow, types, ready, write }: Re
   const markComplete = (turn: number, hash: string): Promise<Result<void, RebuildError>> =>
     marking(async () => {
       if (turn !== asked) return ok();
-      const stored = await readHash();
-      if (isErr(stored)) return stored;
-      const written = stored.value === null ? await db.createOne(META, { id: EXTRACTION, hash }) : await db.updateOne(META, EXTRACTION, { hash });
+      const written = await owner.complete(hash);
       if (isErr(written)) return written;
-      builtWith = hash;
-      if (turn === asked) building = null;
+      if (!written.value) return err(takenOver());
+      if (turn === asked) leaveTo(hash);
       return ok();
     });
 
-  const build = async (turn: number, progress: Building): Promise<Result<Rebuilt, RebuildError>> => {
-    const basis = await readBasis();
-    if (isErr(basis)) return basis;
+  const pacer = (): Pace => {
+    const turn = createPacer();
+    return async () => {
+      await turn();
+      await owner.pulse();
+    };
+  };
+
+  const readNoted = (pace: Pace): Promise<Result<boolean, RebuildError>> =>
+    owner.eachNoted<RebuildError>(pace, async (type, id) => {
+      const end = stopped();
+      if (end !== null) return err(end);
+      const written = await turns.walking(type, id, () => write(type, id));
+      return isErr(written) ? written : ok(written.value.own);
+    });
+
+  const buildAll = async (progress: Building): Promise<Result<Rebuilt, RebuildError>> => {
     const total = await countEntries();
     if (isErr(total)) return total;
     Object.assign(progress, { done: 0, total: total.value, failed: false });
-    const pace = createPacer();
+    const pace = pacer();
     const walked = await walk(pace, () => {
       progress.done += 1;
       progress.total = Math.max(progress.total, progress.done);
@@ -191,8 +228,19 @@ export function createRebuild({ db, content, basisNow, types, ready, write }: Re
     if (isErr(walked)) return walked;
     const dropped = await dropRowsOfMissing({ db, index: INDEX, content, types, pace }, stopped);
     if (isErr(dropped)) return dropped;
-    const complete = await markComplete(turn, basis.value.hash);
-    return isErr(complete) ? complete : walked;
+    const noted = await readNoted(pace);
+    if (isErr(noted)) return noted;
+    return noted.value ? walked : err(takenOver());
+  };
+
+  const build = async (turn: number, progress: Building): Promise<Result<Rebuilt, RebuildError>> => {
+    const basis = await readBasis();
+    if (isErr(basis)) return basis;
+    const built = await buildAll(progress);
+    const complete = isErr(built) ? built : await markComplete(turn, basis.value.hash);
+    if (!isErr(complete)) return built;
+    if (isTakenOver(complete.error) && turn === asked) leaveTo(basis.value.hash);
+    return complete;
   };
 
   const orFailed = async <T>(progress: Building, work: () => Promise<Result<T, RebuildError>>): Promise<Result<T, RebuildError>> => {
@@ -228,6 +276,28 @@ export function createRebuild({ db, content, basisNow, types, ready, write }: Re
     }
   };
 
+  const readable = async (): Promise<Result<void, RebuildError>> => {
+    if (building !== null) return err(buildingRefusal(building));
+    const basis = await readBasis();
+    if (isErr(basis)) return basis;
+    if (basis.value.pending.length > 0) {
+      findings?.pending(basis.value.pending);
+      return err(pendingRefusal(basis.value.pending));
+    }
+    if (building === null) {
+      if (builtWith === null) return ok();
+      if (builtWith === basis.value.hash) {
+        const doubt = await owner.doubt(builtWith);
+        if (isErr(doubt)) return doubt;
+        if (doubt.value === null) return ok();
+        if (doubt.value !== "other-process" && building === null) findings?.outdated(doubt.value);
+        return err(doubtRefusal(doubt.value));
+      }
+      findings?.outdated();
+    }
+    return err(buildingRefusal(building ?? { done: 0, total: 0, failed: false }));
+  };
+
   return {
     alone,
     saving: turns.saving,
@@ -239,20 +309,20 @@ export function createRebuild({ db, content, basisNow, types, ready, write }: Re
       findings = found;
     },
 
-    /** Ok while the index is complete, else the refusal of a read of it. An index a migration has outdated is built anew. */
-    readable: async (): Promise<Result<void, RebuildError>> => {
-      if (building !== null) return err(buildingRefusal(building));
-      const basis = await readBasis();
-      if (isErr(basis)) return basis;
-      if (basis.value.pending.length > 0) {
-        findings?.pending(basis.value.pending);
-        return err(pendingRefusal(basis.value.pending));
-      }
-      if (building === null) {
-        if (builtWith === null || builtWith === basis.value.hash) return ok();
-        findings?.outdated();
-      }
-      return err(buildingRefusal(building ?? { done: 0, total: 0, failed: false }));
+    /** Ok while the index is complete, else the refusal of a read of it. An index a migration or another process has outdated is brought up to date. */
+    readable,
+
+    /**
+     * What `work` reads from the index, or the refusal of a read of it. On a store other processes work on it is refused
+     * also when the index was no longer known to be complete at the end of `work`.
+     */
+    reading: async <T>(work: () => Promise<Result<T, RebuildError>>): Promise<Result<T, RebuildError>> => {
+      const before = await readable();
+      if (isErr(before)) return before;
+      const read = await work();
+      if (isErr(read) || !isShared(db)) return read;
+      const after = await readable();
+      return isErr(after) ? after : read;
     },
 
     reconcile: (): Promise<Result<Reconciled, RebuildError>> => {
@@ -261,21 +331,21 @@ export function createRebuild({ db, content, basisNow, types, ready, write }: Re
       return orFailed<Reconciled>(progress, async () => {
         const current = await marking(async () => {
           await ready;
-          const stored = await readHash();
-          if (isErr(stored)) return stored;
           const basis = await readBasis();
           if (isErr(basis)) return basis;
-          const matches = stored.value === basis.value.hash;
-          if (matches && asked === before) {
-            builtWith = basis.value.hash;
-            building = null;
-          }
-          return ok(matches);
+          const matches = await owner.isBuiltWith(basis.value.hash);
+          return isErr(matches) ? matches : ok(matches.value ? basis.value.hash : null);
         });
         if (isErr(current)) return current;
-        if (current.value) return ok({ rebuilt: false });
+        if (current.value !== null) {
+          const noted = await alone(() => readNoted(pacer()));
+          if (isErr(noted)) return noted;
+          if (asked === before) leaveTo(current.value);
+          return ok({ rebuilt: false });
+        }
         const built = await rebuild();
-        return isErr(built) ? built : ok({ rebuilt: true, ...built.value });
+        if (isErr(built)) return isTakenOver(built.error) ? ok({ rebuilt: false }) : built;
+        return ok({ rebuilt: true, ...built.value });
       });
     },
 
@@ -319,7 +389,10 @@ export async function keepBuilt(refs: Startable, logger: Logger): Promise<Upkeep
   });
   let said = false;
   refs.watchReads({
-    outdated: () => beside.follow(() => refs.reconcile()),
+    outdated: (doubt) => {
+      if (doubt !== undefined) logWarn(logger, `references/default: ${doubtText(doubt)}`, { cause: doubt, hint: DOUBTS[doubt].hint });
+      beside.follow(() => refs.reconcile());
+    },
     pending: (migrations) => {
       if (said) return;
       said = true;

@@ -1496,7 +1496,8 @@ After an update that changes the content model, the reference index can still be
 `POST /admin/references/rebuild` builds it on request. From then until it is complete,
 `/admin/references/broken`, `/admin/references/to/…` and every delete a reference can forbid answer 503 (`TRANSIENT`) with
 `Retry-After` and `details: { reason: "reference-index-building", done, total, retryAfterSeconds }`, in entries of the content model, plus `failed: true` after a failed
-attempt. A client shows that the index is being built and how far it is, never that nothing refers to the item. While a content migration
+attempt. Where several processes work on one database, `cause` says what another one did (`other-process`, `stopped-halfway`,
+`other-configuration` or `entries-outdated`), and `done` and `total` are 0. A client shows that the index is being built and how far it is, never that nothing refers to the item. While a content migration
 is not applied, they answer 503 with `retryable: false`, without `Retry-After` and with
 `details: { reason: "reference-index-migration-pending", migrations: ["<id>"] }`: a client names the migration and does not try again by itself.
 

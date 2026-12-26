@@ -15,7 +15,7 @@ import { defineModule } from "@michaelthielemann/kestrel/defineModule";
 import { logWarn } from "@michaelthielemann/kestrel/logger";
 import { isErr, ok, type Result } from "@michaelthielemann/kestrel/result";
 import { customFailure } from "@michaelthielemann/kestrel/errors";
-import { createReferencesDefault, INDEX_BUILDING, MEDIA_TYPE_NOT_ACCEPTED, MEDIA_TYPE_NOT_ACCEPTED_STATUS, readSchemaFile, type IndexEntry, type References, type Referrer, type Refused, type SchemaSource } from "./impl.ts";
+import { createReferencesDefault, INDEX_BUILDING, INDEX_TAKEN_OVER, MEDIA_TYPE_NOT_ACCEPTED, MEDIA_TYPE_NOT_ACCEPTED_STATUS, readSchemaFile, type IndexEntry, type References, type Referrer, type Refused, type SchemaSource } from "./impl.ts";
 import { REFERENCES_INSTANCE_STATE } from "./instanceState.ts";
 import { INDEX_MIGRATION_PENDING, keepBuilt, pendingText, type Upkeep } from "./rebuild.ts";
 import { progressText } from "@michaelthielemann/kestrel-contracts/helpers/background-work";
@@ -50,7 +50,7 @@ function refusalReason(refused: Refused): string {
 
 type Instance = References & { upkeep: Upkeep; refTypes: readonly string[]; reportAccess?: (identity: Identity, type: string) => Promise<Result<boolean, AuthzError>>; reportTypes?: () => string[]; deletePipelineRuns?: DeletePipelineRuns };
 
-const BUILDING = { 503: `the reference index is being built after an update, a change of its configuration or a call of \`references.rebuild\` (\`details.reason\` \`${INDEX_BUILDING}\`, with \`done\` and \`total\`), or a migration is not applied (\`${INDEX_MIGRATION_PENDING}\`, with the ids in \`migrations\`)` };
+const BUILDING = { 503: `the reference index is being built after an update, a change of its configuration or a call of \`references.rebuild\` (\`details.reason\` \`${INDEX_BUILDING}\`, with \`done\` and \`total\`), another process on the same store has changed it (the same reason, with \`cause\`), or a migration is not applied (\`${INDEX_MIGRATION_PENDING}\`, with the ids in \`migrations\`)` };
 
 const guardSpec = (target: string): string => `references.guard:${target}`;
 
@@ -377,6 +377,6 @@ export default defineModule({
       atomicSafe: true,
     },
     reportScope: { effect: "read", summary: "Whether references.report leaves rows out for the caller, as result.filtered", reads: refs.reportAccess === undefined ? [] : ["identity?"], writes: ["result"], output: { type: "object", properties: { filtered: { type: "boolean" } }, required: ["filtered"] }, atomicSafe: true },
-    rebuild: { effect: "write", summary: "Rebuild the reference index", reads: [], writes: ["result"], output: { type: "object", properties: { documents: { type: "number" }, entries: { type: "number" } }, required: ["documents", "entries"] } },
+    rebuild: { effect: "write", summary: "Rebuild the reference index", reads: [], writes: ["result"], errors: { 503: `a process with another configuration builds the index meanwhile (\`details.reason\` \`${INDEX_TAKEN_OVER}\`)` }, output: { type: "object", properties: { documents: { type: "number" }, entries: { type: "number" } }, required: ["documents", "entries"] } },
   }),
 });

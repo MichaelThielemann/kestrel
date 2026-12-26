@@ -62,6 +62,15 @@
         "reason"
       ],
       "note": "A nullable column that only records the stable reason of the error text: a job without it names no reason, so no stored row needs converting."
+    },
+    {
+      "collection": "references_meta",
+      "fields": ["pulse", "rules"],
+      "note": "Nullable columns that name the configuration the index follows and that its build goes on: a row without them belongs to no known configuration, so the index is built anew."
+    },
+    {
+      "collection": "references_outdated",
+      "note": "A new collection that starts empty: it names entries whose references are read again, so no stored row needs converting."
     }
   ],
   "collections": {

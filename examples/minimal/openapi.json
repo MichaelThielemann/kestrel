@@ -13334,7 +13334,7 @@
             }
           },
           "503": {
-            "description": "the reference index is being built after an update, a change of its configuration or a call of `references.rebuild` (`details.reason` `reference-index-building`, with `done` and `total`), or a migration is not applied (`reference-index-migration-pending`, with the ids in `migrations`)",
+            "description": "the reference index is being built after an update, a change of its configuration or a call of `references.rebuild` (`details.reason` `reference-index-building`, with `done` and `total`), another process on the same store has changed it (the same reason, with `cause`), or a migration is not applied (`reference-index-migration-pending`, with the ids in `migrations`)",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -13448,7 +13448,7 @@
             }
           },
           "503": {
-            "description": "could not be carried out for a reason outside the request; repeat it only when retryable is true, after the Retry-After header",
+            "description": "a process with another configuration builds the index meanwhile (`details.reason` `reference-index-taken-over`)",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -13661,7 +13661,7 @@
             }
           },
           "503": {
-            "description": "the reference index is being built after an update, a change of its configuration or a call of `references.rebuild` (`details.reason` `reference-index-building`, with `done` and `total`), or a migration is not applied (`reference-index-migration-pending`, with the ids in `migrations`)",
+            "description": "the reference index is being built after an update, a change of its configuration or a call of `references.rebuild` (`details.reason` `reference-index-building`, with `done` and `total`), another process on the same store has changed it (the same reason, with `cause`), or a migration is not applied (`reference-index-migration-pending`, with the ids in `migrations`)",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -13868,7 +13868,7 @@
             }
           },
           "503": {
-            "description": "the reference index is being built after an update, a change of its configuration or a call of `references.rebuild` (`details.reason` `reference-index-building`, with `done` and `total`), or a migration is not applied (`reference-index-migration-pending`, with the ids in `migrations`)",
+            "description": "the reference index is being built after an update, a change of its configuration or a call of `references.rebuild` (`details.reason` `reference-index-building`, with `done` and `total`), another process on the same store has changed it (the same reason, with `cause`), or a migration is not applied (`reference-index-migration-pending`, with the ids in `migrations`)",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -14082,7 +14082,7 @@
             }
           },
           "503": {
-            "description": "the reference index is being built after an update, a change of its configuration or a call of `references.rebuild` (`details.reason` `reference-index-building`, with `done` and `total`), or a migration is not applied (`reference-index-migration-pending`, with the ids in `migrations`); the store is unavailable",
+            "description": "the reference index is being built after an update, a change of its configuration or a call of `references.rebuild` (`details.reason` `reference-index-building`, with `done` and `total`), another process on the same store has changed it (the same reason, with `cause`), or a migration is not applied (`reference-index-migration-pending`, with the ids in `migrations`); the store is unavailable",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -14362,7 +14362,7 @@
             }
           },
           "503": {
-            "description": "the reference index is being built after an update, a change of its configuration or a call of `references.rebuild` (`details.reason` `reference-index-building`, with `done` and `total`), or a migration is not applied (`reference-index-migration-pending`, with the ids in `migrations`); the store is unavailable",
+            "description": "the reference index is being built after an update, a change of its configuration or a call of `references.rebuild` (`details.reason` `reference-index-building`, with `done` and `total`), another process on the same store has changed it (the same reason, with `cause`), or a migration is not applied (`reference-index-migration-pending`, with the ids in `migrations`); the store is unavailable",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -18924,7 +18924,7 @@
             }
           },
           "503": {
-            "description": "the reference index is being built after an update, a change of its configuration or a call of `references.rebuild` (`details.reason` `reference-index-building`, with `done` and `total`), or a migration is not applied (`reference-index-migration-pending`, with the ids in `migrations`)",
+            "description": "the reference index is being built after an update, a change of its configuration or a call of `references.rebuild` (`details.reason` `reference-index-building`, with `done` and `total`), another process on the same store has changed it (the same reason, with `cause`), or a migration is not applied (`reference-index-migration-pending`, with the ids in `migrations`)",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -20961,7 +20961,7 @@
             }
           },
           "503": {
-            "description": "the reference index is being built after an update, a change of its configuration or a call of `references.rebuild` (`details.reason` `reference-index-building`, with `done` and `total`), or a migration is not applied (`reference-index-migration-pending`, with the ids in `migrations`)",
+            "description": "the reference index is being built after an update, a change of its configuration or a call of `references.rebuild` (`details.reason` `reference-index-building`, with `done` and `total`), another process on the same store has changed it (the same reason, with `cause`), or a migration is not applied (`reference-index-migration-pending`, with the ids in `migrations`)",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -22115,7 +22115,7 @@
             }
           },
           "503": {
-            "description": "the reference index is being built after an update, a change of its configuration or a call of `references.rebuild` (`details.reason` `reference-index-building`, with `done` and `total`), or a migration is not applied (`reference-index-migration-pending`, with the ids in `migrations`); details.reason \"body-budget\": the bodies of other requests use up the memory set aside for uploads (details.pot \"files\") or for JSON and form fields (\"json\"), and nothing has run",
+            "description": "the reference index is being built after an update, a change of its configuration or a call of `references.rebuild` (`details.reason` `reference-index-building`, with `done` and `total`), another process on the same store has changed it (the same reason, with `cause`), or a migration is not applied (`reference-index-migration-pending`, with the ids in `migrations`); details.reason \"body-budget\": the bodies of other requests use up the memory set aside for uploads (details.pot \"files\") or for JSON and form fields (\"json\"), and nothing has run",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -22621,7 +22621,7 @@
             }
           },
           "503": {
-            "description": "the reference index is being built after an update, a change of its configuration or a call of `references.rebuild` (`details.reason` `reference-index-building`, with `done` and `total`), or a migration is not applied (`reference-index-migration-pending`, with the ids in `migrations`); details.reason \"body-budget\": the bodies of other requests use up the memory set aside for uploads (details.pot \"files\") or for JSON and form fields (\"json\"), and nothing has run",
+            "description": "the reference index is being built after an update, a change of its configuration or a call of `references.rebuild` (`details.reason` `reference-index-building`, with `done` and `total`), another process on the same store has changed it (the same reason, with `cause`), or a migration is not applied (`reference-index-migration-pending`, with the ids in `migrations`); details.reason \"body-budget\": the bodies of other requests use up the memory set aside for uploads (details.pot \"files\") or for JSON and form fields (\"json\"), and nothing has run",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -23785,7 +23785,7 @@
             }
           },
           "503": {
-            "description": "the reference index is being built after an update, a change of its configuration or a call of `references.rebuild` (`details.reason` `reference-index-building`, with `done` and `total`), or a migration is not applied (`reference-index-migration-pending`, with the ids in `migrations`); the store is unavailable, or the stored paths are being replaced after a change of the configuration (`details.reason` `site-paths-building`)",
+            "description": "the reference index is being built after an update, a change of its configuration or a call of `references.rebuild` (`details.reason` `reference-index-building`, with `done` and `total`), another process on the same store has changed it (the same reason, with `cause`), or a migration is not applied (`reference-index-migration-pending`, with the ids in `migrations`); the store is unavailable, or the stored paths are being replaced after a change of the configuration (`details.reason` `site-paths-building`)",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",

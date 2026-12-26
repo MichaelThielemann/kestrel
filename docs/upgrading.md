@@ -1588,6 +1588,11 @@ build does its work at its next schedule, and the report of missing targets is e
 `references.scan`. A host with a health route of its own passes the state on with
 `publicProgress(kestrel.health().modules)`. See `docs/operations.md` § The reference index after an update.
 
+**Stop every 6.x process on the database before 7.0 starts.** With `allowConcurrentProcesses: true` or a persistence module
+of your own, a 6.x process can still save entries then. It stores their references by its own rules and leaves no sign
+of it, so a file in use can count as "not used". If one did run beside 7.0, call `references.rebuild` once after it ended.
+Between two processes of 7.0 this is noticed: until the entries are read again the steps above refuse.
+
 ### site-default: new paths are computed while the server answers
 
 In 6.x a start compared and computed the paths of every routed entry before the server answered anything. It now goes on

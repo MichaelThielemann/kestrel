@@ -6,6 +6,7 @@ import { MEDIA } from "@michaelthielemann/kestrel-contracts/media";
 import { MIGRATIONS, type Migrations, type PendingMigration } from "@michaelthielemann/kestrel-contracts/migrations";
 import { PERSISTENCE, type Persistence } from "@michaelthielemann/kestrel-contracts/persistence2";
 import { createFakeMedia } from "@michaelthielemann/kestrel-contracts/testing/fakeMedia";
+import { createFakePersistence } from "@michaelthielemann/kestrel-contracts/testing/fakePersistence";
 import { expectErr, expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import { createContext, type Context, type Step } from "@michaelthielemann/kestrel/context";
@@ -360,6 +361,40 @@ describe("a start whose index has to be built", () => {
   });
 });
 
+describe("a server beside one with another configuration", () => {
+  afterEach(async () => {
+    for (const started of running.splice(0)) await started.stop();
+  });
+
+  it("says why it refuses, reads the saved entries again by itself and answers then", async () => {
+    const { content, docs, add } = site();
+    const id = add({ hero: null, text: '<a href="kestrel:media:m9">m9</a>' });
+    const db = createFakePersistence();
+    const earlier = await start(content, db);
+    const warned: Array<[string, Record<string, unknown> | undefined]> = [];
+    const next = await start(content, db, { ...silentLogger, warn: (message, data) => warned.push([message, data]) }, { richtextLinks: true });
+    const remove = () => module.steps!(next.refs).guard("media")(contextOf({ id: "m9" }));
+    expectErr(await remove(), "CONFLICT");
+
+    docs.set(id, { ...docs.get(id)!, title: "b" });
+    expectOk(await module.steps!(earlier.refs).index("pages")(contextOf({}, { result: { id } })));
+    expect(expectErr(await remove(), "TRANSIENT")).toMatchObject({
+      status: 503,
+      message: "references/default: the reference index cannot be read: a process with another configuration has saved entries, whose references are read again first",
+      details: { reason: "reference-index-building", cause: "entries-outdated", retryAfterSeconds: 5 },
+    });
+    expect(warned).toEqual([
+      [
+        "references/default: the reference index cannot be read: a process with another configuration has saved entries, whose references are read again first",
+        expect.objectContaining({ cause: "entries-outdated", hint: expect.stringContaining("end the processes that still run with another configuration or release") as unknown }) as unknown,
+      ],
+    ]);
+    await vi.waitFor(() => expect(next.refs.building()).toBeNull());
+    expectErr(await remove(), "CONFLICT");
+    expect(next.health()).toEqual({ ok: true });
+  });
+});
+
 describe("a rebuild that is asked for", () => {
   afterEach(async () => {
     vi.useRealTimers();
@@ -505,7 +540,7 @@ describe("a rebuild that is asked for", () => {
     await own!.waiting;
     expect(refs.building()).toEqual({ done: 20, total: 40, failed: false });
     expectErr(await refs.referrers("media", "m2"), "TRANSIENT");
-    expect(await hashOf(db)).toBeUndefined();
+    expect(await hashOf(db)).toBe("");
     own!.open();
     expect(expectOk(await asked)).toEqual({ documents: 40, entries: 40 });
     expect(expectOk(await refs.referrers("media", "m2"))).toHaveLength(40);
