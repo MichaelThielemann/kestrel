@@ -238,6 +238,85 @@ describe("delivery/static: re-rendering moved outputs", () => {
     expect(h.html("/familie/kind")).toContain("<h1>Kind</h1>");
   });
 
+  function moveMeanwhile(h: Awaited<ReturnType<typeof routedDelivery>>, parent: string) {
+    let end = () => {};
+    let reach = () => {};
+    const ended = new Promise<void>((resolve) => (end = resolve));
+    const reached = new Promise<void>((resolve) => (reach = resolve));
+    let marking: ReturnType<Delivery["markMoved"]> | null = null;
+    let held = false;
+    return {
+      async starts() {
+        if (marking !== null) return;
+        h.moves.length = 0;
+        await h.update(parent, { slug: "familie" });
+        marking = h.delivery.markMoved(h.moves);
+        await reached;
+      },
+      async reaches() {
+        if (marking === null || held) return;
+        held = true;
+        reach();
+        await ended;
+      },
+      async ends() {
+        end();
+        expectOk(await marking!);
+        await h.settle();
+      },
+    };
+  }
+
+  it.each([
+    ["another process", true],
+    ["the same process", false],
+  ])("a subpage renamed itself is delivered below its parent when %s marks the parent's move while its new path is stored", async (_who, sharedStore) => {
+    const h = await routedDelivery(new Set(), { sharedStore });
+    const parent = await h.create({ slug: "eltern", title: "Eltern", status: "published" });
+    const child = await h.create({ slug: "kind", title: "Kind", status: "published", parent });
+    for (const id of [parent, child]) expectOk(await h.delivery.publish("pages", id));
+    await h.update(child, { slug: "tochter" });
+    const move = moveMeanwhile(h, parent);
+    const updateMany = h.db.updateMany.bind(h.db);
+    h.db.updateMany = async (collection, filter, patch) => {
+      if (collection === STATUS && "path" in patch && patch.path === "/eltern/tochter") await move.starts();
+      const done = await updateMany(collection, filter, patch);
+      if (collection === STATUS && "staleToken" in patch && !("path" in patch)) await move.reaches();
+      return done;
+    };
+
+    expectOk(await h.delivery.publish("pages", child));
+    await move.ends();
+    expect([h.html("/eltern/kind"), h.html("/eltern/tochter")]).toEqual([null, null]);
+    expect(h.html("/familie/tochter")).toContain("<h1>Kind</h1>");
+  });
+
+  it("a subpage published for the first time is delivered below its parent when the parent's move is marked before its row is there", async () => {
+    const h = await routedDelivery(new Set(), { sharedStore: true });
+    const parent = await h.create({ slug: "eltern", title: "Eltern", status: "published" });
+    expectOk(await h.delivery.publish("pages", parent));
+    const child = await h.create({ slug: "kind", title: "Kind", status: "published", parent });
+    const move = moveMeanwhile(h, parent);
+    const createOne = h.db.createOne.bind(h.db);
+    const findMany = h.db.findMany.bind(h.db);
+    Object.assign(h.db, {
+      createOne: async (...args: Parameters<typeof createOne>) => {
+        if (args[0] === STATUS && args[1].path === "/eltern/kind") await move.starts();
+        return createOne(...args);
+      },
+      findMany: async (...args: Parameters<typeof findMany>) => {
+        const found = await findMany(...args);
+        if (args[0] === STATUS && JSON.stringify(args[1]).includes(child)) await move.reaches();
+        return found;
+      },
+    });
+
+    expectOk(await h.delivery.publish("pages", child));
+    await move.ends();
+    expect(h.html("/eltern/kind")).toBeNull();
+    expect(h.html("/familie/kind")).toContain("<h1>Kind</h1>");
+  });
+
   it("renaming a parent re-renders subpages whose status rows carry ids of an earlier release, after they were rendered again", async () => {
     const h = await routedDelivery();
     const parent = await h.create({ slug: "eltern", title: "Eltern", status: "published" });

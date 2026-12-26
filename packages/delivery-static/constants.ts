@@ -79,6 +79,7 @@ export const CHANGE_KEEP = 10_000;
 export const CHANGE_PRUNE_EVERY = 100;
 export const PATH_CHANGE = "/";
 export const WITHHELD_CHANGE = "?";
+export const MOVED_CHANGE = "_moved/";
 export const MARKABLE: RowState[] = ["live", "error"];
 export const REMARKABLE: RowState[] = ["live", "error", "withheld"];
 export const ALL_OUTPUTS: RowState[] = ["live", "error", "draft", "withheld"];

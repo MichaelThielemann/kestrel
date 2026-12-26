@@ -6,7 +6,7 @@ import { statusIdOf, type OutputRef } from "./keys.ts";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 import { storageCauseOf } from "./reasons.ts";
 import type { Change, DeliveryError, ExportOutcome, SetPlan, StatusRow, WithheldReason } from "./types.ts";
-import { INDEX_FILE, PATH_CHANGE, SEQUENCE_WIDTH, WITHHELD_CHANGE } from "./constants.ts";
+import { INDEX_FILE, MOVED_CHANGE, PATH_CHANGE, SEQUENCE_WIDTH, WITHHELD_CHANGE } from "./constants.ts";
 
 export function isTransientError(error: KestrelError): error is DeliveryError {
   return error.code === "TRANSIENT";
@@ -71,6 +71,7 @@ export function sequenceId(n: number): string {
 export function touches(reads: readonly ObservedRead[] | null, change: Change, self: OutputRef, livePath: string | null, withheld: WithheldReason | null): boolean {
   if (change.type === PATH_CHANGE) return livePath !== null && change.ids.includes(livePath);
   if (change.type === WITHHELD_CHANGE) return withheld !== null && change.ids.includes(withheld);
+  if (change.type.startsWith(MOVED_CHANGE)) return change.type === `${MOVED_CHANGE}${self.type}` && change.ids.includes(self.docId);
   const ids = change.type === self.type ? change.ids.filter((id) => id !== self.docId) : change.ids;
   if (change.ids.length > 0 && ids.length === 0) return false;
   if (reads === null) return true;

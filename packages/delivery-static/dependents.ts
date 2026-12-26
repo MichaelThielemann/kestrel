@@ -6,7 +6,7 @@ import { canonicalJson } from "./dependencies.ts";
 import { dependencyPrefix, scan, statusIdOf, typePrefix, type OutputRef } from "./keys.ts";
 import { dataState, mediaChange } from "./mediachanges.ts";
 import type { Delivery, DeliveryError, DependencyRow, DependencySet, StatusRow } from "./types.ts";
-import { ALL_OUTPUTS, DEPENDENCIES, DEPENDENCY_SETS, MARKABLE, MARK_CHUNK, PAGE, REMARKABLE, STATUS, WITHHELD_CHANGE } from "./constants.ts";
+import { ALL_OUTPUTS, DEPENDENCIES, DEPENDENCY_SETS, MARKABLE, MARK_CHUNK, MOVED_CHANGE, PAGE, REMARKABLE, STATUS, WITHHELD_CHANGE } from "./constants.ts";
 import { chunks, idExcludes, transientOnly } from "./helpers.ts";
 import type { Runtime } from "./runtime.ts";
 
@@ -156,6 +156,8 @@ export function createDependents(rt: Runtime) {
     const own: string[] = [];
     for (const [type, ids] of byType) {
       if (!deliveredTypes.includes(type)) continue;
+      const recorded = await rt.changes.recordChange(`${MOVED_CHANGE}${type}`, [...ids]);
+      if (isErr(recorded)) return recorded;
       for (const chunk of chunks([...ids], MARK_CHUNK)) {
         const listed = await pagedRows({ type, docId: { in: chunk } }, (rows) => {
           for (const row of rows) if (deliveredLocales.includes(row.locale)) own.push(row.id);

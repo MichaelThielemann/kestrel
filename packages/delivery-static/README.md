@@ -1082,7 +1082,9 @@ dependents afterwards and finds the dependencies the render has just recorded. R
 the same way, so a page that moved onto the path in the meantime is marked and writes its files again. Only the last
 10 000 changes are kept, pruned by number; a render that started before the kept range counts as overlapped. A
 failed render that stays marked for its retry keeps its attempt count and backoff; a change of the output's own
-document is left to that document's own publish.
+document is left to that document's own publish. A move is not: `delivery.markMoved` records the moved documents before it
+looks for their outputs, and an output that was being stored meanwhile is marked again, because its address may have changed
+with a parent.
 
 **Dependency sets** are written as `pending` before the status row names them, become `current` after the status
 write and `retired` when a later render replaces them, so a crash leaves either the previous complete set or a

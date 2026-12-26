@@ -2228,6 +2228,9 @@ section and later are checked against the rule reference.
   the render there waited or failed. With `redirects.export` the old links lead to the page only with `waitForDelivery: true`,
   since the old address is redirected at the move without it. An output that reads all documents of a type, such as a menu, is
   still rendered at once.
+- `delivery-static`: a subpage that is published for the first time while its parent gets a new address is delivered below
+  the new one. In 6.0.0, 6.0.1 and 6.1.0 it could stay at the address below the old one until its next publish or
+  `delivery.publishAll`, also with one process.
 - `delivery-static`: the publish status of a page whose render failed no longer names an address where another page is
   delivered by now. In 6.0.0, 6.0.1 and 6.1.0 `path` kept the old address, so an editor was told that the last version was still online
   there. `path` is `null` once the other page has replaced the files.
