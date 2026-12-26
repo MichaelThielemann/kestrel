@@ -82,14 +82,16 @@ An unknown step aborts boot. A step may appear more than once:
 `validate.check` comes before `validate.sanitize` (sanitizing needs a schema-conformant
 structure) and once more after it, so the stored body is guaranteed schema-conformant.
 
-A pipeline that stores a field whose schema marks HTML (`format: "html"`) and does not run `validate.sanitize` for it before
-the write stops the boot. The `rawHtml` config of `validate-jsonschema` states a field that may be stored as it was sent,
-with the reason. The check reads pipelines, so it does not see:
+A pipeline that stores a field whose schema marks HTML (`format: "html"`) and does not run `validate.sanitize` and
+`validate.check` for it before the write stops the boot; without the check, HTML in a value of another shape than the schema
+has would pass the cleaning. The `rawHtml` config of `validate-jsonschema` states a field that may be stored as it was sent,
+with the reason. The boot reads pipelines, so it does not see:
 
 - **Migrations.** An `up` of `migrations-default` writes through `content@1`, at the start and in `migrations.apply`. The start
   and the result name each `richtext` field a migration wrote, see its README.
 - **A module of your own that calls `content@1` directly.** Such a module cleans the HTML itself, or its site escapes it.
 - **Bringing back a backup or a replica.** The database comes back as it was, with the HTML it held.
+- **A program that hands an entry to `kestrel.run`** for a pipeline only a cron or an event of Kestrel starts.
 
 What counts as cleaning and what is reported instead of refused is in the
 [README of `validate-jsonschema`](../packages/validate-jsonschema/README.md#fields-no-pipeline-cleans).

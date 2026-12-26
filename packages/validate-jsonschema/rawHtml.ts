@@ -9,13 +9,13 @@ function statedWarning(html: HtmlField, reason: string, writes: readonly Unclean
   if (names.length === 0) return { check: "raw-html", message: `${states}, but every pipeline that stores it cleans it`, hint: removal };
   return {
     check: "raw-html",
-    message: `${states}; ${names.join(", ")} ${names.length === 1 ? "stores" : "store"} it without cleaning, so a script in it runs wherever the site outputs the field as HTML`,
-    hint: `clean or escape the HTML where the site outputs it, or ${removal} and run validate.sanitize:${html.target} in ${names.length === 1 ? "this pipeline" : "these pipelines"}`,
+    message: `${states}; ${names.join(", ")} ${names.length === 1 ? "stores" : "store"} it without checking and cleaning it, so a script in it runs wherever the site outputs the field as HTML`,
+    hint: `clean or escape the HTML where the site outputs it, or ${removal} and run validate.check:${html.target}, validate.sanitize:${html.target} and validate.check:${html.target} before the write in ${names.length === 1 ? "this pipeline" : "these pipelines"}`,
   };
 }
 
 /**
- * Stops the boot when a pipeline stores a field marked as HTML and certainly does not clean it, unless `rawHtml` states
+ * Stops the boot when a pipeline stores a field marked as HTML and certainly does not check and clean it, unless `rawHtml` states
  * the field; reports the pipelines that leave it open (`html-not-cleaned`) and every stated field (`raw-html`).
  */
 export function checkHtmlWrites(validator: Pick<Validator, "htmlFields" | "rawHtml">, kestrel: AttachContext): void {

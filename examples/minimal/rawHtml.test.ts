@@ -25,34 +25,39 @@ const own = defineModule({
   setup: async () => ({}),
   steps: () => ({
     clean: stepFactory((field: string) => async (ctx: Context) => ok({ ...ctx, payload: { ...ctx.payload, [field]: String(ctx.payload[field]).replace(/<script>.*<\/script>| on\w+="[^"]*"/g, "") } })),
+    fill: stepFactory(() => async (ctx: Context) => ok(ctx)),
     trim: async (ctx: Context) => ok({ ...ctx, payload: { ...ctx.payload } }),
     receive: async (ctx: Context) => ok({ ...ctx, payload: { body: ctx.payload.body } }),
   }),
   describe: () => ({
     clean: (field: string) => ({ effect: "none" as const, summary: `Clean ${field}`, reads: [], writes: [`payload.${field}?`], input: { type: "object", additionalProperties: true } }),
+    fill: (path: string) => ({ effect: "none" as const, summary: `Fill ${path}`, reads: [], writes: [`payload.${path}`], input: { type: "object", additionalProperties: true } }),
     trim: { effect: "none" as const, summary: "Trim the texts", reads: [], writes: ["payload?"], input: { type: "object", additionalProperties: true } },
     receive: { effect: "none" as const, summary: "Take the entry out of the message", reads: [], writes: ["payload"], input: { type: "object", additionalProperties: true } },
   }),
 });
 
+type Entry = string | { atomic: string[] };
+
 interface Site {
-  steps?: Record<string, string[]>;
+  steps?: Record<string, Entry[]>;
   events?: Record<string, string>;
   rawHtml?: Record<string, string>;
   schema?: Record<string, unknown>;
+  body?: "json" | "richtext";
 }
 
 const html = { type: ["string", "null"], format: "html" };
 
-async function bootWith({ steps = {}, events = {}, rawHtml, schema = html }: Site): Promise<Kestrel> {
-  const used = Object.values(steps).flat();
+async function bootWith({ steps = {}, events = {}, rawHtml, schema = html, body = "json" }: Site): Promise<Kestrel> {
+  const used = Object.values(steps).flatMap((list) => list.flatMap((entry) => (typeof entry === "string" ? [entry] : entry.atomic)));
   const packages: KestrelConfigInput = {
     http: { port: 0, host: "127.0.0.1" },
     modules: [
       { use: "@michaelthielemann/kestrel-persistence-sqlite", config: { file: ":memory:" } },
       { use: "@michaelthielemann/kestrel-events-inmemory", config: {} },
       { use: "@michaelthielemann/kestrel-events-direct", config: {} },
-      { use: "@michaelthielemann/kestrel-content-default", config: { types: { notes: { kind: "multi", fields: { title: "text", body: "json" } } } } },
+      { use: "@michaelthielemann/kestrel-content-default", config: { ...(used.some((step) => step.startsWith("content.loadTrash")) ? { trashRetentionDays: 30 } : {}), types: { notes: { kind: "multi", fields: { title: "text", body } } } } },
       ...(used.some((step) => step.startsWith("revisions.")) ? [{ use: "@michaelthielemann/kestrel-revisions-default", config: { workingCopies: used.some((step) => step.includes("Copy:")) ? ["notes"] : [] } }] : []),
       { use: "@michaelthielemann/kestrel-validate-jsonschema", config: { schemas: { "notes.body": schema }, ...(rawHtml === undefined ? {} : { rawHtml }) } },
     ],
@@ -86,35 +91,66 @@ async function findings(site: Site): Promise<ModuleWarning[]> {
   return kestrel.warnings.flatMap((warning) => (warning.code === "module-warning" && warning.module === "validate/jsonschema" ? [warning] : []));
 }
 
-async function storedBody(kestrel: Kestrel, sent: string): Promise<unknown> {
+async function storedBody(kestrel: Kestrel, sent: unknown): Promise<unknown> {
   const base = `http://127.0.0.1:${(await kestrel.start()).http?.port ?? 0}`;
   const answer = await fetch(`${base}/notes`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ body: sent }) });
+  if (answer.status !== 200) return answer.status;
   const { id } = boundaryCast<{ id: string }>(await answer.json(), "json");
   return boundaryCast<{ body: unknown }>(await (await fetch(`${base}/notes/${id}`)).json(), "json").body;
 }
 
+const inserted = <T>(list: readonly T[], at: number, added: readonly T[]): T[] => [...list.slice(0, at), ...added, ...list.slice(at)];
+
+function withSteps(list: Entry[], anchor: string, isBehind: boolean, ofGroup: boolean, added: string[]): Entry[] {
+  const at = list.map((entry) => (typeof entry === "string" ? entry === anchor : entry.atomic.includes(anchor))).lastIndexOf(true);
+  const entry = list[at];
+  if (entry === undefined) throw new Error(`the advice names ${anchor}, which the pipeline does not run`);
+  const behind = isBehind ? 1 : 0;
+  if (typeof entry === "string" || ofGroup) return inserted<Entry>(list, at + behind, added);
+  return list.map((other) => (other === entry ? { atomic: inserted(entry.atomic, entry.atomic.lastIndexOf(anchor) + behind, added) } : other));
+}
+
+function advised(list: Entry[], message: string): Entry[] {
+  const [, steps = "", side, group, anchor = "", both] = /\badd (.+?) (behind|in front of) (the atomic group of )?(\S+?)( and behind it)?(?:, or, |$)/.exec(message) ?? [];
+  const added = steps.split(/, | and /);
+  const once = withSteps(list, anchor, side === "behind", group !== undefined, added);
+  return both === undefined ? once : withSteps(once, anchor, true, false, added);
+}
+
+const REFUSED: Record<string, Entry[]> = {
+  "a create alone": ["content.create:notes"],
+  "a create": ["validate.check:notes.body", "content.create:notes"],
+  "a create that cleans and does not check": ["validate.sanitize:notes.body", "content.create:notes"],
+  "a create that cleans the text and does not check": ["validate.sanitizeHtml:body", "content.create:notes"],
+  "an update": ["validate.check:notes.body", "content.update:notes"],
+  "an update in an atomic group": ["validate.check:notes.body", { atomic: ["content.update:notes"] }],
+  "a write with the cleaning behind it": ["validate.check:notes.body", "content.create:notes", "validate.sanitize:notes.body"],
+  "a write behind the cleaning of another field": ["validate.sanitizeHtml:title", "validate.check:notes.body", "content.create:notes"],
+  "a restored revision": ["revisions.restore:notes", "validate.check:notes.body", "content.update:notes"],
+  "a revision restored in an atomic group": [{ atomic: ["revisions.restore:notes", "content.update:notes"] }],
+  "a revision read in an atomic group before the write": [{ atomic: ["revisions.restore:notes"] }, "content.update:notes"],
+  "an entry of the trash": ["content.loadTrash:notes", { atomic: ["content.createWithId:notes?origin=trash", "content.dropTrash:notes"] }],
+  "a published working copy": ["revisions.applyCopy:notes", "validate.check:notes.body", "content.update:notes"],
+  "an own step that says only that it writes the payload": ["own.trim", "validate.check:notes.body", "content.create:notes"],
+};
+
 describe("a pipeline that stores a field marked as HTML without validate.sanitize", () => {
-  for (const [name, list] of Object.entries({
-    "a create": ["validate.check:notes.body", "content.create:notes"],
-    "an update": ["validate.check:notes.body", "content.update:notes"],
-    "a write with the cleaning behind it": ["validate.check:notes.body", "content.create:notes", "validate.sanitize:notes.body"],
-    "a write behind the cleaning of another field": ["validate.sanitizeHtml:title", "validate.check:notes.body", "content.create:notes"],
-    "a restored revision": ["revisions.restore:notes", "validate.check:notes.body", "content.update:notes"],
-    "a published working copy": ["revisions.applyCopy:notes", "validate.check:notes.body", "content.update:notes"],
-    "an own step that says only that it writes the payload": ["own.trim", "validate.check:notes.body", "content.create:notes"],
-  })) {
-    it(`stops the start for ${name}`, async () => {
+  for (const [name, list] of Object.entries(REFUSED)) {
+    it(`stops the start for ${name}, and starts with either way out the message names`, async () => {
       const outcome = await refusal({ steps: { writeNote: list } });
       expect(outcome).toContain('pipeline "writeNote"');
       expect(outcome).toContain('the field "body" of "notes"');
+      expect(await findings({ steps: { writeNote: advised(list, outcome) } })).toEqual([]);
+      expect(outcome).toContain("name the field with the reason in rawHtml of validate-jsonschema");
+      expect((await findings({ steps: { writeNote: list }, rawHtml: { "notes.body": "written by our own form builder only" } })).map(({ check }) => check)).toEqual(["raw-html"]);
     });
   }
 
   it("names collection, field, pipeline, cause and both ways out, for every such pipeline at once", async () => {
     const outcome = await refusal({ steps: { createNote: ["validate.check:notes.body", "content.create:notes"], updateNote: ["content.update:notes"] } });
     expect(outcome.split("\n").map((line) => line.replace(/^.*?validate\/jsonschema: /, ""))).toEqual([
-      'pipeline "createNote" runs content.create:notes, which stores the field "body" of "notes", without validate.sanitize:notes.body before it, although the schema of the field marks HTML with format: "html", so a script would be stored as it was sent; add validate.sanitize:notes.body behind validate.check:notes.body, or, when the HTML comes from a system you trust, name the field with the reason in rawHtml of validate-jsonschema',
-      'pipeline "updateNote" runs content.update:notes, which stores the field "body" of "notes", without validate.sanitize:notes.body before it, although the schema of the field marks HTML with format: "html", so a script would be stored as it was sent; add validate.sanitize:notes.body in front of content.update:notes, or, when the HTML comes from a system you trust, name the field with the reason in rawHtml of validate-jsonschema',
+      'pipeline "createNote" runs content.create:notes, which stores the field "body" of "notes", without validate.sanitize:notes.body before it, although the schema of the field marks HTML with format: "html", so a script would be stored as it was sent; add validate.sanitize:notes.body and validate.check:notes.body behind validate.check:notes.body, or, when the HTML comes from a system you trust, name the field with the reason in rawHtml of validate-jsonschema',
+      'pipeline "updateNote" runs content.update:notes, which stores the field "body" of "notes", without validate.sanitize:notes.body before it, although the schema of the field marks HTML with format: "html", so a script would be stored as it was sent; add validate.check:notes.body, validate.sanitize:notes.body and validate.check:notes.body in front of content.update:notes, or, when the HTML comes from a system you trust, name the field with the reason in rawHtml of validate-jsonschema',
     ]);
   });
 
@@ -126,11 +162,24 @@ describe("a pipeline that stores a field marked as HTML without validate.sanitiz
   it("starts with the step, for a field without the mark and for a text cleaned as a whole", async () => {
     expect(await findings({ steps: { createNote: ["validate.check:notes.body", "validate.sanitize:notes.body", "validate.check:notes.body", "content.create:notes"] } })).toEqual([]);
     expect(await findings({ steps: { createNote: ["content.create:notes"] }, schema: { type: "string" } })).toEqual([]);
-    expect(await findings({ steps: { createNote: ["validate.sanitizeHtml:body", "content.create:notes"] } })).toEqual([]);
+    for (const cleaning of ["validate.sanitizeHtml:body", "validate.sanitize:notes.body"]) expect(await findings({ steps: { createNote: [cleaning, "content.create:notes"] }, body: "richtext" })).toEqual([]);
+  });
+
+  it("refuses the request, with the steps the message names, for HTML in a value of another shape", async () => {
+    const list = advised(["content.create:notes"], await refusal({ steps: { createNote: ["content.create:notes"] } }));
+    const block = { type: "array", items: { type: "object", properties: { kind: { const: "text" }, text: { type: "string", format: "html" } }, required: ["kind"] } };
+    for (const [schema, sent] of [[html, [EVIL]], [html, { html: EVIL }], [block, [{ kind: "text", text: [EVIL] }]], [block, EVIL]] as const) {
+      const kestrel = await bootWith({ steps: { createNote: list }, schema });
+      expect(await storedBody(kestrel, sent), JSON.stringify(sent)).toBe(400);
+      await kestrel.stop();
+    }
+    const kestrel = await bootWith({ steps: { createNote: ["validate.sanitizeHtml:body", "content.create:notes"] }, body: "richtext" });
+    expect(await storedBody(kestrel, [EVIL])).toBe(400);
+    await kestrel.stop();
   });
 
   it("does not count validate.sanitizeHtml for HTML inside a value", async () => {
-    expect(await refusal({ steps: { createNote: ["validate.sanitizeHtml:body", "content.create:notes"] }, schema: { type: "object", properties: { text: html } } })).toContain('pipeline "createNote"');
+    expect(await refusal({ steps: { createNote: ["validate.check:notes.body", "validate.sanitizeHtml:body", "content.create:notes"] }, schema: { type: "object", properties: { text: html } } })).toContain('pipeline "createNote" runs content.create:notes');
   });
 });
 
@@ -149,8 +198,17 @@ describe("a pipeline whose declarations do not say whether the field is cleaned"
     expect(found[0]?.hint).toContain("behind revisions.restore:notes");
   });
 
+  it("starts, and names the own step that may write the payload or a part of the field again behind the cleaning", async () => {
+    for (const [step, written] of [["own.trim", "the payload"], ["own.fill:body.html", "payload.body.html"]] as const) {
+      const found = await findings({ steps: { createNote: ["validate.check:notes.body", "validate.sanitize:notes.body", "validate.check:notes.body", step, "content.create:notes"] } });
+      expect(found.map(({ check, pipeline }) => [check, pipeline])).toEqual([["html-not-cleaned", "createNote"]]);
+      expect(found[0]?.message).toContain(`${step} writes ${written} again`);
+      expect(advised(["validate.check:notes.body", step, "content.create:notes"], found[0]?.hint ?? "")).toEqual(["validate.check:notes.body", step, "validate.check:notes.body", "validate.sanitize:notes.body", "validate.check:notes.body", "content.create:notes"]);
+    }
+  });
+
   it("starts, and says that a preview shows what a working copy holds", async () => {
-    const found = await findings({ steps: { saveNote: ["revisions.saveCopy:notes"], keepNote: ["validate.sanitize:notes.body", "revisions.saveCopy:notes"] } });
+    const found = await findings({ steps: { saveNote: ["revisions.saveCopy:notes"], keepNote: ["validate.check:notes.body", "validate.sanitize:notes.body", "revisions.saveCopy:notes"] } });
     expect(found.map(({ check, pipeline }) => [check, pipeline])).toEqual([["html-not-cleaned", "saveNote"]]);
     expect(found[0]?.message).toContain("revisions.saveCopy:notes");
     expect(found[0]?.message).toContain("preview");
@@ -159,7 +217,7 @@ describe("a pipeline whose declarations do not say whether the field is cleaned"
 
 describe("a field stated in rawHtml", () => {
   const reason = "comes from the product system, which cleans it";
-  const steps = { createNote: ["content.create:notes"], updateNote: ["validate.sanitize:notes.body", "content.update:notes"] };
+  const steps = { createNote: ["content.create:notes"], updateNote: ["validate.check:notes.body", "validate.sanitize:notes.body", "content.update:notes"] };
 
   it("starts, stores what was sent, and stays a finding with its reason and the pipelines that store it", async () => {
     const kestrel = await bootWith({ steps, rawHtml: { "notes.body": reason } });
@@ -174,7 +232,7 @@ describe("a field stated in rawHtml", () => {
   });
 
   it("does not turn a cleaning step off", async () => {
-    const kestrel = await bootWith({ steps: { createNote: ["validate.sanitize:notes.body", "content.create:notes"] }, rawHtml: { "notes.body": reason } });
+    const kestrel = await bootWith({ steps: { createNote: ["validate.check:notes.body", "validate.sanitize:notes.body", "content.create:notes"] }, rawHtml: { "notes.body": reason } });
     expect(await storedBody(kestrel, EVIL)).toBe(CLEAN);
     await kestrel.stop();
     expect(kestrel.warnings.flatMap((warning) => (warning.code === "module-warning" ? [warning.check, warning.hint ?? ""] : []))).toEqual(["raw-html", expect.stringContaining('remove "notes.body" from rawHtml')]);

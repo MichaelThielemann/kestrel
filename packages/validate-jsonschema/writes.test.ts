@@ -16,6 +16,7 @@ const store = (input: Record<string, unknown> = takesBody, atomic?: number) => s
 const load = step("jobs.load:write", "jobs/default", { effect: "write", writes: ["actor", "params", "payload"], input: anything });
 const clean = step("validate.sanitize:notes.body", "validate/jsonschema", { writes: ["payload.body?"], input: anything });
 const check = step("validate.check:notes.body", "validate/jsonschema", { input: anything });
+const own = (...writes: string[]) => step("own.change", "own/feed", { writes });
 const run = step("workflow.applyScheduled:notes", "workflow/default", { effect: "write", reads: ["payload"], writes: ["result"], input: anything });
 
 const modules = [
@@ -39,12 +40,16 @@ describe("htmlFields", () => {
       ["notes.body", { allOf: [{ properties: { list: { type: "array", items: { $ref: "#/$defs/rich" } } } }], $defs: { rich: html } }],
       ["notes.teaser", { type: ["string", "null"], format: "html" }],
       ["notes.either", { type: ["string", "array"], format: "html" }],
+      ["notes.nullable", { anyOf: [html, { type: "null" }] }],
+      ["notes.union", { anyOf: [html, { type: "array", items: html }] }],
       ["notes.title", { type: "string" }],
     ];
     expect(htmlFields(schemas)).toEqual([
       { target: "notes.body", type: "notes", field: "body", text: false },
       { target: "notes.teaser", type: "notes", field: "teaser", text: true },
       { target: "notes.either", type: "notes", field: "either", text: false },
+      { target: "notes.nullable", type: "notes", field: "nullable", text: true },
+      { target: "notes.union", type: "notes", field: "union", text: false },
     ]);
   });
 });
@@ -54,6 +59,33 @@ describe("uncleanedWrites", () => {
     expect(certainty(found([store()]))).toEqual([["content.create:notes", true]]);
     expect(found([check, clean, check, store()])).toEqual([]);
     expect(certainty(found([load, store()], on("jobs.write.scheduled")))).toEqual([["content.create:notes", true]]);
+  });
+
+  it("asks for a check of what is cleaned, since the cleaning leaves HTML in a value of another shape as it is", () => {
+    expect(certainty(found([clean, store()]))).toEqual([["content.create:notes", true]]);
+    expect(found([clean, store()])[0]?.message).toBe('pipeline "write" cleans the field "body" of "notes" with validate.sanitize:notes.body but does not run validate.check:notes.body before content.create:notes, so HTML in a value of another shape, such as a list where the schema has a text, would be stored as it was sent');
+    expect(found([check, clean, store()])).toEqual([]);
+    expect(found([clean, check, store()])).toEqual([]);
+    expect(certainty(found([clean, store(anything)]))).toEqual([["content.create:notes", false]]);
+    expect(certainty(found([own("payload.body"), clean, store()]))).toEqual([["content.create:notes", false]]);
+    expect(certainty(found([check, load, clean, store()]))).toEqual([["content.create:notes", false]]);
+    expect(certainty(found([load, clean, store()]))).toEqual([["content.create:notes", true]]);
+    expect(certainty(found([step("validate.check:notes.title", "validate/jsonschema", { input: anything }), clean, store()]))).toEqual([["content.create:notes", true]]);
+  });
+
+  it("asks for no check where the schema takes a text only and the write declares the field as one", () => {
+    const texts = htmlFields([["notes.body", { type: ["string", "null"], format: "html" }]]);
+    const of = (body: Record<string, unknown>, ...steps: PipelineStepManifest[]) => certainty(uncleanedWrites(texts, { modules, pipelines: [{ name: "write", steps: [...steps, store({ type: "object", properties: { body }, additionalProperties: false })] }], triggers: { http: [], events: [], crons: [] } }));
+    const whole = step("validate.sanitizeHtml:body", "validate/jsonschema", { writes: ["payload.body?"], input: anything });
+    for (const cleaning of [clean, whole]) {
+      expect(of({ type: ["string", "null"] }, cleaning)).toEqual([]);
+      expect(of({ anyOf: [{ type: "string" }, { type: "null" }] }, cleaning)).toEqual([]);
+      expect(of({}, cleaning)).toEqual([["content.create:notes", true]]);
+      expect(of({ type: ["string", "array"] }, cleaning)).toEqual([["content.create:notes", true]]);
+      expect(of({}, check, cleaning)).toEqual([]);
+    }
+    const inside = store({ type: "object", properties: { body: { type: "string" } }, additionalProperties: false });
+    expect(certainty(found([clean, inside]))).toEqual([["content.create:notes", true]]);
   });
 
   it("does not take a validate.check that corrects the field for one that cleans it, nor for one that writes HTML behind the cleaning", () => {
@@ -85,23 +117,47 @@ describe("uncleanedWrites", () => {
     expect(certainty(found([store()], on("feed.received")))).toEqual([["content.create:notes", true]]);
     expect(certainty(found([store()], { events: [...on("workflow.due").events, ...on("note.sent").events] }))).toEqual([["content.create:notes", true]]);
     expect(certainty(found([load, run], on("workflow.due")))).toEqual([["workflow.applyScheduled:notes", false]]);
-    const fetches = step("own.fetch", "own/feed", { writes: ["payload?"] });
-    expect(certainty(found([fetches, store()], { crons: [{ expression: "0 * * * *", pipeline: "write" }] }))).toEqual([["content.create:notes", true]]);
+    const cron = { crons: [{ expression: "0 * * * *", pipeline: "write" }] };
+    expect(certainty(found([own("payload?"), store()], cron))).toEqual([["content.create:notes", true]]);
+    expect(certainty(found([own("payload.body.html"), store()], cron))).toEqual([["content.create:notes", false]]);
   });
 
-  it("says where the cleaning goes: behind the check or the step that brings the entry, never into an atomic group", () => {
-    const hint = (steps: PipelineStepManifest[]) => found(steps)[0]?.hint ?? "";
-    expect(hint([check, store()])).toContain("add validate.sanitize:notes.body behind validate.check:notes.body,");
-    expect(hint([check, load, store()])).toContain("add validate.sanitize:notes.body behind jobs.load:write,");
-    expect(hint([store()])).toContain("add validate.sanitize:notes.body in front of content.create:notes,");
-    expect(hint([store(takesBody, 1)])).toContain("add validate.sanitize:notes.body in front of the atomic group of content.create:notes,");
+  it("says which steps to add and where: behind the check or the step that brings the entry, and into an atomic group only where that step is in it", () => {
+    const advice = (steps: PipelineStepManifest[]) => found(steps).map(({ hint, inGroup }) => [hint.split(", or, ")[0], inGroup])[0];
+    const both = "validate.check:notes.body, validate.sanitize:notes.body and validate.check:notes.body";
+    const inOne = { ...load, atomic: 1 };
+    expect(advice([check, store()])).toEqual(["add validate.sanitize:notes.body and validate.check:notes.body behind validate.check:notes.body", false]);
+    expect(advice([check, load, store()])).toEqual([`add ${both} behind jobs.load:write`, false]);
+    expect(advice([store()])).toEqual([`add ${both} in front of content.create:notes`, false]);
+    expect(advice([store(takesBody, 1)])).toEqual([`add ${both} in front of the atomic group of content.create:notes`, false]);
+    expect(advice([load, store(takesBody, 1)])).toEqual([`add ${both} behind jobs.load:write`, false]);
+    expect(advice([inOne, store(takesBody, 1)])).toEqual([`add ${both} behind jobs.load:write`, true]);
+    expect(advice([inOne, store()])).toEqual([`add ${both} behind the atomic group of jobs.load:write`, false]);
+    expect(advice([clean, store()])).toEqual(["add validate.check:notes.body in front of validate.sanitize:notes.body and behind it", false]);
+    expect(advice([clean, load, store()])).toEqual([`add ${both} behind jobs.load:write`, false]);
+  });
+
+  it("names the check of a restore behind the step that loads the entry of the trash", () => {
+    const trash = step("content.loadTrash:notes", "content/default", { effect: "read", writes: ["body", "payload"] });
+    const stored = "validate.check:notes.body?origin=trash";
+    expect(found([trash, store()])[0]?.hint).toContain(`add ${stored}, validate.sanitize:notes.body and ${stored} behind content.loadTrash:notes, or, `);
+    expect(found([trash, clean, store()])[0]?.hint).toContain(`add ${stored} in front of validate.sanitize:notes.body and behind it`);
+    expect(found([trash, step(stored, "validate/jsonschema", { input: anything }), clean, store()])).toEqual([]);
   });
 
   it("is open when the field is written again behind the cleaning, and not for a write of another field or one that may stay out", () => {
-    const writes = (...paths: string[]) => step("own.change", "own/feed", { writes: paths });
-    expect(certainty(found([clean, writes("payload"), store()]))).toEqual([["content.create:notes", false]]);
-    expect(certainty(found([clean, writes("payload.body?"), store()]))).toEqual([["content.create:notes", false]]);
-    expect(found([clean, writes("payload.title", "payload?"), store()])).toEqual([]);
-    expect(found([writes("payload"), clean, store()])).toEqual([]);
+    for (const written of ["payload", "payload?", "payload.*", "payload.body", "payload.body?", "payload.body.html", "payload.body.html?"]) {
+      expect(certainty(found([check, clean, check, own(written), store()])), written).toEqual([["content.create:notes", false]]);
+      expect(found([own(written), check, clean, store()]), written).toEqual([]);
+    }
+    expect(found([check, clean, own("payload.title", "payload.bodyText", "result"), store()])).toEqual([]);
+    expect(found([check, clean, own("payload.body.html?"), store()])[0]?.message).toContain("own.change writes payload.body.html again behind it");
+    expect(found([check, clean, own("payload?"), store()])[0]?.message).toContain("own.change writes the payload again behind it");
+  });
+
+  it("takes a step of a Kestrel package at its word when it may write the payload", () => {
+    const guard = step("workflow.guard:notes", "workflow/default", { writes: ["payload?"] });
+    expect(found([check, clean, guard, store()])).toEqual([]);
+    expect(certainty(found([check, clean, { ...guard, description: { ...guard.description, writes: ["payload"] } }, store()]))).toEqual([["content.create:notes", false]]);
   });
 });

@@ -859,18 +859,21 @@ property of its own.
 ### Pipelines that store HTML without cleaning it
 
 `format: "html"` in a schema marks the texts `validate.sanitize:<type>.<field>` cleans. A pipeline without that step stored
-them as they were sent, a script included, and nothing said so. 7.0 refuses to start with one:
+them as they were sent, a script included, and nothing said so. So did one that cleans and never runs
+`validate.check:<type>.<field>`, for HTML in a value of another shape, such as a list where the schema has a text. 7.0 refuses
+to start with either:
 
 ```text
 validate/jsonschema: pipeline "createNote" runs content.create:notes, which stores the field "body" of "notes", without
 validate.sanitize:notes.body before it, although the schema of the field marks HTML with format: "html", so a script would
-be stored as it was sent; add validate.sanitize:notes.body behind validate.check:notes.body, or, when the HTML comes from a
-system you trust, name the field with the reason in rawHtml of validate-jsonschema
+be stored as it was sent; add validate.sanitize:notes.body and validate.check:notes.body behind validate.check:notes.body,
+or, when the HTML comes from a system you trust, name the field with the reason in rawHtml of validate-jsonschema
 ```
 
 [`validate/raw-html`](#validate-raw-html) lists these pipelines before the update. For each one:
 
-1. Add the step before the one that writes, between two `validate.check`. 6.x runs it as well, so do it before the update.
+1. Add the steps the message names, at the place it names. 6.x runs them as well, so do it before the update. Only a place
+   inside an atomic group waits for the update: 6.x does not start with these steps in a group, 7.0 does.
 2. Or keep the field raw, when a system you trust or a step of your own writes the HTML. The config takes `rawHtml` from 7.0
    on, so it goes in with the update: `rawHtml: { "notes.body": "written by our own form builder only" }`. The site then
    cleans or escapes the field where it outputs it.
@@ -1717,7 +1720,7 @@ old entry's `defaults`, because they belong to the module being removed.
 | [`steps/effect`](#steps-effect) | source | manual (warning / error) | a step of a project module whose `describe()` entry declares no `effect`, or one other than `none`, `read` and `write` |
 | [`validate/schema-pattern`](#validate-schema-pattern) | load | manual (error / warning) | a `pattern` or `patternProperties` key of a `validate-jsonschema` schema that is no RE2 syntax (error) or uses `\s` or `\S` (warning) |
 | [`validate/schema-mark`](#validate-schema-mark) | load | manual (error) | `format: "html"`, `x-kestrel-filled` or `x-kestrel-filled-unless` in a `validate-jsonschema` schema, or `x-kestrel-ref` or `x-kestrel-accept` in a `references-default` one, at a place 7.0 refuses to start with |
-| [`validate/raw-html`](#validate-raw-html) | boot | manual (error / warning) | a pipeline that stores a field with `format: "html"` in its `validate-jsonschema` schema without `validate.sanitize` for it (error), or whose steps leave open whether they clean it (warning) |
+| [`validate/raw-html`](#validate-raw-html) | boot | manual (error / warning) | a pipeline that stores a field with `format: "html"` in its `validate-jsonschema` schema without `validate.sanitize` and `validate.check` for it (error), or whose steps leave open whether they do (warning) |
 | [`authn/password-hash`](#authn-password-hash) | load | manual | a three-part `scrypt$` hash in authn-single's `passwordHash` or authn-multi's `bootstrap.passwordHash` that checks no password or has further parts |
 | [`authn/hash-format`](#authn-hash-format) | load | none (info) | authn-multi without `hashFormat`, which writes `scrypt2` from 7.0.0 on |
 | [`runtime/bus-subscriber-queue`](#runtime-bus-subscriber-queue) | source | none (info) | a local `events.on` subscriber under `events-queue` |
@@ -1870,9 +1873,9 @@ written. A schema file that cannot be read is left to the boot check.
 
 #### validate-raw-html
 `validate/raw-html` reads the `schemas` of the `validate-jsonschema` entry, inline ones and files, and the pipelines of the
-checked project, and names each pipeline that stores a field with `format: "html"` without cleaning it before, with the place
-where `validate.sanitize` belongs. From 7.0 on the start fails with it (error). Where the declarations of the steps leave
-open whether the field is cleaned or taken at all, the finding is a warning, and 7.0 starts and reports the same. A field in
+checked project, and names each pipeline that stores a field with `format: "html"` without checking and cleaning it before,
+with the steps to add and their place. From 7.0 on the start fails with it (error). Where the declarations of the steps leave
+open whether the field is checked, cleaned or taken at all, the finding is a warning, and 7.0 starts and reports the same. A field in
 `rawHtml` is left out. It needs a project that passes the boot check far enough to have a manifest. No fix is written:
 [Pipelines that store HTML without cleaning it](#pipelines-that-store-html-without-cleaning-it) shows both ways.
 
@@ -2302,7 +2305,9 @@ left out. One finding per field names the number of texts that lose something an
 and the first five parts that are taken out, such as `<script>` or `onclick on <p>`; `kestrel upgrade data --all` names every
 text. 50,000 entries with five short texts each take 6 to 20 seconds. 6.x stored HTML at some places of a composed schema as
 it was sent, see [HTML and references in composed schemas](#html-and-references-in-composed-schemas), and so did every pipeline
-[without the step](#pipelines-that-store-html-without-cleaning-it) and every migration. Look at each entry, then save it once
+[without the step](#pipelines-that-store-html-without-cleaning-it) and every migration. HTML in a value of another shape than the
+schema has, such as a list where it has a text, is not listed, because cleaning leaves it as it is: the next save through a
+pipeline with `validate.check` refuses the value and names its place. Look at each entry, then save it once
 under 7.0, which stores the cleaned text; until then a page shows what is stored. Older versions of an entry are not read:
 restoring one runs `validate.sanitize` where the restore pipeline has it. A `dataModel` of a plugin marks a `richtext` field
 with `richtext: true`. A field whose schema cannot be used is named as

@@ -75,8 +75,8 @@ export default defineModule({
   }),
 
   describe: () => ({
-    sanitize: (target: string) => ({ effect: "none" as const, summary: `Sanitize HTML at format:"html" positions of payload field ${target}`, reads: [], writes: [`payload.${target.slice(target.indexOf(".") + 1)}?`], input: { type: "object", additionalProperties: true } }),
-    sanitizeHtml: (field: string) => ({ effect: "none" as const, summary: `Sanitize the HTML payload field ${field}`, reads: [], writes: [`payload.${field}?`], input: { type: "object", additionalProperties: true } }),
-    check: (arg: string) => ({ effect: "none" as const, summary: summaryOf(arg), reads: [], writes: [], input: { type: "object", additionalProperties: true }, errors: { 400: "schema violation (path and message per problem, and the properties the schema does not allow)" } }),
+    sanitize: (target: string) => ({ effect: "none" as const, summary: `Sanitize HTML at format:"html" positions of payload field ${target}`, reads: [], writes: [`payload.${target.slice(target.indexOf(".") + 1)}?`], input: { type: "object", additionalProperties: true }, atomicSafe: true }),
+    sanitizeHtml: (field: string) => ({ effect: "none" as const, summary: `Sanitize the HTML payload field ${field}`, reads: [], writes: [`payload.${field}?`], input: { type: "object", additionalProperties: true }, atomicSafe: true }),
+    check: (arg: string) => ({ effect: "none" as const, summary: summaryOf(arg), reads: [], writes: [], input: { type: "object", additionalProperties: true }, errors: { 400: "schema violation (path and message per problem, and the properties the schema does not allow)" }, atomicSafe: true }),
   }),
 });

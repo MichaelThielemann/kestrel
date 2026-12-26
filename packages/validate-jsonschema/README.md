@@ -91,16 +91,26 @@ have been saved for.
 
 ### Fields no pipeline cleans
 
-The mark in a schema cleans nothing by itself, the step does. The boot therefore refuses a pipeline that stores a field with
-`format: "html"` in its schema and runs neither `validate.sanitize:<type>.<field>` nor, for a field that is one text,
-`validate.sanitizeHtml:<field>` before the step that writes. The message names the collection, the field, the pipeline and
-the place where the step belongs:
+The mark in a schema cleans nothing by itself, the step does, and only where a value has the shape of the schema: a list
+where the schema has a text passes the cleaning as it was sent, and only `validate.check` refuses it. The boot therefore
+refuses a pipeline that stores a field with `format: "html"` in its schema unless both run before the step that writes:
+
+- `validate.sanitize:<type>.<field>` or, for a field that is one text, `validate.sanitizeHtml:<field>`;
+- `validate.check:<type>.<field>`, in front of the cleaning or behind it, best both. A field that is one text needs none when the
+  step that writes takes a string only, as `content-default` does for every field type but `json`.
+
+The message names the collection, the field, the pipeline, the steps to add and their place:
 
 ```ts
 steps: ["authn.requireUser", "authz.require:pages.write",
         "validate.check:pages.body", "validate.sanitize:pages.body", "validate.check:pages.body",
         "content.update:pages"]
 ```
+
+The place is behind the step that brings the entry. When that step is in an atomic group with the write, as in
+`{ atomic: ["revisions.restore:pages", "content.update:pages"] }`, the steps go into the group as well: they are
+`atomicSafe`. Everywhere else they belong in front of the group, since a group holds the write lock of the store while it runs.
+In a restore from the trash the check is `validate.check:<type>.<field>?origin=trash`.
 
 Where the HTML comes from a system you trust, or a step of your own cleans it, state the field with the reason:
 
@@ -119,21 +129,25 @@ marks no HTML.
 The check reads what the steps declare. It reports a pipeline (`html-not-cleaned`) instead of refusing it where that leaves
 the answer open:
 
-- a step before the write declares `payload.<field>` in its `writes`, so it may clean the field;
-- a step behind the cleaning writes the field or the whole `payload` again;
+- a step before the write declares `payload.<field>`, or a part of it such as `payload.<field>.html`, in its `writes`, so it may
+  clean the field;
+- a step behind the check or the cleaning writes the field, a part of it or the whole `payload` again. For a step of your own
+  `payload?` counts too; a step that comes with Kestrel and declares `payload?` puts no HTML in;
 - the step that stores takes any field, such as `revisions.saveCopy`. The preview of the working copy shows the HTML as
   it was sent; publishing the copy is a write of its own and is judged as one.
 
-A step of your own that declares only `payload` does not count as cleaning. Declare `payload.<field>`, or state the field. A
-pipeline a cron starts, or an event a Kestrel package raises, is left out as long as no step in it writes `payload`, since
-neither hands over an entry. With `watch: true` a reloaded schema that newly marks a field is judged at the next start.
+A step of your own that declares only `payload` or `payload?` does not count as cleaning. Declare `payload.<field>`, or state
+the field. A pipeline a cron starts, or an event a Kestrel package raises, is left out as long as no step in it writes
+`payload` or the field, since neither hands over an entry. With `watch: true` a reloaded schema that newly marks a field is judged at the next start.
 
-What the check does not see, because no pipeline writes there:
+What the check does not see:
 
 - **Migrations.** An `up` of `migrations-default` writes through `content@1`, at the start and in `migrations.apply`. The start
   and the result name each `richtext` field a migration wrote, see its README.
 - **A module of your own that calls `content@1` directly.** Such a module cleans the HTML itself, or its site escapes it.
 - **Bringing back a backup or a replica.** The database comes back as it was, with the HTML it held.
+- **A program that hands an entry to `kestrel.run`** for a pipeline only a cron or an event of Kestrel starts. The pipeline is
+  left out, since its trigger brings none, and stores the entry as it was handed over.
 
 `kestrel upgrade data --db <copy of the database>` lists stored HTML that cleaning would change, however it got there. It
 leaves out the fields in `rawHtml`.
@@ -282,9 +296,9 @@ A keyword of the wrong form stops the boot like any invalid schema.
 
 | Step | Summary | Reads | Writes | Input | Output | Errors | Portable | Atomic-safe |
 |---|---|---|---|---|---|---|---|---|
-| `validate.sanitize:<arg>` | Sanitize HTML at format:"html" positions of payload field <arg> | – | `payload.<arg>?` | object | – | – | – | no |
-| `validate.sanitizeHtml:<arg>` | Sanitize the HTML payload field <arg> | – | `payload.<arg>?` | object | – | – | – | no |
-| `validate.check:<arg>` | Validate payload field <arg> against its JSON Schema | – | – | object | – | 400 schema violation (path and message per problem, and the properties the schema does not allow) | – | no |
+| `validate.sanitize:<arg>` | Sanitize HTML at format:"html" positions of payload field <arg> | – | `payload.<arg>?` | object | – | – | – | yes |
+| `validate.sanitizeHtml:<arg>` | Sanitize the HTML payload field <arg> | – | `payload.<arg>?` | object | – | – | – | yes |
+| `validate.check:<arg>` | Validate payload field <arg> against its JSON Schema | – | – | object | – | 400 schema violation (path and message per problem, and the properties the schema does not allow) | – | yes |
 
 Pipelines in `examples/minimal` using these steps:
 

@@ -16642,7 +16642,8 @@
         "input": {
           "type": "object",
           "additionalProperties": true
-        }
+        },
+        "atomicSafe": true
       }
     },
     {
@@ -16659,7 +16660,8 @@
         "input": {
           "type": "object",
           "additionalProperties": true
-        }
+        },
+        "atomicSafe": true
       }
     },
     {
@@ -16677,7 +16679,8 @@
         },
         "errors": {
           "400": "schema violation (path and message per problem, and the properties the schema does not allow)"
-        }
+        },
+        "atomicSafe": true
       }
     },
     {
@@ -28723,7 +28726,8 @@
             },
             "errors": {
               "400": "schema violation (path and message per problem, and the properties the schema does not allow)"
-            }
+            },
+            "atomicSafe": true
           }
         },
         {
@@ -28740,7 +28744,8 @@
             "input": {
               "type": "object",
               "additionalProperties": true
-            }
+            },
+            "atomicSafe": true
           }
         },
         {
@@ -28758,7 +28763,8 @@
             },
             "errors": {
               "400": "schema violation (path and message per problem, and the properties the schema does not allow)"
-            }
+            },
+            "atomicSafe": true
           }
         },
         {
@@ -48666,7 +48672,8 @@
             },
             "errors": {
               "400": "schema violation (path and message per problem, and the properties the schema does not allow)"
-            }
+            },
+            "atomicSafe": true
           }
         },
         {
@@ -48683,7 +48690,8 @@
             "input": {
               "type": "object",
               "additionalProperties": true
-            }
+            },
+            "atomicSafe": true
           }
         },
         {
@@ -48701,7 +48709,8 @@
             },
             "errors": {
               "400": "schema violation (path and message per problem, and the properties the schema does not allow)"
-            }
+            },
+            "atomicSafe": true
           }
         },
         {
@@ -52666,7 +52675,8 @@
             },
             "errors": {
               "400": "schema violation (path and message per problem, and the properties the schema does not allow)"
-            }
+            },
+            "atomicSafe": true
           }
         },
         {
@@ -53036,7 +53046,8 @@
             },
             "errors": {
               "400": "schema violation (path and message per problem, and the properties the schema does not allow)"
-            }
+            },
+            "atomicSafe": true
           }
         },
         {
@@ -56826,7 +56837,8 @@
             },
             "errors": {
               "400": "schema violation (path and message per problem, and the properties the schema does not allow)"
-            }
+            },
+            "atomicSafe": true
           }
         },
         {
@@ -56843,7 +56855,8 @@
             "input": {
               "type": "object",
               "additionalProperties": true
-            }
+            },
+            "atomicSafe": true
           }
         },
         {
@@ -56861,7 +56874,8 @@
             },
             "errors": {
               "400": "schema violation (path and message per problem, and the properties the schema does not allow)"
-            }
+            },
+            "atomicSafe": true
           }
         },
         {

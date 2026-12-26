@@ -20,7 +20,8 @@ section and later are checked against the rule reference.
   (`data/unclean-html`). See `docs/upgrading.md` § HTML and references in composed schemas.
 - `validate-jsonschema`: a pipeline that stores a field with `format: "html"` in its schema and does not run
   `validate.sanitize` for it stored the HTML as it was sent, a script included, and neither the boot nor `kestrel check` said
-  so. This holds for 5.0.0 to 6.1.0. Projects with such a pipeline are concerned; `kestrel upgrade check` names them
+  so. One that cleans and never runs `validate.check` did the same with HTML in a value of another shape, such as a list where
+  the schema has a text. This holds for 5.0.0 to 6.1.0. Projects with such a pipeline are concerned; `kestrel upgrade check` names them
   (`validate/raw-html`), and `kestrel upgrade data` what they have stored (`data/unclean-html`). See `docs/upgrading.md`
   § Pipelines that store HTML without cleaning it.
 
@@ -36,7 +37,8 @@ section and later are checked against the rule reference.
   `docs/upgrading.md` § HTML and references in composed schemas.
   Upgrade rule: `validate/schema-mark`
 - `validate-jsonschema`: the boot refuses a pipeline that stores a field with `format: "html"` in its schema and does not
-  clean it before. Add `validate.sanitize:<type>.<field>` where the message says, or state the field with a reason in the new
+  check and clean it before. Add the steps the message names, `validate.sanitize:<type>.<field>` and
+  `validate.check:<type>.<field>`, where it says, or state the field with a reason in the new
   `rawHtml` config when the HTML comes from a system you trust; its output is then the job of the site. See
   `docs/upgrading.md` § Pipelines that store HTML without cleaning it.
   Upgrade rule: `validate/raw-html`, `data/unclean-html`
@@ -913,7 +915,8 @@ section and later are checked against the rule reference.
   `uncleanTexts` of `./impl` lists what cleaning would take out of a stored value.
 - `validate-jsonschema`: `rawHtml`, per `<type>.<field>` the reason why its HTML is stored as it was sent. The boot and
   `kestrel check` list every field in it with the pipelines that store it raw (`raw-html`), and each pipeline whose steps
-  leave open whether they clean a field (`html-not-cleaned`). `htmlFields` and `uncleanedWrites` of `./impl` compute both
+  leave open whether they check and clean a field (`html-not-cleaned`). `validate.check`, `validate.sanitize` and
+  `validate.sanitizeHtml` are `atomicSafe`, so they run in an atomic group whose first step brings the entry. `htmlFields` and `uncleanedWrites` of `./impl` compute both
   from a manifest.
 - `migrations-default`: the result of `migrations.apply` names under `uncleaned` each `richtext` field a migration wrote,
   whose HTML no step cleans, and the start that applies one warns with `migrated-html-not-cleaned`. The README shows how a

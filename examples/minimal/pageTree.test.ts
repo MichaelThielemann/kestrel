@@ -21,7 +21,7 @@ interface Phase {
 }
 
 const signedIn = (permission: string) => ["authn.requireUser", "authz.requireRole", `authz.require:${permission}`];
-const write = (name: string, permission: string, ...atomic: string[]) => definePipeline({ name, steps: [...signedIn(permission), "validate.sanitize:pages.body", { atomic }, "site.announcePaths"] });
+const write = (name: string, permission: string, ...atomic: string[]) => definePipeline({ name, steps: [...signedIn(permission), "validate.check:pages.body", "validate.sanitize:pages.body", { atomic }, "site.announcePaths"] });
 
 const EXTRA: PipelineDefinition[] = [
   write("transitionPagePublish", "pages.publish", "workflow.apply:pages?transition=publish", "site.indexPath:pages"),
@@ -31,7 +31,7 @@ const EXTRA: PipelineDefinition[] = [
   definePipeline({ name: "listPageTrash", steps: [...signedIn("pages.write"), "content.listTrash:pages"] }),
   definePipeline({
     name: "restorePage",
-    steps: [...signedIn("pages.write"), "content.loadTrash:pages?kind=document", "validate.sanitize:pages.body", "content.planImport:pages", "site.planImport:pages", "content.requireRestorable:pages", { atomic: ["content.createWithId:pages?origin=trash", "content.dropTrash:pages", "site.indexPath:pages"] }, "site.announcePaths"],
+    steps: [...signedIn("pages.write"), "content.loadTrash:pages?kind=document", "validate.check:pages.body?origin=trash", "validate.sanitize:pages.body", "content.planImport:pages", "site.planImport:pages", "content.requireRestorable:pages", { atomic: ["content.createWithId:pages?origin=trash", "content.dropTrash:pages", "site.indexPath:pages"] }, "site.announcePaths"],
   }),
 ];
 

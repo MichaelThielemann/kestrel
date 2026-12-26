@@ -58,10 +58,26 @@ describe("validate/raw-html", () => {
       ["validate/raw-html:openNote:content.create:notes:notes.body", "warning", "boot", "manual", { module: "validate/jsonschema", pipeline: "openNote" }],
     ]);
     expect(findings[0]?.message).toContain('validate/jsonschema: pipeline "createNote" runs content.create:notes, which stores the field "body" of "notes", without validate.sanitize:notes.body before it');
-    expect(findings[0]?.message).toContain("add validate.sanitize:notes.body behind validate.check:notes.body");
-    expect(findings[0]?.suggestion).toBe("from 7.0.0 on the start fails with it: add the step before the update, 6.x runs it as well; rawHtml exists from 7.0 on and goes in with the update");
-    expect(findings[1]?.suggestion).toBe("add validate.sanitize:notes.body in front of content.create:notes");
+    expect(findings[0]?.message).toContain("add validate.sanitize:notes.body and validate.check:notes.body behind validate.check:notes.body");
+    expect(findings[0]?.suggestion).toBe("from 7.0.0 on the start fails with it: add the steps before the update, 6.x runs them as well; rawHtml exists from 7.0 on and goes in with the update");
+    expect(findings[1]?.suggestion).toBe("add validate.check:notes.body, validate.sanitize:notes.body and validate.check:notes.body in front of content.create:notes");
     expect(findings[0]?.docs).toBe(upgradingDocs("validate-raw-html"));
+  });
+
+  it("names a pipeline that cleans and never checks, since HTML in a value of another shape is stored by it", async () => {
+    const [finding] = await rawHtmlRule.check(context({ createNote: [sanitize, create] }, { schemas: { "notes.body": html } }));
+    expect(finding?.severity).toBe("error");
+    expect(finding?.message).toContain("does not run validate.check:notes.body before content.create:notes");
+  });
+
+  it("says to add the steps with the update where they go into an atomic group, which 6.x does not start with", async () => {
+    const restore = { ...step("revisions.restore:notes", { writes: ["body", "payload"] }), module: "revisions/default", atomic: 1 };
+    const findings = await rawHtmlRule.check(context({ restoreNote: [restore, { ...create, atomic: 1 }], openNote: [restore, { ...open, atomic: 1 }] }, { schemas: { "notes.body": html } }));
+    const group = "together with the update, since 6.x does not start with these steps in an atomic group";
+    expect(findings.map(({ suggestion }) => suggestion)).toEqual([
+      `from 7.0.0 on the start fails with it: add the steps, or rawHtml, ${group}`,
+      `add validate.check:notes.body, validate.sanitize:notes.body and validate.check:notes.body behind revisions.restore:notes, ${group}`,
+    ]);
   });
 
   it("does not take a Kestrel step of 6.x for one that stores an entry, since that version does not declare it", async () => {
