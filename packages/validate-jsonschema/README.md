@@ -139,7 +139,10 @@ steps: ["authn.requireUser", "authz.require:pages.write",
 The place is behind the step that brings the entry. When that step is in an atomic group with the write, as in
 `{ atomic: ["revisions.restore:pages", "content.update:pages"] }`, the steps go into the group as well: they are
 `atomicSafe`. Everywhere else they belong in front of the group, since a group holds the write lock of the store while it runs.
-In a restore from the trash the check is `validate.check:<type>.<field>?origin=trash`.
+In a restore from the trash the check is `validate.check:<type>.<field>?origin=trash`, and the step is
+`validate.sanitize:<type>.<field>?origin=trash` or `validate.sanitizeHtml:<field>?origin=trash`, which clean as ever and
+keep the addresses of links as the trash holds them. Boot refuses `origin=trash` without `content.loadTrash` before it,
+and warns (`stored-addresses-corrected`) about a step that cleans what the trash holds without it.
 
 Where the HTML comes from a system you trust, or a step of your own cleans it, state the field with the reason:
 

@@ -165,9 +165,12 @@ type Verdict = Omit<UncleanedWrite, "target" | "pipeline" | "step">;
 const STATED = "name the field with the reason in rawHtml of validate-jsonschema";
 const TRUSTED = `or, when the HTML comes from a system you trust, ${STATED}`;
 
-function checkSpec({ ahead, html }: Judged): string {
-  const isRestore = ahead.some((step) => step.name === LOAD_TRASH && stepTargetOf(step.spec) === html.type);
-  return `${CHECK}:${html.target}${isRestore ? "?origin=trash" : ""}`;
+function originOf({ ahead, html }: Judged): string {
+  return ahead.some((step) => step.name === LOAD_TRASH && stepTargetOf(step.spec) === html.type) ? "?origin=trash" : "";
+}
+
+function checkSpec(judged: Judged): string {
+  return `${CHECK}:${judged.html.target}${originOf(judged)}`;
 }
 
 function ownWriterOf({ ahead, html, kestrel }: Judged): { step: PipelineStepManifest; written: string } | undefined {
@@ -179,7 +182,7 @@ function ownWriterOf({ ahead, html, kestrel }: Judged): { step: PipelineStepMani
 
 function cleaningAdvice(judged: Judged, todo: readonly Cleaning[], checked: PipelineStepManifest | undefined, entry: PipelineStepManifest | undefined): Pick<Verdict, "hint" | "inGroup"> {
   const { write, taken } = judged;
-  const [check, clean, behind] = [checkSpec(judged), todo.map(({ spec }) => spec), checked ?? entry];
+  const [check, clean, behind] = [checkSpec(judged), todo.map(({ spec }) => `${spec}${originOf(judged)}`), checked ?? entry];
   const steps = checked !== undefined ? [...clean, check] : taken !== undefined ? clean : [check, ...clean, check];
   return { hint: `add ${listed(steps)} ${placeFor(behind, write)}`, inGroup: behind?.atomic !== undefined && behind.atomic === write.atomic };
 }

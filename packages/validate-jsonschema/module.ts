@@ -21,6 +21,8 @@ export const configSchema = z
   })
   .strict();
 
+const KEEPS_ADDRESSES = ", keeping the addresses of links as the trash holds them";
+
 function summaryOf(arg: string, corrects: boolean): string {
   const { target, stored } = checkArgument(arg);
   const first = corrects ? `Correct the link addresses that the JSON Schema of payload field ${target} marks, then validate the field against it` : `Validate payload field ${target} against its JSON Schema`;
@@ -40,28 +42,30 @@ export default defineModule({
   teardown: (v) => v.close(),
 
   attach: (v, kestrel) => {
-    checkStoredWiring(kestrel.describe());
-    for (const warning of [...v.warnings(), ...unmergedCorrections(kestrel.describe(), "validate/jsonschema")]) kestrel.warn?.(warning);
+    for (const warning of [...checkStoredWiring(kestrel.describe()), ...v.warnings(), ...unmergedCorrections(kestrel.describe(), "validate/jsonschema")]) kestrel.warn?.(warning);
     checkHtmlWrites(v, kestrel);
   },
 
   steps: (v) => ({
-    sanitize: stepFactory((target: string) => {
+    sanitize: stepFactory((arg: string) => {
+      const { target, field, stored } = checkArgument(arg, "validate.sanitize");
       if (!v.targets().includes(target)) throw new Error(`validate.sanitize: no schema configured for "${target}"`);
       const type = target.slice(0, target.indexOf("."));
-      const field = target.slice(target.indexOf(".") + 1);
       return async (ctx: Context) => {
         if (!(field in ctx.payload) || ctx.payload[field] === null) return ok(ctx);
         const corrected: CorrectedAt[] = [];
-        const cleaned = v.sanitize(target, ctx.payload[field], (path, text) => void corrected.push(...correctedHtml(pointerTo(field, ...path), text)));
+        const cleaned = v.sanitize(target, ctx.payload[field], (path, text) => void corrected.push(...correctedHtml(pointerTo(field, ...path), text)), stored);
         return ok({ ...noteCorrections(ctx, corrected, ctx.params.id ?? type), payload: { ...ctx.payload, [field]: cleaned } });
       };
     }),
-    sanitizeHtml: stepFactory((field: string) => async (ctx: Context) => {
-      const value = ctx.payload[field];
-      if (typeof value !== "string") return ok(ctx);
-      const cleaned = v.sanitizeHtml(value);
-      return ok({ ...noteCorrections(ctx, correctedHtml(pointerTo(field), cleaned)), payload: { ...ctx.payload, [field]: cleaned.html } });
+    sanitizeHtml: stepFactory((arg: string) => {
+      const { target: field, stored } = checkArgument(arg, "validate.sanitizeHtml");
+      return async (ctx: Context) => {
+        const value = ctx.payload[field];
+        if (typeof value !== "string") return ok(ctx);
+        const cleaned = v.sanitizeHtml(value, stored);
+        return ok({ ...noteCorrections(ctx, correctedHtml(pointerTo(field), cleaned)), payload: { ...ctx.payload, [field]: cleaned.html } });
+      };
     }),
     check: stepFactory((arg: string) => {
       const { target, field, stored } = checkArgument(arg);
@@ -89,8 +93,14 @@ export default defineModule({
   }),
 
   describe: (v) => ({
-    sanitize: (target: string) => ({ effect: "none" as const, summary: `Sanitize HTML at format:"html" positions of payload field ${target}`, reads: [], writes: [`payload.${target.slice(target.indexOf(".") + 1)}?`, NOTES_CORRECTIONS], input: { type: "object", additionalProperties: true }, atomicSafe: true }),
-    sanitizeHtml: (field: string) => ({ effect: "none" as const, summary: `Sanitize the HTML payload field ${field}`, reads: [], writes: [`payload.${field}?`, NOTES_CORRECTIONS], input: { type: "object", additionalProperties: true }, atomicSafe: true }),
+    sanitize: (arg: string) => {
+      const { target, field, stored } = checkArgument(arg, "validate.sanitize");
+      return { effect: "none" as const, summary: `Sanitize HTML at format:"html" positions of payload field ${target}${stored ? KEEPS_ADDRESSES : ""}`, reads: [], writes: [`payload.${field}?`, NOTES_CORRECTIONS], input: { type: "object", additionalProperties: true }, atomicSafe: true };
+    },
+    sanitizeHtml: (arg: string) => {
+      const { target: field, stored } = checkArgument(arg, "validate.sanitizeHtml");
+      return { effect: "none" as const, summary: `Sanitize the HTML payload field ${field}${stored ? KEEPS_ADDRESSES : ""}`, reads: [], writes: [`payload.${field}?`, NOTES_CORRECTIONS], input: { type: "object", additionalProperties: true }, atomicSafe: true };
+    },
     check: (arg: string) => {
       const { target, field, stored } = checkArgument(arg);
       const corrects = !stored && v.targets().includes(target) && v.marksAddresses(target);

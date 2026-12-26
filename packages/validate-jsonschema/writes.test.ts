@@ -208,7 +208,7 @@ describe("uncleanedWrites", () => {
   it("names the check of a restore behind the step that loads the entry of the trash", () => {
     const trash = step("content.loadTrash:notes", "content/default", { effect: "read", writes: ["body", "payload"] });
     const stored = "validate.check:notes.body?origin=trash";
-    expect(found([trash, store()])[0]?.hint).toContain(`add ${stored}, validate.sanitize:notes.body and ${stored} behind content.loadTrash:notes, or, `);
+    expect(found([trash, store()])[0]?.hint).toContain(`add ${stored}, validate.sanitize:notes.body?origin=trash and ${stored} behind content.loadTrash:notes, or, `);
     expect(found([trash, clean, store()])[0]?.hint).toContain(`add ${stored} in front of validate.sanitize:notes.body and behind it`);
     expect(found([trash, step(stored, "validate/jsonschema", { input: anything }), clean, store()])).toEqual([]);
   });

@@ -49,8 +49,8 @@ export interface Validator extends Validate, Completeness {
   inspect(target: string, value: unknown): Inspection;
   /** The check of a value that is stored already, such as one the trash brings back: `inspect`, but a bound of the schema refuses nothing. Throws when the schema does not compile without its bounds. */
   storedInspector(target: string): (value: unknown) => Inspection;
-  sanitize(target: string, value: unknown, onChange?: (path: ValuePath, cleaned: CleanedHtml) => void): unknown;
-  sanitizeHtml(html: string): CleanedHtml;
+  sanitize(target: string, value: unknown, onChange?: (path: ValuePath, cleaned: CleanedHtml) => void, keepsAddresses?: boolean): unknown;
+  sanitizeHtml(html: string, keepsAddresses?: boolean): CleanedHtml;
   /** Whether the schema of `target` marks an address with `x-kestrel-address`. */
   marksAddresses(target: string): boolean;
   /** `value` with the marked addresses corrected, as `correctAddresses` of `./addresses.ts` does; a value over the size limits stays. */
@@ -446,9 +446,9 @@ export async function createValidator(config: Config, root: string, logger: Logg
 
   return {
     targets: () => [...compiled.keys()],
-    sanitize(target, value, onChange) {
+    sanitize(target, value, onChange, keepsAddresses) {
       const { schema } = compiledFor(target);
-      return sanitizeBySchema(schema, value, onChange);
+      return sanitizeBySchema(schema, value, onChange, false, keepsAddresses);
     },
     sanitizeHtml: cleanHtml,
     marksAddresses: (target) => marksAddresses(compiledFor(target).schema),

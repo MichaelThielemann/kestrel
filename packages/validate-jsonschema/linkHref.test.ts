@@ -20,6 +20,10 @@ describe("the address of a link in a text with HTML", () => {
     expect(correctedHtml("/body", cleanHtml(sent))).toEqual([]);
   });
 
+  it("keeps its place among the attributes", () => {
+    expect(written('<a class="c" href=" /a " title="t">x</a>')).toBe('<a class="c" href="/a" title="t">x</a>');
+  });
+
   it("is left out when nothing of it stays, and the text stays", () => {
     const cleaned = cleanHtml('<a href="  " title="t">x</a>');
     expect(cleaned.html).toBe('<a title="t">x</a>');

@@ -1521,8 +1521,10 @@ changes its name only when it is renamed. A list of redirects is stored correcte
 ### Cleaning says what it took out of HTML and SVG
 
 The answer of a write names each text and each uploaded SVG from which cleaning took an element, an attribute or an address, in
-`_corrected` with the change `disallowed-markup`; 6.x changed them without a word. What is cleaned is the same. See
-[Removed markup](api.md#removed-markup).
+`_corrected` with the change `disallowed-markup`; 6.x changed them without a word. The same markup is taken out. In
+addition `validate.sanitize` and `validate.sanitizeHtml` store the `href` of a link without control characters and
+without white space at its edges; write `?origin=trash` behind the step in a restore from the trash, which keeps what
+the trash holds. See [Removed markup](api.md#removed-markup).
 
 - An answer that had no `_corrected` can have one, for a page as for an upload. Most SVG files of drawing programs get one,
   since they hold elements and attributes of the program that no browser needs, such as `metadata` or `data-name`.

@@ -263,7 +263,8 @@ correction is a note of the entry, `{ reason: "corrected", document, field, valu
 
 A text of the content or of a medium stays as the file has it, other than U+0000 and a surrogate without its partner, which
 no text column holds. They are removed, and the note names the place and the characters. HTML of the content and an SVG file
-are cleaned as in a save and an upload. The note then has the change `disallowed-markup` and names in `markup` what was taken
+are cleaned as in a save and an upload, and the `href` of a link in such a text loses control characters and white
+space at its edges, which the note names with `edge-white-space` or `control-characters`. For markup the note then has the change `disallowed-markup` and names in `markup` what was taken
 out (see [Removed markup](../../docs/api.md#removed-markup)), without `value` and `written`; for a file its `field` is `file`.
 
 The notes name the first 50 corrections of an entry, in the order the file holds them. When there are more, one last note

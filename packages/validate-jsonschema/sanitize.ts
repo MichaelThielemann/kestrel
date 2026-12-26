@@ -50,17 +50,20 @@ interface Corrections {
 }
 
 function withAddress(attribs: Record<string, string>, { changes, removed }: Corrections): Record<string, string> {
-  const { href, ...others } = attribs;
+  const { href } = attribs;
   if (href === undefined) return attribs;
   const found = correctLinkAddress(href, "url");
   if (found.changes.length === 0) return attribs;
   for (const change of found.changes) changes.add(change);
   for (const character of found.removed ?? []) removed.add(character);
-  return found.value === "" ? others : { ...others, href: found.value };
+  if (found.value !== "") return { ...attribs, href: found.value };
+  const others = { ...attribs };
+  delete others.href;
+  return others;
 }
 
-/** `html` cleaned by {@link HTML_ALLOWLIST}. */
-export function cleanHtml(html: string): CleanedHtml {
+/** `html` cleaned by {@link HTML_ALLOWLIST}, with the addresses of its links corrected unless `keepsAddresses`. */
+export function cleanHtml(html: string, keepsAddresses = false): CleanedHtml {
   const tally = tallyMarkup();
   const addresses: Corrections = { changes: new Set(), removed: new Set() };
   let opened = 0;
@@ -72,7 +75,7 @@ export function cleanHtml(html: string): CleanedHtml {
     },
     transformTags: {
       "*": (tagName, sent) => {
-        const attribs = tagName === "a" ? withAddress(sent, addresses) : sent;
+        const attribs = tagName === "a" && !keepsAddresses ? withAddress(sent, addresses) : sent;
         const stored = HTML_ALLOWLIST.transformTags["*"](tagName, attribs);
         const allowed = ALLOWED_ON.get(tagName);
         if (allowed !== undefined) tally.kept(tagName, Object.keys(attribs).filter((name) => attribs[name] !== "" || !allowed.has(name)), stored.attribs);
@@ -97,14 +100,15 @@ const isHtml = (judges: readonly Judge[]): boolean => judges.some((judge) => jud
  * match included. Cleaning a member that tells branches apart can make the value match another one, so it is walked
  * until nothing changes; a cleaned string is not cleaned again, which ends it. `onChange` gets each string it changes, as it was, with what became of it.
  * `isStored` reads the value as `mapStrings` of `kestrel-contracts/helpers/schema-walk` reads one that breaks its schema.
+ * `keepsAddresses` is for {@link cleanHtml}.
  */
-export function sanitizeBySchema(schema: SchemaNode, value: unknown, onChange?: (path: ValuePath, cleaned: CleanedHtml, text: string) => void, isStored = false): unknown {
+export function sanitizeBySchema(schema: SchemaNode, value: unknown, onChange?: (path: ValuePath, cleaned: CleanedHtml, text: string) => void, isStored = false, keepsAddresses = false): unknown {
   const walk = schemaWalk(schema, matchesPattern);
   const done = new Set<string>();
   let isChanged = true;
   const clean = (text: string, judges: readonly Judge[], path: ValuePath): string => {
     if (done.has(text) || !isHtml(judges)) return text;
-    const cleaned = cleanHtml(text);
+    const cleaned = cleanHtml(text, keepsAddresses);
     done.add(cleaned.html);
     if (cleaned.html === text) return text;
     isChanged = true;
