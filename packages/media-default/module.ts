@@ -5,25 +5,26 @@ import { BLOBSTORE } from "@michaelthielemann/kestrel-contracts/blobstore";
 import { MEDIA } from "@michaelthielemann/kestrel-contracts/media";
 import { MEDIA_VIEW } from "@michaelthielemann/kestrel-contracts/media-view";
 import "@michaelthielemann/kestrel-contracts/searchedFields";
+import "@michaelthielemann/kestrel-contracts/keptFields";
 import "@michaelthielemann/kestrel-contracts/transferContext";
 import { PERSISTENCE } from "@michaelthielemann/kestrel-contracts/persistence2";
 import { binaryResult, first, stepFactory, type Context, type StepResult } from "@michaelthielemann/kestrel/context";
 import { defineModule, type ModuleWarningInput } from "@michaelthielemann/kestrel/defineModule";
 import { logWarn } from "@michaelthielemann/kestrel/logger";
 import { isErr, ok, type Result } from "@michaelthielemann/kestrel/result";
-import { correctedOutput, NOTES_CORRECTIONS, pointerTo, unmergedCorrections, withCorrections, withoutCorrections, type CorrectedAt } from "@michaelthielemann/kestrel-contracts/helpers/corrections";
+import { correctedOutput, NOTES_CORRECTIONS, unmergedCorrections } from "@michaelthielemann/kestrel-contracts/helpers/corrections";
 import { correctFolder } from "@michaelthielemann/kestrel-contracts/helpers/identifiers";
 import { LENGTH_LIMITS } from "@michaelthielemann/kestrel-contracts/helpers/length-limits";
 import { guardStorage } from "@michaelthielemann/kestrel-contracts/helpers/shape-migrations";
 import { AI_TOOL_TOO_LONG, FOLDER_INPUT, FOLDER_TOO_LONG, MEDIA_ITEM_SCHEMA, PROVENANCE_INPUT, PUBLIC_SYNC_SCHEMA, RECONCILE_SCHEMA, STRIP_STORED_SCHEMA, TEXTS_INPUT, TEXTS_REFUSED, TOO_LONG, UPLOAD_TOO_LONG } from "./schemas.ts";
 import { SEARCHED_TEXT_FIELDS } from "./searchTexts.ts";
 import { storage } from "./storage.ts";
-import { createFolder, renameFolder, sentFolder } from "./folders.steps.ts";
-import { takenFile, uploadedFile, uploadedNames } from "./uploadedNames.ts";
+import { createFolder, renameFolder } from "./folders.steps.ts";
 import { removeItem } from "./removal.steps.ts";
-import { expectTexts, importTexts, localeOf, sentTexts, updateItem } from "./texts.steps.ts";
+import { expectTexts, importTexts, localeOf, updateItem } from "./texts.steps.ts";
+import { replaceItem, upload, uploadWithId } from "./uploads.steps.ts";
 import { areasOf, type BlobArea } from "./blobAreas.ts";
-import { createMediaDefault, MEDIA_KINDS, publishedFileOf, SORTABLE, type ListOptions, type Media, type MediaItem, type MediaKind, type MetadataStatus, type SortField, type TrashListOptions } from "./impl.ts";
+import { createMediaDefault, MEDIA_KINDS, publishedFileOf, SORTABLE, type ListOptions, type Media, type MediaKind, type MetadataStatus, type SortField, type TrashListOptions } from "./impl.ts";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 import { PURGE_FAILURE_REASONS } from "./reasons.ts";
 
@@ -261,66 +262,9 @@ export default defineModule({
   },
 
   steps: (media) => ({
-    upload: async (sent: Context): Promise<StepResult> => {
-      const ctx = sentTexts(sent);
-      if (ctx.files.length === 0) return ctx.fail("VALIDATION", "no file uploaded (multipart field expected)");
-      const { noted, folder = "" } = sentFolder(ctx, "folder");
-      if (ctx.files.length === 1) {
-        const [file] = ctx.files;
-        if (!file) throw new Error("media/default: upload: expected exactly one file");
-        const uploaded = await media.upload(file, folder, ctx.payload.provenance, media.sanitizesSvg(ctx.runId));
-        if (isErr(uploaded)) return ctx.fail(uploaded.error);
-        const named = uploadedNames(noted, [uploadedFile(file.filename, 0, uploaded.value.item)]);
-        const item = withCorrections(named, media.toPublicItem(uploaded.value.item));
-        return uploaded.value.created ? ok({ ...named, result: item }) : named.done(item);
-      }
-      const names: CorrectedAt[] = [];
-      const refused: string[] = [];
-      const items: MediaItem[] = [];
-      const ids: string[] = [];
-      const errors: Array<{ filename: string; status: number; code: string; message: string; details?: Record<string, unknown> }> = [];
-      for (const [n, file] of ctx.files.entries()) {
-        const uploaded = await media.upload(file, folder, ctx.payload.provenance, media.sanitizesSvg(ctx.runId));
-        if (!isErr(uploaded)) {
-          items.push(uploaded.value.item);
-          names.push(uploadedFile(file.filename, n, uploaded.value.item));
-          if (uploaded.value.created) ids.push(uploaded.value.item.id);
-          continue;
-        }
-        if (uploaded.error.code === "TRANSIENT") return ctx.fail(uploaded.error);
-        refused.push(pointerTo("files", n));
-        media.logLeftOut(file.filename, uploaded.error, { runId: ctx.runId, requestId: ctx.requestId });
-        errors.push({ filename: file.filename, status: uploaded.error.status, code: uploaded.error.code, message: uploaded.error.message, ...(uploaded.error.details === undefined ? {} : { details: uploaded.error.details }) });
-      }
-      const uploaded = { items: items.map((item) => media.toPublicItem(item)), errors, ids };
-      const named = uploadedNames(withoutCorrections(noted, refused), names);
-      const result = items.length === 0 ? uploaded : withCorrections(named, uploaded);
-      return ids.length === 0 ? named.done(result) : ok({ ...named, result });
-    },
-    uploadWithId: async (sent: Context): Promise<StepResult> => {
-      const ctx = sentTexts(sent);
-      if (!ctx.params.id) return ctx.fail("VALIDATION", "missing id");
-      const [file, ...more] = ctx.files;
-      if (file === undefined || more.length > 0) return ctx.fail("VALIDATION", "media.uploadWithId takes exactly one file");
-      const { noted, folder } = sentFolder(ctx, "folder");
-      const taken = first(ctx.payload.filename);
-      const uploaded = await media.uploadWithId(ctx.params.id, file, folder ?? "", ctx.payload.provenance, media.sanitizesSvg(ctx.runId), taken);
-      if (isErr(uploaded)) return ctx.fail(uploaded.error);
-      const named = uploadedNames(noted, [taken === undefined ? uploadedFile(file.filename, 0, uploaded.value.item) : takenFile(taken)]);
-      const item = withCorrections(named, media.toPublicItem(uploaded.value.item));
-      return uploaded.value.created ? ok({ ...named, result: item }) : named.done(item);
-    },
-    replace: async (sent: Context): Promise<StepResult> => {
-      const ctx = sentTexts(sent);
-      if (!ctx.params.id) return ctx.fail("VALIDATION", "missing id");
-      const [file, ...more] = ctx.files;
-      if (file === undefined || more.length > 0) return ctx.fail("VALIDATION", "media.replace takes exactly one file");
-      const replaced = await media.replace(ctx.params.id, file, ctx.payload.provenance, media.sanitizesSvg(ctx.runId));
-      if (isErr(replaced)) return ctx.fail(replaced.error);
-      if (replaced.value === null) return ctx.fail("NOT_FOUND", `media/${ctx.params.id} not found`);
-      const item = withCorrections(ctx, media.toPublicItem(replaced.value.item));
-      return replaced.value.replaced ? ok({ ...ctx, result: item }) : ctx.done(item);
-    },
+    upload: (ctx: Context): Promise<StepResult> => upload(media, ctx),
+    uploadWithId: (ctx: Context): Promise<StepResult> => uploadWithId(media, ctx),
+    replace: (ctx: Context): Promise<StepResult> => replaceItem(media, ctx),
     planImport: async (ctx: Context): Promise<StepResult> => {
       if (!ctx.params.id) return ctx.fail("VALIDATION", "missing id");
       const [file, ...more] = ctx.files;

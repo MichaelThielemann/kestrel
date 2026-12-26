@@ -213,7 +213,8 @@ finishes none, so the files of the deployed app stay as they are.
 Uploading is idempotent: same folder, same filename and the same bytes return the item that is
 already there — no second row, no second blob write, no second variant folder — and `media.upload`
 then ends the pipeline itself (`ctx.done`, 200), so a following `events.emit:media.uploaded` does not
-announce an upload that stored nothing. The same name with *different* bytes stays a `CONFLICT`
+announce an upload that stored nothing. That answer never reaches `authz.fields`: put `authz.keepFields:media` in front of
+the step for a role with a field grant, and the step answers such a caller only what the grant names. The same name with *different* bytes stays a `CONFLICT`
 (409); for a JPEG, PNG, WebP or GIF, bytes that differ only in the metadata `stripImageMetadata`
 removes count as the same file while that option is on and the stored file has no metadata (see
 [Image metadata](#image-metadata)). For several files in one request, `ids` lists only what was newly stored; when nothing was,
