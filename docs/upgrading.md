@@ -528,6 +528,38 @@ carry the slug still work; an editor that sends the whole document carries it. A
 restored. Under `boot({ validateOutput: true })` a result that holds one fails. `kestrel upgrade data --db <copy>` lists
 the stored values as [`data/slug-length`](#data-slug-length): shorten them before the update.
 
+### One length limit per kind of value
+
+Each kind of value has one greatest length on every way that writes it, counted in characters as `maxLength` of a JSON
+Schema counts them, so an emoji is one. A name or a folder is judged in the form it is stored in.
+
+| Value | Characters | Refused before |
+|---|---|---|
+| name of an account, name of a role an account is given | 200 | only by an import |
+| media folder, the whole path | 1024 | only by an import |
+| name of a file at a rename, without the folders before it | 255 | never |
+| AI tool and model of a file or a text | 200 | for a text and by an import |
+| one-time code | 64 | only at the set-up of a second factor |
+
+A write over its limit answers `400` and changes nothing; for a name, a role, a folder, a file name and the AI tool and
+model of a file `details` holds the `reason` `too-long`, the `field` and the `limit`. What is stored already stays
+readable and usable: an account signs in with a name of up to 320 characters and keeps a longer role, and a longer
+folder can be filled, renamed to a shorter one and deleted. An export fails on a longer account name, role, folder or AI
+tool, as on 6.x, and now names every account and media item with one. `kestrel upgrade data --db <copy>` lists them before
+the update as [`data/name-length`](#data-name-length) and [`data/media-length`](#data-media-length). 6.x counts an emoji
+as two characters, so it refuses a transfer file of 7.0 in which a name is within the limit only because an emoji counts
+as one.
+
+An upload is never refused for the length of its file name: a longer one is shortened in front of its extension, as on
+6.x, and an import does the same, where 6.x refused the transfer file. The answers of an upload and of a rename now say
+in `_corrected` when the stored name is not the sent one, with `address-form` and,
+when a part of the name was lost, `shortened`, see [Corrected values](api.md#corrected-values). Most uploads have a name
+that is put in another form, such as `Summer photo.jpg`, so a client that takes `_corrected` for an exception has to
+look at `changes`.
+
+The least length of a password (`minPasswordLength`) counts characters as well, so a new password of emoji needs twice
+as many of them as before.
+
 ### Step arguments of the `site.*` reads
 
 `site.resolve`, `site.resolveLinks` and the other `site.*` reads filter on the last entry of a key that their
@@ -1604,6 +1636,8 @@ old entry's `defaults`, because they belong to the module being removed.
 | [`data/column-type`](#data-column-type) | data | none (error) | a field of the content model whose `persistence-sqlite` column is stored as the other kind of type, text against number, which 7.0 refuses to open |
 | [`data/password-hash`](#data-password-hash) | data | none (error / warning) | an `authn-multi` account whose stored password hash checks no password: a `scrypt$` hash with more than three parts, which can no longer sign in from 7.0 (error), or one that already fails on 6.x (warning) |
 | [`data/username-fold`](#data-username-fold) | data | none (error) | `authn-multi` accounts whose names differ only by letter case, Unicode form or surrounding spaces, for which the storage migration `authn-multi:username-key` of 7.0 refuses to run |
+| [`data/name-length`](#data-name-length) | data | none (warning) | an `authn-multi` account whose name or role has more than 200 characters: 7.0 takes none for a new account, and an export fails while there is one |
+| [`data/media-length`](#data-media-length) | data | none (warning) | a `media-default` item with a folder of more than 1024 characters, a file name of more than 255 or an AI tool or model of more than 200: 7.0 takes none for a new value, and an export fails on the folder, the tool and the model |
 | [`data/undelivered-outputs`](#data-undelivered-outputs) | data | none (warning) | a `delivery-static` status row that is not `deleted` and whose type is not in `types` or whose locale is not in the content model's `locales`, which the first `delivery.resumeStale` of 7.0 unpublishes |
 | [`steps/closed-event-input`](#steps-closed-event-input) | source | manual | an event-triggered pipeline's step closes its input schema |
 | [`modules/emits`](#modules-emits) | source | ask / auto / manual (warning) | a local module's heuristic `.emit(` calls, undeclared in `emits` |
@@ -2209,6 +2243,28 @@ a `username` column, is not read.
 
 There is no fix. Before the update, rename or delete all but one account of each group on the running release, with
 `authn.updateUser` or `authn.deleteUser`; the release that stored them accepts the new names.
+
+#### data-name-length
+`data/name-length` reads the `authn_users` collection of the copy and lists every account whose name or role has more
+than 200 characters in the form 7.0 stores it in, by id with the number of characters, up to twenty accounts. 7.0 gives
+no account such a name or role, on any way: creating it, renaming it or importing it is refused with `too-long`. An
+account that has one already keeps working: it signs in with a name of up to 320 characters, as on 6.x, its other roles
+can be changed, and it keeps the long role. An export of `transfer-default` fails while there is one, as on 6.x, and names
+every one of them. A collection the project does not have, or one without a `username` column, is not read.
+
+There is no fix. Give the account a shorter name or role with `authn.updateUser`, before or after the update; a role
+needs the shorter name in the configuration of `authz-roles` first.
+
+#### data-media-length
+`data/media-length` reads the `media_items` collection of the copy and lists every item with a folder of more than 1024
+characters, a file name of more than 255, or an AI tool or model of more than 200 in its `provenance`, by id with the field
+and the number of characters, up to twenty items. 7.0 takes no such value for a new folder, a rename or a new `provenance`.
+A stored one stays readable, and the item can be moved, renamed and deleted. An export of `transfer-default` fails while
+there is an item with a longer folder, tool or model, as on 6.x, and names every one of them; a longer file name is
+exported, and the import shortens it. A collection or a column the project does not have is not read.
+
+There is no fix. Give the item a shorter value with `media.update`, or the folder a shorter name with
+`media.renameFolder`, before or after the update.
 
 #### deps-kestrel-range
 A `@michaelthielemann/kestrel*` dependency is not on a 6.x range; `deps/mixed-majors` fires when

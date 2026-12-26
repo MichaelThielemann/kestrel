@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { CONTENT, type ContentDocument } from "@michaelthielemann/kestrel-contracts/content";
 import { ADDS_TO_TRANSLATION, DELETE_REFUSAL_IDS, missingTranslationAnswers, translationOf, deletePipelineSteps, type DeletePipelineRuns, type DeleteRefusal } from "@michaelthielemann/kestrel-contracts/helpers/deleteRefusals";
-import { documentSchema } from "@michaelthielemann/kestrel-contracts/helpers/content-schema";
+import { documentSchema, SLUG_MAX_LENGTH } from "@michaelthielemann/kestrel-contracts/helpers/content-schema";
 import { parseStepArgument } from "@michaelthielemann/kestrel-contracts/helpers/step-argument";
 import { EVENTS } from "@michaelthielemann/kestrel-contracts/events";
 import { PERSISTENCE } from "@michaelthielemann/kestrel-contracts/persistence2";
@@ -228,7 +228,7 @@ function describeSite(site: Instance) {
       summary: `The public path a ${arg} would get for payload { id?, locale?, slug, parent? }, whether it is reachable and what keeps the path from being served; writes nothing`,
       reads: [],
       writes: ["result"],
-      input: { type: "object", properties: { id: { type: "string" }, locale: { type: "string" }, slug: { type: "string", minLength: 1 }, parent: { type: ["string", "null"] } }, required: ["slug"], additionalProperties: true },
+      input: { type: "object", properties: { id: { type: "string" }, locale: { type: "string" }, slug: { type: "string", minLength: 1, maxLength: SLUG_MAX_LENGTH }, parent: { type: ["string", "null"] } }, required: ["slug"], additionalProperties: true },
       output: {
         type: "object",
         properties: {

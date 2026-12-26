@@ -2,6 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { failure, type KestrelError } from "@michaelthielemann/kestrel/errors";
 import { err, isErr, ok, type Result } from "@michaelthielemann/kestrel/result";
 import { moveJob } from "@michaelthielemann/kestrel-contracts/helpers/jobs.steps";
+import { isLongerThan, LENGTH_LIMITS, tooLongSentence } from "@michaelthielemann/kestrel-contracts/helpers/length-limits";
 import type { Persistence } from "@michaelthielemann/kestrel-contracts/persistence2";
 import type { BulkConfig } from "./config.ts";
 import type { PipelineFacts } from "./derive.ts";
@@ -224,7 +225,12 @@ export function createControl(config: BulkConfig, { db, now, lifecycle, facts, n
       if (versioned && updatedAt === undefined) return refuse("VALIDATION", "version-missing", `the entry "${id}" comes without updatedAt, which the action compares with the stored one before it writes`, "send the updatedAt each entry was read with", { id });
       if (translationOf !== undefined && route?.translations === undefined) return refuse("VALIDATION", "translation-not-taken", `the entry "${id}" is named as a translation of "${translationOf}", and the action restores no translations`, "leave the entry out, or start an action that restores translations", { id });
     }
-    if (route?.kind === "moveMedia" && typeof body?.folder !== "string") return refuse("VALIDATION", "folder-missing", "the body names no folder to move to", 'send the target as body.folder, "" for the root');
+    if (route?.kind === "moveMedia") {
+      const folder = body?.folder;
+      if (typeof folder !== "string") return refuse("VALIDATION", "folder-missing", "the body names no folder to move to", 'send the target as body.folder, "" for the root');
+      const limit = LENGTH_LIMITS.mediaFolder;
+      if (isLongerThan(folder, limit)) return refuse("VALIDATION", "too-long", `folder ${tooLongSentence(folder, limit)}`, "shorten it to at most the limit", { field: "folder", limit });
+    }
     return ok(entries);
   };
 

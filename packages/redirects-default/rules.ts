@@ -1,3 +1,4 @@
+import { isLongerThan } from "@michaelthielemann/kestrel-contracts/helpers/length-limits";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import { compileWildcardPath, matchWildcardPath, type MatchMeter } from "./match.ts";
 
@@ -186,7 +187,7 @@ export function reservedPathOf(path: string, reservedPaths: readonly string[]): 
 export function canonicalFrom(from: string, reservedPaths: readonly string[] = []): string {
   const raw = from.trim();
   if (!raw) throw new RedirectRuleError('"From" must not be blank', { field: "from", reason: "blank" });
-  if (raw.length > MAX_FROM_LENGTH) throw new RedirectRuleError(`"From" is longer than ${MAX_FROM_LENGTH} characters`, { field: "from", reason: "too-long" });
+  if (isLongerThan(raw, MAX_FROM_LENGTH)) throw new RedirectRuleError(`"From" is longer than ${MAX_FROM_LENGTH} characters`, { field: "from", reason: "too-long" });
   if (SCHEME.test(raw) || raw.startsWith("//")) {
     throw new RedirectRuleError('"From" matches the request path only — drop the scheme and host', { field: "from", reason: "scheme-or-host" });
   }

@@ -125,16 +125,20 @@ kestrel help [<command>] | kestrel --help | kestrel --version
   `<server>/openapi.json` or from `--openapi` (a URL, or a file `kestrel openapi` wrote): for each step the
   command needs (`authn.login`, `transfer.startExport`, `transfer.exportPart`, `transfer.job` for an export;
   `authn.login`, `transfer.createUpload`, `transfer.uploadPart`, `transfer.stage`, `transfer.check`,
-  `transfer.confirm`, `transfer.job`, `transfer.report` for an import) the one operation whose pipeline runs it.
+  `transfer.confirm`, `transfer.job`, `transfer.report` for an import) the one operation whose pipeline runs it; an
+  export also uses the operation of `transfer.report` where there is one.
   For `transfer.job` and `transfer.report` an operation running the kind-scoped step of the command comes first:
-  `transfer.readJob:export` for an export, `transfer.readJob:import` and `transfer.readReport:import` for an import;
+  `transfer.readJob:export` and `transfer.readReport:export` for an export, `transfer.readJob:import` and
+  `transfer.readReport:import` for an import;
   the unscoped step is used when the description names none.
   `--path "transfer.job=GET /transfer/jobs/{id}"` gives an operation directly, for a server that serves no
   description or runs a step in more than one operation; it names the unscoped step for a kind-scoped operation as
   well. An export waits until the server has packed the
   archive, downloads it in parts into a temporary file next to `--out`, checks it against the size and sha256 the
   job names and only then renames it; an existing file is replaced only with `--force`, or after asking on a
-  terminal. `--omit-hidden-blocks` sends `omitHiddenBlocks`: the server leaves the hidden blocks out of the block
+  terminal. When the server cannot write an entry into the file, such as an account whose name is too long, the command
+  writes no file, prints every such entry with its cause and the fix on standard error and ends with exit code `1`.
+  `--omit-hidden-blocks` sends `omitHiddenBlocks`: the server leaves the hidden blocks out of the block
   fields its export routes name (`blockFields`) and marks those collections in the manifest; when no chosen
   collection names block fields, the server refuses and the command prints its reason. An import reads and uploads the file in parts of `--part-bytes` (default 4 MiB, below the server's body limit), goes on
   where an earlier upload of the same file broke off, as long as the server keeps it (`uploadTtlSeconds`), stages and checks it,

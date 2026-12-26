@@ -155,6 +155,11 @@ describe("wildcard matching cost and limits", () => {
     expect(() => compileRedirects([{ from: `/${"a".repeat(MAX_FROM_LENGTH)}`, to: "/x" }])).toThrow(new RegExp(`"From" is longer than ${MAX_FROM_LENGTH} characters`));
   });
 
+  it("counts a character outside the first 65536 of a from once", () => {
+    expect(compileRedirects([{ from: `/${"\u{1F600}".repeat(MAX_FROM_LENGTH - 1)}`, to: "/x" }])).toHaveLength(1);
+    expect(() => compileRedirects([{ from: `/${"\u{1F600}".repeat(MAX_FROM_LENGTH)}`, to: "/x" }])).toThrow(new RegExp(`"From" is longer than ${MAX_FROM_LENGTH} characters`));
+  });
+
   it("matches no rule for a path longer than the lookup limit", () => {
     const [rule] = compileRedirects([{ from: "/**", to: "/x" }]);
     expect(matchRedirect([rule!], `/${"a".repeat(MAX_LOOKUP_PATH_LENGTH - 1)}`)).toEqual({ target: "/x", status: 301 });

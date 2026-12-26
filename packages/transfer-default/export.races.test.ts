@@ -88,7 +88,7 @@ describe("transfer/default export races", () => {
     expect(expectOk(await base.count(ENTRIES, { jobId: exported.id }))).toBe(0);
   });
 
-  it("fails an export whose file would not be read back, says so and removes what it read and wrote", async () => {
+  it("fails an export whose file would not be read back, says so and removes what it read and wrote but the entry it names", async () => {
     const on = await packing();
     const { id } = await on.add(1);
     expectOk(await on.db.updateMany(ENTRIES, { jobId: id, area: "media" }, { data: { id: "no uuid" } }));
@@ -96,7 +96,7 @@ describe("transfer/default export races", () => {
     expect(await on.row(id)).toMatchObject({ phase: "failed", busyAt: 0, exportLock: null, parts: [], failure: { reason: "invalid-entry", member: "media.jsonl" } });
     expect(on.failed).toEqual([expect.objectContaining({ jobId: id, reason: "invalid-entry" })]);
     expect(expectOk(await on.blobs.list(inParts.prefix))).toEqual([]);
-    expect(expectOk(await on.db.count(ENTRIES, { jobId: id }))).toBe(0);
+    expect(expectOk(await on.db.findMany(ENTRIES, { jobId: id })).items).toMatchObject([{ area: "media", outcome: "failed", failure: { reason: "invalid-entry" } }]);
     expect(on.errors).toEqual([]);
   });
 

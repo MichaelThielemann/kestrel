@@ -3,6 +3,7 @@ import type { PipelineManifest, PipelineStepManifest } from "@michaelthielemann/
 import type { MediaFile, MediaFilesError, MediaFilter } from "@michaelthielemann/kestrel-contracts/media";
 import { storableTexts } from "@michaelthielemann/kestrel-contracts/helpers/corrections.texts";
 import { mediaTypeEssence, mediaTypeMatches, sniffMediaType } from "@michaelthielemann/kestrel-contracts/helpers/mediaType";
+import { isLongerThan, LENGTH_LIMITS, tooLong } from "@michaelthielemann/kestrel-contracts/helpers/length-limits";
 import type { Filter } from "@michaelthielemann/kestrel-contracts/persistence2";
 import { err, failure, type KestrelError, ok, type Result } from "@michaelthielemann/kestrel-contracts/errors";
 import type { MediaError, MediaItem, MediaKind, MetadataState, Origin, Provenance, SortField } from "./types.ts";
@@ -166,7 +167,8 @@ export function parsedJson(text: string): unknown {
   }
 }
 
-export function parseProvenance(value: unknown): Result<Provenance, MediaError> {
+/** The provenance a write sends, as an object, its JSON or an origin alone. A tool or a model over its limit is refused, except the one `held` has already. */
+export function parseProvenance(value: unknown, held?: unknown): Result<Provenance, MediaError> {
   if (value === undefined || value === null || value === "") return ok({ origin: "unknown" });
   const sent = sentProvenance(value);
   const raw: unknown = typeof sent !== "string" ? sent : sent.startsWith("{") ? undefined : { origin: sent };
@@ -178,6 +180,7 @@ export function parseProvenance(value: unknown): Result<Provenance, MediaError> 
     const name = p[member];
     if (name === undefined || name === "") continue;
     if (typeof name !== "string") return err(failure("VALIDATION", `media/default: provenance.${member} must be a text`));
+    if (isLongerThan(name, LENGTH_LIMITS.aiTool) && !(isNonNullObject(held) && held[member] === name)) return err(tooLong("media/default", `provenance.${member}`, name, LENGTH_LIMITS.aiTool));
     out[member] = name;
   }
   if (p.at !== undefined) {
@@ -188,14 +191,19 @@ export function parseProvenance(value: unknown): Result<Provenance, MediaError> 
 }
 
 export function checkPlainText(field: string, value: string): Result<void, MediaError> {
-  if (value.length > MAX_TEXT_CHARS) return err(failure("VALIDATION", `media/default: ${field} must be plain text (max ${MAX_TEXT_CHARS} chars)`));
+  if (isLongerThan(value, MAX_TEXT_CHARS)) return err(failure("VALIDATION", `media/default: ${field} must be plain text (max ${MAX_TEXT_CHARS} chars)`));
   return ok();
 }
 
+export function folderPath(folder: string): string {
+  return folder.split("/").filter((p) => p !== "").join("/");
+}
+
 export function safeFolder(folder: string): Result<string, MediaError> {
-  const parts = folder.split("/").filter((p) => p !== "");
+  const path = folderPath(folder);
+  const parts = path === "" ? [] : path.split("/");
   if (parts.some((p) => p === "." || p === ".." || !/^[A-Za-z0-9._-]+$/.test(p))) return err(failure("VALIDATION", `media/default: invalid folder ${JSON.stringify(folder)}`));
-  return ok(parts.join("/"));
+  return ok(path);
 }
 
 export function exportTargetPath(base: string, folder: string, filename: string, used: Set<string>): { path: string; conflict: boolean } {

@@ -17,7 +17,7 @@ export const CORRECTIONS_LIMIT = 50;
 
 /** One value a write stored in another form than it was sent. It names no secret: a password is never corrected. */
 export interface Correction {
-  /** Where the value stands in the sent body, as a JSON Pointer such as `/rules/1/from`; inside a JSON field it goes on to the text itself, such as `/blocks/0/text`. */
+  /** Where the value stands in the sent body, as a JSON Pointer such as `/rules/1/from`; inside a JSON field it goes on to the text itself, such as `/blocks/0/text`. The name of an uploaded file has `/files/<n>/filename`, with `n` its place among the sent files, from 0. */
   path: string;
   /** The stored value. Absent when it is longer than {@link WRITTEN_LIMIT}: a long text is not repeated, and the stored document holds it. */
   written?: string;
@@ -55,6 +55,8 @@ export interface CorrectedMoreLine extends TransferReportLine {
 /** A value a step has corrected, and the {@link pointerTo} its place in the sent body. */
 export interface CorrectedAt extends CorrectedValue {
   path: string;
+  /** For a value that stands beside the body, such as the name of an uploaded file: what was sent, and the field of a transfer file's entry that holds it. The report of an import names both. */
+  sent?: { field: string; value: string };
 }
 
 declare global {
@@ -87,7 +89,7 @@ export const CORRECTED_OUTPUT = {
           items: {
             type: "object",
             properties: {
-              path: { type: "string", description: "JSON Pointer into the sent body" },
+              path: { type: "string", description: "JSON Pointer into the sent body; `/files/<n>/filename` for the name of the uploaded file at place n, from 0" },
               written: { type: "string", maxLength: WRITTEN_LIMIT, description: `the stored value; absent when it is longer than ${WRITTEN_LIMIT} characters` },
               changes: { type: "array", items: { type: "string", enum: [...CORRECTION_CHANGES] } },
               removed: { type: "array", maxItems: REMOVED_LIMIT, items: { type: "string" }, description: "the control characters that were removed, such as U+0007, each once" },
@@ -147,12 +149,13 @@ function correctionOf({ path, value, changes, removed }: CorrectedAt): Correctio
 
 function correctedLine(ctx: Context, one: CorrectedAt): Omit<CorrectedLine, "reason" | "document"> {
   const keys = keysOf(one.path);
-  const sent = valueAt(ctx.payload, keys);
-  return { ...(keys[0] === undefined ? {} : { field: keys[0] }), ...(fits(sent) ? { value: sent } : {}), ...correctionOf(one) };
+  const field = one.sent?.field ?? keys[0];
+  const sent = one.sent?.value ?? valueAt(ctx.payload, keys);
+  return { ...(field === undefined ? {} : { field }), ...(fits(sent) ? { value: sent } : {}), ...correctionOf(one) };
 }
 
 function counted(before: NotedCorrections["changes"] | undefined, changed: readonly CorrectedAt[]): NotedCorrections["changes"] {
-  const counts = { "edge-white-space": 0, "control-characters": 0, "unicode-form": 0, "address-form": 0, ...before };
+  const counts = { "edge-white-space": 0, "control-characters": 0, "unicode-form": 0, "address-form": 0, shortened: 0, ...before };
   for (const { changes } of changed) for (const change of changes) counts[change] += 1;
   return counts;
 }

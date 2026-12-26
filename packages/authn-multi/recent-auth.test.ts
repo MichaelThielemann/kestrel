@@ -106,6 +106,15 @@ describe("authn/multi ending a user's sessions and a second factor's code", () =
   });
 });
 
+describe("authn/multi one-time codes at sign-in", () => {
+  it("takes 64 characters and refuses one more, counting one outside the first 65536 once", async () => {
+    const { options } = await setup();
+    const sent = async (code: string) => (await runPipeline(login, { body: { username: "admin", password: "long-enough", code } }, options)).status;
+    expect(await sent("\u{1F600}".repeat(64))).toBe(200);
+    expect(await sent("1".repeat(65))).toBe(400);
+  });
+});
+
 describe("authn/multi account names at sign-in", () => {
   it("refuses a username or email longer than 320 characters before it is looked up or repeated", async () => {
     const { options } = await setup();

@@ -5337,7 +5337,7 @@
                             "properties": {
                               "path": {
                                 "type": "string",
-                                "description": "JSON Pointer into the sent body"
+                                "description": "JSON Pointer into the sent body; `/files/<n>/filename` for the name of the uploaded file at place n, from 0"
                               },
                               "written": {
                                 "type": "string",
@@ -5352,7 +5352,8 @@
                                     "edge-white-space",
                                     "control-characters",
                                     "unicode-form",
-                                    "address-form"
+                                    "address-form",
+                                    "shortened"
                                   ]
                                 }
                               },
@@ -6084,7 +6085,7 @@
                             "properties": {
                               "path": {
                                 "type": "string",
-                                "description": "JSON Pointer into the sent body"
+                                "description": "JSON Pointer into the sent body; `/files/<n>/filename` for the name of the uploaded file at place n, from 0"
                               },
                               "written": {
                                 "type": "string",
@@ -6099,7 +6100,8 @@
                                     "edge-white-space",
                                     "control-characters",
                                     "unicode-form",
-                                    "address-form"
+                                    "address-form",
+                                    "shortened"
                                   ]
                                 }
                               },
@@ -6499,7 +6501,7 @@
                             "properties": {
                               "path": {
                                 "type": "string",
-                                "description": "JSON Pointer into the sent body"
+                                "description": "JSON Pointer into the sent body; `/files/<n>/filename` for the name of the uploaded file at place n, from 0"
                               },
                               "written": {
                                 "type": "string",
@@ -6514,7 +6516,8 @@
                                     "edge-white-space",
                                     "control-characters",
                                     "unicode-form",
-                                    "address-form"
+                                    "address-form",
+                                    "shortened"
                                   ]
                                 }
                               },
@@ -7230,7 +7233,7 @@
                             "properties": {
                               "path": {
                                 "type": "string",
-                                "description": "JSON Pointer into the sent body"
+                                "description": "JSON Pointer into the sent body; `/files/<n>/filename` for the name of the uploaded file at place n, from 0"
                               },
                               "written": {
                                 "type": "string",
@@ -7245,7 +7248,8 @@
                                     "edge-white-space",
                                     "control-characters",
                                     "unicode-form",
-                                    "address-form"
+                                    "address-form",
+                                    "shortened"
                                   ]
                                 }
                               },
@@ -9740,7 +9744,7 @@
                             "properties": {
                               "path": {
                                 "type": "string",
-                                "description": "JSON Pointer into the sent body"
+                                "description": "JSON Pointer into the sent body; `/files/<n>/filename` for the name of the uploaded file at place n, from 0"
                               },
                               "written": {
                                 "type": "string",
@@ -9755,7 +9759,8 @@
                                     "edge-white-space",
                                     "control-characters",
                                     "unicode-form",
-                                    "address-form"
+                                    "address-form",
+                                    "shortened"
                                   ]
                                 }
                               },
@@ -10097,7 +10102,7 @@
                             "properties": {
                               "path": {
                                 "type": "string",
-                                "description": "JSON Pointer into the sent body"
+                                "description": "JSON Pointer into the sent body; `/files/<n>/filename` for the name of the uploaded file at place n, from 0"
                               },
                               "written": {
                                 "type": "string",
@@ -10112,7 +10117,8 @@
                                     "edge-white-space",
                                     "control-characters",
                                     "unicode-form",
-                                    "address-form"
+                                    "address-form",
+                                    "shortened"
                                   ]
                                 }
                               },
@@ -10668,7 +10674,8 @@
                   },
                   "slug": {
                     "type": "string",
-                    "minLength": 1
+                    "minLength": 1,
+                    "maxLength": 255
                   },
                   "parent": {
                     "type": [
@@ -15655,7 +15662,8 @@
                     "type": "string"
                   },
                   "code": {
-                    "type": "string"
+                    "type": "string",
+                    "maxLength": 64
                   }
                 },
                 "required": [
@@ -16463,7 +16471,7 @@
       },
       "post": {
         "operationId": "uploadMedia",
-        "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account → Requires a signed-in caller holding at least one configured role; an account without one may only run the pipelines rolelessPipelines names → Requires permission media.write → Sanitize uploaded SVG files, also SVG content declared as another image type (scripts, handlers, external references removed) → Upload one or more files (multipart field `file`, repeatable). A single file returns the item; multiple files return per-file results. Idempotent: same folder, same filename and same bytes return the item that is already there, and the step then ends the pipeline itself (200), so no following step – notably events.emit:media.uploaded – runs for an upload that stored nothing → Emit event \"media.uploaded\" to every subscribed handler pipeline and wait for them → Report how the events this run raised were delivered (adds `_events` to the result)",
+        "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account → Requires a signed-in caller holding at least one configured role; an account without one may only run the pipelines rolelessPipelines names → Requires permission media.write → Sanitize uploaded SVG files, also SVG content declared as another image type (scripts, handlers, external references removed) → Upload one or more files (multipart field `file`, repeatable). A single file returns the item; multiple files return per-file results. A file name is put in the form its address takes and is never refused for its length: what that form has over 200 characters is cut off in front of the extension, and `_corrected` says so. Idempotent: same folder, same filename and same bytes return the item that is already there, and the step then ends the pipeline itself (200), so no following step – notably events.emit:media.uploaded – runs for an upload that stored nothing → Emit event \"media.uploaded\" to every subscribed handler pipeline and wait for them → Report how the events this run raised were delivered (adds `_events` to the result)",
         "tags": [
           "media"
         ],
@@ -16705,7 +16713,7 @@
                                     "properties": {
                                       "path": {
                                         "type": "string",
-                                        "description": "JSON Pointer into the sent body"
+                                        "description": "JSON Pointer into the sent body; `/files/<n>/filename` for the name of the uploaded file at place n, from 0"
                                       },
                                       "written": {
                                         "type": "string",
@@ -16720,7 +16728,8 @@
                                             "edge-white-space",
                                             "control-characters",
                                             "unicode-form",
-                                            "address-form"
+                                            "address-form",
+                                            "shortened"
                                           ]
                                         }
                                       },
@@ -17112,7 +17121,7 @@
                                     "properties": {
                                       "path": {
                                         "type": "string",
-                                        "description": "JSON Pointer into the sent body"
+                                        "description": "JSON Pointer into the sent body; `/files/<n>/filename` for the name of the uploaded file at place n, from 0"
                                       },
                                       "written": {
                                         "type": "string",
@@ -17127,7 +17136,8 @@
                                             "edge-white-space",
                                             "control-characters",
                                             "unicode-form",
-                                            "address-form"
+                                            "address-form",
+                                            "shortened"
                                           ]
                                         }
                                       },
@@ -17447,7 +17457,7 @@
                                     "properties": {
                                       "path": {
                                         "type": "string",
-                                        "description": "JSON Pointer into the sent body"
+                                        "description": "JSON Pointer into the sent body; `/files/<n>/filename` for the name of the uploaded file at place n, from 0"
                                       },
                                       "written": {
                                         "type": "string",
@@ -17462,7 +17472,8 @@
                                             "edge-white-space",
                                             "control-characters",
                                             "unicode-form",
-                                            "address-form"
+                                            "address-form",
+                                            "shortened"
                                           ]
                                         }
                                       },
@@ -17792,7 +17803,7 @@
                                     "properties": {
                                       "path": {
                                         "type": "string",
-                                        "description": "JSON Pointer into the sent body"
+                                        "description": "JSON Pointer into the sent body; `/files/<n>/filename` for the name of the uploaded file at place n, from 0"
                                       },
                                       "written": {
                                         "type": "string",
@@ -17807,7 +17818,8 @@
                                             "edge-white-space",
                                             "control-characters",
                                             "unicode-form",
-                                            "address-form"
+                                            "address-form",
+                                            "shortened"
                                           ]
                                         }
                                       },
@@ -17851,7 +17863,7 @@
             }
           },
           "400": {
-            "description": "invalid svg; no file, invalid folder/provenance, or an image with more pixels than maxPixels (`details.reason` `too-many-pixels` with `width`, `height` and `maxPixels`) (per-file for a multi-file request)",
+            "description": "invalid svg; no file, invalid folder/provenance, a new folder of more than 1024 characters or an AI tool or model of more than 200 (`details.reason` `too-long`, with `field` and `limit`), or an image with more pixels than maxPixels (`details.reason` `too-many-pixels` with `width`, `height` and `maxPixels`) (per-file for a multi-file request)",
             "content": {
               "application/json": {
                 "schema": {
@@ -17947,7 +17959,8 @@
                 "type": "object",
                 "properties": {
                   "folder": {
-                    "type": "string"
+                    "type": "string",
+                    "x-kestrel-max-length": 1024
                   },
                   "provenance": {
                     "type": "string",
@@ -18562,7 +18575,7 @@
                             "properties": {
                               "path": {
                                 "type": "string",
-                                "description": "JSON Pointer into the sent body"
+                                "description": "JSON Pointer into the sent body; `/files/<n>/filename` for the name of the uploaded file at place n, from 0"
                               },
                               "written": {
                                 "type": "string",
@@ -18577,7 +18590,8 @@
                                     "edge-white-space",
                                     "control-characters",
                                     "unicode-form",
-                                    "address-form"
+                                    "address-form",
+                                    "shortened"
                                   ]
                                 }
                               },
@@ -18692,7 +18706,7 @@
             }
           },
           "400": {
-            "description": "invalid name, folder, expectedUpdatedAt, text (texts are plain text, max 2000 chars) or text origin (kind ai or mixed, tool and model of 1 to 200 characters, only for a text sent in the same change)",
+            "description": "invalid name, folder, expectedUpdatedAt, text (texts are plain text, max 2000 chars) or text origin (kind ai or mixed, tool and model of 1 to 200 characters, only for a text sent in the same change), or a new folder of more than 1024 characters, a file name of more than 255 or an AI tool or model of more than 200 (`details.reason` `too-long`, with `field` and `limit`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -18778,10 +18792,12 @@
                 "type": "object",
                 "properties": {
                   "filename": {
-                    "type": "string"
+                    "type": "string",
+                    "description": "the new name; of a path only the last part counts, which may have 255 characters"
                   },
                   "folder": {
-                    "type": "string"
+                    "type": "string",
+                    "x-kestrel-max-length": 1024
                   },
                   "provenance": {
                     "type": "object",
@@ -18796,10 +18812,12 @@
                         ]
                       },
                       "tool": {
-                        "type": "string"
+                        "type": "string",
+                        "x-kestrel-max-length": 200
                       },
                       "model": {
-                        "type": "string"
+                        "type": "string",
+                        "x-kestrel-max-length": 200
                       },
                       "at": {
                         "type": "number"
@@ -19738,7 +19756,7 @@
                             "properties": {
                               "path": {
                                 "type": "string",
-                                "description": "JSON Pointer into the sent body"
+                                "description": "JSON Pointer into the sent body; `/files/<n>/filename` for the name of the uploaded file at place n, from 0"
                               },
                               "written": {
                                 "type": "string",
@@ -19753,7 +19771,8 @@
                                     "edge-white-space",
                                     "control-characters",
                                     "unicode-form",
-                                    "address-form"
+                                    "address-form",
+                                    "shortened"
                                   ]
                                 }
                               },
@@ -19792,7 +19811,7 @@
             }
           },
           "400": {
-            "description": "missing or invalid path",
+            "description": "missing or invalid path, or a new folder of more than 1024 characters (`details.reason` `too-long`, with `field` and `limit`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -19868,7 +19887,8 @@
                 "type": "object",
                 "properties": {
                   "path": {
-                    "type": "string"
+                    "type": "string",
+                    "x-kestrel-max-length": 1024
                   }
                 },
                 "required": [
@@ -20152,7 +20172,7 @@
                             "properties": {
                               "path": {
                                 "type": "string",
-                                "description": "JSON Pointer into the sent body"
+                                "description": "JSON Pointer into the sent body; `/files/<n>/filename` for the name of the uploaded file at place n, from 0"
                               },
                               "written": {
                                 "type": "string",
@@ -20167,7 +20187,8 @@
                                     "edge-white-space",
                                     "control-characters",
                                     "unicode-form",
-                                    "address-form"
+                                    "address-form",
+                                    "shortened"
                                   ]
                                 }
                               },
@@ -20206,7 +20227,7 @@
             }
           },
           "400": {
-            "description": "missing or invalid path",
+            "description": "missing or invalid path, or a new folder of more than 1024 characters (`details.reason` `too-long`, with `field` and `limit`), also for a folder inside it",
             "content": {
               "application/json": {
                 "schema": {
@@ -20292,7 +20313,8 @@
                 "type": "object",
                 "properties": {
                   "path": {
-                    "type": "string"
+                    "type": "string",
+                    "x-kestrel-max-length": 1024
                   }
                 },
                 "required": [
@@ -22355,7 +22377,7 @@
                             "properties": {
                               "path": {
                                 "type": "string",
-                                "description": "JSON Pointer into the sent body"
+                                "description": "JSON Pointer into the sent body; `/files/<n>/filename` for the name of the uploaded file at place n, from 0"
                               },
                               "written": {
                                 "type": "string",
@@ -22370,7 +22392,8 @@
                                     "edge-white-space",
                                     "control-characters",
                                     "unicode-form",
-                                    "address-form"
+                                    "address-form",
+                                    "shortened"
                                   ]
                                 }
                               },
@@ -23139,7 +23162,7 @@
                             "properties": {
                               "path": {
                                 "type": "string",
-                                "description": "JSON Pointer into the sent body"
+                                "description": "JSON Pointer into the sent body; `/files/<n>/filename` for the name of the uploaded file at place n, from 0"
                               },
                               "written": {
                                 "type": "string",
@@ -23154,7 +23177,8 @@
                                     "edge-white-space",
                                     "control-characters",
                                     "unicode-form",
-                                    "address-form"
+                                    "address-form",
+                                    "shortened"
                                   ]
                                 }
                               },
@@ -24238,7 +24262,7 @@
                             "properties": {
                               "path": {
                                 "type": "string",
-                                "description": "JSON Pointer into the sent body"
+                                "description": "JSON Pointer into the sent body; `/files/<n>/filename` for the name of the uploaded file at place n, from 0"
                               },
                               "written": {
                                 "type": "string",
@@ -24253,7 +24277,8 @@
                                     "edge-white-space",
                                     "control-characters",
                                     "unicode-form",
-                                    "address-form"
+                                    "address-form",
+                                    "shortened"
                                   ]
                                 }
                               },
@@ -24883,7 +24908,7 @@
                             "properties": {
                               "path": {
                                 "type": "string",
-                                "description": "JSON Pointer into the sent body"
+                                "description": "JSON Pointer into the sent body; `/files/<n>/filename` for the name of the uploaded file at place n, from 0"
                               },
                               "written": {
                                 "type": "string",
@@ -24898,7 +24923,8 @@
                                     "edge-white-space",
                                     "control-characters",
                                     "unicode-form",
-                                    "address-form"
+                                    "address-form",
+                                    "shortened"
                                   ]
                                 }
                               },
@@ -25432,7 +25458,7 @@
                             "properties": {
                               "path": {
                                 "type": "string",
-                                "description": "JSON Pointer into the sent body"
+                                "description": "JSON Pointer into the sent body; `/files/<n>/filename` for the name of the uploaded file at place n, from 0"
                               },
                               "written": {
                                 "type": "string",
@@ -25447,7 +25473,8 @@
                                     "edge-white-space",
                                     "control-characters",
                                     "unicode-form",
-                                    "address-form"
+                                    "address-form",
+                                    "shortened"
                                   ]
                                 }
                               },
@@ -25551,7 +25578,7 @@
             }
           },
           "400": {
-            "description": "the value is not an array of known role names; invalid input",
+            "description": "the value is not an array of known role names; invalid input, or a name of more than 200 characters or a role of more than 200 (`details.reason` `too-long`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -25627,7 +25654,8 @@
                 "type": "object",
                 "properties": {
                   "username": {
-                    "type": "string"
+                    "type": "string",
+                    "x-kestrel-max-length": 200
                   },
                   "password": {
                     "type": "string"
@@ -25635,7 +25663,8 @@
                   "roles": {
                     "type": "array",
                     "items": {
-                      "type": "string"
+                      "type": "string",
+                      "x-kestrel-max-length": 200
                     }
                   }
                 },
@@ -26092,7 +26121,7 @@
                             "properties": {
                               "path": {
                                 "type": "string",
-                                "description": "JSON Pointer into the sent body"
+                                "description": "JSON Pointer into the sent body; `/files/<n>/filename` for the name of the uploaded file at place n, from 0"
                               },
                               "written": {
                                 "type": "string",
@@ -26107,7 +26136,8 @@
                                     "edge-white-space",
                                     "control-characters",
                                     "unicode-form",
-                                    "address-form"
+                                    "address-form",
+                                    "shortened"
                                   ]
                                 }
                               },
@@ -26211,7 +26241,7 @@
             }
           },
           "400": {
-            "description": "the value is not an array of known role names; neither username nor roles given, or an empty one",
+            "description": "the value is not an array of known role names; neither username nor roles given, an empty one, or a name of more than 200 characters or a role of more than 200 (`details.reason` `too-long`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -26297,12 +26327,14 @@
                 "type": "object",
                 "properties": {
                   "username": {
-                    "type": "string"
+                    "type": "string",
+                    "x-kestrel-max-length": 200
                   },
                   "roles": {
                     "type": "array",
                     "items": {
-                      "type": "string"
+                      "type": "string",
+                      "x-kestrel-max-length": 200
                     }
                   }
                 },

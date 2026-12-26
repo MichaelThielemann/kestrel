@@ -1,5 +1,7 @@
 import { extname } from "node:path";
+import { fileNameOf } from "@michaelthielemann/kestrel-contracts/helpers/length-limits";
 import { NEUTRAL_EXTENSION, NEUTRAL_TYPE, publicFormOf } from "@michaelthielemann/kestrel-contracts/helpers/mediaType";
+import { extensionIn } from "./extensions.ts";
 import type { Config, MediaItem } from "./impl.ts";
 import { transliterate } from "./transliterate.ts";
 
@@ -7,36 +9,59 @@ const MAX_NAME_BYTES = 200;
 
 function capName(name: string): string {
   if (Buffer.byteLength(name) <= MAX_NAME_BYTES) return name;
-  const ext = extname(name);
+  const ext = extensionIn(name);
   const budget = MAX_NAME_BYTES - Buffer.byteLength(ext);
-  if (budget <= 0) return Buffer.from(name).subarray(0, MAX_NAME_BYTES).toString("latin1");
   const stem = ext === "" ? name : name.slice(0, -ext.length);
   return Buffer.from(stem).subarray(0, budget).toString("latin1") + ext;
 }
 
 /** `<stem>-<attempt>.<ext>`, kept within the name length limit. */
 export function suffixedName(filename: string, attempt: number): string {
-  const ext = extname(filename);
+  const ext = extensionIn(filename);
   const stem = ext === "" ? filename : filename.slice(0, -ext.length);
   const tail = `-${attempt}${ext}`;
   const budget = MAX_NAME_BYTES - Buffer.byteLength(tail);
   return `${Buffer.from(stem).subarray(0, Math.max(budget, 1)).toString("latin1")}${tail}`;
 }
 
-export function safeName(filename: string): string {
-  const base = filename.split(/[\\/]/).pop() ?? "file";
-  const cleaned = transliterate(base).replace(/[^A-Za-z0-9._-]+/g, "-").replace(/^[.-]+/, "");
-  const named = capName(cleaned === "" ? "file" : cleaned);
-  return named.replace(/\.meta\.json$/i, "-meta.json");
+type Cap = (name: string) => string;
+const whole: Cap = (name) => name;
+
+function formed(filename: string, cap: Cap): string {
+  const cleaned = transliterate(fileNameOf(filename)).replace(/[^A-Za-z0-9._-]+/g, "-").replace(/^[.-]+/, "");
+  return cap(cleaned === "" ? "file" : cleaned).replace(/\.meta\.json$/i, "-meta.json");
 }
 
-/** The upload-time name for a file, which is the last segment of its key and of its public URL: the uploaded name reduced by `safeName`, without its extension when the file is published as its own type, with every remaining `.` turned into `-`, and then `.` plus the extension `publicFormOf(contentType, svgSanitized)` gives (`bin` for an unlisted type or an unsanitised SVG). So the name carries exactly one extension, and it always follows the type the file is published as, never the uploaded name. */
-export function nameFor(filename: string, contentType: string, svgSanitized = false): string {
-  const base = safeName(filename);
+function formedFor(filename: string, contentType: string, svgSanitized: boolean, cap: Cap): string {
+  const base = formed(filename, cap);
   const { extension } = publicFormOf(contentType, svgSanitized);
-  const uploadedExt = extname(base);
+  const uploadedExt = extensionIn(base);
   const stem = (extension !== NEUTRAL_EXTENSION && uploadedExt !== "" ? base.slice(0, -uploadedExt.length) : base).replace(/\./g, "-").replace(/^-+|-+$/g, "");
-  return capName(`${stem === "" ? "file" : stem}.${extension}`);
+  return cap(`${stem === "" ? "file" : stem}.${extension}`);
+}
+
+export function safeName(filename: string): string {
+  return formed(filename, capName);
+}
+
+/** The upload-time name for a file, which is the last segment of its key and of its public URL: the uploaded name reduced by `safeName`, without the extension `extensionIn` finds when the file is published as its own type, with every remaining `.` turned into `-`, and then `.` plus the extension `publicFormOf(contentType, svgSanitized)` gives (`bin` for an unlisted type or an unsanitised SVG). So the name carries exactly one extension, and it always follows the type the file is published as, never the uploaded name. */
+export function nameFor(filename: string, contentType: string, svgSanitized = false): string {
+  return formedFor(filename, contentType, svgSanitized, capName);
+}
+
+/** Whether `filename` has a letter or a digit that has no ASCII form, so that its stored name is without it. */
+export function losesLetters(filename: string): boolean {
+  return /[^\P{L}A-Za-z]|[^\P{N}0-9]/u.test(transliterate(fileNameOf(filename)));
+}
+
+/** `safeName` without its limit of bytes. */
+export function uncutName(filename: string): string {
+  return formed(filename, whole);
+}
+
+/** `nameFor` without its limit of bytes. */
+export function uncutNameFor(filename: string, contentType: string, svgSanitized: boolean): string {
+  return formedFor(filename, contentType, svgSanitized, whole);
 }
 
 /**

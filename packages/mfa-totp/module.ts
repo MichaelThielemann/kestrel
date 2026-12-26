@@ -7,6 +7,7 @@ import { EVENTS } from "@michaelthielemann/kestrel-contracts/events";
 import { announceRecoveries } from "@michaelthielemann/kestrel-contracts/helpers/events.recovery";
 import { customFailure, err, failure, type KestrelError, type Result } from "@michaelthielemann/kestrel-contracts/errors";
 import { correctName } from "@michaelthielemann/kestrel-contracts/helpers/identifiers";
+import { LENGTH_LIMITS, SIGN_IN_NAME_MAX_LENGTH } from "@michaelthielemann/kestrel-contracts/helpers/length-limits";
 import { PERSISTENCE } from "@michaelthielemann/kestrel-contracts/persistence2";
 import type { Context } from "@michaelthielemann/kestrel/context";
 import type { Manifest } from "@michaelthielemann/kestrel";
@@ -94,7 +95,7 @@ async function accountIds(authn: Authn): Promise<Result<ReadonlySet<string>, Kes
   return ok(new Set(listed.value.flatMap((user) => (isRecord(user) && typeof user.id === "string" ? [user.id] : []))));
 }
 
-const CREDENTIALS_INPUT = { type: "object", properties: { username: { type: "string", maxLength: 320 }, email: { type: "string", maxLength: 320 }, password: { type: "string" }, enrollmentCode: { type: "string", maxLength: 64 } }, required: ["password"], additionalProperties: false } as const;
+const CREDENTIALS_INPUT = { type: "object", properties: { username: { type: "string", maxLength: SIGN_IN_NAME_MAX_LENGTH }, email: { type: "string", maxLength: SIGN_IN_NAME_MAX_LENGTH }, password: { type: "string" }, enrollmentCode: { type: "string", maxLength: LENGTH_LIMITS.oneTimeCode } }, required: ["password"], additionalProperties: false } as const;
 
 export default defineModule({
   name: "mfa/totp",
@@ -198,7 +199,7 @@ export default defineModule({
       summary: "After authn.login: check the second factor with payload.code (a time-based or a recovery code). A refusal ends the session the login opened; a code that confirms a new factor adds result.recoveryCodes, shown once. From a known device, wrong codes neither count towards nor wait for the factor's lock; they count towards a lock of the known devices' path, knownDeviceMaxFailures in a row for knownDeviceLockSeconds. A device counts as known only once its knownDevice.id passed a check of this factor; a reset forgets these devices",
       reads: ["identity", "token", "knownDevice?"],
       writes: ["result?"],
-      input: { type: "object", properties: { code: { type: "string" } }, additionalProperties: true },
+      input: { type: "object", properties: { code: { type: "string", maxLength: LENGTH_LIMITS.oneTimeCode } }, additionalProperties: true },
       extendsOutput: { type: "object", properties: { recoveryCodes: { type: "array", items: { type: "string" } } }, required: [] },
       errors: { 401: "the code is wrong or used (`UNAUTHENTICATED`), a code is needed (`SECOND_FACTOR_REQUIRED`), or the account must set up a second factor first (`SECOND_FACTOR_SETUP_REQUIRED`)", 429: "too many wrong codes in a row; the factor, or for a known device the known devices' path, is locked for a while (`RATE_LIMITED`)" },
     },

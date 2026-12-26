@@ -1,6 +1,7 @@
 import { isRecord } from "../../packages/core/src/guards.ts";
 import type { JsonSchema } from "../../packages/core/src/index.ts";
 import { DATE_PROBES, INPUT_PROBES, MISSING, probeInputField, type InputField, type InputObservation } from "../../packages/contracts/src/testing/inputFields.ts";
+import { isLongerThan, MAX_LENGTH_KEYWORD } from "../../packages/contracts/src/helpers/length-limits.ts";
 import { derivedKind, FIELD_KINDS, FIELD_SAMPLES, KINDS, LEFT_OUT, type Kind } from "./kinds.ts";
 import { schemaFields, unconditioned, type SchemaField } from "./schemaFields.ts";
 import { gapByModule, type Gap, type InputSource } from "./sources.ts";
@@ -82,7 +83,7 @@ export function inputRegister(inputs: readonly InputSource[], { kinds, samples: 
       if (kind === undefined) withoutKind.push(id);
       if (derivedKind(place.schema, contentTypeOf(input, place.path)) === undefined) entries.delete(listed);
       samples.delete(listed);
-      const { maxLength } = place.schema;
+      const maxLength = place.schema.maxLength ?? place.schema[MAX_LENGTH_KEYWORD];
       const rules = rulesOf(place.schema);
       const away = leftOut[listed]?.split(".").slice(1);
       fields.push({
@@ -119,7 +120,10 @@ export async function observeFields(register: InputRegister): Promise<InputObser
     const found = await probeInputField(field, async (value) => {
       if (value === MISSING && !place.named) return { notJudged: "an entry of a list or a member of any name, which has no place of its own" };
       const checked = await input.check(place.whole(value));
-      return "refused" in checked ? checked : { ...checked, value: place.read(checked.value) };
+      if ("refused" in checked) return checked;
+      const judgedByStep = place.schema[MAX_LENGTH_KEYWORD];
+      if (input.source === "step" && typeof judgedByStep === "number" && typeof value === "string" && isLongerThan(value, judgedByStep)) return { notJudged: "the step judges the length, behind the declaration" };
+      return { ...checked, value: place.read(checked.value) };
     }, { probes: DATE_KINDS.has(field.kind) ? [...INPUT_PROBES, ...DATE_PROBES] : INPUT_PROBES });
     observations.push(...found);
   }

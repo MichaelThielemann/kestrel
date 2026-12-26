@@ -5,6 +5,7 @@ import { EVENTS } from "@michaelthielemann/kestrel-contracts/events";
 import { correctedOutput, noteCorrections, NOTES_CORRECTIONS, unmergedCorrections, withCorrections } from "@michaelthielemann/kestrel-contracts/helpers/corrections";
 import { announceRecoveries } from "@michaelthielemann/kestrel-contracts/helpers/events.recovery";
 import { correctName } from "@michaelthielemann/kestrel-contracts/helpers/identifiers";
+import { LENGTH_LIMITS, SIGN_IN_NAME_MAX_LENGTH, textOfAtMost } from "@michaelthielemann/kestrel-contracts/helpers/length-limits";
 import { PERSISTENCE } from "@michaelthielemann/kestrel-contracts/persistence2";
 import { guardStorage } from "@michaelthielemann/kestrel-contracts/helpers/shape-migrations";
 import "@michaelthielemann/kestrel-contracts/verifiedUser";
@@ -89,7 +90,11 @@ function importedUser(ctx: Context): ImportedUser | string {
   return { id, username, roles, ...(active === undefined ? {} : { active }) };
 }
 
-const IMPORTED_USER_INPUT: JsonSchema = { type: "object", properties: { username: { type: "string" }, roles: { type: "array", items: { type: "string" } }, active: { type: "boolean" } }, required: ["username"], additionalProperties: false };
+const USERNAME = textOfAtMost(LENGTH_LIMITS.accountName);
+const ROLES: JsonSchema = { type: "array", items: textOfAtMost(LENGTH_LIMITS.roleName) };
+const TOO_LONG = `a name of more than ${LENGTH_LIMITS.accountName} characters or a role of more than ${LENGTH_LIMITS.roleName} (\`details.reason\` \`too-long\`)`;
+
+const IMPORTED_USER_INPUT: JsonSchema = { type: "object", properties: { username: USERNAME, roles: ROLES, active: { type: "boolean" } }, required: ["username"], additionalProperties: false };
 
 const USER_OUTPUT: JsonSchema = { type: "object", properties: { id: { type: "string" }, username: { type: "string" }, roles: { type: "array", items: { type: "string" } }, active: { type: "boolean" }, createdAt: { type: "number" } }, required: ["id", "username", "roles", "active", "createdAt"] };
 
@@ -123,6 +128,8 @@ const RECOVERY_EVENT = "user.passwordSet";
 function recoverySetWarning(module: string, username: string): ModuleWarningInput {
   return { check: "recovery-set", message: `${module}: recovery is set for account "${username}", so anyone who can change the configuration can take over the account through it`, hint: "remove recovery from the configuration once the account has signed in" };
 }
+
+const SIGN_IN_NAME: JsonSchema = { type: "string", maxLength: SIGN_IN_NAME_MAX_LENGTH };
 
 const IDENTITY_OUTPUT: JsonSchema = { type: "object", properties: { id: { type: "string" }, claims: { type: "object", properties: { username: { type: "string" }, roles: { type: "array", items: { type: "string" } } }, required: ["username", "roles"], additionalProperties: true } }, required: ["id", "claims"] };
 
@@ -368,7 +375,7 @@ export default defineModule({
       summary: "Log in with credentials; the token comes back in the body and in an HttpOnly session cookie",
       reads: [],
       writes: ["token", "identity", "responseHeaders", "result"],
-      input: { type: "object", properties: { username: { type: "string", maxLength: 320 }, email: { type: "string", maxLength: 320 }, password: { type: "string" }, code: { type: "string" } }, required: ["password"], additionalProperties: false },
+      input: { type: "object", properties: { username: SIGN_IN_NAME, email: SIGN_IN_NAME, password: { type: "string" }, code: { type: "string", maxLength: LENGTH_LIMITS.oneTimeCode } }, required: ["password"], additionalProperties: false },
       output: { type: "object", properties: { token: { type: "string" }, identity: IDENTITY_OUTPUT }, required: ["token", "identity"] },
       errors: { 401: "invalid credentials" },
     },
@@ -404,9 +411,9 @@ export default defineModule({
       summary: "Create a user",
       reads: [],
       writes: ["result", NOTES_CORRECTIONS],
-      input: { type: "object", properties: { username: { type: "string" }, password: { type: "string" }, roles: { type: "array", items: { type: "string" } } }, required: ["username", "password"], additionalProperties: false },
+      input: { type: "object", properties: { username: USERNAME, password: { type: "string" }, roles: ROLES }, required: ["username", "password"], additionalProperties: false },
       output: WRITTEN_USER_OUTPUT,
-      errors: { 400: "invalid input", 409: "another user holds the username, trimmed, in NFC and ignoring letter case (`details.field` `username`)" },
+      errors: { 400: `invalid input, or ${TOO_LONG}`, 409: "another user holds the username, trimmed, in NFC and ignoring letter case (`details.field` `username`)" },
     },
     ...actorStepDescriptions,
     ...recipientStepDescriptions,
@@ -417,7 +424,7 @@ export default defineModule({
       writes: ["result", NOTES_CORRECTIONS],
       input: IMPORTED_USER_INPUT,
       output: WRITTEN_USER_OUTPUT,
-      errors: { 400: "the id is not a lower-case UUID, or the name or a role is empty", 409: "the id is taken (`details.reason` `exists`) or another user has the name, trimmed, in NFC and ignoring letter case (`username`)" },
+      errors: { 400: `the id is not a lower-case UUID, the name or a role is empty, or ${TOO_LONG}`, 409: "the id is taken (`details.reason` `exists`) or another user has the name, trimmed, in NFC and ignoring letter case (`username`)" },
     },
     planImport: {
       effect: "read",
@@ -447,9 +454,9 @@ export default defineModule({
       summary: "Rename a user or set their roles (a role change ends their sessions)",
       reads: ["params.id"],
       writes: ["result", NOTES_CORRECTIONS],
-      input: { type: "object", properties: { username: { type: "string" }, roles: { type: "array", items: { type: "string" } } }, additionalProperties: false },
+      input: { type: "object", properties: { username: USERNAME, roles: ROLES }, additionalProperties: false },
       output: WRITTEN_USER_OUTPUT,
-      errors: { 400: "neither username nor roles given, or an empty one", 404: "user not found", 409: "another user holds the username, trimmed, in NFC and ignoring letter case (`CONFLICT`, `details.field` `username`), or the last active admin would lose the admin permission (`LAST_ADMIN`)" },
+      errors: { 400: `neither username nor roles given, an empty one, or ${TOO_LONG}`, 404: "user not found", 409: "another user holds the username, trimmed, in NFC and ignoring letter case (`CONFLICT`, `details.field` `username`), or the last active admin would lose the admin permission (`LAST_ADMIN`)" },
       atomicSafe: true,
     },
     deleteUser: {

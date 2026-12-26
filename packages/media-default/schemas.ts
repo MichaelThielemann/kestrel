@@ -1,6 +1,18 @@
+import { LENGTH_LIMITS, textOfAtMost } from "@michaelthielemann/kestrel-contracts/helpers/length-limits";
 import { MAX_ORIGIN_CHARS, TEXT_ORIGIN_KINDS } from "./impl.ts";
 
 export const PROVENANCE = { type: "object", properties: { origin: { type: "string", enum: ["human", "ai", "mixed", "unknown"] }, tool: { type: "string" }, model: { type: "string" }, at: { type: "number" } }, required: ["origin"], description: "who made the file; anything but human is flagged on download (X-Content-Provenance); an upload without provenance is recorded as unknown" };
+export const PROVENANCE_INPUT = { ...PROVENANCE, properties: { ...PROVENANCE.properties, tool: textOfAtMost(LENGTH_LIMITS.aiTool), model: textOfAtMost(LENGTH_LIMITS.aiTool) } };
+export const FOLDER_INPUT = textOfAtMost(LENGTH_LIMITS.mediaFolder);
+const TOO_LONG_DETAILS = "(`details.reason` `too-long`, with `field` and `limit`)";
+/** What a write that names a folder is refused for. */
+export const FOLDER_TOO_LONG = `a new folder of more than ${LENGTH_LIMITS.mediaFolder} characters ${TOO_LONG_DETAILS}`;
+/** What a write that names an AI tool is refused for. */
+export const AI_TOOL_TOO_LONG = `an AI tool or model of more than ${LENGTH_LIMITS.aiTool} characters ${TOO_LONG_DETAILS}`;
+/** What an upload is refused for; the name of its file is shortened. */
+export const UPLOAD_TOO_LONG = `a new folder of more than ${LENGTH_LIMITS.mediaFolder} characters or an AI tool or model of more than ${LENGTH_LIMITS.aiTool} ${TOO_LONG_DETAILS}`;
+/** What a write that names a folder, a file and an AI tool is refused for. */
+export const TOO_LONG = `a new folder of more than ${LENGTH_LIMITS.mediaFolder} characters, a file name of more than ${LENGTH_LIMITS.fileName} or an AI tool or model of more than ${LENGTH_LIMITS.aiTool} ${TOO_LONG_DETAILS}`;
 export const TEXT_ORIGIN = { type: "object", properties: { kind: { type: "string", enum: [...TEXT_ORIGIN_KINDS], description: "ai: generated and taken over unchanged; mixed: generated, then edited" }, tool: { type: "string", minLength: 1, maxLength: MAX_ORIGIN_CHARS }, model: { type: "string", minLength: 1, maxLength: MAX_ORIGIN_CHARS } }, required: ["kind", "tool", "model"], additionalProperties: false };
 export const NULLABLE_TEXT_ORIGIN = { oneOf: [TEXT_ORIGIN, { type: "null" }] };
 export const TEXT_ORIGINS = { type: "object", properties: { alt: NULLABLE_TEXT_ORIGIN, title: NULLABLE_TEXT_ORIGIN, description: NULLABLE_TEXT_ORIGIN }, required: ["alt", "title", "description"], additionalProperties: false, description: "the origin of each text in the answer's locale; null for a text without a recorded origin. Separate from provenance, which describes the file" };

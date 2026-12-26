@@ -12,10 +12,11 @@ export const MEDIA_REASONS = {
   unreadable: "the stored original cannot be read to its end or is of a type whose metadata cannot be removed",
   "copy-write": "the metadata of the original is removed, but its public copy could not be written",
   exists: "the id or the folder is taken",
-  "name-taken": "the folder holds another file with this name",
+  "name-taken": "the folder holds another file with this name; `filename` is the stored one, and `shortened` says that it lacks a part of the name that was sent",
   "not-trashed": "the item is not in the trash, so it is not deleted for good",
   "into-itself": "a folder cannot be moved into itself",
   "not-empty": "the folder still holds files or folders",
+  "too-long": "a folder, a file name or an AI tool or model has more characters than allowed; `field` names it and `limit` the number",
   unknown: "the failure names no reason of this list",
 } as const;
 

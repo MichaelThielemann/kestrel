@@ -102,6 +102,19 @@ describe("authn/single account names at sign-in", () => {
     expect(run).toMatchObject({ status: 400, code: "VALIDATION" });
   });
 
+  it("takes a one-time code of 64 characters and refuses one more", async () => {
+    const instance = await boot();
+    const sent = async (code: string) => (await runPipeline(loginPipeline, { body: { username: "admin", password: "secret", code } }, { modules: [{ module, instance }] })).status;
+    expect(await sent("\u{1F600}".repeat(64))).toBe(200);
+    expect(await sent("1".repeat(65))).toBe(400);
+  });
+
+  it("refuses to start with a username no sign-in could name, and takes one of 320 characters", async () => {
+    const start = (username: string) => module.setup(configSchema.parse({ username, passwordHash: hashPassword("secret") }), deps);
+    await expect(start(`${"\u{1F600}".repeat(320)}a`)).rejects.toThrow("authn/single: username has 321 characters, more than the 320 allowed at a sign-in, so nobody could sign in; shorten it in the configuration");
+    await expect(start("\u{1F600}".repeat(320))).resolves.toBeDefined();
+  });
+
   it("accepts a scrypt2 hash in the config, and fails setup for a hash that checks no password", async () => {
     expect(configSchema.safeParse({ username: "admin", passwordHash: hashPassword("secret", { format: "scrypt2" }) }).success).toBe(true);
     expect(configSchema.safeParse({ username: "admin", passwordHash: "bcrypt$abcd" }).success).toBe(false);

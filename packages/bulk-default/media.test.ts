@@ -89,6 +89,23 @@ describe("a bulk job on media whose entries are refused", () => {
   });
 });
 
+describe("a bulk move to a folder whose name is too long", () => {
+  it("is refused at the start with the reason and the limit of the single move, and stores no job", async () => {
+    const site = await bootSite();
+    const medium = await site.addMedia("one.pdf");
+    const folder = "f".repeat(1025);
+    const single = await site.run("updateMedia", "owner", { params: { id: medium }, body: { folder } });
+    expect(single).toMatchObject({ status: 400, details: { reason: "too-long", field: "folder", limit: 1024 } });
+    const selection = { kind: "entries", entries: await site.listed([medium]) };
+    const started = await site.run("startMoveMedias", "owner", { body: { requestKey: "key", selection, body: { folder } } });
+    expect(started).toMatchObject({ status: 400, error: "bulk/default: folder has 1025 characters, more than the 1024 allowed", details: { reason: "too-long", field: "folder", limit: 1024 } });
+    expect((await site.answered("bulkJobs", "owner")).total).toBe(0);
+    const longest = await site.start("startMoveMedias", "owner", await site.listed([medium]), { requestKey: "key", body: { folder: `/${"f".repeat(1024)}/ ` } });
+    await site.until("owner", longest.id, "finished");
+    expect(await site.folder(medium)).toBe("f".repeat(1024));
+  });
+});
+
 describe("a bulk move to a folder whose name is stored in another form than it was sent", () => {
   const corrected = (written: string, ...changes: string[]) => ({ corrections: [{ path: "/body/folder", written, changes }], total: 1 });
 

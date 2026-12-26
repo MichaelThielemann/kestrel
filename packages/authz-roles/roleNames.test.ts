@@ -53,4 +53,17 @@ describe("authz/roles with a role name an account stores in another form", () =>
       { check: "role-name-unusable", message: 'authz/roles: the role "\\u0007" in roles can be given to no account, because nothing is left of it without control characters and white space at its edges; an account that already holds it keeps its permissions', hint: "give the role a name of its own" },
     ]);
   });
+
+  it("says that a name of more than 200 characters can be given to no account, and keeps it for one that holds it", async () => {
+    const atLimit = "\u{1F600}".repeat(200);
+    const long = `${atLimit}x`;
+    const authz = createAuthzRoles(configOf({ [atLimit]: ["pages.read"], [long]: ["*"], [` ${long}`]: ["media.*"] }));
+    expect(authz.listRoles()).toEqual([atLimit, long, ` ${long}`]);
+    expect(expectOk(await authz.can(holding(long), "pages.write"))).toBe(true);
+    const cause = "can be given to no account, because it has 201 characters, more than the 200 allowed; an account that already holds it keeps its permissions";
+    expect(warningsOf(authz)).toEqual([
+      { check: "role-name-unusable", message: `authz/roles: the role "${long}" in roles ${cause}`, hint: "give the role a shorter name" },
+      { check: "role-name-unusable", message: `authz/roles: the role " ${long}" in roles ${cause}`, hint: "give the role a shorter name" },
+    ]);
+  });
 });

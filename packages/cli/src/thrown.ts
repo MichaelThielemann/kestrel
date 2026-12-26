@@ -19,9 +19,9 @@ export function describeThrown(what: string, thrown: unknown): Described {
   return { message: `${what} failed: ${STORAGE_REASONS[reason].text} (${text})`, hint: STORAGE_REASONS[reason].hint };
 }
 
-/** The lines a command prints for {@link Described}: the message, and below it the fix as `hint: …`. */
-export function linesOf(described: Described): string[] {
-  return [described.message, ...(described.hint === undefined ? [] : [`hint: ${described.hint}`])];
+/** The lines a command prints for {@link Described}: the message, below it each of the `entries` it is about, and last the fix as `hint: …`. */
+export function linesOf(described: Described & { entries?: readonly string[] }): string[] {
+  return [described.message, ...(described.entries ?? []), ...(described.hint === undefined ? [] : [`hint: ${described.hint}`])];
 }
 
 /** {@link linesOf} as one text, each line ended. */

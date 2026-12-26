@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { spawn } from "node:child_process";
-import { readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { Writable } from "node:stream";
 import { pathToFileURL } from "node:url";
 import { createServer, type Server } from "node:http";
@@ -47,12 +47,18 @@ const SAVE: PipelineDefinition[] = [
   definePipeline({ name: "createPage", steps: [...gate, "authz.require:pages.write", { atomic: ["references.check:pages", "content.create:pages", "references.index:pages"] }] }),
   definePipeline({ name: "updatePage", steps: [...gate, "authz.require:pages.write", { atomic: ["references.check:pages", "content.update:pages", "references.index:pages"] }] }),
 ];
-const READ: PipelineDefinition[] = [definePipeline({ name: "listAllPages", steps: [...gate, "authz.require:pages.manage", "content.list:pages"] })];
+const READ: PipelineDefinition[] = [
+  definePipeline({ name: "listAllPages", steps: [...gate, "authz.require:pages.manage", "content.list:pages"] }),
+  definePipeline({ name: "listUsers", steps: [...gate, "authz.require:users.manage", "authn.listUsers"] }),
+];
 const ROUTES: TransferRoute[] = [
   { pipeline: "importCreatePage", save: "createPage", kind: "create", collection: "pages" },
   { pipeline: "importUpdatePage", save: "updatePage", kind: "update", collection: "pages" },
 ];
-const EXPORTS: ExportRoute[] = [{ pipeline: "exportPages", read: "listAllPages", area: "content", collection: "pages" }];
+const EXPORTS: ExportRoute[] = [
+  { pipeline: "exportPages", read: "listAllPages", area: "content", collection: "pages" },
+  { pipeline: "exportUsers", read: "listUsers", area: "users" },
+];
 
 const OPERATIONS: Array<[string, string, string]> = [
   ["POST /auth/login", "login", "authn.login"],
@@ -100,7 +106,7 @@ async function describeApi(kestrel: Kestrel): Promise<string> {
 }
 
 async function server(options: { mfa?: boolean; blockFields?: string[]; jobSteps?: JobSteps } = {}): Promise<{ kestrel: Kestrel; url: string; description: string }> {
-  const exports = EXPORTS.map((route) => (options.blockFields === undefined ? route : { ...route, blockFields: options.blockFields }));
+  const exports = EXPORTS.map((route) => (options.blockFields === undefined || route.area !== "content" ? route : { ...route, blockFields: options.blockFields }));
   const derived = deriveTransferPipelines([...SAVE, ...READ], ROUTES, { moduleOf: moduleOfSteps([{ name: "authz/roles", steps: ["authz.requireRole", "authz.require"] }]) }, exports);
   const jobSteps = options.jobSteps ?? "unscoped";
   const operations = [...OPERATIONS.filter(([, , step]) => jobSteps !== "scoped" || !UNSCOPED_JOB_STEPS.includes(step)), ...(jobSteps === "unscoped" ? [] : SCOPED_OPERATIONS)];
@@ -147,7 +153,8 @@ async function server(options: { mfa?: boolean; blockFields?: string[]; jobSteps
   return { kestrel, url: `http://127.0.0.1:${port}`, description: await describeApi(kestrel) };
 }
 
-const directPaths = OPERATIONS.flatMap(([route, , step]) => ["--path", `${step}=${route.replace(/:id/g, "{id}")}`]);
+const pathsOf = (operations: typeof OPERATIONS): string[] => operations.flatMap(([route, , step]) => ["--path", `${step}=${route.replace(/:id/g, "{id}")}`]);
+const directPaths = pathsOf(OPERATIONS);
 
 describe("kestrel transfer", () => {
   it("exports through the operations the served API description names and imports the file into another server through given paths", async () => {
@@ -241,6 +248,37 @@ describe("kestrel transfer", () => {
     expect(result.code).toBe(1);
     expect(result.stderr).toContain("cannot read the API description");
     expect(result.stderr).toContain("--path");
+  });
+
+  it("names every entry the server could not write into the export with its cause and the fix, writes no file and ends with 1", async () => {
+    for (const jobSteps of ["scoped", "unscoped"] as const) {
+      const source = await server({ jobSteps });
+      const db = source.kestrel.contracts.get(PERSISTENCE);
+      const ids: string[] = [];
+      for (let n = 0; n < 21; n++) {
+        const added = await source.kestrel.run("seedUser", { trigger: { kind: "http", name: "test" }, payload: { username: `bob-${n}`, password: PASSWORD } });
+        const { id } = boundaryCast<{ id: string }>(added.result, "json");
+        expectOk(await db.updateOne("authn_users", id, { username: "b".repeat(201 + n) }));
+        ids.push(id);
+      }
+      const dir = tempDir(`transfer-invalid-${jobSteps}`);
+      dirs.push(dir);
+      const file = join(dir, "site.zip");
+      const args = ["transfer", "export", "--url", source.url, "--user", "ada", "--users", "--out", file, "--openapi", source.description, "--poll", "20"];
+      const hint = "hint: change what is named for each entry: shorten a value that is too long, let the read pipeline show a member that is missing; then export again\n";
+      const named = await runWithInput(args, `${PASSWORD}\n`, dir);
+      expect(named.code, named.stderr).toBe(1);
+      expect(named.stdout).toBe("");
+      expect(existsSync(file)).toBe(false);
+      expect(named.stderr).toContain("the export failed and nothing was written, because 21 entries would not be read back:\n");
+      for (const [n, id] of ids.entries()) expect(named.stderr).toContain(`  users ${id}: username: has ${201 + n} characters, more than the 200 allowed\n`);
+      expect(named.stderr.endsWith(hint)).toBe(true);
+      if (jobSteps === "scoped") continue;
+      const unread = await runWithInput([...args, ...pathsOf(OPERATIONS.filter(([, , step]) => step !== "transfer.report"))], `${PASSWORD}\n`, dir);
+      expect(unread.code, unread.stderr).toBe(1);
+      expect(unread.stderr).toMatch(/ended failed – invalid-entry in users\.jsonl: 21 entries would not be read back: users\.jsonl .*; and 1 more, which the report names\n/);
+      expect(unread.stderr.endsWith(hint)).toBe(true);
+    }
   });
 
   it("writes an export over an existing file only with --force and leaves no partial file behind", async () => {

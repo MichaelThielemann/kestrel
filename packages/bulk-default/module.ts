@@ -7,6 +7,7 @@ import { EVENTS } from "@michaelthielemann/kestrel-contracts/events";
 import { correctedOutput, NOTES_CORRECTIONS, unmergedCorrections, withCorrections } from "@michaelthielemann/kestrel-contracts/helpers/corrections";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 import { correctFolder } from "@michaelthielemann/kestrel-contracts/helpers/identifiers";
+import { isLongerThan, LENGTH_LIMITS, tooLongSentence } from "@michaelthielemann/kestrel-contracts/helpers/length-limits";
 import { parseStepArgument } from "@michaelthielemann/kestrel-contracts/helpers/step-argument";
 import { MEDIA } from "@michaelthielemann/kestrel-contracts/media";
 import { PERSISTENCE } from "@michaelthielemann/kestrel-contracts/persistence2";
@@ -56,6 +57,7 @@ function startOf(arg: string, config: BulkConfig): { started: StartedAction; kin
   const set = setBy(raw);
   const folder = route.kind === "moveMedia" && set.folder !== undefined ? correctFolder(set.folder) : undefined;
   if (folder !== undefined && folder.changes.length > 0) throw refused(`"set.folder" names the folder "${set.folder ?? ""}", which is stored as "${folder.value}"; write it as set.folder=${encodeURIComponent(folder.value).replaceAll("%2F", "/")}`);
+  if (folder !== undefined && isLongerThan(folder.value, LENGTH_LIMITS.mediaFolder)) throw refused(`"set.folder" ${tooLongSentence(folder.value, LENGTH_LIMITS.mediaFolder)}, so every start would be refused; name a shorter folder`);
   return { started: { pipeline, action, set }, kind: route.kind };
 }
 
@@ -296,7 +298,7 @@ export default defineModule({
         input: moves ? MOVE_REQUEST : START_REQUEST,
         output: correctedOutput(JOB),
         errors: {
-          400: "a malformed body, or a selection of a kind the action does not know (`details.reason` `selection-kind`), one that names a job and entries (`selection-mixed`), of a job the caller does not have (`job-gone`) or that deleted no documents of the collection (`job-not-reversible`), without an entry (`no-entries`), with more than maxEntries (`too-many-entries`), with an entry twice (`duplicate-entry`) or without the version the action compares (`version-missing`), with a translation for an action that restores none (`translation-not-taken`), a move without a folder (`folder-missing`), or a body that names a field the action sets with another value (`body-fixed`)",
+          400: "a malformed body, or a selection of a kind the action does not know (`details.reason` `selection-kind`), one that names a job and entries (`selection-mixed`), of a job the caller does not have (`job-gone`) or that deleted no documents of the collection (`job-not-reversible`), without an entry (`no-entries`), with more than maxEntries (`too-many-entries`), with an entry twice (`duplicate-entry`) or without the version the action compares (`version-missing`), with a translation for an action that restores none (`translation-not-taken`), a move without a folder (`folder-missing`) or to one whose name is too long (`too-long`), or a body that names a field the action sets with another value (`body-fixed`)",
           409: "the caller has maxOpenJobs jobs under way (`details.reason` `too-many-jobs`), named a job to take back that is still under way (`under-way`), used the requestKey for another job (`request-key-used`), or the job was removed while it was being stored, as when the account is deleted (`removed-meanwhile`)",
         },
       };

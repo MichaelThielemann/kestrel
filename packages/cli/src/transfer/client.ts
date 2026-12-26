@@ -33,6 +33,8 @@ export interface TransferErrorOptions {
   uncertain?: boolean;
   hint?: string;
   cause?: unknown;
+  /** What the message is about, one line each; the command prints them below it. */
+  entries?: readonly string[];
 }
 
 /** A failed request or a missing operation, with the message the command prints, the server's error code and the fix where one is known. */
@@ -41,12 +43,15 @@ export class TransferError extends Error {
   readonly hint: string | undefined;
   /** The request got no answer or a server error, so it is not known whether the server acted on it. */
   readonly uncertain: boolean;
+  /** What the message is about, one line each. */
+  readonly entries: readonly string[];
 
   constructor(message: string, options: TransferErrorOptions = {}) {
     super(message, options.cause === undefined ? {} : { cause: options.cause });
     this.code = options.code;
     this.hint = options.hint;
     this.uncertain = options.uncertain === true;
+    this.entries = options.entries ?? [];
   }
 }
 
@@ -145,7 +150,7 @@ export async function resolveOperations(base: string, needed: readonly TransferS
     resolved.set(step, found[0]!);
   }
   for (const step of optional) {
-    const found = operationsOf(description, step);
+    const { found } = operationsFor(description, step, options.kind);
     if (!resolved.has(step) && found.length === 1) resolved.set(step, found[0]!);
   }
   return resolved;

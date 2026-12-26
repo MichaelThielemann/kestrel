@@ -286,6 +286,14 @@ describe("site/default routed: pipelines", () => {
     await kestrel.stop();
   });
 
+  it("the preview takes a slug of 255 characters, as the content model does, and refuses one more", async () => {
+    const { kestrel } = await bootRouted();
+    const status = async (slug: string) => (await kestrel.run("previewPagePath", { trigger: http, payload: { slug } })).status;
+    expect(await status("a".repeat(255))).toBe(200);
+    expect(await status("a".repeat(256))).toBe(400);
+    await kestrel.stop();
+  });
+
   it("the preview names the occupant of a taken path", async () => {
     const { kestrel } = await bootRouted();
     await kestrel.run("createPage", { trigger: http, payload: { slug: "a", title: "A", status: "published" } });

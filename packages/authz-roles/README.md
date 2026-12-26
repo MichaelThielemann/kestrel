@@ -11,8 +11,8 @@ the offending entry named, because a visitor with no account must never gain mor
 **Role names.** An account stores a role name without control characters, in Unicode NFC and without white space at the
 edges. A name in `roles` that is written differently counts in that form, in `fields` and in `authz.listRoles` too, and the
 boot warns with `role-name-corrected`; an account that holds the name as written keeps its permissions. Two names that
-become one, or a name nothing is left of, stay as they are written: no account can be given such a role, and the boot warns
-with `role-name-unusable`. `authz.validateRoles` compares the corrected names and lists an unknown one as it was sent.
+become one, a name nothing is left of and a name of more than 200 characters stay as they are written: no account can be
+given such a role, and the boot warns with `role-name-unusable`. `authz.validateRoles` compares the corrected names and lists an unknown one as it was sent.
 
 **`users.manage` is full access.** `authn-multi` treats it as the admin permission, and a holder of it
 can give any configured role, `*` roles included, to any account, its own too, set the password of any

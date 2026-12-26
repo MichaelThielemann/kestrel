@@ -153,7 +153,7 @@ describe("media/default", () => {
       expect(nameFor("a.png.html", "image/png")).toBe("a-png.png");
       expect(nameFor("a.png.html", "image/x-foo")).toBe("a-png-html.bin");
       expect(nameFor("archive.tar.gz", "application/gzip")).toBe("archive-tar-gz.bin");
-      expect(nameFor("x.meta.name", "application/json")).toBe("x-meta.json");
+      expect(nameFor("x.meta.txt", "application/json")).toBe("x-meta.json");
       expect(nameFor("a.kestrel-tmp", "application/x-unknown")).toBe("a-kestrel-tmp.bin");
       for (const name of [nameFor("a.b.c.d", "image/png"), nameFor("...x", "text/html"), nameFor("x.", "image/x-foo")]) expect(name.split(".")).toHaveLength(2);
     });

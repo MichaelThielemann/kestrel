@@ -3,10 +3,10 @@ import type { Document } from "@michaelthielemann/kestrel-contracts/persistence2
 import { err, failure, isErr, ok, type Result } from "@michaelthielemann/kestrel-contracts/errors";
 import { logWarn } from "@michaelthielemann/kestrel/logger";
 import type { Runtime } from "./runtime.ts";
-import type { MediaError, MediaItem } from "./types.ts";
+import type { MediaError, MediaItem, PreparedUpload } from "./types.ts";
 import { COLLECTION, FOLDERS, REMOVING, SVG } from "./constants.ts";
 import { isReady } from "./helpers.ts";
-import { copyKeyOf, publishedFileOf } from "./names.ts";
+import { copyKeyOf, publishedFileOf, urlNameOf } from "./names.ts";
 import type { MediaReason } from "./reasons.ts";
 
 export function createLocations(rt: Runtime) {
@@ -30,20 +30,24 @@ export function createLocations(rt: Runtime) {
     return isErr(finished) ? finished : ok(false);
   };
 
-  const locationConflict = (location: string): MediaError => failure("CONFLICT", `media/default: ${location} already exists`, { details: { reason: "name-taken" satisfies MediaReason, collection: COLLECTION, field: "location" }, hint: "rename one of the two files, or choose another folder" });
-
-  const assertFreeLocation = async (location: string, exceptId?: string): Promise<Result<void, MediaError>> => {
-    const taken = await locationTaken(location, exceptId);
-    if (isErr(taken)) return taken;
-    return taken.value ? err(locationConflict(location)) : ok();
+  const locationConflict = (location: string, shortened = false): MediaError => {
+    const details = { reason: "name-taken" satisfies MediaReason, collection: COLLECTION, field: "location", filename: urlNameOf(location) };
+    if (!shortened) return failure("CONFLICT", `media/default: ${location} already exists`, { details, hint: "rename one of the two files, or choose another folder" });
+    return failure("CONFLICT", `media/default: ${location} already exists, and the name that was sent is shortened to it`, { details: { ...details, shortened }, hint: "give the file a shorter name of its own, or choose another folder" });
   };
 
-  const existingFor = async (location: string, checksums: string[], sent: string): Promise<Result<MediaItem | null, MediaError>> => {
+  const assertFreeLocation = async (location: string, exceptId?: string, shortened = false): Promise<Result<void, MediaError>> => {
+    const taken = await locationTaken(location, exceptId);
+    if (isErr(taken)) return taken;
+    return taken.value ? err(locationConflict(location, shortened)) : ok();
+  };
+
+  const existingFor = async ({ location, checksum, sent, shortened }: PreparedUpload): Promise<Result<MediaItem | null, MediaError>> => {
     const row = await db.findOne<Document>(COLLECTION, { location });
     if (isErr(row)) return row;
     if (row.value === null) return ok(null);
     const item = rt.rows.resolveWith(row.value, fallbackLocale);
-    return isReady(item) && ((item.checksum !== null && checksums.includes(item.checksum)) || item.sourceChecksum === sent) ? ok(item) : err(locationConflict(location));
+    return isReady(item) && ((item.checksum !== null && [checksum, sent].includes(item.checksum)) || item.sourceChecksum === sent) ? ok(item) : err(locationConflict(location, shortened));
   };
 
   const releaseFailed = async (location: string): Promise<Result<void, MediaError>> => {

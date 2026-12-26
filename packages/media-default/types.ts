@@ -302,6 +302,8 @@ export interface PreparedUpload {
   essence: string;
   folder: string;
   name: string;
+  /** Whether `name` lacks a part of the name that was sent. */
+  shortened: boolean;
   location: string;
   stripped: StripResult;
   stripping: boolean;

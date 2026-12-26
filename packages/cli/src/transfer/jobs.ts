@@ -11,7 +11,15 @@ export interface Reporter {
 }
 
 /** The job ended without reaching the phase the command waited for: it failed, or it was cancelled. */
-export class JobEnded extends TransferError {}
+export class JobEnded extends TransferError {
+  /** The job as the server answered it last. */
+  readonly job: Record<string, unknown>;
+
+  constructor(message: string, job: Record<string, unknown>) {
+    super(message);
+    this.job = job;
+  }
+}
 
 const SETTLED = ["finished", "failed", "cancelled"];
 
@@ -32,7 +40,7 @@ export async function waitFor(client: TransferClient, id: string, phases: readon
       shown = line;
     }
     if (phases.includes(String(job.phase))) return job;
-    if (SETTLED.includes(String(job.phase))) throw new JobEnded(`the job ${id} ${job.phase === "cancelled" ? "was cancelled at the server" : `ended ${String(job.phase)}`}${failureText(job)}`);
+    if (SETTLED.includes(String(job.phase))) throw new JobEnded(`the job ${id} ${job.phase === "cancelled" ? "was cancelled at the server" : `ended ${String(job.phase)}`}${failureText(job)}`, job);
     await sleep(reporter.pollMs);
   }
 }
@@ -49,4 +57,17 @@ export function failureText(job: Record<string, unknown>): string {
 export function idOf(job: Record<string, unknown>): string {
   if (typeof job.id !== "string") throw new TransferError("the server answered a job without an id, so its progress cannot be read");
   return job.id;
+}
+
+const REPORT_PAGE = 500;
+
+/** Every line of the report of job `id`. */
+export async function readReport(client: TransferClient, id: string): Promise<unknown[]> {
+  const lines: unknown[] = [];
+  for (let offset = 0; ; offset += REPORT_PAGE) {
+    const page = await client.call("transfer.report", { params: { id }, query: { limit: String(REPORT_PAGE), offset: String(offset) } });
+    const items: unknown[] = Array.isArray(page.items) ? page.items : [];
+    lines.push(...items);
+    if (items.length < REPORT_PAGE) return lines;
+  }
 }

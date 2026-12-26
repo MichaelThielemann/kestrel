@@ -1,7 +1,8 @@
+import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 import { writeLines } from "../output.ts";
 import { TransferError, type TransferClient } from "./client.ts";
 import { pendingFile } from "./files.ts";
-import { idOf, waitFor, type Reporter } from "./jobs.ts";
+import { idOf, JobEnded, readReport, waitFor, type Reporter } from "./jobs.ts";
 
 /** What an export reads: collections, media, users, and the locales of the content. */
 export interface ExportChoice {
@@ -21,15 +22,28 @@ export interface ExportResult {
   job: Record<string, unknown>;
 }
 
+const INVALID_HINT = "change what is named for each entry: shorten a value that is too long, let the read pipeline show a member that is missing; then export again";
+
+async function withEntries(client: TransferClient, id: string, error: unknown): Promise<unknown> {
+  if (!(error instanceof JobEnded) || !isRecord(error.job.failure) || error.job.failure.reason !== "invalid-entry") return error;
+  const report: unknown[] = await readReport(client, id).catch(() => []);
+  const entries = report.filter(isRecord).flatMap((line) => (isRecord(line.failure) ? [`  ${String(line.area)} ${String(line.sourceId)}: ${String(line.failure.message)}`] : []));
+  const message = `the export failed and nothing was written, because ${entries.length === 1 ? "1 entry" : `${entries.length} entries`} would not be read back:`;
+  return new TransferError(entries.length === 0 ? error.message : message, { cause: error, hint: INVALID_HINT, entries });
+}
+
 /**
  * Starts an export, waits until it is packed, and downloads its parts in order into a temporary file next to the
  * file `target` names for the export's id. Only when the whole file matches the size and sha256 checksum the job
- * names does it replace the target; `target` refuses by throwing when the file may not be written.
+ * names does it replace the target; `target` refuses by throwing when the file may not be written. An export the server
+ * could not write an entry of throws with every such entry, read from the report of the job.
  */
 export async function runExport(client: TransferClient, choice: ExportChoice, target: (id: string) => Promise<string>, reporter: Reporter): Promise<ExportResult> {
   const body = { ...(choice.content.length > 0 ? { content: choice.content } : {}), ...(choice.media ? { media: true } : {}), ...(choice.users ? { users: true } : {}), ...(choice.locales.length > 0 ? { locales: choice.locales } : {}), ...(choice.omitHiddenBlocks === true ? { omitHiddenBlocks: true } : {}) };
   const id = idOf(await client.call("transfer.startExport", { json: body }));
-  const job = await waitFor(client, id, ["finished"], reporter);
+  const job = await waitFor(client, id, ["finished"], reporter).catch(async (error: unknown) => {
+    throw await withEntries(client, id, error);
+  });
   const file = await target(id);
   const pending = await pendingFile(file);
   try {

@@ -1,0 +1,73 @@
+import type { KestrelError } from "@michaelthielemann/kestrel/errors";
+import { isErr, ok, type Result } from "@michaelthielemann/kestrel/result";
+import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
+import type { Persistence } from "@michaelthielemann/kestrel-contracts/persistence2";
+import type { z } from "zod";
+import { ENTRIES, type EntryRow, type Refusal } from "./store.ts";
+
+const NAMED_ENTRIES = 20;
+const NAMED_FIELDS = 20;
+const FIELDS_IN_MESSAGE = 3;
+const FIELD_LENGTH = 200;
+const MESSAGE_LENGTH = 5000;
+
+interface RefusedField {
+  field: string;
+  message: string;
+  limit?: number;
+}
+
+function refusedFields(error: z.ZodError): RefusedField[] {
+  return error.issues.map((issue) => {
+    const limit = issue.code === "custom" && isRecord(issue.params) ? issue.params.limit : undefined;
+    return { field: issue.path.map(String).join("."), message: issue.message, ...(typeof limit === "number" ? { limit } : {}) };
+  });
+}
+
+function textOf(fields: readonly RefusedField[], most: number): string {
+  const named = fields.slice(0, most).map(({ field, message }) => (field === "" ? message : `${field}: ${message}`));
+  return [...named, ...(fields.length > named.length ? [`and ${fields.length - named.length} more fields`] : [])].join("; ");
+}
+
+function clipped(text: string): string {
+  return text.length <= FIELD_LENGTH ? text : `${Array.from(text.slice(0, 2 * FIELD_LENGTH)).slice(0, FIELD_LENGTH).join("")}\u2026`;
+}
+
+function inMessage(fields: readonly RefusedField[]): string {
+  return textOf(fields.map(({ field, message }) => ({ field: "", message: clipped(field === "" ? message : `${field}: ${message}`) })), FIELDS_IN_MESSAGE);
+}
+
+/** Collects the entries of an export its own import would refuse, so that the export names all of them at once. */
+export interface InvalidEntries {
+  found(): boolean;
+  /** Notes on `row`, an entry of `member`, what `error` says, for the report of the job. */
+  add(row: EntryRow, member: string, error: z.ZodError): Promise<Result<void, KestrelError>>;
+  /** Why the export fails, in a message of limited length: the first entries with their first fields, and how many more there are. The report has all of them. */
+  refusal(): Refusal;
+}
+
+export function createInvalidEntries(db: Persistence): InvalidEntries {
+  const first: Array<{ member: string; id: string; text: string }> = [];
+  let length = 0;
+  let total = 0;
+  return {
+    found: () => total > 0,
+    async add(row, member, error) {
+      const fields = refusedFields(error);
+      const message = textOf(fields, NAMED_FIELDS);
+      const entry = { member, id: row.sourceId ?? "", text: inMessage(fields) };
+      total += 1;
+      length += entry.text.length + entry.id.length + entry.member.length;
+      if (first.length < NAMED_ENTRIES && length <= MESSAGE_LENGTH) first.push(entry);
+      const noted = await db.updateOne<EntryRow>(ENTRIES, row.id, { outcome: "failed", failure: { code: "VALIDATION", reason: "invalid-entry", message, fields: fields.slice(0, NAMED_FIELDS) } });
+      return isErr(noted) ? noted : ok();
+    },
+    refusal() {
+      const [one] = first;
+      const member = one === undefined ? {} : { member: one.member };
+      if (one !== undefined && total === 1) return { reason: "invalid-entry", message: `${one.member}: the entry ${one.id} would not be read back: ${one.text}`, ...member };
+      const more = total > first.length ? [`and ${total - first.length} more, which the report names`] : [];
+      return { reason: "invalid-entry", message: `${total} entries would not be read back: ${[...first.map((entry) => `${entry.member} ${entry.id}: ${entry.text}`), ...more].join("; ")}`, ...member };
+    },
+  };
+}

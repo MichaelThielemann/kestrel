@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { mediaEntrySchema, parseManifest } from "./format.ts";
+import { mediaEntrySchema, parseManifest, userEntrySchema } from "./format.ts";
 
 const ENTRY = { id: "0e0e0e0e-0000-4000-8000-00000000000e", file: "files/0", filename: "garden.png", folder: "photos", contentType: "image/png", checksum: "a".repeat(64), provenance: null };
 const ORIGIN = { kind: "ai", tool: "Caption helper", model: "vision-small-2" };
@@ -33,6 +33,39 @@ describe("transfer/default media entries", () => {
       { alt: "Garten", textOrigin: { title: ORIGIN } },
     ];
     for (const texts of refused) expect(mediaEntrySchema.safeParse(entryWith({ de: texts })).success, JSON.stringify(texts)).toBe(false);
+  });
+});
+
+describe("transfer/default limits of an entry", () => {
+  const EMOJI = "\u{1F600}";
+  const issues = (schema: typeof mediaEntrySchema | typeof userEntrySchema, value: unknown): string[] => {
+    const parsed = schema.safeParse(value);
+    return parsed.success ? [] : parsed.error.issues.map((issue) => `${issue.path.join(".")}: ${issue.message}`);
+  };
+
+  it("takes the longest account name and role a site stores, in the form they are stored in, and refuses one character more", () => {
+    const user = (name: string) => ({ id: ENTRY.id, username: name, roles: [name], active: true });
+    expect(issues(userEntrySchema, user(EMOJI.repeat(200)))).toEqual([]);
+    expect(issues(userEntrySchema, user(` ${EMOJI.repeat(200)}\n`))).toEqual([]);
+    expect(issues(userEntrySchema, user(EMOJI.repeat(201)))).toEqual(["username: has 201 characters, more than the 200 allowed", "roles.0: has 201 characters, more than the 200 allowed"]);
+  });
+
+  it("takes the longest folder and AI tool a site stores and refuses one character more, and a file name of any length", () => {
+    const media = (over: number) => ({
+      ...ENTRY,
+      folder: `/ ${EMOJI.repeat(1024 + over)} /`,
+      filename: "n".repeat(5000),
+      provenance: { origin: "ai", tool: EMOJI.repeat(200 + over), model: EMOJI.repeat(200 + over) },
+      locales: { de: { alt: "Garten", textOrigin: { alt: { ...ORIGIN, tool: EMOJI.repeat(200 + over), model: EMOJI.repeat(200 + over) } } } },
+    });
+    expect(issues(mediaEntrySchema, media(0))).toEqual([]);
+    expect(issues(mediaEntrySchema, media(1)).sort()).toEqual([
+      "folder: has 1025 characters, more than the 1024 allowed",
+      "locales.de.textOrigin.alt.model: has 201 characters, more than the 200 allowed",
+      "locales.de.textOrigin.alt.tool: has 201 characters, more than the 200 allowed",
+      "provenance.model: has 201 characters, more than the 200 allowed",
+      "provenance.tool: has 201 characters, more than the 200 allowed",
+    ]);
   });
 });
 

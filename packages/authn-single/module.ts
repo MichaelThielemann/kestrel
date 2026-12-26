@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { AUTHN } from "@michaelthielemann/kestrel-contracts/authn";
 import { AUTHZ, type Authz } from "@michaelthielemann/kestrel-contracts/authz";
+import { LENGTH_LIMITS, SIGN_IN_NAME_MAX_LENGTH } from "@michaelthielemann/kestrel-contracts/helpers/length-limits";
 import { recipientStepDescriptions, recipientSteps } from "@michaelthielemann/kestrel-contracts/helpers/recipient";
 import { sessionCookie, sessionStepDescriptions, sessionSteps } from "@michaelthielemann/kestrel-contracts/helpers/session";
 import { actorStepDescriptions, actorSteps } from "@michaelthielemann/kestrel-contracts/helpers/transfer";
@@ -56,7 +57,7 @@ export default defineModule({
   }),
 
   describe: () => ({
-    login: { effect: "write", summary: "Log in with credentials; the token comes back in the body and in an HttpOnly session cookie", reads: [], writes: ["token", "identity", "responseHeaders", "result"], input: { type: "object", properties: { username: { type: "string", maxLength: 320 }, password: { type: "string" }, code: { type: "string" } }, required: ["username", "password"], additionalProperties: false }, output: { type: "object", properties: { token: { type: "string" }, identity: IDENTITY_OUTPUT }, required: ["token", "identity"] }, errors: { 401: "invalid credentials" } },
+    login: { effect: "write", summary: "Log in with credentials; the token comes back in the body and in an HttpOnly session cookie", reads: [], writes: ["token", "identity", "responseHeaders", "result"], input: { type: "object", properties: { username: { type: "string", maxLength: SIGN_IN_NAME_MAX_LENGTH }, password: { type: "string" }, code: { type: "string", maxLength: LENGTH_LIMITS.oneTimeCode } }, required: ["username", "password"], additionalProperties: false }, output: { type: "object", properties: { token: { type: "string" }, identity: IDENTITY_OUTPUT }, required: ["token", "identity"] }, errors: { 401: "invalid credentials" } },
     ...sessionStepDescriptions,
     loadIdentity: { effect: "none", summary: "Current identity", reads: ["identity"], writes: ["result"], output: IDENTITY_OUTPUT, errors: { 401: "not authenticated" } },
     ...actorStepDescriptions,

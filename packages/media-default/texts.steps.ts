@@ -1,11 +1,12 @@
 import { first, type Context, type StepResult } from "@michaelthielemann/kestrel/context";
 import { failure, isErr, ok, type KestrelError, type Result } from "@michaelthielemann/kestrel-contracts/errors";
 import type {} from "@michaelthielemann/kestrel-contracts/transferContext";
-import { withCorrections } from "@michaelthielemann/kestrel-contracts/helpers/corrections";
+import { noteCorrections, pointerTo, withCorrections } from "@michaelthielemann/kestrel-contracts/helpers/corrections";
 import { correctSentTexts } from "@michaelthielemann/kestrel-contracts/helpers/corrections.texts";
 import { TEXT_FIELDS } from "./constants.ts";
 import { sentFolder } from "./folders.steps.ts";
 import { sentProvenance } from "./helpers.ts";
+import { renamedFile } from "./uploadedNames.ts";
 import type { ItemPatch, Media, TextPatch } from "./types.ts";
 
 /** The locale a request names, in its route or its payload. */
@@ -46,13 +47,14 @@ export async function updateItem(media: Pick<Media, "update" | "toPublicItem">, 
   const patch: ItemPatch = textsOf(ctx);
   const filename = first(ctx.payload.filename);
   if (filename !== undefined) patch.filename = filename;
-  const { noted, folder } = sentFolder(ctx, "folder");
+  const { noted: moved, folder } = sentFolder(ctx, "folder");
   if (folder !== undefined) patch.folder = folder;
   if (ctx.payload.provenance !== undefined) patch.provenance = ctx.payload.provenance;
   if (ctx.payload.textOrigin !== undefined) patch.textOrigin = ctx.payload.textOrigin;
   const item = await media.update(ctx.params.id, patch, localeOf(ctx), expected.value);
   if (isErr(item)) return ctx.fail(item.error);
   if (item.value === null) return ctx.fail("NOT_FOUND", `media/${ctx.params.id} not found`);
+  const noted = filename === undefined ? moved : noteCorrections(moved, [{ path: pointerTo("filename"), ...renamedFile(filename, item.value.filename) }]);
   return ok({ ...noted, result: withCorrections(noted, media.toPublicItem(item.value)) });
 }
 

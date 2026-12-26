@@ -2,6 +2,7 @@ import { DatabaseSync } from "node:sqlite";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import { foldedNameClashes } from "@michaelthielemann/kestrel-contracts/helpers/user-names";
 import { existingColumns } from "./dataColumns.ts";
+import { nameLengthFindings } from "./dataNameLength.ts";
 import { passwordHashFindings } from "./dataPasswordHash.ts";
 import type { Finding } from "./report.ts";
 import { upgradingDocs } from "./ruleHelpers.ts";
@@ -53,7 +54,7 @@ export function usernameFoldFindings(file: string): Finding[] {
   ];
 }
 
-/** The findings on the accounts of `authn-multi`: `data/password-hash`, then `data/username-fold`. */
+/** The findings on the accounts of `authn-multi`: `data/password-hash`, `data/username-fold`, then `data/name-length`. */
 export function accountFindings(file: string): Finding[] {
-  return [...passwordHashFindings(file), ...usernameFoldFindings(file)];
+  return [...passwordHashFindings(file), ...usernameFoldFindings(file), ...nameLengthFindings(file)];
 }

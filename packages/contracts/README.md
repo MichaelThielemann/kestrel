@@ -187,6 +187,10 @@ with the rule's answer, to run another check of the same rules against. What eac
 check of the keyword `x-kestrel-decimals`, and `isDecimals(value)` for what that keyword takes, a whole number from 0 to
 `MAX_DECIMALS` (100). `decimalsSentence(decimals)` is the fixed English sentence of a refused number, and
 `decimalsOfSentence` leads back to `decimals`. The file has no runtime imports.
+`helpers/length-limits` holds the greatest length per kind of value, `LENGTH_LIMITS`, for a server and a browser alike; see
+[Length limits](../../docs/api.md#length-limits). `isLongerThan(text, limit)` counts as `textLength` does. A step that
+corrects a text first declares it with `textOfAtMost(limit)`, which names the limit in the keyword `x-kestrel-max-length`
+that no validator judges, corrects it and answers `tooLong(where, field, text, limit)` when the corrected one is longer.
 `helpers/blocks` is not a contract either: `HIDDEN_BLOCK_KEY` names the node key `hidden` of the page builder's block
 tree and `HIDDEN_BLOCK_SCHEMA` its schema `{ "const": true }`; `isHiddenBlock` holds only for an own `hidden` that is
 exactly `true`; `omitHiddenBlocks` answers a tree without its hidden nodes and their subtrees, at any depth of `slots`,
@@ -349,6 +353,8 @@ first `id` and an early end when the visitor answers `"stop"`; a page's error an
 `brokenValueRules`, `valueRuleSentence`, `patternRuleSentence`, `valueRuleOfSentence` — the rules on a string value),
 `helpers/field-bounds` (`textLength`, `withinDecimals`, `isDecimals`, `MAX_DECIMALS`, `decimalsSentence`,
 `decimalsOfSentence` — the length of a text and the decimal places of a number, with no runtime imports),
+`helpers/length-limits` (`LENGTH_LIMITS`, `SIGN_IN_NAME_MAX_LENGTH`, `MAX_LENGTH_KEYWORD`, `textOfAtMost`, `isLongerThan`,
+`fileNameOf`, `tooLongSentence`, `tooLong` — the greatest length of each kind of value and the refusal of a longer one),
 `helpers/blocks` (`HIDDEN_BLOCK_KEY`, `HIDDEN_BLOCK_SCHEMA`, `isHiddenBlock`, `omitHiddenBlocks`, `omitHiddenBlocksIn`, `countHiddenBlocks`, `hiddenBlockCounts`, `blockFieldProblem`, `OMIT_HIDDEN_BLOCKS_STEP`, `hiddenBlockArgument` —
 the rule for block-tree nodes marked `hidden: true`, with no runtime imports),
 `helpers/persistence` (`fieldDefinition`), `helpers/renderer` (`renderFailed`),

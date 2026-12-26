@@ -6473,7 +6473,7 @@
                     "properties": {
                       "path": {
                         "type": "string",
-                        "description": "JSON Pointer into the sent body"
+                        "description": "JSON Pointer into the sent body; `/files/<n>/filename` for the name of the uploaded file at place n, from 0"
                       },
                       "written": {
                         "type": "string",
@@ -6488,7 +6488,8 @@
                             "edge-white-space",
                             "control-characters",
                             "unicode-form",
-                            "address-form"
+                            "address-form",
+                            "shortened"
                           ]
                         }
                       },
@@ -6612,7 +6613,7 @@
                     "properties": {
                       "path": {
                         "type": "string",
-                        "description": "JSON Pointer into the sent body"
+                        "description": "JSON Pointer into the sent body; `/files/<n>/filename` for the name of the uploaded file at place n, from 0"
                       },
                       "written": {
                         "type": "string",
@@ -6627,7 +6628,8 @@
                             "edge-white-space",
                             "control-characters",
                             "unicode-form",
-                            "address-form"
+                            "address-form",
+                            "shortened"
                           ]
                         }
                       },
@@ -6858,7 +6860,7 @@
       "factory": false,
       "description": {
         "effect": "write",
-        "summary": "Upload one or more files (multipart field `file`, repeatable). A single file returns the item; multiple files return per-file results. Idempotent: same folder, same filename and same bytes return the item that is already there, and the step then ends the pipeline itself (200), so no following step – notably events.emit:media.uploaded – runs for an upload that stored nothing",
+        "summary": "Upload one or more files (multipart field `file`, repeatable). A single file returns the item; multiple files return per-file results. A file name is put in the form its address takes and is never refused for its length: what that form has over 200 characters is cut off in front of the extension, and `_corrected` says so. Idempotent: same folder, same filename and same bytes return the item that is already there, and the step then ends the pipeline itself (200), so no following step – notably events.emit:media.uploaded – runs for an upload that stored nothing",
         "reads": [
           "files"
         ],
@@ -6872,7 +6874,8 @@
           "type": "object",
           "properties": {
             "folder": {
-              "type": "string"
+              "type": "string",
+              "x-kestrel-max-length": 1024
             },
             "provenance": {
               "type": "string",
@@ -7101,7 +7104,7 @@
                         "properties": {
                           "path": {
                             "type": "string",
-                            "description": "JSON Pointer into the sent body"
+                            "description": "JSON Pointer into the sent body; `/files/<n>/filename` for the name of the uploaded file at place n, from 0"
                           },
                           "written": {
                             "type": "string",
@@ -7116,7 +7119,8 @@
                                 "edge-white-space",
                                 "control-characters",
                                 "unicode-form",
-                                "address-form"
+                                "address-form",
+                                "shortened"
                               ]
                             }
                           },
@@ -7446,7 +7450,7 @@
                         "properties": {
                           "path": {
                             "type": "string",
-                            "description": "JSON Pointer into the sent body"
+                            "description": "JSON Pointer into the sent body; `/files/<n>/filename` for the name of the uploaded file at place n, from 0"
                           },
                           "written": {
                             "type": "string",
@@ -7461,7 +7465,8 @@
                                 "edge-white-space",
                                 "control-characters",
                                 "unicode-form",
-                                "address-form"
+                                "address-form",
+                                "shortened"
                               ]
                             }
                           },
@@ -7719,7 +7724,7 @@
                         "properties": {
                           "path": {
                             "type": "string",
-                            "description": "JSON Pointer into the sent body"
+                            "description": "JSON Pointer into the sent body; `/files/<n>/filename` for the name of the uploaded file at place n, from 0"
                           },
                           "written": {
                             "type": "string",
@@ -7734,7 +7739,8 @@
                                 "edge-white-space",
                                 "control-characters",
                                 "unicode-form",
-                                "address-form"
+                                "address-form",
+                                "shortened"
                               ]
                             }
                           },
@@ -8064,7 +8070,7 @@
                         "properties": {
                           "path": {
                             "type": "string",
-                            "description": "JSON Pointer into the sent body"
+                            "description": "JSON Pointer into the sent body; `/files/<n>/filename` for the name of the uploaded file at place n, from 0"
                           },
                           "written": {
                             "type": "string",
@@ -8079,7 +8085,8 @@
                                 "edge-white-space",
                                 "control-characters",
                                 "unicode-form",
-                                "address-form"
+                                "address-form",
+                                "shortened"
                               ]
                             }
                           },
@@ -8118,7 +8125,7 @@
           ]
         },
         "errors": {
-          "400": "no file, invalid folder/provenance, or an image with more pixels than maxPixels (`details.reason` `too-many-pixels` with `width`, `height` and `maxPixels`) (per-file for a multi-file request)",
+          "400": "no file, invalid folder/provenance, a new folder of more than 1024 characters or an AI tool or model of more than 200 (`details.reason` `too-long`, with `field` and `limit`), or an image with more pixels than maxPixels (`details.reason` `too-many-pixels` with `width`, `height` and `maxPixels`) (per-file for a multi-file request)",
           "409": "the folder already has a file with that name (`details.reason` `name-taken`, `details.field: \"location\"`) (per-file for a multi-file request); the same bytes again are idempotent, not a conflict",
           "413": "file exceeds maxBytes (per-file for a multi-file request)",
           "415": "type not allowed, or an image whose metadata cannot be removed while stripImageMetadata is on and unstrippableImages is \"reject\" (per-file for a multi-file request)"
@@ -8146,7 +8153,8 @@
           "type": "object",
           "properties": {
             "folder": {
-              "type": "string"
+              "type": "string",
+              "x-kestrel-max-length": 1024
             },
             "provenance": {
               "type": "string",
@@ -8373,7 +8381,7 @@
                     "properties": {
                       "path": {
                         "type": "string",
-                        "description": "JSON Pointer into the sent body"
+                        "description": "JSON Pointer into the sent body; `/files/<n>/filename` for the name of the uploaded file at place n, from 0"
                       },
                       "written": {
                         "type": "string",
@@ -8388,7 +8396,8 @@
                             "edge-white-space",
                             "control-characters",
                             "unicode-form",
-                            "address-form"
+                            "address-form",
+                            "shortened"
                           ]
                         }
                       },
@@ -8655,7 +8664,7 @@
                     "properties": {
                       "path": {
                         "type": "string",
-                        "description": "JSON Pointer into the sent body"
+                        "description": "JSON Pointer into the sent body; `/files/<n>/filename` for the name of the uploaded file at place n, from 0"
                       },
                       "written": {
                         "type": "string",
@@ -8670,7 +8679,8 @@
                             "edge-white-space",
                             "control-characters",
                             "unicode-form",
-                            "address-form"
+                            "address-form",
+                            "shortened"
                           ]
                         }
                       },
@@ -8720,7 +8730,7 @@
           "additionalProperties": false
         },
         "errors": {
-          "400": "not exactly one file, params.id not a lower-case UUID, or an invalid folder or provenance",
+          "400": "not exactly one file, params.id not a lower-case UUID, an invalid folder or provenance, or a new folder of more than 1024 characters or an AI tool or model of more than 200 (`details.reason` `too-long`, with `field` and `limit`)",
           "409": "the id holds another file (`details.reason` `exists`), or the folder already has a file with that name under another id (`details.field` `location`)",
           "413": "file exceeds maxBytes",
           "415": "type not allowed, or an image whose metadata cannot be removed while stripImageMetadata is on and unstrippableImages is \"reject\"",
@@ -8973,7 +8983,7 @@
                     "properties": {
                       "path": {
                         "type": "string",
-                        "description": "JSON Pointer into the sent body"
+                        "description": "JSON Pointer into the sent body; `/files/<n>/filename` for the name of the uploaded file at place n, from 0"
                       },
                       "written": {
                         "type": "string",
@@ -8988,7 +8998,8 @@
                             "edge-white-space",
                             "control-characters",
                             "unicode-form",
-                            "address-form"
+                            "address-form",
+                            "shortened"
                           ]
                         }
                       },
@@ -9255,7 +9266,7 @@
                     "properties": {
                       "path": {
                         "type": "string",
-                        "description": "JSON Pointer into the sent body"
+                        "description": "JSON Pointer into the sent body; `/files/<n>/filename` for the name of the uploaded file at place n, from 0"
                       },
                       "written": {
                         "type": "string",
@@ -9270,7 +9281,8 @@
                             "edge-white-space",
                             "control-characters",
                             "unicode-form",
-                            "address-form"
+                            "address-form",
+                            "shortened"
                           ]
                         }
                       },
@@ -9320,7 +9332,7 @@
           "additionalProperties": false
         },
         "errors": {
-          "400": "not exactly one file, an invalid provenance, or an image with more pixels than maxPixels (`details.reason` `too-many-pixels`)",
+          "400": "not exactly one file, an invalid provenance, an AI tool or model of more than 200 characters (`details.reason` `too-long`, with `field` and `limit`), or an image with more pixels than maxPixels (`details.reason` `too-many-pixels`)",
           "404": "not found or not ready",
           "409": "replaceOriginals is off (`details.reason` `replace-disabled`), the item is being replaced by another request (`details.reason` `replace-in-progress`), or the item changed while it was replaced (`details.reason` `stale`)",
           "413": "file exceeds maxBytes",
@@ -9347,7 +9359,8 @@
           "type": "object",
           "properties": {
             "folder": {
-              "type": "string"
+              "type": "string",
+              "x-kestrel-max-length": 1024
             },
             "provenance": {
               "type": "string",
@@ -9357,7 +9370,7 @@
           "additionalProperties": false
         },
         "errors": {
-          "400": "not exactly one file, params.id not a lower-case UUID, or an invalid folder or provenance",
+          "400": "not exactly one file, params.id not a lower-case UUID, an invalid folder or provenance, or a new folder of more than 1024 characters or an AI tool or model of more than 200 (`details.reason` `too-long`, with `field` and `limit`)",
           "413": "file exceeds maxBytes",
           "415": "type not allowed",
           "503": "an upload under params.id is still under way"
@@ -9383,10 +9396,12 @@
           "type": "object",
           "properties": {
             "filename": {
-              "type": "string"
+              "type": "string",
+              "description": "the new name; of a path only the last part counts, which may have 255 characters"
             },
             "folder": {
-              "type": "string"
+              "type": "string",
+              "x-kestrel-max-length": 1024
             },
             "provenance": {
               "type": "object",
@@ -9401,10 +9416,12 @@
                   ]
                 },
                 "tool": {
-                  "type": "string"
+                  "type": "string",
+                  "x-kestrel-max-length": 200
                 },
                 "model": {
-                  "type": "string"
+                  "type": "string",
+                  "x-kestrel-max-length": 200
                 },
                 "at": {
                   "type": "number"
@@ -9782,7 +9799,7 @@
                     "properties": {
                       "path": {
                         "type": "string",
-                        "description": "JSON Pointer into the sent body"
+                        "description": "JSON Pointer into the sent body; `/files/<n>/filename` for the name of the uploaded file at place n, from 0"
                       },
                       "written": {
                         "type": "string",
@@ -9797,7 +9814,8 @@
                             "edge-white-space",
                             "control-characters",
                             "unicode-form",
-                            "address-form"
+                            "address-form",
+                            "shortened"
                           ]
                         }
                       },
@@ -9847,7 +9865,7 @@
           "additionalProperties": false
         },
         "errors": {
-          "400": "invalid name, folder, expectedUpdatedAt, text (texts are plain text, max 2000 chars) or text origin (kind ai or mixed, tool and model of 1 to 200 characters, only for a text sent in the same change)",
+          "400": "invalid name, folder, expectedUpdatedAt, text (texts are plain text, max 2000 chars) or text origin (kind ai or mixed, tool and model of 1 to 200 characters, only for a text sent in the same change), or a new folder of more than 1024 characters, a file name of more than 255 or an AI tool or model of more than 200 (`details.reason` `too-long`, with `field` and `limit`)",
           "404": "not found",
           "409": "the folder already has a file with that name (`details.reason` `name-taken`, `details.field: \"location\"`); or expectedUpdatedAt is stale (`details.reason` `stale`, `details.updatedAt`)"
         }
@@ -10257,7 +10275,7 @@
                     "properties": {
                       "path": {
                         "type": "string",
-                        "description": "JSON Pointer into the sent body"
+                        "description": "JSON Pointer into the sent body; `/files/<n>/filename` for the name of the uploaded file at place n, from 0"
                       },
                       "written": {
                         "type": "string",
@@ -10272,7 +10290,8 @@
                             "edge-white-space",
                             "control-characters",
                             "unicode-form",
-                            "address-form"
+                            "address-form",
+                            "shortened"
                           ]
                         }
                       },
@@ -10936,7 +10955,8 @@
           "type": "object",
           "properties": {
             "path": {
-              "type": "string"
+              "type": "string",
+              "x-kestrel-max-length": 1024
             }
           },
           "required": [
@@ -10966,7 +10986,7 @@
                     "properties": {
                       "path": {
                         "type": "string",
-                        "description": "JSON Pointer into the sent body"
+                        "description": "JSON Pointer into the sent body; `/files/<n>/filename` for the name of the uploaded file at place n, from 0"
                       },
                       "written": {
                         "type": "string",
@@ -10981,7 +11001,8 @@
                             "edge-white-space",
                             "control-characters",
                             "unicode-form",
-                            "address-form"
+                            "address-form",
+                            "shortened"
                           ]
                         }
                       },
@@ -11017,7 +11038,7 @@
           ]
         },
         "errors": {
-          "400": "missing or invalid path"
+          "400": "missing or invalid path, or a new folder of more than 1024 characters (`details.reason` `too-long`, with `field` and `limit`)"
         }
       }
     },
@@ -11039,7 +11060,8 @@
           "type": "object",
           "properties": {
             "path": {
-              "type": "string"
+              "type": "string",
+              "x-kestrel-max-length": 1024
             }
           },
           "required": [
@@ -11069,7 +11091,7 @@
                     "properties": {
                       "path": {
                         "type": "string",
-                        "description": "JSON Pointer into the sent body"
+                        "description": "JSON Pointer into the sent body; `/files/<n>/filename` for the name of the uploaded file at place n, from 0"
                       },
                       "written": {
                         "type": "string",
@@ -11084,7 +11106,8 @@
                             "edge-white-space",
                             "control-characters",
                             "unicode-form",
-                            "address-form"
+                            "address-form",
+                            "shortened"
                           ]
                         }
                       },
@@ -11120,7 +11143,7 @@
           ]
         },
         "errors": {
-          "400": "missing or invalid path",
+          "400": "missing or invalid path, or a new folder of more than 1024 characters (`details.reason` `too-long`, with `field` and `limit`), also for a folder inside it",
           "404": "folder not found",
           "409": "target folder already exists (`details.reason` `exists`), or the target lies inside the folder (`into-itself`); `details.field` is `path`"
         }
@@ -15274,7 +15297,8 @@
               "type": "string"
             },
             "code": {
-              "type": "string"
+              "type": "string",
+              "maxLength": 64
             }
           },
           "required": [
@@ -15570,7 +15594,8 @@
           "type": "object",
           "properties": {
             "username": {
-              "type": "string"
+              "type": "string",
+              "x-kestrel-max-length": 200
             },
             "password": {
               "type": "string"
@@ -15578,7 +15603,8 @@
             "roles": {
               "type": "array",
               "items": {
-                "type": "string"
+                "type": "string",
+                "x-kestrel-max-length": 200
               }
             }
           },
@@ -15622,7 +15648,7 @@
                     "properties": {
                       "path": {
                         "type": "string",
-                        "description": "JSON Pointer into the sent body"
+                        "description": "JSON Pointer into the sent body; `/files/<n>/filename` for the name of the uploaded file at place n, from 0"
                       },
                       "written": {
                         "type": "string",
@@ -15637,7 +15663,8 @@
                             "edge-white-space",
                             "control-characters",
                             "unicode-form",
-                            "address-form"
+                            "address-form",
+                            "shortened"
                           ]
                         }
                       },
@@ -15676,7 +15703,7 @@
           ]
         },
         "errors": {
-          "400": "invalid input",
+          "400": "invalid input, or a name of more than 200 characters or a role of more than 200 (`details.reason` `too-long`)",
           "409": "another user holds the username, trimmed, in NFC and ignoring letter case (`details.field` `username`)"
         }
       }
@@ -15753,12 +15780,14 @@
           "type": "object",
           "properties": {
             "username": {
-              "type": "string"
+              "type": "string",
+              "x-kestrel-max-length": 200
             },
             "roles": {
               "type": "array",
               "items": {
-                "type": "string"
+                "type": "string",
+                "x-kestrel-max-length": 200
               }
             },
             "active": {
@@ -15804,7 +15833,7 @@
                     "properties": {
                       "path": {
                         "type": "string",
-                        "description": "JSON Pointer into the sent body"
+                        "description": "JSON Pointer into the sent body; `/files/<n>/filename` for the name of the uploaded file at place n, from 0"
                       },
                       "written": {
                         "type": "string",
@@ -15819,7 +15848,8 @@
                             "edge-white-space",
                             "control-characters",
                             "unicode-form",
-                            "address-form"
+                            "address-form",
+                            "shortened"
                           ]
                         }
                       },
@@ -15858,7 +15888,7 @@
           ]
         },
         "errors": {
-          "400": "the id is not a lower-case UUID, or the name or a role is empty",
+          "400": "the id is not a lower-case UUID, the name or a role is empty, or a name of more than 200 characters or a role of more than 200 (`details.reason` `too-long`)",
           "409": "the id is taken (`details.reason` `exists`) or another user has the name, trimmed, in NFC and ignoring letter case (`username`)"
         }
       }
@@ -15880,12 +15910,14 @@
           "type": "object",
           "properties": {
             "username": {
-              "type": "string"
+              "type": "string",
+              "x-kestrel-max-length": 200
             },
             "roles": {
               "type": "array",
               "items": {
-                "type": "string"
+                "type": "string",
+                "x-kestrel-max-length": 200
               }
             },
             "active": {
@@ -16014,12 +16046,14 @@
           "type": "object",
           "properties": {
             "username": {
-              "type": "string"
+              "type": "string",
+              "x-kestrel-max-length": 200
             },
             "roles": {
               "type": "array",
               "items": {
-                "type": "string"
+                "type": "string",
+                "x-kestrel-max-length": 200
               }
             }
           },
@@ -16059,7 +16093,7 @@
                     "properties": {
                       "path": {
                         "type": "string",
-                        "description": "JSON Pointer into the sent body"
+                        "description": "JSON Pointer into the sent body; `/files/<n>/filename` for the name of the uploaded file at place n, from 0"
                       },
                       "written": {
                         "type": "string",
@@ -16074,7 +16108,8 @@
                             "edge-white-space",
                             "control-characters",
                             "unicode-form",
-                            "address-form"
+                            "address-form",
+                            "shortened"
                           ]
                         }
                       },
@@ -16113,7 +16148,7 @@
           ]
         },
         "errors": {
-          "400": "neither username nor roles given, or an empty one",
+          "400": "neither username nor roles given, an empty one, or a name of more than 200 characters or a role of more than 200 (`details.reason` `too-long`)",
           "404": "user not found",
           "409": "another user holds the username, trimmed, in NFC and ignoring letter case (`CONFLICT`, `details.field` `username`), or the last active admin would lose the admin permission (`LAST_ADMIN`)"
         },
@@ -16736,7 +16771,7 @@
                     "properties": {
                       "path": {
                         "type": "string",
-                        "description": "JSON Pointer into the sent body"
+                        "description": "JSON Pointer into the sent body; `/files/<n>/filename` for the name of the uploaded file at place n, from 0"
                       },
                       "written": {
                         "type": "string",
@@ -16751,7 +16786,8 @@
                             "edge-white-space",
                             "control-characters",
                             "unicode-form",
-                            "address-form"
+                            "address-form",
+                            "shortened"
                           ]
                         }
                       },
@@ -16870,7 +16906,7 @@
                     "properties": {
                       "path": {
                         "type": "string",
-                        "description": "JSON Pointer into the sent body"
+                        "description": "JSON Pointer into the sent body; `/files/<n>/filename` for the name of the uploaded file at place n, from 0"
                       },
                       "written": {
                         "type": "string",
@@ -16885,7 +16921,8 @@
                             "edge-white-space",
                             "control-characters",
                             "unicode-form",
-                            "address-form"
+                            "address-form",
+                            "shortened"
                           ]
                         }
                       },
@@ -17048,7 +17085,7 @@
                     "properties": {
                       "path": {
                         "type": "string",
-                        "description": "JSON Pointer into the sent body"
+                        "description": "JSON Pointer into the sent body; `/files/<n>/filename` for the name of the uploaded file at place n, from 0"
                       },
                       "written": {
                         "type": "string",
@@ -17063,7 +17100,8 @@
                             "edge-white-space",
                             "control-characters",
                             "unicode-form",
-                            "address-form"
+                            "address-form",
+                            "shortened"
                           ]
                         }
                       },
@@ -17336,7 +17374,7 @@
                     "properties": {
                       "path": {
                         "type": "string",
-                        "description": "JSON Pointer into the sent body"
+                        "description": "JSON Pointer into the sent body; `/files/<n>/filename` for the name of the uploaded file at place n, from 0"
                       },
                       "written": {
                         "type": "string",
@@ -17351,7 +17389,8 @@
                             "edge-white-space",
                             "control-characters",
                             "unicode-form",
-                            "address-form"
+                            "address-form",
+                            "shortened"
                           ]
                         }
                       },
@@ -19169,7 +19208,8 @@
             },
             "slug": {
               "type": "string",
-              "minLength": 1
+              "minLength": 1,
+              "maxLength": 255
             },
             "parent": {
               "type": [
@@ -19490,7 +19530,7 @@
                     "properties": {
                       "path": {
                         "type": "string",
-                        "description": "JSON Pointer into the sent body"
+                        "description": "JSON Pointer into the sent body; `/files/<n>/filename` for the name of the uploaded file at place n, from 0"
                       },
                       "written": {
                         "type": "string",
@@ -19505,7 +19545,8 @@
                             "edge-white-space",
                             "control-characters",
                             "unicode-form",
-                            "address-form"
+                            "address-form",
+                            "shortened"
                           ]
                         }
                       },
@@ -20330,7 +20371,7 @@
                     "properties": {
                       "path": {
                         "type": "string",
-                        "description": "JSON Pointer into the sent body"
+                        "description": "JSON Pointer into the sent body; `/files/<n>/filename` for the name of the uploaded file at place n, from 0"
                       },
                       "written": {
                         "type": "string",
@@ -20345,7 +20386,8 @@
                             "edge-white-space",
                             "control-characters",
                             "unicode-form",
-                            "address-form"
+                            "address-form",
+                            "shortened"
                           ]
                         }
                       },
@@ -25890,7 +25932,7 @@
                     "properties": {
                       "path": {
                         "type": "string",
-                        "description": "JSON Pointer into the sent body"
+                        "description": "JSON Pointer into the sent body; `/files/<n>/filename` for the name of the uploaded file at place n, from 0"
                       },
                       "written": {
                         "type": "string",
@@ -25905,7 +25947,8 @@
                             "edge-white-space",
                             "control-characters",
                             "unicode-form",
-                            "address-form"
+                            "address-form",
+                            "shortened"
                           ]
                         }
                       },
@@ -27936,7 +27979,8 @@
               "type": "object",
               "properties": {
                 "path": {
-                  "type": "string"
+                  "type": "string",
+                  "x-kestrel-max-length": 1024
                 }
               },
               "required": [
@@ -27966,7 +28010,7 @@
                         "properties": {
                           "path": {
                             "type": "string",
-                            "description": "JSON Pointer into the sent body"
+                            "description": "JSON Pointer into the sent body; `/files/<n>/filename` for the name of the uploaded file at place n, from 0"
                           },
                           "written": {
                             "type": "string",
@@ -27981,7 +28025,8 @@
                                 "edge-white-space",
                                 "control-characters",
                                 "unicode-form",
-                                "address-form"
+                                "address-form",
+                                "shortened"
                               ]
                             }
                           },
@@ -28017,7 +28062,7 @@
               ]
             },
             "errors": {
-              "400": "missing or invalid path"
+              "400": "missing or invalid path, or a new folder of more than 1024 characters (`details.reason` `too-long`, with `field` and `limit`)"
             }
           }
         }
@@ -28273,7 +28318,7 @@
                         "properties": {
                           "path": {
                             "type": "string",
-                            "description": "JSON Pointer into the sent body"
+                            "description": "JSON Pointer into the sent body; `/files/<n>/filename` for the name of the uploaded file at place n, from 0"
                           },
                           "written": {
                             "type": "string",
@@ -28288,7 +28333,8 @@
                                 "edge-white-space",
                                 "control-characters",
                                 "unicode-form",
-                                "address-form"
+                                "address-form",
+                                "shortened"
                               ]
                             }
                           },
@@ -28828,7 +28874,7 @@
                         "properties": {
                           "path": {
                             "type": "string",
-                            "description": "JSON Pointer into the sent body"
+                            "description": "JSON Pointer into the sent body; `/files/<n>/filename` for the name of the uploaded file at place n, from 0"
                           },
                           "written": {
                             "type": "string",
@@ -28843,7 +28889,8 @@
                                 "edge-white-space",
                                 "control-characters",
                                 "unicode-form",
-                                "address-form"
+                                "address-form",
+                                "shortened"
                               ]
                             }
                           },
@@ -29192,7 +29239,8 @@
               "type": "object",
               "properties": {
                 "username": {
-                  "type": "string"
+                  "type": "string",
+                  "x-kestrel-max-length": 200
                 },
                 "password": {
                   "type": "string"
@@ -29200,7 +29248,8 @@
                 "roles": {
                   "type": "array",
                   "items": {
-                    "type": "string"
+                    "type": "string",
+                    "x-kestrel-max-length": 200
                   }
                 }
               },
@@ -29244,7 +29293,7 @@
                         "properties": {
                           "path": {
                             "type": "string",
-                            "description": "JSON Pointer into the sent body"
+                            "description": "JSON Pointer into the sent body; `/files/<n>/filename` for the name of the uploaded file at place n, from 0"
                           },
                           "written": {
                             "type": "string",
@@ -29259,7 +29308,8 @@
                                 "edge-white-space",
                                 "control-characters",
                                 "unicode-form",
-                                "address-form"
+                                "address-form",
+                                "shortened"
                               ]
                             }
                           },
@@ -29298,7 +29348,7 @@
               ]
             },
             "errors": {
-              "400": "invalid input",
+              "400": "invalid input, or a name of more than 200 characters or a role of more than 200 (`details.reason` `too-long`)",
               "409": "another user holds the username, trimmed, in NFC and ignoring letter case (`details.field` `username`)"
             }
           }
@@ -36411,7 +36461,7 @@
                         "properties": {
                           "path": {
                             "type": "string",
-                            "description": "JSON Pointer into the sent body"
+                            "description": "JSON Pointer into the sent body; `/files/<n>/filename` for the name of the uploaded file at place n, from 0"
                           },
                           "written": {
                             "type": "string",
@@ -36426,7 +36476,8 @@
                                 "edge-white-space",
                                 "control-characters",
                                 "unicode-form",
-                                "address-form"
+                                "address-form",
+                                "shortened"
                               ]
                             }
                           },
@@ -39292,7 +39343,8 @@
                   "type": "string"
                 },
                 "code": {
-                  "type": "string"
+                  "type": "string",
+                  "maxLength": 64
                 }
               },
               "required": [
@@ -42616,7 +42668,8 @@
                 },
                 "slug": {
                   "type": "string",
-                  "minLength": 1
+                  "minLength": 1,
+                  "maxLength": 255
                 },
                 "parent": {
                   "type": [
@@ -46335,7 +46388,8 @@
               "type": "object",
               "properties": {
                 "path": {
-                  "type": "string"
+                  "type": "string",
+                  "x-kestrel-max-length": 1024
                 }
               },
               "required": [
@@ -46365,7 +46419,7 @@
                         "properties": {
                           "path": {
                             "type": "string",
-                            "description": "JSON Pointer into the sent body"
+                            "description": "JSON Pointer into the sent body; `/files/<n>/filename` for the name of the uploaded file at place n, from 0"
                           },
                           "written": {
                             "type": "string",
@@ -46380,7 +46434,8 @@
                                 "edge-white-space",
                                 "control-characters",
                                 "unicode-form",
-                                "address-form"
+                                "address-form",
+                                "shortened"
                               ]
                             }
                           },
@@ -46416,7 +46471,7 @@
               ]
             },
             "errors": {
-              "400": "missing or invalid path",
+              "400": "missing or invalid path, or a new folder of more than 1024 characters (`details.reason` `too-long`, with `field` and `limit`), also for a folder inside it",
               "404": "folder not found",
               "409": "target folder already exists (`details.reason` `exists`), or the target lies inside the folder (`into-itself`); `details.field` is `path`"
             }
@@ -48783,7 +48838,7 @@
                         "properties": {
                           "path": {
                             "type": "string",
-                            "description": "JSON Pointer into the sent body"
+                            "description": "JSON Pointer into the sent body; `/files/<n>/filename` for the name of the uploaded file at place n, from 0"
                           },
                           "written": {
                             "type": "string",
@@ -48798,7 +48853,8 @@
                                 "edge-white-space",
                                 "control-characters",
                                 "unicode-form",
-                                "address-form"
+                                "address-form",
+                                "shortened"
                               ]
                             }
                           },
@@ -52601,7 +52657,7 @@
                         "properties": {
                           "path": {
                             "type": "string",
-                            "description": "JSON Pointer into the sent body"
+                            "description": "JSON Pointer into the sent body; `/files/<n>/filename` for the name of the uploaded file at place n, from 0"
                           },
                           "written": {
                             "type": "string",
@@ -52616,7 +52672,8 @@
                                 "edge-white-space",
                                 "control-characters",
                                 "unicode-form",
-                                "address-form"
+                                "address-form",
+                                "shortened"
                               ]
                             }
                           },
@@ -52995,7 +53052,7 @@
                         "properties": {
                           "path": {
                             "type": "string",
-                            "description": "JSON Pointer into the sent body"
+                            "description": "JSON Pointer into the sent body; `/files/<n>/filename` for the name of the uploaded file at place n, from 0"
                           },
                           "written": {
                             "type": "string",
@@ -53010,7 +53067,8 @@
                                 "edge-white-space",
                                 "control-characters",
                                 "unicode-form",
-                                "address-form"
+                                "address-form",
+                                "shortened"
                               ]
                             }
                           },
@@ -54082,7 +54140,7 @@
                         "properties": {
                           "path": {
                             "type": "string",
-                            "description": "JSON Pointer into the sent body"
+                            "description": "JSON Pointer into the sent body; `/files/<n>/filename` for the name of the uploaded file at place n, from 0"
                           },
                           "written": {
                             "type": "string",
@@ -54097,7 +54155,8 @@
                                 "edge-white-space",
                                 "control-characters",
                                 "unicode-form",
-                                "address-form"
+                                "address-form",
+                                "shortened"
                               ]
                             }
                           },
@@ -54467,7 +54526,7 @@
                         "properties": {
                           "path": {
                             "type": "string",
-                            "description": "JSON Pointer into the sent body"
+                            "description": "JSON Pointer into the sent body; `/files/<n>/filename` for the name of the uploaded file at place n, from 0"
                           },
                           "written": {
                             "type": "string",
@@ -54482,7 +54541,8 @@
                                 "edge-white-space",
                                 "control-characters",
                                 "unicode-form",
-                                "address-form"
+                                "address-form",
+                                "shortened"
                               ]
                             }
                           },
@@ -55515,10 +55575,12 @@
               "type": "object",
               "properties": {
                 "filename": {
-                  "type": "string"
+                  "type": "string",
+                  "description": "the new name; of a path only the last part counts, which may have 255 characters"
                 },
                 "folder": {
-                  "type": "string"
+                  "type": "string",
+                  "x-kestrel-max-length": 1024
                 },
                 "provenance": {
                   "type": "object",
@@ -55533,10 +55595,12 @@
                       ]
                     },
                     "tool": {
-                      "type": "string"
+                      "type": "string",
+                      "x-kestrel-max-length": 200
                     },
                     "model": {
-                      "type": "string"
+                      "type": "string",
+                      "x-kestrel-max-length": 200
                     },
                     "at": {
                       "type": "number"
@@ -55914,7 +55978,7 @@
                         "properties": {
                           "path": {
                             "type": "string",
-                            "description": "JSON Pointer into the sent body"
+                            "description": "JSON Pointer into the sent body; `/files/<n>/filename` for the name of the uploaded file at place n, from 0"
                           },
                           "written": {
                             "type": "string",
@@ -55929,7 +55993,8 @@
                                 "edge-white-space",
                                 "control-characters",
                                 "unicode-form",
-                                "address-form"
+                                "address-form",
+                                "shortened"
                               ]
                             }
                           },
@@ -55979,7 +56044,7 @@
               "additionalProperties": false
             },
             "errors": {
-              "400": "invalid name, folder, expectedUpdatedAt, text (texts are plain text, max 2000 chars) or text origin (kind ai or mixed, tool and model of 1 to 200 characters, only for a text sent in the same change)",
+              "400": "invalid name, folder, expectedUpdatedAt, text (texts are plain text, max 2000 chars) or text origin (kind ai or mixed, tool and model of 1 to 200 characters, only for a text sent in the same change), or a new folder of more than 1024 characters, a file name of more than 255 or an AI tool or model of more than 200 (`details.reason` `too-long`, with `field` and `limit`)",
               "404": "not found",
               "409": "the folder already has a file with that name (`details.reason` `name-taken`, `details.field: \"location\"`); or expectedUpdatedAt is stale (`details.reason` `stale`, `details.updatedAt`)"
             }
@@ -56352,7 +56417,7 @@
                         "properties": {
                           "path": {
                             "type": "string",
-                            "description": "JSON Pointer into the sent body"
+                            "description": "JSON Pointer into the sent body; `/files/<n>/filename` for the name of the uploaded file at place n, from 0"
                           },
                           "written": {
                             "type": "string",
@@ -56367,7 +56432,8 @@
                                 "edge-white-space",
                                 "control-characters",
                                 "unicode-form",
-                                "address-form"
+                                "address-form",
+                                "shortened"
                               ]
                             }
                           },
@@ -56931,7 +56997,7 @@
                         "properties": {
                           "path": {
                             "type": "string",
-                            "description": "JSON Pointer into the sent body"
+                            "description": "JSON Pointer into the sent body; `/files/<n>/filename` for the name of the uploaded file at place n, from 0"
                           },
                           "written": {
                             "type": "string",
@@ -56946,7 +57012,8 @@
                                 "edge-white-space",
                                 "control-characters",
                                 "unicode-form",
-                                "address-form"
+                                "address-form",
+                                "shortened"
                               ]
                             }
                           },
@@ -57298,12 +57365,14 @@
               "type": "object",
               "properties": {
                 "username": {
-                  "type": "string"
+                  "type": "string",
+                  "x-kestrel-max-length": 200
                 },
                 "roles": {
                   "type": "array",
                   "items": {
-                    "type": "string"
+                    "type": "string",
+                    "x-kestrel-max-length": 200
                   }
                 }
               },
@@ -57343,7 +57412,7 @@
                         "properties": {
                           "path": {
                             "type": "string",
-                            "description": "JSON Pointer into the sent body"
+                            "description": "JSON Pointer into the sent body; `/files/<n>/filename` for the name of the uploaded file at place n, from 0"
                           },
                           "written": {
                             "type": "string",
@@ -57358,7 +57427,8 @@
                                 "edge-white-space",
                                 "control-characters",
                                 "unicode-form",
-                                "address-form"
+                                "address-form",
+                                "shortened"
                               ]
                             }
                           },
@@ -57397,7 +57467,7 @@
               ]
             },
             "errors": {
-              "400": "neither username nor roles given, or an empty one",
+              "400": "neither username nor roles given, an empty one, or a name of more than 200 characters or a role of more than 200 (`details.reason` `too-long`)",
               "404": "user not found",
               "409": "another user holds the username, trimmed, in NFC and ignoring letter case (`CONFLICT`, `details.field` `username`), or the last active admin would lose the admin permission (`LAST_ADMIN`)"
             },
@@ -57588,7 +57658,7 @@
           "module": "media/default",
           "description": {
             "effect": "write",
-            "summary": "Upload one or more files (multipart field `file`, repeatable). A single file returns the item; multiple files return per-file results. Idempotent: same folder, same filename and same bytes return the item that is already there, and the step then ends the pipeline itself (200), so no following step – notably events.emit:media.uploaded – runs for an upload that stored nothing",
+            "summary": "Upload one or more files (multipart field `file`, repeatable). A single file returns the item; multiple files return per-file results. A file name is put in the form its address takes and is never refused for its length: what that form has over 200 characters is cut off in front of the extension, and `_corrected` says so. Idempotent: same folder, same filename and same bytes return the item that is already there, and the step then ends the pipeline itself (200), so no following step – notably events.emit:media.uploaded – runs for an upload that stored nothing",
             "reads": [
               "files"
             ],
@@ -57602,7 +57672,8 @@
               "type": "object",
               "properties": {
                 "folder": {
-                  "type": "string"
+                  "type": "string",
+                  "x-kestrel-max-length": 1024
                 },
                 "provenance": {
                   "type": "string",
@@ -57831,7 +57902,7 @@
                             "properties": {
                               "path": {
                                 "type": "string",
-                                "description": "JSON Pointer into the sent body"
+                                "description": "JSON Pointer into the sent body; `/files/<n>/filename` for the name of the uploaded file at place n, from 0"
                               },
                               "written": {
                                 "type": "string",
@@ -57846,7 +57917,8 @@
                                     "edge-white-space",
                                     "control-characters",
                                     "unicode-form",
-                                    "address-form"
+                                    "address-form",
+                                    "shortened"
                                   ]
                                 }
                               },
@@ -58176,7 +58248,7 @@
                             "properties": {
                               "path": {
                                 "type": "string",
-                                "description": "JSON Pointer into the sent body"
+                                "description": "JSON Pointer into the sent body; `/files/<n>/filename` for the name of the uploaded file at place n, from 0"
                               },
                               "written": {
                                 "type": "string",
@@ -58191,7 +58263,8 @@
                                     "edge-white-space",
                                     "control-characters",
                                     "unicode-form",
-                                    "address-form"
+                                    "address-form",
+                                    "shortened"
                                   ]
                                 }
                               },
@@ -58449,7 +58522,7 @@
                             "properties": {
                               "path": {
                                 "type": "string",
-                                "description": "JSON Pointer into the sent body"
+                                "description": "JSON Pointer into the sent body; `/files/<n>/filename` for the name of the uploaded file at place n, from 0"
                               },
                               "written": {
                                 "type": "string",
@@ -58464,7 +58537,8 @@
                                     "edge-white-space",
                                     "control-characters",
                                     "unicode-form",
-                                    "address-form"
+                                    "address-form",
+                                    "shortened"
                                   ]
                                 }
                               },
@@ -58794,7 +58868,7 @@
                             "properties": {
                               "path": {
                                 "type": "string",
-                                "description": "JSON Pointer into the sent body"
+                                "description": "JSON Pointer into the sent body; `/files/<n>/filename` for the name of the uploaded file at place n, from 0"
                               },
                               "written": {
                                 "type": "string",
@@ -58809,7 +58883,8 @@
                                     "edge-white-space",
                                     "control-characters",
                                     "unicode-form",
-                                    "address-form"
+                                    "address-form",
+                                    "shortened"
                                   ]
                                 }
                               },
@@ -58848,7 +58923,7 @@
               ]
             },
             "errors": {
-              "400": "no file, invalid folder/provenance, or an image with more pixels than maxPixels (`details.reason` `too-many-pixels` with `width`, `height` and `maxPixels`) (per-file for a multi-file request)",
+              "400": "no file, invalid folder/provenance, a new folder of more than 1024 characters or an AI tool or model of more than 200 (`details.reason` `too-long`, with `field` and `limit`), or an image with more pixels than maxPixels (`details.reason` `too-many-pixels` with `width`, `height` and `maxPixels`) (per-file for a multi-file request)",
               "409": "the folder already has a file with that name (`details.reason` `name-taken`, `details.field: \"location\"`) (per-file for a multi-file request); the same bytes again are idempotent, not a conflict",
               "413": "file exceeds maxBytes (per-file for a multi-file request)",
               "415": "type not allowed, or an image whose metadata cannot be removed while stripImageMetadata is on and unstrippableImages is \"reject\" (per-file for a multi-file request)"

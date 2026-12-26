@@ -43,6 +43,14 @@ describe("noting and answering corrections", () => {
     ]);
   });
 
+  it("reports a value that stands beside the body by the field and the value it was sent with", () => {
+    const lines: TransferReportLine[] = [];
+    const ctx: Context = { ...context({ folder: "plans" }), params: { id: "m1" }, transferJob: { mode: "import", report: (line) => void lines.push(line) } };
+    const name: CorrectedAt = { path: "/files/0/filename", value: "a-b.txt", changes: ["address-form", "shortened"], sent: { field: "filename", value: "a b.txt" } };
+    expect(withCorrections(noteCorrections(ctx, [name]), {})).toEqual({ _corrected: { corrections: [{ path: "/files/0/filename", written: "a-b.txt", changes: ["address-form", "shortened"] }], total: 1 } });
+    expect(lines).toEqual([{ reason: "corrected", document: "m1", field: "filename", value: "a b.txt", written: "a-b.txt", path: "/files/0/filename", changes: ["address-form", "shortened"] }]);
+  });
+
   it("points into a JSON field and says which characters were removed there", () => {
     const text = "a\u0000b\ud800c\u0000";
     const removed = removedCharacters(controlCharactersIn(text));

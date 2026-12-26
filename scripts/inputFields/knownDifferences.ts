@@ -187,34 +187,10 @@ export const KNOWN_DIFFERENCES: readonly KnownDifference[] = [
  */
 export const KNOWN_LIMITS: readonly KnownLimits[] = [
   {
-    kind: "AI tool name",
-    limits: { none: at("media/default media.update", "$.provenance.model", "$.provenance.tool") },
-    others: { limit: "200", fields: 20 },
-    reason: "The provenance `media.update` takes declares no limit for the tool and the model. The origin of a text and the transfer file declare 200.",
-  },
-  {
     kind: "account name",
-    limits: { 200: at("transfer/default userEntrySchema", "$.username"), 320: ["authn/multi authn.login", "authn/single authn.login", "mfa/totp mfa.startSetup", "ratelimit/memory ratelimit.check:login", "ratelimit/memory ratelimit.check:passwordCheck", "ratelimit/memory ratelimit.rememberDevice:<arg>"].flatMap((step) => at(step, "$.username")) },
-    others: { limit: "none", fields: 6 },
-    reason: "The steps of a sign-in declare 320, a transfer file 200. The steps that create, import and change an account declare none, and the module behind them has none either.",
-  },
-  {
-    kind: "checksum",
-    limits: { 64: at("transfer/default transfer.createUpload", "$.sha256") },
-    others: { limit: "none", fields: 2 },
-    reason: "`transfer.createUpload` declares 64 beside its pattern. The transfer file has a pattern of the same length alone.",
-  },
-  {
-    kind: "file name",
-    limits: { 255: mediaEntry("$.filename") },
-    others: { limit: "none", fields: 1 },
-    reason: "A transfer file declares 255. `media.update` declares none.",
-  },
-  {
-    kind: "media folder",
-    limits: { 1024: mediaEntry("$.folder") },
-    others: { limit: "none", fields: 7 },
-    reason: "A transfer file declares 1024. The media steps and the start of a bulk move declare none.",
+    limits: { 320: ["authn/multi authn.login", "authn/single authn.login", "mfa/totp mfa.startSetup", "ratelimit/memory ratelimit.check:login", "ratelimit/memory ratelimit.check:passwordCheck", "ratelimit/memory ratelimit.rememberDevice:<arg>"].flatMap((step) => at(step, "$.username")) },
+    others: { limit: "200", fields: 5 },
+    reason: "The 320 of a sign-in bounds the request and is no rule for names, so that an account stored under a longer name still signs in. Every way that gives an account its name declares 200.",
   },
   {
     kind: "multi-line text",
@@ -227,23 +203,5 @@ export const KNOWN_LIMITS: readonly KnownLimits[] = [
     limits: { 200: at("revisions/default revisions.label:pages", "$.label") },
     others: { limit: "none", fields: 12 },
     reason: "The name of a version declares 200. The content model and the example's own schemas have no limit for a text.",
-  },
-  {
-    kind: "one-time code",
-    limits: { 64: at("mfa/totp mfa.startSetup", "$.enrollmentCode") },
-    others: { limit: "none", fields: 3 },
-    reason: "The code that starts the set-up of a second factor declares 64. The code at a sign-in declares none.",
-  },
-  {
-    kind: "role name",
-    limits: { 200: at("transfer/default userEntrySchema", "$.roles[]") },
-    others: { limit: "none", fields: 4 },
-    reason: "A transfer file declares 200. The account steps declare none.",
-  },
-  {
-    kind: "slug",
-    limits: { none: at("site/default site.previewPath:pages", "$.slug") },
-    others: { limit: "255", fields: 6 },
-    reason: "The slug fields of the content model declare 255. The preview of a page's address declares any text that is not empty.",
   },
 ];

@@ -9,6 +9,7 @@ export const KINDS = {
   "multi-line text": { about: "a text people read that may hold line breaks", sample: "Text" },
   HTML: { about: "a formatted text", sample: "<p>Text</p>" },
   "account name": { about: "the name somebody signs in with", sample: "alice" },
+  "account name beside its id": { about: "the name of an account as an earlier answer gave it, sent back next to the id that is read", sample: "alice" },
   "email address": { about: "the address somebody signs in with", sample: "alice@example.com" },
   password: { about: "a password", sample: "long-enough" },
   "one-time code": { about: "a code that proves a sign-in or a set-up", sample: "123456" },
@@ -78,7 +79,7 @@ function originOf(at: string): Paths {
 }
 
 const mediaTexts = (at: string): Paths => ({ [`${at}.alt`]: "multi-line text", [`${at}.title`]: "multi-line text", [`${at}.description`]: "multi-line text", ...originOf(at) });
-const reassignTo = (at: string): Paths => ({ [at]: "reference", [`${at}<object>.id`]: "reference", [`${at}<object>.name`]: "account name" });
+const reassignTo = (at: string): Paths => ({ [at]: "reference", [`${at}<object>.id`]: "reference", [`${at}<object>.name`]: "account name beside its id" });
 
 /** The kind of every field whose declaration does not say it, by the step or schema that takes it and the path in its input. */
 export const FIELD_KINDS: Readonly<Record<string, Paths>> = {

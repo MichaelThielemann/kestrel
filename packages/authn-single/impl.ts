@@ -1,5 +1,6 @@
 import { randomBytes } from "node:crypto";
 import type { Authn, AuthnError, Identity, Session } from "@michaelthielemann/kestrel-contracts/authn";
+import { isLongerThan, SIGN_IN_NAME_MAX_LENGTH, tooLongSentence } from "@michaelthielemann/kestrel-contracts/helpers/length-limits";
 import { checkPasswordHash, malformedHashError, verifyParsedPassword, type ParsedPasswordHash } from "@michaelthielemann/kestrel-contracts/helpers/password";
 import { requestToken, SECURE_SESSION_COOKIE, type SessionCookieOptions } from "@michaelthielemann/kestrel-contracts/helpers/session";
 import { ok, type Result } from "@michaelthielemann/kestrel/result";
@@ -27,6 +28,10 @@ function configuredHash(config: Config): ParsedPasswordHash {
   throw new Error(`authn/single: passwordHash checks no password (${checked.reason}); set it again with hashPassword()`);
 }
 
+function checkConfiguredName(username: string): void {
+  if (isLongerThan(username, SIGN_IN_NAME_MAX_LENGTH)) throw new Error(`authn/single: username ${tooLongSentence(username, SIGN_IN_NAME_MAX_LENGTH)} at a sign-in, so nobody could sign in; shorten it in the configuration`);
+}
+
 export const TOKEN_COOKIE = SECURE_SESSION_COOKIE;
 
 export function tokenFromHeaders(headers: Record<string, string>): string | undefined {
@@ -34,6 +39,7 @@ export function tokenFromHeaders(headers: Record<string, string>): string | unde
 }
 
 export function createAuthnSingle(config: Config, now: () => number = Date.now): AuthnSingle {
+  checkConfiguredName(config.username);
   const hash = configuredHash(config);
   const sessions = new Map<string, number>();
   const identity = (): Identity => ({ id: config.username, claims: { roles: [...config.roles] } });

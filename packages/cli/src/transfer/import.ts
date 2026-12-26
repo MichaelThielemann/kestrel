@@ -3,7 +3,7 @@ import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 import { writeLines } from "../output.ts";
 import { TransferError, type TransferClient } from "./client.ts";
 import { digestOf, readPart } from "./files.ts";
-import { idOf, JobEnded, waitFor, type Reporter } from "./jobs.ts";
+import { idOf, JobEnded, readReport, waitFor, type Reporter } from "./jobs.ts";
 
 /** How an import runs: ids kept (migration) or new (import), what happens to changed entries, and the part size. */
 export interface ImportChoice {
@@ -26,7 +26,6 @@ export interface ImportResult {
 /** Asks whether to go on although stored content will be replaced; `lines` say what is at risk. */
 export type ConfirmLoss = (lines: readonly string[]) => Promise<boolean>;
 
-const REPORT_PAGE = 500;
 
 function count(summary: unknown, statuses: readonly string[]): number {
   if (!isRecord(summary)) return 0;
@@ -131,16 +130,6 @@ function adding(effect: (error: TransferError) => string): (error: unknown) => n
     if (!(error instanceof TransferError)) throw error;
     throw new TransferError(`${error.message}; ${effect(error)}`, { cause: error, ...(error.code === undefined ? {} : { code: error.code }), ...(error.hint === undefined ? {} : { hint: error.hint }) });
   };
-}
-
-async function readReport(client: TransferClient, id: string): Promise<unknown[]> {
-  const lines: unknown[] = [];
-  for (let offset = 0; ; offset += REPORT_PAGE) {
-    const page = await client.call("transfer.report", { params: { id }, query: { limit: String(REPORT_PAGE), offset: String(offset) } });
-    const items: unknown[] = Array.isArray(page.items) ? page.items : [];
-    lines.push(...items);
-    if (items.length < REPORT_PAGE) return lines;
-  }
 }
 
 /**

@@ -9,10 +9,12 @@ import { requestToken, type SessionCookieOptions } from "@michaelthielemann/kest
 import { isGeneratedId } from "@michaelthielemann/kestrel-contracts/helpers/transfer";
 import type { ImportCheck } from "@michaelthielemann/kestrel-contracts/transferContext";
 import { logWarn, type Logger } from "@michaelthielemann/kestrel/logger";
+import { textLength } from "@michaelthielemann/kestrel-contracts/helpers/field-bounds";
 import { correctName } from "@michaelthielemann/kestrel-contracts/helpers/identifiers";
+import { tooLongSentence } from "@michaelthielemann/kestrel-contracts/helpers/length-limits";
 import { canonicalName, foldName, storedNames } from "@michaelthielemann/kestrel-contracts/helpers/user-names";
 import { correctNames } from "./corrections.ts";
-import { isNameConflict, pickUser, usernameTaken } from "./names.ts";
+import { checkRoles, checkUsername, isNameConflict, longName, longRole, pickUser, usernameTaken } from "./names.ts";
 import { ownSessions, sessionId, type OwnSession, type SessionRow } from "./sessions.ts";
 import { SESSIONS, type AuthnMultiError } from "./shared.ts";
 import type { AuthnReason } from "./reasons.ts";
@@ -154,11 +156,7 @@ function transientOnly(error: KestrelError<"CONFLICT" | "NOT_FOUND" | "TRANSIENT
 }
 
 function checkPassword(config: Config, password: string): Result<void, KestrelError<"VALIDATION">> {
-  return password.length < config.minPasswordLength ? err(failure("VALIDATION", `authn/multi: password must have at least ${config.minPasswordLength} characters`)) : ok();
-}
-
-function checkRoles(roles: readonly string[]): Result<void, KestrelError<"VALIDATION">> {
-  return roles.every((role) => role.trim() !== "") ? ok() : err(failure("VALIDATION", "authn/multi: a role must not be empty"));
+  return textLength(password) < config.minPasswordLength ? err(failure("VALIDATION", `authn/multi: password must have at least ${config.minPasswordLength} characters`)) : ok();
 }
 
 function recoveryDigest(username: string, passwordHash: string): string {
@@ -177,7 +175,8 @@ function sameAccount(stored: User, entry: ImportedUser): boolean {
 function checkImported(user: ImportedUser): Result<{ username: string; roles: string[] }, KestrelError<"VALIDATION">> {
   if (!isGeneratedId(user.id)) return err(failure("VALIDATION", "authn/multi: an imported user's id must be a lower-case UUID"));
   const username = correctName(user.username).value;
-  if (username === "") return err(failure("VALIDATION", "authn/multi: username must not be empty"));
+  const nameCheck = checkUsername(username);
+  if (isErr(nameCheck)) return nameCheck;
   const roles = correctNames(user.roles);
   const rolesCheck = checkRoles(roles);
   return isErr(rolesCheck) ? rolesCheck : ok({ username, roles });
@@ -272,7 +271,8 @@ export async function createAuthnMulti(config: Config, db: Persistence, now: () 
   const createUser: AuthnMulti["createUser"] = async ({ username: entered, password, roles: enteredRoles = [] }) => {
     const username = correctName(entered).value;
     const roles = correctNames(enteredRoles);
-    if (username === "") return err(failure("VALIDATION", "authn/multi: username must not be empty"));
+    const nameCheck = checkUsername(username);
+    if (isErr(nameCheck)) return nameCheck;
     const rolesCheck = checkRoles(roles);
     if (isErr(rolesCheck)) return rolesCheck;
     const passwordCheck = checkPassword(config, password);
@@ -327,7 +327,10 @@ export async function createAuthnMulti(config: Config, db: Persistence, now: () 
     if (checked?.ok) {
       const username = correctName(config.bootstrap.username).value;
       if (username === "") throw new Error("authn/multi: nothing is left of bootstrap.username without control characters and white space at its edges, so no first account can be created; set it to the name of the account");
-      const created = await db.createOne<User>(USERS, { username, usernameKey: foldName(username), passwordHash: config.bootstrap.passwordHash, roles: correctNames(config.bootstrap.roles), active: true, createdAt: now() });
+      const roles = correctNames(config.bootstrap.roles);
+      const long = longName(username) ?? longRole(roles);
+      if (long !== undefined) throw new Error(`authn/multi: bootstrap.${long.field} ${tooLongSentence(long.text, long.limit)}, so no first account can be created; shorten it in the configuration`);
+      const created = await db.createOne<User>(USERS, { username, usernameKey: foldName(username), passwordHash: config.bootstrap.passwordHash, roles, active: true, createdAt: now() });
       if (isErr(created)) throw new Error(`authn/multi: setup failed: ${created.error.message}`);
     }
   }
@@ -445,13 +448,14 @@ export async function createAuthnMulti(config: Config, db: Persistence, now: () 
       const username = wanted === user.username ? undefined : wanted;
       const roles = sameRoles(wantedRoles, user.roles) ? undefined : wantedRoles;
       if (username !== undefined) {
-        if (username === "") return err(failure("VALIDATION", "authn/multi: username must not be empty"));
+        const nameCheck = checkUsername(username, user.username);
+        if (isErr(nameCheck)) return nameCheck;
         const taken = await nameConflict(username, user.id);
         if (isErr(taken)) return taken;
         if (taken.value) return err(taken.value);
       }
       if (roles !== undefined) {
-        const rolesCheck = checkRoles(roles);
+        const rolesCheck = checkRoles(roles, user.roles);
         if (isErr(rolesCheck)) return rolesCheck;
         const guarded = await guardLastAdmin(user, { roles, active: user.active });
         if (isErr(guarded)) return guarded;

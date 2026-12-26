@@ -1,12 +1,13 @@
 import { createHash } from "node:crypto";
 import { err, failure, isErr, ok, type KestrelError, type Result } from "@michaelthielemann/kestrel-contracts/errors";
+import { isLongerThan, LENGTH_LIMITS } from "@michaelthielemann/kestrel-contracts/helpers/length-limits";
 
 /** `ai`: the text was generated and taken over unchanged; `mixed`: a generated text an editor changed afterwards. */
 export const TEXT_ORIGIN_KINDS = ["ai", "mixed"] as const;
 export type TextOriginKind = (typeof TEXT_ORIGIN_KINDS)[number];
 
 /** The most characters `tool` and `model` of a text origin may hold. */
-export const MAX_ORIGIN_CHARS = 200;
+export const MAX_ORIGIN_CHARS = LENGTH_LIMITS.aiTool;
 
 /** Where one text of an item in one language came from: the kind, the tool that suggested it and the model behind that tool. */
 export interface TextOrigin {
@@ -34,7 +35,7 @@ function isKind(value: unknown): value is TextOriginKind {
 }
 
 function boundedName(value: unknown): value is string {
-  return typeof value === "string" && value.trim() !== "" && value.length <= MAX_ORIGIN_CHARS;
+  return typeof value === "string" && value.trim() !== "" && !isLongerThan(value, MAX_ORIGIN_CHARS);
 }
 
 function invalid(message: string): KestrelError<"VALIDATION"> {

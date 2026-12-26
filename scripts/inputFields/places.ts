@@ -22,6 +22,7 @@ export const ZOD_PLACES: Readonly<Record<string, ZodPlace>> = {
     [`${FORMAT}#jsonFileSchema`]: JSON_FILE,
     [`${FORMAT}#manifestSchema`]: MANIFEST,
     [`${FORMAT}#mediaEntrySchema`]: MEDIA_ENTRY,
+    [`${FORMAT}#textOf`]: [...MEDIA_ENTRY, ...USER_ENTRY],
     [`${FORMAT}#userEntrySchema`]: USER_ENTRY,
     [`${FORMAT}: manifestSchema.safeParse`]: MANIFEST,
     "packages/transfer-default/entries.ts: schema.safeParse": CONTENT_ENTRIES,

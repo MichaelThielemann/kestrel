@@ -85,6 +85,13 @@ describe("inbox/default deliver", () => {
     expect(message?.params).toEqual({});
   });
 
+  it("counts a character of a parameter outside the first 65536 once", async () => {
+    const { run } = await setup();
+    const kept = "\u{1F600}".repeat(256);
+    await run(finished, event("transfer.finished", { eventId: "e1", userId: "u1", kind: kept, jobId: `${kept}x` }));
+    expect((await messagesOf(run, "u1"))[0]?.params).toEqual({ kind: kept });
+  });
+
   it("reads a parameter through a dotted path", async () => {
     const { run } = await setup();
     const nested = definePipeline({ name: "nested", steps: ["inbox.deliver:account.updated?to=id&params=counts.failed"] });

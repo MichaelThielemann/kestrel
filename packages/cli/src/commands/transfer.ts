@@ -118,7 +118,7 @@ function serverBase(args: StrictArgs): string {
 async function signIn(args: StrictArgs, kind: TransferKind, steps: readonly TransferStep[]): Promise<TransferClient> {
   const base = serverBase(args);
   const credentials = credentialsField(args);
-  const operations = await resolveOperations(base, steps, givenPaths(args), args.strings.get("openapi"), { optional: ["authn.logout"], kind });
+  const operations = await resolveOperations(base, steps, givenPaths(args), args.strings.get("openapi"), { optional: kind === "export" ? ["authn.logout", "transfer.report"] : ["authn.logout"], kind });
   const secret = secretReader(process.stdin, process.stderr);
   const password = await secret("Password: ");
   const client = new TransferClient(base, operations);
@@ -193,8 +193,8 @@ export async function run(argv: readonly string[]): Promise<number> {
     throw new UsageError(sub === undefined ? "name export or import" : `unknown subcommand "${sub}"`);
   } catch (error) {
     if (error instanceof UsageError) return refuse(error.message);
-    const [message = "", ...hint] = linesOf(error instanceof TransferError ? error : describeThrown(`the ${sub ?? "command"}`, error));
-    writeLines(process.stderr, [`kestrel transfer: ${message}`, ...hint]);
+    const [message = "", ...below] = linesOf(error instanceof TransferError ? error : describeThrown(`the ${sub ?? "command"}`, error));
+    writeLines(process.stderr, [`kestrel transfer: ${message}`, ...below]);
     return 1;
   }
 }

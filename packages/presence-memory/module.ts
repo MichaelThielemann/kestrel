@@ -1,5 +1,6 @@
 import { z } from "zod";
 import "@michaelthielemann/kestrel-contracts/authn";
+import { isLongerThan } from "@michaelthielemann/kestrel-contracts/helpers/length-limits";
 import { stepFactory, type Context } from "@michaelthielemann/kestrel/context";
 import { defineModule } from "@michaelthielemann/kestrel/defineModule";
 import { failure, KestrelBootError } from "@michaelthielemann/kestrel/errors";
@@ -81,7 +82,7 @@ export default defineModule({
       const caller = callerOf(ctx, presence.nameClaim);
       if (caller === undefined) return ctx.fail("UNAUTHENTICATED", "presence needs a signed-in caller");
       const id = ctx.params.id ?? "";
-      if (id.length > MAX_RECORD_ID) return ctx.fail("VALIDATION", `params.id is longer than ${MAX_RECORD_ID} characters`);
+      if (isLongerThan(id, MAX_RECORD_ID)) return ctx.fail("VALIDATION", `params.id is longer than ${MAX_RECORD_ID} characters`);
       return ok(act(ctx, recordKey(type, id), caller));
     };
     return {
@@ -106,7 +107,7 @@ export default defineModule({
           if (ids.length > MAX_PEEK_IDS) {
             return err(failure("VALIDATION", `${step} was asked for ${ids.length} ids, more than the ${MAX_PEEK_IDS} one call answers`, { hint: `Ask for at most ${MAX_PEEK_IDS} ids per call.` }));
           }
-          if (ids.some((id) => id.length > MAX_RECORD_ID)) return ctx.fail("VALIDATION", `${step} was given an id longer than ${MAX_RECORD_ID} characters`);
+          if (ids.some((id) => isLongerThan(id, MAX_RECORD_ID))) return ctx.fail("VALIDATION", `${step} was given an id longer than ${MAX_RECORD_ID} characters`);
           return ok({ ...ctx, result: { present: Object.fromEntries(ids.map((id) => [id, presence.peek(recordKey(type, id), caller.id)])) } });
         };
       }),

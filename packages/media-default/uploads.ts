@@ -9,8 +9,10 @@ import type { Media, MediaError, MediaItem, MoveFailures, PreparedUpload, Upload
 import { COLLECTION, PIXELS_HINT, READY, SVG } from "./constants.ts";
 import { isReady, keyFor, metadataStateOf, nextUpdatedAt, parseProvenance, safeFolder, unstrippableMessage } from "./helpers.ts";
 import { imageSize } from "./imageSize.ts";
+import { namedFolder } from "./limits.ts";
 import { stripImageMetadata } from "./stripMetadata.ts";
 import { nameFor, safeName } from "./names.ts";
+import { isShortened, uploadedFile } from "./uploadedNames.ts";
 
 export function createUploads(rt: Runtime) {
   const { config, blobs, db, logger, now, fallbackLocale } = rt.env;
@@ -79,7 +81,8 @@ export function createUploads(rt: Runtime) {
     const data = stripping && stripped.kind === "stripped" ? stripped.data : file.data;
     const checksum = createHash("sha256").update(data).digest("hex");
     const sent = data === file.data ? checksum : createHash("sha256").update(file.data).digest("hex");
-    return ok({ file, contentType, essence, folder: folderPath.value, name, location: keyFor(folderPath.value, name), stripped, stripping, sanitized, data, checksum, sent });
+    const shortened = isShortened(uploadedFile(file.filename, 0, { filename: name, contentType, svgSanitized: sanitized }));
+    return ok({ file, contentType, essence, folder: folderPath.value, name, shortened, location: keyFor(folderPath.value, name), stripped, stripping, sanitized, data, checksum, sent });
   };
 
   const sameBytes = (item: MediaItem, prepared: PreparedUpload): boolean => (item.checksum !== null && [prepared.checksum, prepared.sent].includes(item.checksum)) || item.sourceChecksum === prepared.sent;
@@ -91,7 +94,7 @@ export function createUploads(rt: Runtime) {
   const idTaken = (id: string): MediaError => failure("CONFLICT", `media/default: ${id} already exists`, { details: { collection: COLLECTION, reason: "exists" } });
 
   const storeUpload = async (prepared: PreparedUpload, provenance: unknown, givenId: string | undefined): Promise<Result<Upload, MediaError>> => {
-    const { file, contentType, essence, name, location, stripped, stripping, sanitized, data, checksum, sent } = prepared;
+    const { file, contentType, essence, name, shortened, location, stripped, stripping, sanitized, data, checksum, sent } = prepared;
     const released = await rt.locations.releaseFailed(location);
     if (isErr(released)) return released;
     if (givenId !== undefined) {
@@ -103,9 +106,9 @@ export function createUploads(rt: Runtime) {
         return isReady(item) && item.location === location && sameBytes(item, prepared) ? ok({ item, created: false }) : err(idTaken(givenId));
       }
     }
-    const existing = await rt.locations.existingFor(location, [checksum, sent], sent);
+    const existing = await rt.locations.existingFor(prepared);
     if (isErr(existing)) return existing;
-    if (existing.value !== null) return givenId === undefined ? ok({ item: existing.value, created: false }) : err(rt.locations.locationConflict(location));
+    if (existing.value !== null) return givenId === undefined ? ok({ item: existing.value, created: false }) : err(rt.locations.locationConflict(location, shortened));
     if (stripping && config.unstrippableImages !== "store") {
       const refusal = unstrippableMessage(file.filename, stripped, essence, file.data);
       if (refusal !== null) return err(failure("UNSUPPORTED", refusal.message, { details: refusal.details, hint: refusal.hint }));
@@ -128,7 +131,7 @@ export function createUploads(rt: Runtime) {
       checksum, sourceChecksum: sent === checksum ? null : sent, status: "uploading", createdAt: at, updatedAt: at,
       provenance: parsedProvenance.value, width: size?.width ?? null, height: size?.height ?? null, alt: {}, title: {}, description: {}, textOrigin: {}, svgSanitized: sanitized, metadataState,
     });
-    if (isErr(created)) return created.error.code !== "CONFLICT" ? created : givenId !== undefined && created.error.details?.field !== "location" ? err(idTaken(givenId)) : err(rt.locations.locationConflict(location));
+    if (isErr(created)) return created.error.code !== "CONFLICT" ? created : givenId !== undefined && created.error.details?.field !== "location" ? err(idTaken(givenId)) : err(rt.locations.locationConflict(location, shortened));
     const stored = await blobs.put(key, data, { contentType });
     if (isErr(stored)) {
       const marked = await db.updateOne(COLLECTION, id, { status: "failed", updatedAt: now() });
@@ -161,20 +164,25 @@ export function createUploads(rt: Runtime) {
     return ok({ item: rt.rows.resolveWith({ ...created.value, status: "ready", updatedAt: readyAt }, fallbackLocale), created: true });
   };
 
+  const prepareNew = async (file: UploadedFile, folder: string, svgSanitized: boolean): Promise<Result<PreparedUpload, MediaError>> => {
+    const path = await namedFolder(rt, folder, "folder");
+    return isErr(path) ? path : prepareUpload(file, path.value, svgSanitized);
+  };
+
   const upload: Media["upload"] = async (file, folder = "", provenance, svgSanitized = false) => {
-    const prepared = prepareUpload(file, folder, svgSanitized);
+    const prepared = await prepareNew(file, folder, svgSanitized);
     return isErr(prepared) ? prepared : storeUpload(prepared.value, provenance, undefined);
   };
 
   const uploadWithId: Media["uploadWithId"] = async (id, file, folder = "", provenance, svgSanitized = false) => {
     if (!isGeneratedId(id)) return err(failure("VALIDATION", "media/default: an item id taken from outside must be a lower-case UUID"));
-    const prepared = prepareUpload(file, folder, svgSanitized);
+    const prepared = await prepareNew(file, folder, svgSanitized);
     return isErr(prepared) ? prepared : storeUpload(prepared.value, provenance, id);
   };
 
   const planImport: Media["planImport"] = async (id, file, folder = "", provenance, svgSanitized = false) => {
     if (!isGeneratedId(id)) return err(failure("VALIDATION", "media/default: an item id taken from outside must be a lower-case UUID"));
-    const prepared = prepareUpload(file, folder, svgSanitized);
+    const prepared = await prepareNew(file, folder, svgSanitized);
     if (isErr(prepared)) return prepared;
     const parsedProvenance = parseProvenance(provenance);
     if (isErr(parsedProvenance)) return parsedProvenance;

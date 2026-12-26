@@ -1,3 +1,5 @@
+import { correctFolder, correctName } from "@michaelthielemann/kestrel-contracts/helpers/identifiers";
+import { isLongerThan, LENGTH_LIMITS, MAX_LENGTH_KEYWORD, tooLongSentence } from "@michaelthielemann/kestrel-contracts/helpers/length-limits";
 import { isGeneratedId } from "@michaelthielemann/kestrel-contracts/helpers/transfer";
 import { z } from "zod";
 
@@ -16,6 +18,15 @@ const uuid = z.string().refine(isGeneratedId, { message: "must be a lower-case U
 const name = z.string().regex(NAME, "must be a name of letters, digits, _ and -, starting with a letter or _");
 const locale = z.string().regex(LOCALE, "must be a language tag such as en or de-CH");
 const count = z.number().int().min(0);
+const sha256 = z.string().regex(SHA256, "must be a lower-case hex SHA-256").max(LENGTH_LIMITS.checksum);
+
+const textOf = (limit: number, stored: (value: string) => string) =>
+  z.string().refine((value) => !isLongerThan(stored(value), limit), { params: { limit }, error: (issue) => (typeof issue.input === "string" ? tooLongSentence(stored(issue.input), limit) : undefined) });
+const storedName = (value: string): string => correctName(value).value;
+const accountName = textOf(LENGTH_LIMITS.accountName, storedName).min(1).meta({ [MAX_LENGTH_KEYWORD]: LENGTH_LIMITS.accountName });
+const roleName = textOf(LENGTH_LIMITS.roleName, storedName).min(1).meta({ [MAX_LENGTH_KEYWORD]: LENGTH_LIMITS.roleName });
+const folder = textOf(LENGTH_LIMITS.mediaFolder, (value) => correctFolder(value).value).meta({ [MAX_LENGTH_KEYWORD]: LENGTH_LIMITS.mediaFolder });
+const aiTool = textOf(LENGTH_LIMITS.aiTool, (value) => value);
 
 /** The content field types a manifest may name; the same as `content@1`'s. */
 export const FIELD_TYPES = ["text", "richtext", "number", "boolean", "date", "slug", "json", "enum", "ref"] as const;
@@ -53,7 +64,7 @@ export const manifestSchema = z
         users: z.object({ count }).strict().optional(),
       })
       .strict(),
-    members: z.record(z.string().min(1).max(255), z.object({ sha256: z.string().regex(SHA256, "must be a lower-case hex SHA-256"), bytes: count }).strict()).optional(),
+    members: z.record(z.string().min(1).max(255), z.object({ sha256, bytes: count }).strict()).optional(),
   })
   .strict();
 
@@ -68,7 +79,8 @@ const rect = z.object({ x: z.number(), y: z.number(), w: z.number(), h: z.number
 /** The framing of an image as `images-default` stores it: a focus rectangle or `null`, and manual crops keyed by ratio. */
 export const framingSchema = z.object({ focus: rect.nullable(), crops: z.record(z.string().min(1).max(16), rect) }).strict();
 
-const originName = z.string().max(200).refine((value) => value.trim() !== "", { message: "must not be blank" });
+const originName = aiTool.refine((value) => value.trim() !== "", { message: "must not be blank" }).meta({ maxLength: LENGTH_LIMITS.aiTool });
+const provenanceName = aiTool.meta({ maxLength: LENGTH_LIMITS.aiTool }).optional();
 
 /** Where one text came from, as `media-default` records it per text field and locale. */
 export const textOriginSchema = z.object({ kind: z.enum(["ai", "mixed"]), tool: originName, model: originName }).strict();
@@ -94,12 +106,12 @@ export const mediaEntrySchema = z
   .object({
     id: uuid,
     file: z.string().regex(FILE_MEMBER, 'must be "files/<n>"'),
-    filename: z.string().min(1).max(255),
-    folder: z.string().max(1024),
+    filename: z.string().min(1),
+    folder,
     contentType: z.string().min(1).max(255),
-    checksum: z.string().regex(SHA256, "must be a lower-case hex SHA-256"),
+    checksum: sha256,
     provenance: z
-      .object({ origin: z.enum(["human", "ai", "mixed", "unknown"]), tool: z.string().max(200).optional(), model: z.string().max(200).optional(), at: z.number().int().min(0).optional() })
+      .object({ origin: z.enum(["human", "ai", "mixed", "unknown"]), tool: provenanceName, model: provenanceName, at: z.number().int().min(0).optional() })
       .strict()
       .nullable(),
     locales: z.record(locale, texts),
@@ -114,8 +126,8 @@ export type MediaEntry = z.output<typeof mediaEntrySchema>;
 export const userEntrySchema = z
   .object({
     id: uuid,
-    username: z.string().min(1).max(200),
-    roles: z.array(z.string().min(1).max(200)),
+    username: accountName,
+    roles: z.array(roleName),
     active: z.boolean(),
   })
   .strict();

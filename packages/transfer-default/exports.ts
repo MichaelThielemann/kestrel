@@ -147,10 +147,10 @@ export function createExporter(config: TransferConfig, deps: ExporterDeps, info:
     return isErr(keys) ? keys.error : removeKeys(keys.value);
   };
 
-  const removeRead = async (jobId: string): Promise<KestrelError | null> => {
+  const removeRead = async (jobId: string, which: Record<string, unknown> = {}): Promise<KestrelError | null> => {
     const removed = await removePrefix(stagedPrefix(config.prefix, jobId));
     if (removed !== null) return removed;
-    const rows = await db.deleteMany(ENTRIES, { jobId });
+    const rows = await db.deleteMany(ENTRIES, { ...which, jobId });
     return isErr(rows) ? rows.error : null;
   };
 
@@ -167,7 +167,7 @@ export function createExporter(config: TransferConfig, deps: ExporterDeps, info:
   const afterFailing = async (job: JobRow, refusal: Refusal): Promise<null> => {
     if (deps.logger !== undefined) logWarn(deps.logger, `transfer/default: the export failed and has no file: ${refusal.message}`, failedLine(job.id, refusal));
     await raiseFailed(events, deps.logger, job, refusal.reason);
-    await cleanUp(job, "failed", async () => (await removePrefix(archivePrefix(job.id))) ?? removeRead(job.id));
+    await cleanUp(job, "failed", async () => (await removePrefix(archivePrefix(job.id))) ?? removeRead(job.id, { outcome: null }));
     return null;
   };
 

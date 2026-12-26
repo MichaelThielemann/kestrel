@@ -11,13 +11,15 @@ import { binaryResult, first, stepFactory, type Context, type StepResult } from 
 import { defineModule, type ModuleWarningInput } from "@michaelthielemann/kestrel/defineModule";
 import { logWarn } from "@michaelthielemann/kestrel/logger";
 import { isErr, ok, type Result } from "@michaelthielemann/kestrel/result";
-import { correctedOutput, NOTES_CORRECTIONS, unmergedCorrections, withCorrections } from "@michaelthielemann/kestrel-contracts/helpers/corrections";
+import { correctedOutput, NOTES_CORRECTIONS, unmergedCorrections, withCorrections, type CorrectedAt } from "@michaelthielemann/kestrel-contracts/helpers/corrections";
 import { correctFolder } from "@michaelthielemann/kestrel-contracts/helpers/identifiers";
+import { LENGTH_LIMITS } from "@michaelthielemann/kestrel-contracts/helpers/length-limits";
 import { guardStorage } from "@michaelthielemann/kestrel-contracts/helpers/shape-migrations";
-import { MEDIA_ITEM_SCHEMA, PROVENANCE, PUBLIC_SYNC_SCHEMA, RECONCILE_SCHEMA, STRIP_STORED_SCHEMA, TEXTS_INPUT, TEXTS_REFUSED } from "./schemas.ts";
+import { AI_TOOL_TOO_LONG, FOLDER_INPUT, FOLDER_TOO_LONG, MEDIA_ITEM_SCHEMA, PROVENANCE_INPUT, PUBLIC_SYNC_SCHEMA, RECONCILE_SCHEMA, STRIP_STORED_SCHEMA, TEXTS_INPUT, TEXTS_REFUSED, TOO_LONG, UPLOAD_TOO_LONG } from "./schemas.ts";
 import { SEARCHED_TEXT_FIELDS } from "./searchTexts.ts";
 import { storage } from "./storage.ts";
 import { createFolder, renameFolder, sentFolder } from "./folders.steps.ts";
+import { uploadedFile, uploadedNames } from "./uploadedNames.ts";
 import { removeItem } from "./removal.steps.ts";
 import { expectTexts, importTexts, localeOf, sentTexts, updateItem } from "./texts.steps.ts";
 import { areasOf, type BlobArea } from "./blobAreas.ts";
@@ -268,16 +270,19 @@ export default defineModule({
         if (!file) throw new Error("media/default: upload: expected exactly one file");
         const uploaded = await media.upload(file, folder, ctx.payload.provenance, media.sanitizesSvg(ctx.runId));
         if (isErr(uploaded)) return ctx.fail(uploaded.error);
-        const item = withCorrections(noted, media.toPublicItem(uploaded.value.item));
-        return uploaded.value.created ? ok({ ...noted, result: item }) : noted.done(item);
+        const named = uploadedNames(noted, [uploadedFile(file.filename, 0, uploaded.value.item)]);
+        const item = withCorrections(named, media.toPublicItem(uploaded.value.item));
+        return uploaded.value.created ? ok({ ...named, result: item }) : named.done(item);
       }
+      const names: CorrectedAt[] = [];
       const items: MediaItem[] = [];
       const ids: string[] = [];
       const errors: Array<{ filename: string; status: number; code: string; message: string; details?: Record<string, unknown> }> = [];
-      for (const file of ctx.files) {
+      for (const [n, file] of ctx.files.entries()) {
         const uploaded = await media.upload(file, folder, ctx.payload.provenance, media.sanitizesSvg(ctx.runId));
         if (!isErr(uploaded)) {
           items.push(uploaded.value.item);
+          names.push(uploadedFile(file.filename, n, uploaded.value.item));
           if (uploaded.value.created) ids.push(uploaded.value.item.id);
           continue;
         }
@@ -286,8 +291,9 @@ export default defineModule({
         errors.push({ filename: file.filename, status: uploaded.error.status, code: uploaded.error.code, message: uploaded.error.message, ...(uploaded.error.details === undefined ? {} : { details: uploaded.error.details }) });
       }
       const uploaded = { items: items.map((item) => media.toPublicItem(item)), errors, ids };
-      const result = items.length === 0 ? uploaded : withCorrections(noted, uploaded);
-      return ids.length === 0 ? noted.done(result) : ok({ ...noted, result });
+      const named = uploadedNames(noted, names);
+      const result = items.length === 0 ? uploaded : withCorrections(named, uploaded);
+      return ids.length === 0 ? named.done(result) : ok({ ...named, result });
     },
     uploadWithId: async (sent: Context): Promise<StepResult> => {
       const ctx = sentTexts(sent);
@@ -297,8 +303,9 @@ export default defineModule({
       const { noted, folder } = sentFolder(ctx, "folder");
       const uploaded = await media.uploadWithId(ctx.params.id, file, folder ?? "", ctx.payload.provenance, media.sanitizesSvg(ctx.runId));
       if (isErr(uploaded)) return ctx.fail(uploaded.error);
-      const item = withCorrections(noted, media.toPublicItem(uploaded.value.item));
-      return uploaded.value.created ? ok({ ...noted, result: item }) : noted.done(item);
+      const named = uploadedNames(noted, [uploadedFile(file.filename, 0, uploaded.value.item)]);
+      const item = withCorrections(named, media.toPublicItem(uploaded.value.item));
+      return uploaded.value.created ? ok({ ...named, result: item }) : named.done(item);
     },
     replace: async (sent: Context): Promise<StepResult> => {
       const ctx = sentTexts(sent);
@@ -478,14 +485,14 @@ export default defineModule({
   describe: (media) => ({
     upload: {
       effect: "write",
-      summary: "Upload one or more files (multipart field `file`, repeatable). A single file returns the item; multiple files return per-file results. Idempotent: same folder, same filename and same bytes return the item that is already there, and the step then ends the pipeline itself (200), so no following step – notably events.emit:media.uploaded – runs for an upload that stored nothing",
+      summary: "Upload one or more files (multipart field `file`, repeatable). A single file returns the item; multiple files return per-file results. A file name is put in the form its address takes and is never refused for its length: what that form has over 200 characters is cut off in front of the extension, and `_corrected` says so. Idempotent: same folder, same filename and same bytes return the item that is already there, and the step then ends the pipeline itself (200), so no following step – notably events.emit:media.uploaded – runs for an upload that stored nothing",
       reads: ["files"],
       writes: ["result", "payload?", NOTES_CORRECTIONS],
       multipart: true,
-      input: { type: "object", properties: { folder: { type: "string" }, provenance: { type: "string", description: "origin (human|ai|mixed|unknown) or JSON of the provenance object, applied to every file; omitted means unknown" } }, additionalProperties: false },
+      input: { type: "object", properties: { folder: FOLDER_INPUT, provenance: { type: "string", description: "origin (human|ai|mixed|unknown) or JSON of the provenance object, applied to every file; omitted means unknown" } }, additionalProperties: false },
       output: UPLOAD_RESULT_SCHEMA,
       terminalOutput: UPLOAD_RESULT_SCHEMA,
-      errors: { 400: "no file, invalid folder/provenance, or an image with more pixels than maxPixels (`details.reason` `too-many-pixels` with `width`, `height` and `maxPixels`) (per-file for a multi-file request)", 409: "the folder already has a file with that name (`details.reason` `name-taken`, `details.field: \"location\"`) (per-file for a multi-file request); the same bytes again are idempotent, not a conflict", 413: "file exceeds maxBytes (per-file for a multi-file request)", 415: "type not allowed, or an image whose metadata cannot be removed while stripImageMetadata is on and unstrippableImages is \"reject\" (per-file for a multi-file request)" },
+      errors: { 400: `no file, invalid folder/provenance, ${UPLOAD_TOO_LONG}, or an image with more pixels than maxPixels (\`details.reason\` \`too-many-pixels\` with \`width\`, \`height\` and \`maxPixels\`) (per-file for a multi-file request)`, 409: "the folder already has a file with that name (`details.reason` `name-taken`, `details.field: \"location\"`) (per-file for a multi-file request); the same bytes again are idempotent, not a conflict", 413: "file exceeds maxBytes (per-file for a multi-file request)", 415: "type not allowed, or an image whose metadata cannot be removed while stripImageMetadata is on and unstrippableImages is \"reject\" (per-file for a multi-file request)" },
     },
     uploadWithId: {
       effect: "write",
@@ -493,10 +500,10 @@ export default defineModule({
       reads: ["params.id", "files"],
       writes: ["result", "payload?", NOTES_CORRECTIONS],
       multipart: true,
-      input: { type: "object", properties: { folder: { type: "string" }, provenance: { type: "string", description: "origin (human|ai|mixed|unknown) or JSON of the provenance object; omitted means unknown" } }, additionalProperties: false },
+      input: { type: "object", properties: { folder: FOLDER_INPUT, provenance: { type: "string", description: "origin (human|ai|mixed|unknown) or JSON of the provenance object; omitted means unknown" } }, additionalProperties: false },
       output: WRITTEN_ITEM_SCHEMA,
       terminalOutput: WRITTEN_ITEM_SCHEMA,
-      errors: { 400: "not exactly one file, params.id not a lower-case UUID, or an invalid folder or provenance", 409: "the id holds another file (`details.reason` `exists`), or the folder already has a file with that name under another id (`details.field` `location`)", 413: "file exceeds maxBytes", 415: "type not allowed, or an image whose metadata cannot be removed while stripImageMetadata is on and unstrippableImages is \"reject\"", 503: "an upload under params.id is still under way" },
+      errors: { 400: `not exactly one file, params.id not a lower-case UUID, an invalid folder or provenance, or ${UPLOAD_TOO_LONG}`, 409: "the id holds another file (`details.reason` `exists`), or the folder already has a file with that name under another id (`details.field` `location`)", 413: "file exceeds maxBytes", 415: "type not allowed, or an image whose metadata cannot be removed while stripImageMetadata is on and unstrippableImages is \"reject\"", 503: "an upload under params.id is still under way" },
     },
     replace: {
       effect: "write",
@@ -507,7 +514,7 @@ export default defineModule({
       input: { type: "object", properties: { provenance: { type: "string", description: "origin (human|ai|mixed|unknown) or JSON of the provenance object describing the new file; omitted means unknown" } }, additionalProperties: false },
       output: WRITTEN_ITEM_SCHEMA,
       terminalOutput: WRITTEN_ITEM_SCHEMA,
-      errors: { 400: "not exactly one file, an invalid provenance, or an image with more pixels than maxPixels (`details.reason` `too-many-pixels`)", 404: "not found or not ready", 409: "replaceOriginals is off (`details.reason` `replace-disabled`), the item is being replaced by another request (`details.reason` `replace-in-progress`), or the item changed while it was replaced (`details.reason` `stale`)", 413: "file exceeds maxBytes", 415: "type not allowed, an image whose metadata cannot be removed while stripImageMetadata is on and unstrippableImages is \"reject\", or a file that is not published as the type of the stored one (`details.reason` `type-mismatch`, `details.expected` the type)" },
+      errors: { 400: `not exactly one file, an invalid provenance, ${AI_TOOL_TOO_LONG}, or an image with more pixels than maxPixels (\`details.reason\` \`too-many-pixels\`)`, 404: "not found or not ready", 409: "replaceOriginals is off (`details.reason` `replace-disabled`), the item is being replaced by another request (`details.reason` `replace-in-progress`), or the item changed while it was replaced (`details.reason` `stale`)", 413: "file exceeds maxBytes", 415: "type not allowed, an image whose metadata cannot be removed while stripImageMetadata is on and unstrippableImages is \"reject\", or a file that is not published as the type of the stored one (`details.reason` `type-mismatch`, `details.expected` the type)" },
     },
     planImport: {
       effect: "read",
@@ -515,8 +522,8 @@ export default defineModule({
       reads: ["params.id", "files"],
       writes: ["importCheck"],
       multipart: true,
-      input: { type: "object", properties: { folder: { type: "string" }, provenance: { type: "string", description: "origin (human|ai|mixed|unknown) or JSON of the provenance object; omitted means unknown" } }, additionalProperties: false },
-      errors: { 400: "not exactly one file, params.id not a lower-case UUID, or an invalid folder or provenance", 413: "file exceeds maxBytes", 415: "type not allowed", 503: "an upload under params.id is still under way" },
+      input: { type: "object", properties: { folder: FOLDER_INPUT, provenance: { type: "string", description: "origin (human|ai|mixed|unknown) or JSON of the provenance object; omitted means unknown" } }, additionalProperties: false },
+      errors: { 400: `not exactly one file, params.id not a lower-case UUID, an invalid folder or provenance, or ${UPLOAD_TOO_LONG}`, 413: "file exceeds maxBytes", 415: "type not allowed", 503: "an upload under params.id is still under way" },
     },
     get: { effect: "read", summary: "Media metadata", reads: ["params.id"], writes: ["result"], query: { locale: { type: "string" } }, output: MEDIA_ITEM_SCHEMA, errors: { 400: "unknown locale", 404: "not found" } },
     list: { effect: "read", summary: "List media, newest first; anonymous callers may only fetch by ids; with texts, q also matches the alt text, title and description", reads: ["identity?"], writes: ["result", "searchedFields?"], query: { folder: { type: "string" }, recursive: { type: "boolean" }, q: { type: "string" }, texts: { type: "boolean" }, sort: { type: "string" }, type: { type: "string", enum: [...MEDIA_KINDS] }, limit: { type: "integer", minimum: 1, maximum: media.listLimits().max }, offset: { type: "integer", minimum: 0 }, ids: { type: "string" }, locale: { type: "string" } }, output: { type: "object", properties: { items: { type: "array", items: MEDIA_ITEM_SCHEMA }, total: { type: "number" } }, required: ["items", "total"] }, errors: { 400: "invalid folder, unknown locale, invalid type, or limit above maxLimit", 401: "no identity and no ids (unless anonymousList is \"all\")", 403: "no ids and, with an authz module, no listPermission" } },
@@ -545,10 +552,10 @@ export default defineModule({
       summary: "Rename, move, set provenance or texts (alt/title/description per locale) with their origin; a text changed without an origin loses the stored one; the file's key and path never change. With expectedUpdatedAt, an item changed since it was read answers 409 and stays as it is; without it the change is laid over what is stored by then",
       reads: ["params.id"],
       writes: ["result", "payload?", NOTES_CORRECTIONS],
-      input: { type: "object", properties: { filename: { type: "string" }, folder: { type: "string" }, provenance: PROVENANCE, ...TEXTS_INPUT }, additionalProperties: false },
+      input: { type: "object", properties: { filename: { type: "string", description: `the new name; of a path only the last part counts, which may have ${LENGTH_LIMITS.fileName} characters` }, folder: FOLDER_INPUT, provenance: PROVENANCE_INPUT, ...TEXTS_INPUT }, additionalProperties: false },
       query: { locale: { type: "string" }, expectedUpdatedAt: { type: "integer", minimum: 0, description: "updatedAt of the item as last read; a different stored value answers 409" } },
       output: WRITTEN_ITEM_SCHEMA,
-      errors: { 400: `invalid name, folder, expectedUpdatedAt, ${TEXTS_REFUSED}`, 404: "not found", 409: "the folder already has a file with that name (`details.reason` `name-taken`, `details.field: \"location\"`); or expectedUpdatedAt is stale (`details.reason` `stale`, `details.updatedAt`)" },
+      errors: { 400: `invalid name, folder, expectedUpdatedAt, ${TEXTS_REFUSED}, or ${TOO_LONG}`, 404: "not found", 409: "the folder already has a file with that name (`details.reason` `name-taken`, `details.field: \"location\"`); or expectedUpdatedAt is stale (`details.reason` `stale`, `details.updatedAt`)" },
     },
     expectTexts: { effect: "read", summary: "Refuse a request that changes alt, title or description without expectedUpdatedAt, the updatedAt of the item as read, which a following media.update compares; a request that changes no text needs none. Place it before media.update in a pipeline served over HTTP", reads: ["payload"], writes: [], query: { expectedUpdatedAt: { type: "integer", minimum: 0, description: "updatedAt of the item as last read, required for a change of alt, title or description; a different stored value answers 409" } }, errors: { 400: "a text without expectedUpdatedAt" } },
     importTexts: { effect: "write", summary: "Write the texts a transfer file holds for the item params.id in one locale, with their origins, only where the item has none; a text the item holds otherwise stays and is named in the job's report (text-kept). When it writes none, the step ends the pipeline itself (200) with an empty answer, so no following step – notably events.emit:media.updated – runs", reads: ["params.id", "transferJob?"], writes: ["result", "payload?", NOTES_CORRECTIONS], input: { type: "object", properties: TEXTS_INPUT, additionalProperties: false }, query: { locale: { type: "string" } }, output: WRITTEN_ITEM_SCHEMA, terminalOutput: { type: "object", properties: {}, required: [], additionalProperties: false }, errors: { 400: `unknown locale, ${TEXTS_REFUSED}`, 404: "not found" } },
@@ -573,8 +580,8 @@ export default defineModule({
       extendsOutput: { type: "object", properties: { _publicMedia: PUBLIC_SYNC_SCHEMA }, required: ["_publicMedia"] },
     },
     export: (dir: string) => ({ effect: "write" as const, summary: `Copy every ready media item to ${dir}/<folder>/<filename>`, reads: [], writes: ["result"], output: { type: "object", properties: { written: { type: "number" }, skipped: { type: "number" }, missing: { type: "number" }, conflicts: { type: "number" } }, required: ["written", "skipped", "missing", "conflicts"] } }),
-    createFolder: { effect: "write", summary: "Create a folder (idempotent: an existing folder is returned unchanged)", reads: [], writes: ["result", NOTES_CORRECTIONS], input: { type: "object", properties: { path: { type: "string" } }, required: ["path"], additionalProperties: false }, output: correctedOutput({ type: "object", properties: { folder: { type: "string" }, count: { type: "number" } }, required: ["folder", "count"] }), errors: { 400: "missing or invalid path" } },
-    renameFolder: { effect: "write", summary: "Rename or move a folder (metadata only: keys and paths do not change)", reads: ["params.path"], writes: ["result", NOTES_CORRECTIONS], input: { type: "object", properties: { path: { type: "string" } }, required: ["path"], additionalProperties: false }, output: correctedOutput({ type: "object", properties: { folder: { type: "string" }, moved: { type: "number" } }, required: ["folder", "moved"] }), errors: { 400: "missing or invalid path", 404: "folder not found", 409: "target folder already exists (`details.reason` `exists`), or the target lies inside the folder (`into-itself`); `details.field` is `path`" } },
+    createFolder: { effect: "write", summary: "Create a folder (idempotent: an existing folder is returned unchanged)", reads: [], writes: ["result", NOTES_CORRECTIONS], input: { type: "object", properties: { path: FOLDER_INPUT }, required: ["path"], additionalProperties: false }, output: correctedOutput({ type: "object", properties: { folder: { type: "string" }, count: { type: "number" } }, required: ["folder", "count"] }), errors: { 400: `missing or invalid path, or ${FOLDER_TOO_LONG}` } },
+    renameFolder: { effect: "write", summary: "Rename or move a folder (metadata only: keys and paths do not change)", reads: ["params.path"], writes: ["result", NOTES_CORRECTIONS], input: { type: "object", properties: { path: FOLDER_INPUT }, required: ["path"], additionalProperties: false }, output: correctedOutput({ type: "object", properties: { folder: { type: "string" }, moved: { type: "number" } }, required: ["folder", "moved"] }), errors: { 400: `missing or invalid path, or ${FOLDER_TOO_LONG}, also for a folder inside it`, 404: "folder not found", 409: "target folder already exists (`details.reason` `exists`), or the target lies inside the folder (`into-itself`); `details.field` is `path`" } },
     listFolderItems: { effect: "read", summary: FOLDER_ITEMS_SUMMARY, reads: ["params.path"], writes: ["result"], query: { recursive: { type: "boolean" } }, output: { type: "object", properties: { path: { type: "string" }, ids: { type: "array", items: { type: "string" } } }, required: ["path", "ids"] }, errors: { 400: "missing or invalid path", 404: "folder not found", 409: "folder not empty (without `recursive`; `details.field` `path`, `details.reason` `not-empty`)" } },
     trash: { effect: "write", summary: "Move the items in body.ids to the trash: the library no longer shows them, their names are free and their public copies are removed, while media@1 still reads them as ready until media.purge; per-id answer: result.ids holds every id that is trashed afterwards, an already trashed one also in result.unchanged (its public copy is removed again), an unknown one is skipped; a store failure for one id does not stop the others: an id that is trashed but whose public copy stayed is in result.copyFailed, and a repeated request removes the copy, an id that could not be moved stays as it was and is in result.failed, and only when no id was trashed and one failed does the step answer with the error", reads: [], writes: ["result"], input: IDS_INPUT, output: MOVE_RESULT_SCHEMA, errors: { 400: `no ids or more than ${MAX_REQUEST_IDS}` } },
     trashFolder: { effect: "write", summary: "Move every ready item in a folder's subtree to the trash, delete its failed and abandoned uploads, and drop the folder rows of that subtree; an upload still under way keeps its folder listed; media.restore recreates the folders of the items it restores; result.ids also holds the items of the subtree already in the trash, named in result.unchanged, so a repeated request reaches them again after the folder is gone; an item that could not be moved stays in the library, keeps the folder listed and is in result.failed, an item whose public copy stayed is in result.copyFailed, as for media.trash", reads: ["params.path"], writes: ["result"], output: { type: "object", properties: { path: { type: "string" }, ids: { type: "array", items: { type: "string" } }, unchanged: { type: "array", items: { type: "string" } }, trashVersions: VERSIONS_SCHEMA, copyFailed: COPY_FAILED_SCHEMA, failed: FAILED_SCHEMA }, required: ["path", "ids", "unchanged", "trashVersions"] }, errors: { 400: "missing or invalid path", 404: "neither a folder nor a trashed item at this path" } },

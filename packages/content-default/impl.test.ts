@@ -126,6 +126,13 @@ describe("content/default", () => {
     expect(error.details).toMatchObject({ fields: [{ field: "slug", message: "is longer than 255 characters; shorten it" }] });
   });
 
+  it("counts a character of a slug outside the first 65536 once, so such a slug is refused for its form", async () => {
+    const content = await createContentDefault({ types: { pages: { kind: "multi", fields: { slug: { type: "slug" } } } } }, createFakePersistence());
+    const messageOf = async (length: number) => expectErr(await content.create("pages", { slug: "\u{1F600}".repeat(length) }), "VALIDATION").details;
+    expect(await messageOf(SLUG_MAX_LENGTH)).toMatchObject({ fields: [{ field: "slug", message: 'expected a slug like "my-page"' }] });
+    expect(await messageOf(SLUG_MAX_LENGTH + 1)).toMatchObject({ fields: [{ field: "slug", message: "is longer than 255 characters; shorten it" }] });
+  });
+
   it("maps a unique constraint that slips past the pre-check to the same field error", async () => {
     const db = createFakePersistence();
     const content = await createContentDefault({ locales: ["de", "en"], defaultLocale: "de", types: { pages: { kind: "multi", fields: { slug: { type: "slug", required: true, unique: true, localized: true } } } } }, db);

@@ -22,7 +22,8 @@ username, so a wrong username takes as long as a wrong password.
 
 A failed login answers 401 with `details.username`, the name that was tried; the password is never
 repeated anywhere. A
-`username` longer than 320 characters is refused with 400 before it is looked up.
+`username` longer than 320 characters is refused with 400 before it is looked up, so a longer one in the configuration
+stops the start.
 
 `authn.login` answers the token in the body and sets it as the `__Host-kestrel_token` cookie (`HttpOnly`,
 `Secure`, `SameSite=Strict`, `Path=/`, `Max-Age` = `sessionTtlSeconds`); `authn.logout` removes it.

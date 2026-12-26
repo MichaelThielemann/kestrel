@@ -201,6 +201,19 @@ describe("mfa/totp account names", () => {
   });
 });
 
+describe("mfa/totp one-time codes", () => {
+  it("refuses a code of more than 64 characters at the check, as at the set-up, counting one outside the first 65536 once", async () => {
+    const { options } = await boot("none");
+    const credentials = { username: "alice", password: "long-enough" };
+    const statuses = async (code: string) => [
+      (await runPipeline(login, { body: { ...credentials, code } }, options)).status,
+      (await runPipeline(setup, { body: { ...credentials, enrollmentCode: code } }, options)).status,
+    ];
+    expect(await statuses("\u{1F600}".repeat(64))).toEqual([200, 200]);
+    expect(await statuses("1".repeat(65))).toEqual([400, 400]);
+  });
+});
+
 describe("mfa/totp lockout at sign-in", () => {
   it("answers 429 with a retry time once ten wrong codes in a row locked the factor, even for the right code", async () => {
     const { options } = await boot();

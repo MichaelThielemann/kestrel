@@ -1,5 +1,6 @@
 import type { JsonSchema } from "@michaelthielemann/kestrel/defineModule";
 import { CORRECTED_OUTPUT } from "@michaelthielemann/kestrel-contracts/helpers/corrections";
+import { LENGTH_LIMITS, textOfAtMost } from "@michaelthielemann/kestrel-contracts/helpers/length-limits";
 
 /** The most items one page of `bulk.list` or `bulk.job` holds, and how many it holds when the request names no `limit`. */
 export const MAX_LIMIT = 100;
@@ -116,4 +117,4 @@ const startRequest = (fields: Record<string, JsonSchema>): JsonSchema => ({
 export const START_REQUEST: JsonSchema = startRequest({});
 
 /** The body `bulk.start` takes for a move of media. */
-export const MOVE_REQUEST: JsonSchema = startRequest({ folder: { type: "string", description: 'For a move, the target folder, "" for the root' } });
+export const MOVE_REQUEST: JsonSchema = startRequest({ folder: { ...textOfAtMost(LENGTH_LIMITS.mediaFolder), description: 'For a move, the target folder, "" for the root' } });

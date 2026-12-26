@@ -1,5 +1,6 @@
 import { z } from "zod";
 import "@michaelthielemann/kestrel-contracts/knownDevice";
+import { SIGN_IN_NAME_MAX_LENGTH } from "@michaelthielemann/kestrel-contracts/helpers/length-limits";
 import { stepFactory, type Context } from "@michaelthielemann/kestrel/context";
 import { defineModule } from "@michaelthielemann/kestrel/defineModule";
 import { ok } from "@michaelthielemann/kestrel/result";
@@ -7,7 +8,7 @@ import { createDeviceCookies, deviceId, type DeviceCookies } from "./device.ts";
 import { clientKey, createRateLimitMemory, usernameKey, type Bucket, type RateLimit } from "./impl.ts";
 
 /** The longest account name a username bucket accepts; a longer one is refused before it is counted. */
-export const MAX_ACCOUNT_NAME = 320;
+export const MAX_ACCOUNT_NAME = SIGN_IN_NAME_MAX_LENGTH;
 
 const NOT_COUNTED_CODES = new Set(["RATE_LIMITED", "SECOND_FACTOR_REQUIRED", "SECOND_FACTOR_SETUP_REQUIRED"]);
 

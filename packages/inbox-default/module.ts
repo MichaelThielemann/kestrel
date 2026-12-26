@@ -4,6 +4,7 @@ import { PERSISTENCE } from "@michaelthielemann/kestrel-contracts/persistence2";
 import { maskedPersistence } from "@michaelthielemann/kestrel-contracts/helpers/persistence.masked";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 import { parseStepArgument } from "@michaelthielemann/kestrel-contracts/helpers/step-argument";
+import { isLongerThan } from "@michaelthielemann/kestrel-contracts/helpers/length-limits";
 import { first, stepFactory, type Context } from "@michaelthielemann/kestrel/context";
 import { defineModule, type JsonSchema } from "@michaelthielemann/kestrel/defineModule";
 import { isErr, ok } from "@michaelthielemann/kestrel/result";
@@ -75,7 +76,7 @@ function valueAt(source: unknown, path: string): unknown {
 }
 
 function isParam(value: unknown): value is MessageParam {
-  return (typeof value === "string" && value.length <= MAX_PARAM_LENGTH) || (typeof value === "number" && Number.isFinite(value)) || typeof value === "boolean";
+  return (typeof value === "string" && !isLongerThan(value, MAX_PARAM_LENGTH)) || (typeof value === "number" && Number.isFinite(value)) || typeof value === "boolean";
 }
 
 function paramsOf(payload: Record<string, unknown>, paths: readonly string[]): Record<string, MessageParam> {

@@ -1,13 +1,14 @@
 import { controlCharactersIn, removedCharacters, withoutControlCharacters } from "./text-characters.ts";
 
-/** What a correction can change in an identifier, in the order a corrected value lists them. */
-export const CORRECTION_CHANGES = ["edge-white-space", "control-characters", "unicode-form", "address-form"] as const;
+/** What a correction can change in a value, in the order a corrected value lists them. */
+export const CORRECTION_CHANGES = ["edge-white-space", "control-characters", "unicode-form", "address-form", "shortened"] as const;
 
 /**
  * `edge-white-space`: white space at the start or the end was removed, in a folder name at the edges of each part.
  * `control-characters`: characters that show nothing were removed, wherever they stood. `unicode-form`: the letters
  * were put in Unicode NFC. `address-form`: a slash was added at the start or removed at the end of an address inside
- * the site, or an empty part of a folder name was removed.
+ * the site, an empty part of a folder name was removed, or a file name was put in the form its address takes.
+ * `shortened`: a part of a file name is lost, because it was cut off in front of the extension or has no form in ASCII.
  */
 export type CorrectionChange = (typeof CORRECTION_CHANGES)[number];
 

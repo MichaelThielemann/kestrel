@@ -6,9 +6,11 @@ import { z } from "zod";
 import { boundaryCast } from "../packages/core/src/cast.ts";
 import { silentLogger, type JsonSchema } from "../packages/core/src/index.ts";
 import { compareInputFields, inputFieldReport, InputProbeError, type InputFinding } from "../packages/contracts/src/testing/inputFields.ts";
+import { textOfAtMost } from "../packages/contracts/src/helpers/length-limits.ts";
 import { createValidator } from "../packages/validate-jsonschema/impl.ts";
 import { tempDir } from "../test-fixtures/tempDir.ts";
 import { KNOWN_DIFFERENCES, KNOWN_LIMITS } from "./inputFields/knownDifferences.ts";
+import { lengthsNotJudged } from "./inputFields/judgedLengths.ts";
 import { inputRegister, observeFields, registerText, type InputRegister, type RegisterTables } from "./inputFields/register.ts";
 import { inputSources, undeclaredSteps, type InputSource } from "./inputFields/sources.ts";
 
@@ -27,6 +29,7 @@ const STATEMENTS = [
 interface Run {
   register: InputRegister;
   unplaced: string[];
+  unjudged: string[];
   findings: InputFinding[];
   short: string;
   report: string;
@@ -41,7 +44,7 @@ async function run(): Promise<Run> {
     const gaps = [...sources.gaps, ...register.gaps];
     const parts = { title: "Input fields", statements: STATEMENTS, fields: register.fields.map(({ field }) => field), observations, findings, known: KNOWN_DIFFERENCES, limits: KNOWN_LIMITS, gaps };
     const report = `${inputFieldReport(parts)}\nEvery field and what became of each value:\n${registerText(observations)}`;
-    return { register, unplaced: sources.unplaced, findings, short: inputFieldReport(parts, { short: true }), report };
+    return { register, unplaced: sources.unplaced, unjudged: await lengthsNotJudged(sources.kestrel, register), findings, short: inputFieldReport(parts, { short: true }), report };
   } finally {
     await sources.stop();
   }
@@ -64,6 +67,10 @@ describe("input fields", { timeout: 60_000 }, () => {
 
   it("leave out no Zod schema and no undeclared body without a word about it", () => {
     expect(first.unplaced).toEqual([]);
+  });
+
+  it("are refused by their step above the limit where the declaration leaves the length to it", () => {
+    expect(first.unjudged).toEqual([]);
   });
 
   it("answer the same values alike within their kind, apart from the known differences", () => {
@@ -131,6 +138,40 @@ describe("the register of input fields", () => {
   it("names an entry of the table whose field declares its kind", () => {
     const choice = planted("planted/c choice", z.strictObject({ kind: z.enum(["a", "b"]) }));
     expect(inputRegister([choice], tables({ [choice.step]: { "$.kind": "one-line text" } })).unused).toEqual(["planted/c choice $.kind"]);
+  });
+
+  it("compares the limit a step judges with the one a schema judges, and does not call the longer text accepted", async () => {
+    const declared = planted("planted/c declared", z.strictObject({ label: z.string().max(20) }));
+    const judging = (limit: number): InputSource => {
+      const taking = planted("planted/d judged", z.strictObject({ label: z.string() }));
+      return { ...taking, source: "step", schema: { ...taking.schema, properties: { label: textOfAtMost(limit) } } };
+    };
+    const compared = async (limit: number) => {
+      const observations = await observeFields(inputRegister([declared, judging(limit)], tables({ [declared.step]: { "$.label": "one-line text" }, "planted/d judged": { "$.label": "one-line text" } })));
+      return { findings: compareInputFields(observations, [], []), longer: observations.filter(({ probe }) => probe.name === "one over the limit").map(({ outcome }) => outcome) };
+    };
+    expect(await compared(20)).toEqual({ findings: [], longer: ["refused", "not judged: the step judges the length, behind the declaration"] });
+    expect((await compared(30)).findings.map(({ message }) => message)).toEqual([expect.stringContaining("30")]);
+  });
+
+  it("counts a longer text as accepted when a schema names the limit and does not judge it", async () => {
+    const annotated = planted("planted/d annotated", z.strictObject({ label: z.string().meta({ "x-kestrel-max-length": 20 }) }));
+    const observations = await observeFields(inputRegister([annotated], tables({ [annotated.step]: { "$.label": "one-line text" } })));
+    expect(observations.filter(({ probe }) => probe.name === "one over the limit").map(({ outcome }) => outcome)).toEqual(["unchanged"]);
+  });
+
+  it("finds a step that declares a limit it does not judge, and an entry of the list no field needs", async () => {
+    const sources = await inputSources(root, tempDir("kestrel-input-fields-"));
+    try {
+      const declaring = (step: string): InputSource => ({ ...planted(step, z.strictObject({ path: z.string() })), source: "step", schema: { type: "object", properties: { path: textOfAtMost(20) }, required: ["path"], additionalProperties: false } });
+      const register = inputRegister([declaring("media/default media.createFolder"), declaring("planted/e unknown")], tables({}));
+      expect(await lengthsNotJudged(sources.kestrel, register, { "planted/e unknown": "planted", "planted/f gone": "planted" })).toEqual([
+        "media/default media.createFolder $.path takes 21 characters",
+        "planted/f gone is listed in NOT_RUN and declares no limit",
+      ]);
+    } finally {
+      await sources.stop();
+    }
   });
 
   it("stops at a check that throws instead of counting it as a refusal", async () => {

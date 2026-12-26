@@ -834,12 +834,54 @@ section and later are checked against the rule reference.
 - `media-default`: a `provenance` with a `tool` or `model` that is no text or an `at` that is no number, `null` included,
   answers `400` and names the member, where it was left out without a word.
   Upgrade rule: none, by hand
+- `authn-multi`, `authz-roles`, `transfer-default`: the name of an account and of a role an account is given have at most
+  200 characters on every way. `authn.createUser`, `authn.updateUser`, `authn.importUser` and `authn.planImport` answer
+  `400` with `details.reason` `too-long` for a longer one, and a longer name in `bootstrap` stops the boot while there is no
+  account; only a transfer file was refused before. An account that is stored with a longer name or role keeps it and signs
+  in with up to 320 characters as before. A role of the configuration with a longer name can be given to no account and
+  gets the boot warning `role-name-unusable`. See `docs/upgrading.md` § One length limit per kind of value.
+  Upgrade rule: `data/name-length`
+- `media-default`: a new folder has at most 1024 characters, the name of a file at a rename 255, the AI tool and model in
+  `provenance` 200 each, on every way that writes one. A longer value answers `400` with `details.reason` `too-long`,
+  `field` and `limit`, where only a transfer file was refused. The rename of a folder is refused before anything moves when
+  a folder inside it would get too long. A folder that exists is taken at any length. See `docs/upgrading.md` § One length
+  limit per kind of value.
+  Upgrade rule: `data/media-length`
+- `media-default`: `media.upload`, `media.uploadWithId` and `media.update` name in `_corrected` a file name that is stored in
+  another form than it was sent, with the change `address-form` and, when a part of
+  it was lost, `shortened`; before, only the stored `filename` told. Most uploads have one. An upload points at the file
+  with `/files/<n>/filename`.
+  Upgrade rule: none, by hand
+- `authn-multi`, `authn-single`, `mfa-totp`: a one-time code has at most 64 characters at a sign-in as well, where only the
+  `enrollmentCode` had that limit; a longer one answers `400`. `site.previewPath` refuses a slug of more than 255 characters
+  like every write of one.
+  Upgrade rule: none, by hand
+- `authn-single`: a configured `username` of more than 320 characters stops the start, where the server started and refused
+  every sign-in with it.
+  Upgrade rule: none, by hand
+- `authn-multi`: `minPasswordLength` counts characters, an emoji as one, where it counted it as two or more. A new password
+  that reached the length only that way is refused; a stored one keeps signing in.
+  Upgrade rule: none, by hand
 
 ### Added
 
 - `redirects-default`: a refusal of `redirects.validate` carries `details.fields`, `[{ field, path, message }]`, with the
   list field of its `field` config and the JSON Pointer to the refused value, such as `/rules/1/to`, or `/rules` for a
   list refused as a whole. The other members of `details` are unchanged.
+- `contracts`: `helpers/length-limits` holds the greatest length of each kind of value (`LENGTH_LIMITS`) for a server and a
+  browser alike, the refusal of a longer one (`tooLong`, `details.reason` `too-long`) and `textOfAtMost`, which declares a
+  limit the step judges once it has corrected the text, as `x-kestrel-max-length`.
+- `upgrade`: `data/name-length` lists the accounts whose name or role has more than 200 characters, `data/media-length`
+  the media items with a longer folder, file name, AI tool or model than a new one may have.
+- `transfer-default`, `cli`: an export that holds entries a transfer file cannot take, such as an account with a longer name,
+  names every one of them at once, where it named the first. It still fails and leaves no file. `failure.message` holds the
+  first 20 at most, each with its first three fields and their causes, and the report of the failed job, which was empty,
+  all of them with `failure.fields`. The log line has the fix, and `kestrel transfer export` prints each entry with its cause and the fix.
+- `media-default`: a refusal with `details.reason` `name-taken` has the stored name in `details.filename`, and
+  `details.shortened: true` when it lacks a part of the name that was sent, as for two files whose names differ only
+  behind the place where they are cut.
+- `transfer-default`: an import takes a medium whose file name has more than 255 characters, where the transfer file was
+  refused, and shortens the name like every upload. Its report names a file name that is stored in another form.
 - `contracts`: `helpers/identifiers`, `helpers/corrections`, `helpers/corrections.texts` and `helpers/text-characters`, with
   which a step of your own corrects a name or a text and says so in the answer, and `helpers/persistence.masked`, which
   stores a path or the text of an error with U+0000 in visible form. `redirects-default`, `authn-multi`, `media-default`,
@@ -2010,6 +2052,11 @@ section and later are checked against the rule reference.
 
 ### Fixed
 
+- `media-default`: a file name without an extension keeps what stands behind its last dot. 6.0.0, 6.0.1 and 6.1.0 took
+  whatever stands behind the last dot for the extension and dropped it at an upload and an import: a PDF named
+  `Protokoll 12.03.2026` was stored as `Protokoll-12-03.pdf`, now as `Protokoll-12-03-2026.pdf`. Only a known file
+  extension is replaced by the one of the file's type. Stored names, keys and addresses stay as they are, so the same
+  file sent again under such a name is a new item beside the stored one.
 - `references-default`: the server answers while the reference index is built at the first start after a change of the
   content model or of the module's config. In 6.0.0, 6.0.1 and 6.1.0 the process answered nothing until the index was
   complete, not even `http.healthPath`: about 3 s with 2,000 entries and 8 to 13 s with 10,000, so a platform could end it as

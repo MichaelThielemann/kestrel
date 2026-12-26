@@ -6,7 +6,7 @@ import { boot as bootKestrel, defineModule, type Kestrel } from "@michaelthielem
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import { stepFactory, type Context } from "@michaelthielemann/kestrel/context";
 import { definePipeline, type PipelineDefinition } from "@michaelthielemann/kestrel/definePipeline";
-import { silentLogger } from "@michaelthielemann/kestrel/logger";
+import { silentLogger, type Logger } from "@michaelthielemann/kestrel/logger";
 import { ok } from "@michaelthielemann/kestrel/result";
 import authnModule from "@michaelthielemann/kestrel-authn-multi";
 import authzModule from "@michaelthielemann/kestrel-authz-roles";
@@ -153,7 +153,7 @@ afterEach(async () => {
   for (const kestrel of booted.splice(0)) await kestrel.stop();
 });
 
-async function boot(options: { partBytes?: number; exports?: ExportRoute[]; read?: PipelineDefinition[]; delayMs?: Record<string, number> } = {}): Promise<Kestrel> {
+async function boot(options: { partBytes?: number; exports?: ExportRoute[]; read?: PipelineDefinition[]; delayMs?: Record<string, number>; logger?: Logger } = {}): Promise<Kestrel> {
   const exports = options.exports ?? EXPORTS;
   const read = [...READ, ...(options.read ?? [])];
   const derived = deriveTransferPipelines([...SAVE, ...read], ROUTES, { moduleOf: moduleOfSteps([{ name: "authz/roles", steps: ["authz.requireRole", "authz.require"] }]) }, exports);
@@ -179,7 +179,7 @@ async function boot(options: { partBytes?: number; exports?: ExportRoute[]; read
     },
     modules: { "@michaelthielemann/kestrel-persistence-sqlite": persistenceModule, "./blobstore.ts": blobstore, "@michaelthielemann/kestrel-content-default": contentModule, "@michaelthielemann/kestrel-references-default": referencesModule, "@michaelthielemann/kestrel-media-default": mediaModule, "@michaelthielemann/kestrel-images-default": imagesModule, "@michaelthielemann/kestrel-authz-roles": authzModule, "@michaelthielemann/kestrel-authn-multi": authnModule, "./signIn.ts": signIn, "./site/stub.ts": siteStub, "@michaelthielemann/kestrel-events-inmemory": eventsInmemory, "@michaelthielemann/kestrel-events-queue": eventsQueue, "@michaelthielemann/kestrel-transfer-default": module },
     pipelines: [...SAVE, ...read, ...derived.pipelines, ...TOOLS],
-    logger: silentLogger,
+    logger: options.logger ?? silentLogger,
   });
   booted.push(kestrel);
   await kestrel.start();
@@ -318,6 +318,63 @@ describe("transfer/default export", () => {
     expect((await target.run("readFramed", { trigger: http, params: { id: site.trashed } })).status).toBe(404);
     const users = boundaryCast<Array<{ id: string; username: string; roles: string[] }>>((await target.run("readUsers", { trigger: http })).result, "json");
     expect(users.find((entry) => entry.username === "clara")).toMatchObject({ id: site.clara, roles: ["editor"] });
+  });
+
+  it("fails when accounts or media are longer than a transfer file holds, names every one with its fields, and leaves no file", async () => {
+    const warned: Array<{ message: string; data: unknown }> = [];
+    const source = await boot({ logger: { ...silentLogger, warn: (message: string, data?: unknown) => void warned.push({ message, data }) } });
+    const admin = await user(source, "admin", ["admin"]);
+    const site = await seed(source, admin);
+    const held = await user(source, "dora", ["editor"]);
+    await user(source, "\u{1F600}".repeat(200), ["r".repeat(200)]);
+    const db = source.contracts.get(PERSISTENCE);
+    expectOk(await db.updateOne("media_items", site.image, { folder: "f".repeat(1025), provenance: { origin: "ai", tool: "t".repeat(201) } }));
+    expectOk(await db.updateOne("authn_users", site.clara, { username: "c".repeat(320) }));
+    expectOk(await db.updateOne("authn_users", held, { roles: ["editor", "r".repeat(201)] }));
+    const headers = { "x-user-id": admin };
+    const { id, job } = await exported(source, headers, { content: ["pages"], media: true, users: true });
+    const over = (field: string, length: number, limit: number) => ({ field, message: `has ${length} characters, more than the ${limit} allowed`, limit });
+    const found = [
+      { member: "media.jsonl", id: site.image, fields: [over("folder", 1025, 1024), over("provenance.tool", 201, 200)] },
+      ...[{ member: "users.jsonl", id: site.clara, fields: [over("username", 320, 200)] }, { member: "users.jsonl", id: held, fields: [over("roles.1", 201, 200)] }].sort((a, b) => (a.id < b.id ? -1 : 1)),
+    ];
+    const text = (fields: Array<{ field: string; message: string }>): string => fields.map(({ field, message }) => `${field}: ${message}`).join("; ");
+    const message = `3 entries would not be read back: ${found.map((entry) => `${entry.member} ${entry.id}: ${text(entry.fields)}`).join("; ")}`;
+    expect(job).toMatchObject({ phase: "failed", failure: { reason: "invalid-entry", message, member: "media.jsonl" }, parts: 0, size: 0, summary: null });
+    const kept = expectOk(await source.contracts.get(BLOBSTORE).list("")).filter(({ key }) => key.includes(id));
+    expect(kept).toEqual([]);
+
+    const report = boundaryCast<{ items: ReportEntry[]; total: number }>(await run(source, "readReport", { headers, params: { id } }), "json");
+    expect(report.total).toBe(3);
+    expect(report.items.map((entry) => entry.sourceId).sort()).toEqual(found.map((entry) => entry.id).sort());
+    for (const { id: sourceId, fields } of found) {
+      expect(report.items.find((entry) => entry.sourceId === sourceId)).toMatchObject({ outcome: "failed", reason: null, failure: { code: "VALIDATION", reason: "invalid-entry", message: text(fields), fields } });
+    }
+    expect(warned.filter((line) => line.message.includes("has no file"))).toEqual([
+      { message: `transfer/default: the export failed and has no file: ${message}`, data: { jobId: id, reason: "invalid-entry", hint: "change what is named for each entry: shorten a value that is too long, let the read pipeline show a member that is missing; then export again" } },
+    ]);
+
+    expectOk(await db.updateOne("media_items", site.image, { folder: "photos", provenance: null }));
+    expectOk(await db.updateOne("authn_users", site.clara, { username: "clara" }));
+    expectOk(await db.updateOne("authn_users", held, { roles: ["editor"] }));
+    expect((await exported(source, headers, { content: ["pages"], media: true, users: true })).job).toMatchObject({ phase: "finished", counts: { media: 1, users: 4 } });
+
+    expectOk(await db.updateOne(JOBS, id, { expiresAt: 1 }));
+    await source.run("sweepTransfers", { trigger: { kind: "cron", name: "test" } });
+    expect(expectOk(await db.count("transfer_entries", { jobId: id }))).toBe(0);
+  });
+
+  it("names the first 20 entries it could not write in the failure and every one in the report", async () => {
+    const source = await boot();
+    const admin = await user(source, "admin", ["admin"]);
+    const db = source.contracts.get(PERSISTENCE);
+    for (let n = 0; n < 25; n++) expectOk(await db.updateOne("authn_users", await user(source, `user-${n}`, ["editor"]), { username: `${n}-${"c".repeat(300)}` }));
+    const headers = { "x-user-id": admin };
+    const { id, job } = await exported(source, headers, { users: true });
+    const message = String(record(job.failure).message);
+    expect(message.match(/username: has/g)).toHaveLength(20);
+    expect(message).toMatch(/^25 entries would not be read back: .*; and 5 more, which the report names$/);
+    expect(await run(source, "readReport", { headers, params: { id } })).toMatchObject({ total: 25 });
   });
 
   it("carries a draft whose required texts were cleared, in every language that still holds something, and the references to it", async () => {

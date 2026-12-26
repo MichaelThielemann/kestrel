@@ -118,8 +118,8 @@ const PDF = encode("%PDF-1.4\n");
 
 type FileTexts = Record<string, Record<string, unknown>>;
 
-function transferFile({ locales = {}, rules = [{ from: "/a", to: "/b" }, { from: "c ", to: "/d" }], roles = ["editor "], active = true }: { locales?: FileTexts; rules?: Array<Record<string, unknown>>; roles?: string[]; active?: boolean } = {}): Uint8Array {
-  const item = { id: ITEM, file: "files/0", filename: "plan.pdf", folder: " plans //2026", contentType: "application/pdf", checksum: sha(PDF), provenance: null, locales };
+function transferFile({ locales = {}, rules = [{ from: "/a", to: "/b" }, { from: "c ", to: "/d" }], roles = ["editor "], active = true, filename = "plan.pdf" }: { locales?: FileTexts; rules?: Array<Record<string, unknown>>; roles?: string[]; active?: boolean; filename?: string } = {}): Uint8Array {
+  const item = { id: ITEM, file: "files/0", filename, folder: " plans //2026", contentType: "application/pdf", checksum: sha(PDF), provenance: null, locales };
   const files: Record<string, Uint8Array> = {
     "content/redirects.jsonl": encode(`${JSON.stringify({ locales: { de: { rules } } })}\n`),
     "media.jsonl": encode(`${JSON.stringify(item)}\n`),
@@ -202,6 +202,22 @@ describe("transfer/default importing names and addresses that are stored in anot
       { reason: "corrected", document: ITEM, field: "title", value: `\ud800${typed}`, written: typed, path: "/title", changes: ["control-characters"], removed: ["U+D800"] },
       { reason: "corrected", document: ITEM, field: "textOrigin", value: `${typed}\u0000`, written: typed, path: "/textOrigin/alt/tool", changes: ["control-characters"], removed: ["U+0000"] },
     ]);
+  });
+
+  it("stores a file whose name is too long under a shorter one and says so in the report", async () => {
+    const booted = await boot();
+    const filename = `site plan ${"n".repeat(300)}.pdf`;
+    const written = `site-plan-${"n".repeat(186)}.pdf`;
+    const user = await seededUser(booted);
+    const { run, report, confirm } = await checked(booted, user, transferFile({ filename }));
+    await confirm();
+    expect((await report()).find(({ area }) => area === "media")).toMatchObject({
+      outcome: "created",
+      failure: null,
+      notes: [{ reason: "corrected", document: ITEM, field: "filename", value: filename, written, path: "/files/0/filename", changes: ["address-form", "shortened"] }, { reason: "corrected", document: ITEM, field: "folder" }],
+    });
+    expect(await run("getMedia", { params: { id: ITEM } })).toMatchObject({ filename: written });
+    expect((await (await checked(booted, user, transferFile({ filename }))).report()).find(({ area }) => area === "media")).toMatchObject({ check: "unchanged" });
   });
 
   it("finds nothing changed in a file whose corrected values are the stored ones, in every area", async () => {

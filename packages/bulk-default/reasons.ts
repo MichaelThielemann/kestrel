@@ -10,6 +10,7 @@ export const BULK_REQUEST_REASONS = {
   "job-not-reversible": "the job the selection names deleted no documents of the collection the action restores",
   "version-missing": "an entry comes without `updatedAt`, which the action compares before it writes; `id` names the entry",
   "folder-missing": "the body names no target folder to move to",
+  "too-long": "the target folder has more characters than a folder may have; `field` names it and `limit` the most it may have",
   "body-fixed": "the body names a field the action sets itself with another value; `field` and `value` name what it sets",
   "request-key-used": "the user started another job with the same `requestKey`",
   "too-many-jobs": "the user has as many jobs under way as the site allows at once; `max` says how many",

@@ -3,6 +3,7 @@ import type { Runtime } from "./runtime.ts";
 import type { Media, MediaItem } from "./types.ts";
 import { COLLECTION, FOLDERS, LIVE, TRASHED } from "./constants.ts";
 import { isLive, keyFor, parentsOf, safeFolder } from "./helpers.ts";
+import { checkInnerFolders, namedFolder } from "./limits.ts";
 
 export function createEditing(rt: Runtime) {
   const { db } = rt.env;
@@ -29,7 +30,7 @@ export function createEditing(rt: Runtime) {
   };
 
   const createFolder: Media["createFolder"] = async (path) => {
-    const clean = safeFolder(path);
+    const clean = await namedFolder(rt, path, "path");
     if (isErr(clean)) return clean;
     if (clean.value === "") return err(failure("VALIDATION", "media/default: folder path must not be empty"));
     const created = await rt.locations.ensureFolder(clean.value);
@@ -42,7 +43,7 @@ export function createEditing(rt: Runtime) {
   const renameFolder: Media["renameFolder"] = async (from, to) => {
     const source = safeFolder(from);
     if (isErr(source)) return source;
-    const target = safeFolder(to);
+    const target = await namedFolder(rt, to, "path");
     if (isErr(target)) return target;
     if (source.value === "" || target.value === "") return err(failure("VALIDATION", "media/default: folder path must not be empty"));
     const sourceExists = await rt.rows.folderExists(source.value);
@@ -56,6 +57,8 @@ export function createEditing(rt: Runtime) {
     if (isErr(inSubtree)) return inSubtree;
     const found = await rt.removal.finishRemoving(inSubtree.value);
     if (isErr(found)) return found;
+    const inner = await checkInnerFolders(rt, source.value, target.value, found.value.map((item) => item.folder));
+    if (isErr(inner)) return inner;
     const retarget = (folder: string): string => target.value + folder.slice(source.value.length);
     const live = found.value.filter(isLive);
     for (const item of live) {

@@ -68,6 +68,7 @@ export const TRANSFER_ENTRY_REASONS = {
   incomplete: "a required field of live content is empty: the entry is left out or, with a note, written offline",
   "parent-not-imported": "the document or media item the entry belongs to is not stored",
   "own-account": "the entry is the account that runs the import, which an import never changes",
+  "invalid-entry": FILE["invalid-entry"],
   stopped: "an import with conflictMode stop ended at an earlier failed entry",
   "relink-not-run": "the job was cancelled before the references cut from the entry were filled in",
   "target-not-imported": "the entry is written without a reference, because the import did not write the entry it refers to",

@@ -450,7 +450,7 @@ export default defineModule({
     },
     report: {
       effect: "read",
-      summary: "One page of the report of job params.id, in entry order: per entry its area, ids, a label, the check verdict, the outcome and why, the passes it ran, its attempts, the failure and, after the check pass of an import, what an import with conflictMode overwrite does with it",
+      summary: "One page of the report of job params.id, in entry order, for an export only the entries it failed at: per entry its area, ids, a label, the check verdict, the outcome and why, the passes it ran, its attempts, the failure and, after the check pass of an import, what an import with conflictMode overwrite does with it",
       reads: ["params.id", "query"],
       writes: ["result"],
       query: { limit: { type: "integer", minimum: 1, maximum: 500 }, offset: { type: "integer", minimum: 0 }, outcome: { type: "string" } },

@@ -113,6 +113,14 @@ describe("presence/memory steps via runPipeline", () => {
     expect((await runner(instance)(touch, as("u2", "Grace", "x".repeat(201).slice(0, 200)))).result).toEqual({ present: [] });
   });
 
+  it("counts a character of a record id outside the first 65536 once", async () => {
+    const instance = await bootPresence({ peek: true });
+    const options = { modules: [{ module, instance }], steps: AS, writes: WRITES };
+    const statuses = async (id: string) => [(await runPipeline(touch, as("u1", "Ada", id), options)).status, (await runPipeline(peek, asking("u1", id), options)).status];
+    expect(await statuses("\u{1F600}".repeat(200))).toEqual([200, 200]);
+    expect(await statuses("\u{1F600}".repeat(201))).toEqual([400, 400]);
+  });
+
   it("refuses a step without a type argument at boot", async () => {
     const instance = await bootPresence();
     const steps = module.steps?.(instance);

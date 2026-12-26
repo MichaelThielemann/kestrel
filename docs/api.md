@@ -204,10 +204,11 @@ without Nuxt: [`../examples/h3`](../examples/h3).
   body) sets only that language. Non-localized fields apply to every language. A `?locale=` outside
   `locales` is 400 (`VALIDATION`), not 500 — for both reading and writing.
 - <a id="corrected-values"></a>**Corrected values**: a user name, a role name, the `from` and `to` of a redirect and a
-  folder name are stored without control characters and without white space at their edges. A text is stored as it was
-  sent, other than U+0000 and a surrogate without its partner, which no text column holds: they are removed from a text
-  field and from every text inside a JSON field. The answer of the write holds
-  the stored value, and names what was changed in `_corrected`, which is absent when nothing was:
+  folder name are stored without control characters and without white space at their edges, and a file name in the form
+  its address takes. A text is stored as it was sent, other
+  than U+0000 and a surrogate without its partner, which no text column holds: they are removed from a text field and
+  from every text inside a JSON field. The answer of the write holds the stored value, and names what was changed in
+  `_corrected`, which is absent when nothing was:
 
   ```json
   "_corrected": {
@@ -219,18 +220,45 @@ without Nuxt: [`../examples/h3`](../examples/h3).
   }
   ```
 
-  Every write that corrects a value answers this form. `corrections` holds the first 50 in the order of the sent body, and
-  `total` is the exact number of all; a client that shows the list says how many it leaves out when `total` is greater.
-  `path` is a JSON Pointer into the sent body. `written` is the stored value; it is absent when that is longer than 1024
-  characters, and the document in the answer then holds it. `changes` holds one or more of `edge-white-space`,
-  `control-characters`, `unicode-form` (a name was put in Unicode NFC) and `address-form` (a slash added at the start or
-  removed at the end of an address inside the site, or an empty part of a folder name removed). `removed` names the control
-  characters that were removed, each once and at most 16, and is there exactly when `changes` holds `control-characters`.
-  In a name or an address these are U+0000 to U+001F with tab and line break, U+007F to U+009F, U+FFFE, U+FFFF and a
-  surrogate without its partner, in a text only U+0000 and such a surrogate, which is named by its number, such as `U+D83D`. A value nothing is left of is refused like an empty one. A password is never corrected. No read answers the
-  member, and a client does not send it back: a closed body schema refuses it with 400. The report of an import names the
-  same first 50 per entry and then the number of all, see
-  [Corrected names and addresses](../packages/transfer-default/README.md#corrected-names).
+  Every write that corrects a value answers this form. `corrections` holds the first 50 in the order of the sent body,
+  and `total` is the exact number of all; a client that shows the list says how many it leaves out when `total` is
+  greater. `path` is a JSON Pointer into the sent body; the name of an uploaded file has `/files/<n>/filename`, with `n`
+  the place of the file in the request, from 0, also when only one is sent. `written` is the stored value; it is absent
+  when that is longer than 1024 characters, and the document in the answer then holds it. `changes` holds one or more of
+  `edge-white-space`, `control-characters`, `unicode-form` (a name was put in Unicode NFC), `address-form` (a slash
+  added at the start or removed at the end of an address inside the site, an empty part of a folder name removed, or a
+  file name put in ASCII letters, digits, `.`, `_` and `-` with the extension of its type) and `shortened` (a part of a
+  file name was lost: what it has over 200 characters in that form was cut off in front of its extension, or a letter
+  has no form in ASCII, as in a name in Chinese or Cyrillic). Most uploads have an `address-form`; an upload of several
+  files names the shortened ones first. `removed` names the control characters that were removed, each once and at most
+  16, and is there exactly when `changes` holds `control-characters`. In a name or an address these are
+  U+0000 to U+001F with tab and line break, U+007F to U+009F, U+FFFE, U+FFFF and a surrogate without its partner, in a
+  text only U+0000 and such a surrogate, which is named by its number, such as `U+D83D`. A value nothing is left of is
+  refused like an empty one. A password is never corrected. No read answers the member, and a client does not send it
+  back: a closed body schema refuses it with 400. The report of an import names the same first 50 per entry and then the
+  number of all, see [Corrected names and addresses](../packages/transfer-default/README.md#corrected-names).
+- <a id="length-limits"></a>**Length limits**: each kind of value has one greatest length on every way that writes it. The
+  numbers are in `LENGTH_LIMITS` of `@michaelthielemann/kestrel-contracts/helpers/length-limits`, which a browser can load
+  as well:
+
+  | Value | Characters |
+  |---|---|
+  | name of an account, name of a role an account is given | 200 |
+  | media folder, the whole path with its slashes | 1024 |
+  | name of a file at a rename, without the folders before it | 255 |
+  | AI tool and model of a file or a text | 200 |
+  | one-time code | 64 |
+  | slug (`SLUG_MAX_LENGTH`) | 255 |
+
+  A length counts characters as `maxLength` of a JSON Schema does (`textLength` of `helpers/field-bounds`), so an emoji
+  is one. A name and a folder are judged in the form they are stored in, after the correction above. A longer value is refused with 400 and never cut, except for the
+  name of an uploaded file, which is shortened and named in `_corrected`. For a name, a role, a folder, a file name and
+  the AI tool and model of a file, `details` holds `reason: "too-long"`, the `field` and the `limit`, and the
+  description of the operation declares the number as `x-kestrel-max-length` and not as `maxLength`, because the text
+  that is sent may be longer than the one that is stored. The number for a file name stands in the words of its
+  description, because only the last part of a sent path counts. The others are declared as `maxLength`. What is stored
+  already is not judged: an account with a longer name or role and a longer folder stay usable. Only an export fails on
+  them, and names every one. The name at a sign-in takes 320 characters, so that such an account can sign in.
 - **Timestamps** are milliseconds since epoch (`createdAt`, `updatedAt`). `date` fields likewise; on
   write, a string is also accepted when it is an ISO-8601 date-time ending in `Z` or `±hh:mm` (`2024-05-01T10:00:00Z`)
   or a date alone (`2024-05-01`), which is read as midnight UTC, with at most 64 characters. Every other string is 400 (`VALIDATION`), since it
@@ -655,7 +683,8 @@ an empty type answers 415 (`UNSUPPORTED`). Only the lower-cased `type/subtype` i
 `text/plain; Charset=UTF-8` as `text/plain; charset=utf-8`); a static host that types by extension
 picks its own charset. `<name>` is `filename` transliterated (`ä` becomes `ae`, `ß` becomes `ss`, `é` becomes `e`) and reduced to `[A-Za-z0-9_-]`, with
 one extension, taken from that stored type and never from the uploaded name (`Photo 1.JPG` sent as
-`image/jpeg` becomes `Photo-1.jpg`), so that a static host deriving `Content-Type` from the extension
+`image/jpeg` becomes `Photo-1.jpg`; what stands behind the last dot and is no known file extension stays in the name, so
+`Protokoll 12.03.2026` sent as `application/pdf` becomes `Protokoll-12-03-2026.pdf`), so that a static host deriving `Content-Type` from the extension
 serves the type the upload was checked as; a type outside the list in
 `@michaelthielemann/kestrel-contracts/helpers/mediaType` becomes `.bin` (`x.html` sent as `image/x-foo` becomes
 `x-html.bin`) and is published as `application/octet-stream`. `<name>` is fixed at upload and never
@@ -663,8 +692,9 @@ changes again — renaming the item only changes the display `filename`, never t
 name stored as `.bin` stays `.bin` even once the list holds its type. The one exception is a name
 whose file may no longer be published as the type its extension names, such as an unsanitized SVG
 (below): it is published as `<name with - for every .>.bin`. The
-same display name in the same folder answers 409 (`details: { collection: "media_items", field:
-"location" }`; for multi-file uploads, as an entry in `errors` rather than an HTTP status) — the same
+same display name in the same folder answers 409 (`details: { reason: "name-taken", collection: "media_items", field:
+"location", filename }` with the stored name, and `shortened: true` when that lacks a part of the name that was sent; for
+multi-file uploads, as an entry in `errors` rather than an HTTP status) — the same
 bytes again are idempotent, as described below.
 
 Rules: allows `image/*` (including SVG) and `application/pdf`, forbids `text/html` (415,
@@ -697,7 +727,8 @@ neither here nor from the public copy. `folder` is a path label (`2026/press`), 
 a directory: segments only `[A-Za-z0-9._-]`, separated by `/`, leading/trailing `/` are stripped,
 `.`/`..` → 400. `filename` starts out as the public name (see above) and is sanitized on rename
 (basename only, characters outside `[A-Za-z0-9._-]` → `-`, leading `.`/`-` stripped, empty → `file`)
-— the response can differ from the value that was sent; the UI should adopt the response value.
+— the response can differ from the value that was sent, which `_corrected` says for an upload and a rename (see
+[Corrected values](#corrected-values)); the UI should adopt the response value.
 Image URL in the frontend: the item's own `path` — never build one from an id. A page references a
 medium via `hero: "<media-id>"`.
 `alt`, `title` and `description` are plain text and are validated as such: at most 2000 characters, otherwise 400
