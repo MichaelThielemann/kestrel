@@ -12,7 +12,7 @@ import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import type { ModuleWarningInput } from "@michaelthielemann/kestrel/defineModule";
 import type { Logger } from "@michaelthielemann/kestrel/logger";
 import { checkAddressParts, correctAddresses, marksAddresses } from "./addresses.ts";
-import { withoutBounds } from "./bounds.ts";
+import { heldBackChoices, withoutBounds } from "./bounds.ts";
 import { CHOICE_KEYWORD, checkChoiceMarks, isChoice, typesOfChoice, unmarkedChoices } from "./choices.ts";
 import { addDecimalsKeyword } from "./decimals.ts";
 import { compileWithGaps, type CompiledWithGaps } from "./gaps.ts";
@@ -353,6 +353,18 @@ function mixedTextWarnings(target: string, schema: Record<string, unknown>): Mod
 const WATCH_DEBOUNCE_MS = 100;
 const RELOAD_RETRY_DELAY_MS = 250;
 
+function choiceWarnings(target: string, schema: Record<string, unknown>): ModuleWarningInput[] {
+  const place = heldBackChoices(schema);
+  if (place === undefined) return [];
+  return [
+    {
+      check: "choice-mark",
+      message: `${target}: a restore from the trash judges the options marked x-kestrel-choice, so an option that is not offered now is refused there, because the condition at ${place} can depend on them`,
+      hint: "let then and else ask only for filled places and bounds, or write the rule without if, not and dependentSchemas",
+    },
+  ];
+}
+
 function checkRawHtml(rawHtml: Readonly<Record<string, string>>, schemas: Config["schemas"], fields: readonly HtmlField[]): void {
   for (const target of Object.keys(rawHtml)) {
     if (!Object.hasOwn(schemas, target)) throw new SchemaLoadError(`validate/jsonschema: rawHtml names "${target}", for which schemas has no entry; correct the name or remove it`);
@@ -478,7 +490,7 @@ export async function createValidator(config: Config, root: string, logger: Logg
       if (depth > config.maxDepth || nodes > config.maxNodes) return { value, corrected: [] };
       return correctAddresses(compiledFor(target).schema, target.slice(target.indexOf(".") + 1), value);
     },
-    warnings: () => [...compiled].flatMap(([target, { schema }]) => mixedTextWarnings(target, schema)),
+    warnings: () => [...compiled].flatMap(([target, { schema }]) => [...mixedTextWarnings(target, schema), ...choiceWarnings(target, schema)]),
     htmlFields: fields,
     rawHtml,
     inspect: (target, value) => inspect(target, value),

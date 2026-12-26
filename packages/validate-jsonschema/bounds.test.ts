@@ -22,6 +22,11 @@ async function judged(schema: Schema, value: unknown): Promise<{ input: Inspecti
   return { input: validator.inspect("docs.field", value), stored: validator.storedInspector("docs.field")(value) };
 }
 
+async function warningsOf(schema: Schema) {
+  const validator = await createValidator({ schemas: { "docs.field": schema }, maxDepth: 5, maxNodes: 20 }, process.cwd(), silentLogger);
+  return validator.warnings();
+}
+
 const block = { oneOf: [{ $ref: "#/$defs/quote" }], $defs: { quote: { type: "object", properties: { type: { const: "quote" }, text: { anyOf: [{ type: "string", maxLength: 3 }, { type: "null" }] } }, required: ["type"], additionalProperties: false } } };
 
 describe("a stored value under the bounds of its schema", () => {
@@ -131,13 +136,42 @@ describe("a stored value under the bounds of its schema", () => {
     expect((await judged(schema, "long")).stored).toEqual({ ok: true, problems: [], unknownProperties: [] });
   });
 
+  const link = (more: Schema): Schema => ({ type: "object", properties: { type: chosen(["external", "mail"], { type: "string" }), url: { type: "string" } }, ...more });
+  const external = { properties: { type: { const: "external" } } };
+  const safe = { properties: { url } };
+
+  it.each<[string, Schema]>([
+    ["if beside it", link({ if: external, then: safe })],
+    ["if behind allOf and $ref", link({ allOf: [{ $ref: "#/$defs/rule" }], $defs: { rule: { if: external, then: safe } } })],
+    ["if that is a $ref", link({ if: { $ref: "#/$defs/external" }, then: safe, $defs: { external } })],
+    ["else", link({ if: { not: external }, else: safe })],
+    ["a condition beside anyOf with null", { anyOf: [link({}), { type: "null" }], if: external, then: safe }],
+    ["dependentSchemas", link({ dependentSchemas: { url: { anyOf: [{ properties: { type: { const: "mail" } } }, safe] } } })],
+    ["dependencies", link({ dependencies: { url: safe } })],
+    ["patternProperties", link({ if: { patternProperties: { "^ty": { const: "external" } } }, then: safe })],
+    ["a rule written with not", link({ anyOf: [{ not: external }, safe] })],
+    ["a then that asks for a member", link({ if: external, then: { required: ["url"] } })],
+  ])("keeps a marked enum judged where the schema holds %s", async (_name, schema) => {
+    const value = { type: "ftp", url: "javascript:x" };
+    const { stored } = await judged(schema, value);
+    expect(stored.ok).toBe(false);
+    expect((await warningsOf(schema)).map(({ check }) => check)).toContain("choice-mark");
+  });
+
+  it.each<[string, Schema]>([
+    ["asks for filled places", { if: external, then: { "x-kestrel-filled": ["url"] } }],
+    ["bounds a list that is not empty", { allOf: [{ if: { properties: { url: { minLength: 1 } } }, then: { properties: { url: { minLength: 3 } } } }] }],
+    ["only requires members", { dependentRequired: { url: ["type"] } }],
+  ])("leaves a marked enum unjudged beside a condition that %s", async (_name, more) => {
+    expect((await judged(link(more), { type: "ftp" })).stored).toMatchObject({ ok: true, unoffered: ["/type"] });
+    expect(await warningsOf(link(more))).toEqual([]);
+  });
+
   it.each<[string, Schema, RegExp]>([
     ["tells the branches of a union apart", { anyOf: [{ type: "object", properties: { type: chosen(["external"]), url }, required: ["type"] }, kind("note")] }, /x-kestrel-choice at #\/anyOf\/0\/properties\/type tells the alternatives/],
     ["stands in a branch beside free text", { anyOf: [chosen(["a"], { type: "string" }), url] }, /tells the alternatives/],
     ["stands in a block no constant tells from another", { type: "array", items: { anyOf: [member(["a"]), { type: "object", properties: { tone: url } }] } }, /tells the alternatives/],
     ["stands under if", { type: "object", if: { properties: { tone: chosen(["a"]) } }, then: { required: ["url"] } }, /decides which rule applies/],
-    ["is read by if", { type: "object", properties: { type: chosen(["external", "mail"]) }, if: { properties: { type: { const: "external" } } }, then: { properties: { url } } }, /read by the if at #\/if/],
-    ["is read by if in allOf", { type: "object", properties: { type: chosen(["external"]) }, allOf: [{ if: { properties: { type: { const: "external" } } }, then: { required: ["url"] } }] }, /read by the if/],
     ["has no enum beside it", { type: "string", "x-kestrel-choice": true }, /enum of single values/],
     ["is not true", { type: "string", enum: ["a"], "x-kestrel-choice": "yes" }, /must be true/],
   ])("refuses a schema whose mark %s", async (_name, schema, cause) => {

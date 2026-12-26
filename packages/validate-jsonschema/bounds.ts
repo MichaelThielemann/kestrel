@@ -1,4 +1,4 @@
-import { choiceNodes, typesOfChoice } from "./choices.ts";
+import { choiceNodes, conditionOnChoices, typesOfChoice } from "./choices.ts";
 import { isNode, targetOf, type Node } from "./pointer.ts";
 
 /** Each keyword kestrel defines itself: a `bound`, which an entry of the trash may break, or `structure`, which it may not. */
@@ -38,6 +38,21 @@ interface Parts {
   deciding: ReadonlySet<unknown>;
 }
 
+const FILLED = /^x-kestrel-filled(-unless)?$/;
+
+function asksNothing(schema: unknown): boolean {
+  if (schema === undefined) return true;
+  if (!isNode(schema)) return schema === true;
+  return Object.entries(schema).every(
+    ([key, part]) => BOUNDS.has(key) || FILLED.test(key) || (key === "properties" && isNode(part) && Object.values(part).every(asksNothing)) || (key === "allOf" && Array.isArray(part) && part.every(asksNothing)),
+  );
+}
+
+/** The place of the condition of `root` that keeps its `x-kestrel-choice` marks from counting, `undefined` where they count. */
+export function heldBackChoices(root: Node): string | undefined {
+  return conditionOnChoices(root, asksNothing);
+}
+
 function partsOf(root: Node): Parts {
   const judging = new Set<unknown>();
   const deciding = new Set<unknown>();
@@ -73,7 +88,7 @@ function withoutWholeNumber(type: unknown): unknown {
  */
 export function withoutBounds(root: Node): Node {
   const { judging, deciding } = partsOf(root);
-  const choices = choiceNodes(root);
+  const choices = choiceNodes(root, heldBackChoices(root) === undefined);
   const copy = (part: unknown): unknown => {
     if (Array.isArray(part)) return part.map(copy);
     if (!isNode(part) || deciding.has(part)) return part;

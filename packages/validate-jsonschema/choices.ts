@@ -2,9 +2,7 @@ import { isNode, targetOf, type Node } from "./pointer.ts";
 
 export const CHOICE_KEYWORD = "x-kestrel-choice";
 
-const FILLED = /^x-kestrel-filled(-unless)?$/;
 const NEGATING = ["not", "contains", "propertyNames"];
-const SAME_VALUE = /\/(allOf|anyOf|oneOf)\/\d+$|\/(then|else)$/;
 
 /** The options of a choice: an `enum` of single values. */
 export function isChoice(values: unknown): values is unknown[] {
@@ -91,59 +89,24 @@ function markInside(root: Node, node: unknown, place: string, seen = new Set<unk
   return undefined;
 }
 
-function onlyAsksFilled(schema: unknown): boolean {
-  if (schema === undefined) return true;
-  if (!isNode(schema)) return false;
-  return Object.entries(schema).every(([key, part]) => FILLED.test(key) || (key === "properties" && isNode(part) && Object.values(part).every(onlyAsksFilled)));
-}
-
-function markRead(root: Node, condition: unknown, nodes: readonly Node[], place: string, seen = new Set<unknown>()): string | undefined {
-  if (!isNode(condition) || seen.has(condition)) return undefined;
-  seen.add(condition);
-  const reading = ["const", "enum", "pattern", "format", "type", "patternProperties", "additionalProperties", "contains"];
-  if (reading.some((key) => condition[key] !== undefined)) {
-    const own = nodes.find((node) => node[CHOICE_KEYWORD] !== undefined);
-    if (own !== undefined) return place;
-  }
-  for (const part of [...list(condition.allOf), ...list(condition.anyOf), ...list(condition.oneOf), condition.not]) {
-    const found = markRead(root, part, nodes, place, seen);
-    if (found !== undefined) return found;
-  }
-  const named = isNode(condition.properties) ? Object.entries(condition.properties) : [];
-  const members: Array<[unknown, unknown[], string]> = named.map(([name, asked]) => [asked, nodes.map((node) => (isNode(node.properties) ? node.properties[name] : undefined)), `${place}/properties/${name}`]);
-  if (condition.items !== undefined) members.push([condition.items, nodes.map((node) => node.items), `${place}/items`]);
-  for (const [asked, held, at] of members) {
-    for (const member of held) {
-      const found = markInside(root, member, at) ?? markRead(root, asked, together(root, member), at, seen);
-      if (found !== undefined) return found;
-    }
-  }
-  return undefined;
-}
-
 /**
  * Throws for a `x-kestrel-choice` that is not `true` beside an `enum` of single values, or that stands where the value
- * also decides which part of the schema applies: under `if`, `not`, `contains` or `propertyNames`, on a member an `if`
- * reads, or in one of two branches of a union a value can match both of.
+ * also decides which part of the schema applies: under `if`, `not`, `contains` or `propertyNames`, or in one of two
+ * branches of a union a value can match both of.
  */
 export function checkChoiceMarks(root: Node): void {
   const visited = new Set<string>();
-  const visit = (node: unknown, place: string, decides: boolean, around: readonly Node[] = []): void => {
+  const visit = (node: unknown, place: string, decides: boolean): void => {
     if (!isNode(node) || visited.has(`${decides}${place}`)) return;
     visited.add(`${decides}${place}`);
     if (Array.isArray(node)) {
-      node.forEach((part, index) => visit(part, `${place}/${index}`, decides, around));
+      node.forEach((part, index) => visit(part, `${place}/${index}`, decides));
       return;
     }
-    const same = [...(SAME_VALUE.test(place) ? around : []), ...together(root, node)];
     const mark = node[CHOICE_KEYWORD];
     if (mark !== undefined) {
       if (mark !== true || !isChoice(node.enum)) throw new Error(`${CHOICE_KEYWORD} at ${place} must be true and stand beside an enum of single values; write it that way or remove it`);
       if (decides) throw new Error(`${CHOICE_KEYWORD} at ${place} stands where its value decides which rule applies; remove the mark`);
-    }
-    if (node.if !== undefined && !(onlyAsksFilled(node.then) && onlyAsksFilled(node.else))) {
-      const read = markRead(root, node.if, same, place);
-      if (read !== undefined) throw new Error(`${CHOICE_KEYWORD} at ${read} marks a value read by the if at ${place}/if; remove the mark, so that a restore judges the value`);
     }
     for (const union of ["anyOf", "oneOf"]) {
       const branches = list(node[union]);
@@ -157,15 +120,51 @@ export function checkChoiceMarks(root: Node): void {
     }
     for (const [key, part] of Object.entries(node)) {
       if (key === "const" || key === "enum" || key === "default" || key === "examples") continue;
-      visit(part, `${place}/${key}`, decides || key === "if" || NEGATING.includes(key), same);
+      visit(part, `${place}/${key}`, decides || key === "if" || NEGATING.includes(key));
     }
     if (typeof node.$ref === "string" && decides) visit(targetOf(root, node.$ref), node.$ref, decides);
   };
   visit(root, "#", false);
 }
 
+const DATA = new Set(["const", "enum", "default", "examples"]);
+const NAMES = new Set(["properties", "patternProperties", "$defs", "definitions"]);
+
+/**
+ * The place of the first condition of `root` that is not proven to leave the choices free: an `if` whose `then` or
+ * `else`, or a `dependentSchemas` or `dependencies` whose schema, asks more than `asksNothing` allows, and a `not` outside
+ * an `if`. `undefined` where there is none, or `root` marks no choice.
+ */
+export function conditionOnChoices(root: Node, asksNothing: (schema: unknown) => boolean): string | undefined {
+  let isMarked = false;
+  let found: string | undefined;
+  const visited = new Set<unknown>();
+  const visit = (node: unknown, place: string): void => {
+    if (!isNode(node) || visited.has(node)) return;
+    visited.add(node);
+    if (Array.isArray(node)) {
+      node.forEach((part, index) => visit(part, `${place}/${index}`));
+      return;
+    }
+    isMarked ||= node[CHOICE_KEYWORD] !== undefined;
+    const dependent = ["dependentSchemas", "dependencies"].filter((key) => {
+      const named = node[key];
+      return isNode(named) && !Object.values(named).every((schema) => Array.isArray(schema) || asksNothing(schema));
+    });
+    const [unproven] = [...(node.if !== undefined && !(asksNothing(node.then) && asksNothing(node.else)) ? ["if"] : []), ...(node.not !== undefined ? ["not"] : []), ...dependent];
+    if (unproven !== undefined) found ??= `${place}/${unproven}`;
+    for (const [key, part] of Object.entries(node)) {
+      if (DATA.has(key) || key === "if" || key === "x-kestrel-filled-unless") continue;
+      if (NAMES.has(key) && isNode(part)) for (const [name, schema] of Object.entries(part)) visit(schema, `${place}/${key}/${name}`);
+      else visit(part, `${place}/${key}`);
+    }
+  };
+  visit(root, "#");
+  return isMarked ? found : undefined;
+}
+
 /** The nodes of `root` whose `enum` is the options of an input, which a stored value is not held to. */
-export function choiceNodes(root: Node): ReadonlySet<unknown> {
+export function choiceNodes(root: Node, honoursMarks: boolean): ReadonlySet<unknown> {
   const found = new Set<unknown>(unmarkedChoices(root));
   const seen = new Set<unknown>();
   const visit = (node: unknown): void => {
@@ -174,6 +173,6 @@ export function choiceNodes(root: Node): ReadonlySet<unknown> {
     if (node[CHOICE_KEYWORD] === true) found.add(node);
     Object.values(node).forEach(visit);
   };
-  visit(root);
+  if (honoursMarks) visit(root);
   return found;
 }

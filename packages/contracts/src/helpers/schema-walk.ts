@@ -186,7 +186,7 @@ function memoized<K extends object, V>(answer: (key: K) => V): (key: K) => V {
 }
 
 function fixedValues(node: SchemaNode): readonly unknown[] | undefined {
-  const values = Object.hasOwn(node, "const") ? [node.const] : node.enum;
+  const values = Object.hasOwn(node, "const") ? [node.const] : node["x-kestrel-choice"] === true ? undefined : node.enum;
   return Array.isArray(values) && values.every((value) => typeof value !== "object" || value === null) ? values : undefined;
 }
 

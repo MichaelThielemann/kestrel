@@ -23,13 +23,13 @@ type Schema = Record<string, unknown>;
 
 const PASSWORD = "a-long-enough-password";
 const SIGNED = ["authn.requireUser", "authz.requireRole", "authz.require:notes.write"];
-const CHECKS = ["validate.check:notes.blocks", "validate.check:notes.tags", "validate.check:notes.link"];
-const STORED = [...CHECKS, CHECKS[1] ?? ""].map((step) => `${step}?origin=trash`);
+const CHECKS = ["validate.check:notes.blocks", "validate.check:notes.tags", "validate.check:notes.link", "validate.check:notes.story"];
+const STORED = [...[...CHECKS, CHECKS[1] ?? ""].map((step) => `${step}?origin=trash`), "validate.sanitize:notes.story"];
 const RESTORABLE = "content.requireRestorable:notes?liveField=status&live=published";
 
 const SAVE = [
-  definePipeline({ name: "createNote", steps: [...SIGNED, ...CHECKS, { atomic: ["content.create:notes"] }] }),
-  definePipeline({ name: "updateNote", steps: [...SIGNED, ...CHECKS, { atomic: ["content.update:notes"] }] }),
+  definePipeline({ name: "createNote", steps: [...SIGNED, ...CHECKS, "validate.sanitize:notes.story", { atomic: ["content.create:notes"] }] }),
+  definePipeline({ name: "updateNote", steps: [...SIGNED, ...CHECKS, "validate.sanitize:notes.story", { atomic: ["content.update:notes"] }] }),
   definePipeline({ name: "deleteNote", steps: [...SIGNED, { atomic: ["content.trash:notes", "content.remove:notes"] }] }),
   definePipeline({ name: "deleteNoteTranslation", steps: [...SIGNED, { atomic: ["content.trashTranslation:notes", "content.removeTranslation:notes"] }] }),
   definePipeline({ name: "listNotesTrash", steps: [...SIGNED, "content.listTrash:notes"] }),
@@ -58,6 +58,12 @@ function linkSchema(strict: boolean): Schema {
   return { type: "object", properties: { told, quoted, conditional }, additionalProperties: false };
 }
 
+function storySchema(offered: string[]): Schema {
+  const card = { type: "object", properties: { type: { const: "card" }, tone: { type: "string", enum: offered, "x-kestrel-choice": true }, text: { type: "string" } }, required: ["type"], additionalProperties: false };
+  const prose = { type: "object", properties: { type: { const: "prose" }, text: { type: "string", format: "html" } }, required: ["type"], additionalProperties: false };
+  return { type: "array", items: { oneOf: [card, prose] } };
+}
+
 function schemas(offered: string[]): Record<string, Schema> {
   const card = {
     type: "object",
@@ -73,7 +79,7 @@ function schemas(offered: string[]): Record<string, Schema> {
     required: ["type"],
     additionalProperties: false,
   };
-  return { "notes.blocks": { type: "array", items: NODE, $defs: { node: { oneOf: [card] } } }, "notes.tags": choices(offered), "notes.link": linkSchema(offered.length === 1) };
+  return { "notes.blocks": { type: "array", items: NODE, $defs: { node: { oneOf: [card] } } }, "notes.tags": choices(offered), "notes.link": linkSchema(offered.length === 1), "notes.story": storySchema(offered) };
 }
 
 function site(file: string, offered: string[]): Promise<Kestrel> {
@@ -82,7 +88,7 @@ function site(file: string, offered: string[]): Promise<Kestrel> {
     config: {
       modules: [
         { use: "persistence", config: { file } },
-        { use: "content", config: { locales: ["en", "de"], defaultLocale: "en", trashRetentionDays: 30, types: { notes: { kind: "multi", fields: { title: { type: "text", localized: true }, tone: { type: "enum", options: offered }, mood: { type: "enum", options: offered, localized: true }, status: { type: "enum", options: ["draft", "published"] }, tags: { type: "json" }, blocks: { type: "json", localized: true }, link: { type: "json" } } } } } },
+        { use: "content", config: { locales: ["en", "de"], defaultLocale: "en", trashRetentionDays: 30, types: { notes: { kind: "multi", fields: { title: { type: "text", localized: true }, tone: { type: "enum", options: offered }, mood: { type: "enum", options: offered, localized: true }, status: { type: "enum", options: ["draft", "published"] }, tags: { type: "json" }, blocks: { type: "json", localized: true }, link: { type: "json" }, story: { type: "json" } } } } } },
         { use: "validate", config: { schemas: schemas(offered) } },
         { use: "authz", config: { roles: { admin: ["*"] } } },
         { use: "authn", config: { bootstrap: { username: "owner", passwordHash: hashPassword(PASSWORD), roles: ["admin"] } } },
@@ -125,6 +131,8 @@ const answered = (result: RunResult): Record<string, unknown> => {
   expect(result.status, `${result.error ?? ""} ${JSON.stringify(result.details ?? {})}`).toBe(200);
   return boundaryCast<Record<string, unknown>>(result.result, "json");
 };
+
+const STORY = [{ type: "card", tone: "old", text: "if a <b then c" }];
 
 const CONTENT = {
   tone: "old",
@@ -169,6 +177,9 @@ describe("restoring from the trash choices that are no longer offered", () => {
       answered(await run("deleteNote", { params: { id: note } }));
       entryIds.set(name, note);
     }
+    const story = String(answered(await run("createNote", { body: { title: "story", status: "draft", story: STORY, locale: "en" } })).id);
+    answered(await run("deleteNote", { params: { id: story } }));
+    entryIds.set("story", story);
     await before.stop();
     kestrel = await site(file, ["kept"]);
     run = await signedIn(kestrel);
@@ -201,6 +212,11 @@ describe("restoring from the trash choices that are no longer offered", () => {
     const refused = await run("restoreNote", { params: { entry } });
     expect(refused.status).toBe(400);
     expect(await entryId(name, "document")).toBe(entry);
+  });
+
+  it("leaves a plain text as it is beside a choice that is not offered", async () => {
+    const back = answered(await run("restoreNote", { params: { entry: await entryId("story", "document") } }));
+    expect(back).toMatchObject({ story: STORY, _unoffered: unoffered("en", ["/story/0/tone"]) });
   });
 
   it("brings back a value over a bound in a union an enum tells apart", async () => {

@@ -45,9 +45,12 @@ The options of a choice refuse nothing there either. An `enum` of single values 
 
 The type of the value is still judged, taken from `type` or else from the listed values. The step notes where a value that
 is not offered stands, and `content.dropTrash` names it in the answer as `_unoffered`. Boot refuses the mark without an
-`enum` beside it, under `if`, `not`, `contains` or `propertyNames`, on a value an `if` reads (unless `then` and `else` only
-ask for filled places), and in a branch of `anyOf` or `oneOf` that another branch, `null` aside, is not kept apart from by
-the type or by a `const` or unmarked `enum` of a member both require.
+`enum` beside it, under `if`, `not`, `contains` or `propertyNames`, and in a branch of `anyOf` or `oneOf` that another
+branch, `null` aside, is not kept apart from by the type or by a `const` or unmarked `enum` of a member both require.
+
+A condition can depend on the options, so the marks of a schema count only where every condition in it asks for nothing a
+restore judges: each `then`, `else` and `dependentSchemas` holds only filled places and bounds, and there is no `not`
+outside an `if`. Otherwise every option is judged, and `kestrel check` names the place (`choice-mark`).
 
 Everything else refuses as in a save: another type, a missing or unknown property, an unknown block, every other `enum`,
 `const`, `pattern`, `format`, `uniqueItems`, `x-kestrel-ascending`, `maxDepth` and `maxNodes`. A bound inside `if`, `not`,
