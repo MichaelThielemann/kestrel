@@ -95,7 +95,9 @@ const resetMfa: Plan = (config, listed) => {
       const ended = await users.endSessions(account.id);
       if (!ended.ok) return { refused: `nothing changed, the sessions could not be ended: ${ended.error.message}`, exit: 1 };
       const removed = await runStep(booted, needsCode ? "mfa.reset" : "mfa.forget", account.id);
-      if ("error" in removed) return { refused: `the sessions are ended, but the second factor was not reset: ${removed.error}`, exit: 1 };
+      if ("error" in removed) return { refused: `the sessions the account had are ended, but the reset did not finish: ${removed.error}; run the command again`, exit: 1 };
+      const late = needsCode ? ended : await users.endSessions(account.id);
+      if (!late.ok) return { refused: `the second factor is removed, but a session opened with it in the meantime may still be open: ${late.error.message}; "kestrel user set-password" ends it`, exit: 1 };
       const before = state === "pending" ? `"${name}" had no confirmed second factor; the pending setup is discarded` : `"${name}" had no second factor`;
       const what = `${state === "confirmed" ? `removed the second factor of "${name}"` : before}; its sessions are ended`;
       if (!needsCode) {

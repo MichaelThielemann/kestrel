@@ -108,12 +108,17 @@ drops those that are gone; while they cannot be read, the events stay pending. `
 reset-mfa` leave a pending event as it is. "The record of a
 recovery" in the `authn-multi` README has the details.
 
-**Resetting.** `mfa.reset` (`params.id`) removes another user's factor and answers
+**Resetting.** `mfa.reset` (`params.id`) removes another user's factor, ends every session of that user and answers
 `{ ok, enrollmentCode }` — not the caller's own (400); a user who lost the device signs in with a recovery
-code. Run it after a
-step that ends that user's sessions, e.g. `authn-multi`'s `authn.endSessions`, so the enrollment code is
-the answer. `authn.endSessions` refuses the caller's own id with 400 as well, so a request to reset one's
-own factor ends no session. `mfa.forget` removes the factor of a deleted user (event `user.deleted`). `mfa.listEnrolled`
+code. The sessions end once the factor is gone, so nobody who signs in with the old factor during the reset, also
+through another server on the same database, keeps a session; the pipeline needs no `authn.endSessions` for it. When
+the sessions cannot be ended the answer is 503 without a code: run the reset again. They are ended through the
+`endSessions` of the `authn@1` module, which `authn-multi` has; with a module that lacks it they stay open, and
+`kestrel check` reports each pipeline that runs `mfa.reset` as `sessions-not-ended`.
+
+`mfa.forget` removes the factor of a deleted user (event `user.deleted`) and ends no session. In a pipeline that takes the
+factor from an account that stays, put `authn.endSessions` after `mfa.forget`: in front of it, a sign-in with the
+old factor between the two steps keeps its session. `mfa.listEnrolled`
 answers the ids of the users with a confirmed factor. `mfa.listFactorStates` answers the state of every
 user with a stored factor as an object by user id: `confirmed`, `pending` (a setup was started or a reset
 issued an enrollment code, and no code has confirmed the factor yet) or `none` (a row a
@@ -161,7 +166,7 @@ from a running session.
 |---|---|---|---|---|---|---|---|---|
 | `mfa.check` | After authn.login: check the second factor with payload.code (a time-based or a recovery code). A refusal ends the session the login opened; a code that confirms a new factor adds result.recoveryCodes, shown once. From a known device, wrong codes neither count towards nor wait for the factor's lock; they count towards a lock of the known devices' path, knownDeviceMaxFailures in a row for knownDeviceLockSeconds. A device counts as known only once its knownDevice.id passed a check of this factor; a reset forgets these devices | `identity`, `token`, `knownDevice?` | `result?` | { code?: string, … } | { recoveryCodes?: string[], … } | 401 the code is wrong or used (`UNAUTHENTICATED`), a code is needed (`SECOND_FACTOR_REQUIRED`), or the account must set up a second factor first (`SECOND_FACTOR_SETUP_REQUIRED`); 429 too many wrong codes in a row; the factor, or for a known device the known devices' path, is locked for a while (`RATE_LIMITED`) | – | no |
 | `mfa.startSetup` | Check the password through authn@1 and start setting up a second factor: answers the new secret and its otpauth URI to the caller it identified; the next login with a code for it confirms it | `identity?` | `identity`, `result` | { username?: string, email?: string, password: string, enrollmentCode?: string } | { secret: string, uri: string, … } | 401 invalid credentials; 403 the account needs the enrollment code a reset issued (`ENROLLMENT_CODE_REQUIRED`, `details.enrollmentCodeGiven` false when the body carried none); 409 the account already has a second factor | – | no |
-| `mfa.reset` | Remove another user's second factor and answer the one-time enrollment code its owner needs to set up a new one; run it after a step that ends that user's sessions. A caller needs every right of the user | `identity?`, `params.id` | `result` | – | { ok: boolean, enrollmentCode: string, … } | 400 the caller's own account; 401 the caller has no active account any more; 403 the user has rights the caller does not have (`details.reason` `account-beyond-rights`) | – | no |
+| `mfa.reset` | Remove another user's second factor, end every session of that user after it when the authn@1 module has endSessions, and answer the one-time enrollment code the owner needs to set up a new one. A caller needs every right of the user | `identity?`, `params.id` | `result` | – | { ok: boolean, enrollmentCode: string, … } | 400 the caller's own account; 401 the caller has no active account any more; 403 the user has rights the caller does not have (`details.reason` `account-beyond-rights`) | – | no |
 | `mfa.forget` | Remove the second factor of the user in params.id or the event payload's id, e.g. on user.deleted. A caller needs every right of the user | `params.id?`, `payload.id?`, `identity?` | – | { id?: string \| null, … } | – | 400 no user id; 401 the caller has no active account any more; 403 the user has rights the caller does not have (`details.reason` `account-beyond-rights`) | – | no |
 | `mfa.listEnrolled` | The ids of the users with a confirmed second factor | – | `result` | – | string[] | – | – | no |
 | `mfa.listFactorStates` | The second-factor state of every user with a stored factor, by user id: confirmed, pending (set up or reset, not confirmed yet) or none; a user missing from it has none. The step checks no permission itself: a pipeline puts authz.require:users.manage in front of it | – | `result` | – | object | – | – | no |

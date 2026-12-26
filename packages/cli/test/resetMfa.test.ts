@@ -24,11 +24,30 @@ export default {
 };
 `;
 
+const SIGNS_IN_MEANWHILE = `import multi from "@michaelthielemann/kestrel-authn-multi";
+export default {
+  ...multi,
+  async setup(config, deps) {
+    const authn = await multi.setup(config, deps);
+    let signedIn = false;
+    return {
+      ...authn,
+      async endSessions(id) {
+        const ended = await authn.endSessions(id);
+        if (!signedIn) signedIn = (await authn.login({ username: "admin", password: "${PASSWORD}" })).value !== null;
+        return ended;
+      },
+    };
+  },
+};
+`;
+
 function project(label: string, mfa: { requireEnrollmentCode?: boolean } = {}, options: { mfaDefaults?: Record<string, unknown>; authn?: string } = {}): string {
   const dir = tempDir(label);
   symlinkSync(join(CLI_DIR, "node_modules"), join(dir, "node_modules"), "dir");
   writeFileSync(join(dir, "package.json"), JSON.stringify({ type: "module" }));
   writeFileSync(join(dir, "authn.js"), WITHOUT_END_SESSIONS);
+  writeFileSync(join(dir, "meanwhile.js"), SIGNS_IN_MEANWHILE);
   const modules = [
     { use: "@michaelthielemann/kestrel-persistence-sqlite", config: { file: "./data/kestrel.db" } },
     { use: options.authn ?? "@michaelthielemann/kestrel-authn-multi", config: { identifier: "username", minPasswordLength: 8, sessionTtlSeconds: 3600, bootstrap: { username: "admin", passwordHash: "scrypt$154f59bdfe2d034df7e9e4656a660413$5da171463df807a5e548951ba97f43f10af3b1992559e028c24fce6a65fe3664e410689a9ae565b1ff6b48d22c25a8d3652f06389dcbffd2d406b116148739fd", roles: ["admin"] } } },
@@ -207,6 +226,24 @@ describe("kestrel user reset-mfa", { timeout: 120_000 }, () => {
     }
   });
 
+  for (const requireEnrollmentCode of [false, true]) {
+    it(`leaves no session of a sign-in that falls between ending the sessions and removing the factor, ${requireEnrollmentCode ? "with" : "without"} an enrollment code`, async () => {
+      const dir = project("mfa-meanwhile", { requireEnrollmentCode }, { authn: "./meanwhile.js" });
+      try {
+        await enrolled(dir);
+        const result = await reset(dir);
+        expect(result.stderr).toBe("");
+        expect(result.code).toBe(0);
+        expect(result.stdout.includes("enrollment code: ")).toBe(requireEnrollmentCode);
+        const db = new DatabaseSync(join(dir, "data", "kestrel.db"));
+        expect(db.prepare("select count(*) as open from authn_sessions").get()).toEqual({ open: 0 });
+        db.close();
+      } finally {
+        removeDir(dir);
+      }
+    });
+  }
+
   it("keeps the factor when the enrollment code cannot be stored, and says so", async () => {
     const dir = project("mfa-half", { requireEnrollmentCode: true });
     try {
@@ -217,7 +254,7 @@ describe("kestrel user reset-mfa", { timeout: 120_000 }, () => {
       const result = await reset(dir);
       expect(result.code).toBe(1);
       expect(result.stdout).toBe("");
-      expect(result.stderr).toContain("the second factor was not reset");
+      expect(result.stderr).toContain("the reset did not finish");
       expect(result.stderr).toContain("no room");
       const after = new DatabaseSync(join(dir, "data", "kestrel.db"));
       expect(after.prepare("select confirmed, enrollment from mfa_factors").all()).toEqual([{ confirmed: 1, enrollment: null }]);

@@ -137,6 +137,14 @@ section and later are checked against the rule reference.
   needed no code, and the reset failed with 409. A setup is now judged again when the factor changes under it, and a reset is
   one write, so that one that fails, also through `kestrel user reset-mfa`, leaves the factor as it was. With one of these
   releases, reset the factor of an account whose own codes are suddenly refused.
+- `mfa-totp`: somebody who signed in with the old second factor between `authn.endSessions` and `mfa.reset` kept the session
+  after the reset. In 6.0.0 to 6.1.0 the README gave this order, so whoever had the password and the lost device could stay
+  signed in; the time between the two steps is about a millisecond. `mfa.reset` now ends the sessions of the account itself once
+  the factor is gone, and `kestrel user reset-mfa` leaves none either. `authn.endSessions` in front of it does no harm and is not needed; a
+  pipeline without it left every session open and now ends them. When they cannot be ended the reset answers 503 without an
+  enrollment code: run it again. With an authn module without `endSessions` they stay open, and `kestrel check` names the
+  pipeline (`sessions-not-ended`). A pipeline that runs `mfa.forget` for an account that stays needs `authn.endSessions` after
+  it, not in front of it. With one of these releases, end the sessions of the account once more after the reset.
 
 ### Breaking
 

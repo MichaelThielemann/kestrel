@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { z } from "zod";
 import { AUTHN } from "@michaelthielemann/kestrel-contracts/authn";
 import { PERSISTENCE } from "@michaelthielemann/kestrel-contracts/persistence2";
 import { createAuthnFake, fakeAuthnSteps, FAKE_AUTHN_WRITES } from "@michaelthielemann/kestrel-contracts/testing/fakeAuthn";
@@ -191,6 +192,46 @@ describe("mfa/totp at boot", () => {
 
   it("says nothing when mfa.check follows authn.login directly", async () => {
     expect(await bootWithLogin(["authn.login", "mfa.check"])).toEqual([]);
+  });
+});
+
+describe("mfa/totp reset with sessions that cannot be ended", () => {
+  async function findings(ends: boolean, steps: string[]) {
+    const { boot: bootKestrel, defineModule } = await import("@michaelthielemann/kestrel");
+    const persistence = (await import("@michaelthielemann/kestrel-persistence-sqlite")).default;
+    const own = defineModule({ name: "authn/own", provides: [AUTHN], requires: [], configSchema: z.object({}).strict(), setup: async () => Object.assign(createAuthnFake("alice", "long-enough"), ends ? { endSessions: async () => ok() } : {}) });
+    const kestrel = await bootKestrel({
+      config: { modules: [{ use: "persistence", config: { file: ":memory:" } }, { use: "authn", config: {} }, { use: "mfa", config: { secretKey: KEY } }], triggers: [{ http: "POST /users/:id/own", pipeline: "ownPipeline" }], http: null },
+      modules: { persistence, authn: own, mfa: module },
+      pipelines: [definePipeline({ name: "ownPipeline", steps })],
+      logger: silentLogger,
+    });
+    await kestrel.stop();
+    return kestrel.warnings.filter((warning) => "check" in warning && warning.check === "sessions-not-ended");
+  }
+
+  it("is named at the start for a pipeline that resets a factor with an authn module without endSessions", async () => {
+    expect(await findings(false, ["mfa.reset"])).toMatchObject([{ module: "mfa/totp", pipeline: "ownPipeline", message: expect.stringMatching(/"ownPipeline" runs mfa\.reset.*no endSessions.*stay open/) as unknown, hint: expect.stringContaining("endSessions") as unknown }]);
+  });
+
+  it("is not named when the module ends sessions or no pipeline resets a factor", async () => {
+    expect(await findings(true, ["mfa.reset"])).toEqual([]);
+    expect(await findings(false, ["mfa.listEnrolled"])).toEqual([]);
+  });
+
+  it("answers an error that says so and no enrollment code, and works when it is run again", async () => {
+    const { authn, options } = await boot();
+    let failing = true;
+    const ended: string[] = [];
+    Object.assign(authn, { endSessions: async (id: string) => (failing ? err(failure("TRANSIENT", "store is away")) : (ended.push(id), ok())) });
+    const run = () => runPipeline(definePipeline({ name: "resetSecondFactor", steps: ["mfa.reset"] }), { trigger: { kind: "cron", name: "test" }, params: { id: "someone" } }, options);
+    const failed = await run();
+    expect(failed).toMatchObject({ status: 503, code: "TRANSIENT" });
+    expect(failed.error).toMatch(/second factor is reset.*may still be open.*store is away/);
+    expect(JSON.stringify(failed)).not.toContain("enrollmentCode");
+    failing = false;
+    expect(await run()).toMatchObject({ status: 200, result: { ok: true, enrollmentCode: expect.any(String) as unknown } });
+    expect(ended).toEqual(["someone"]);
   });
 });
 

@@ -97,6 +97,19 @@ async function accountIds(authn: Authn): Promise<Result<ReadonlySet<string>, Kes
   return ok(new Set(listed.value.flatMap((user) => (isRecord(user) && typeof user.id === "string" ? [user.id] : []))));
 }
 
+function endsSessions(value: Authn): value is Authn & { endSessions(userId: string): Promise<unknown> } {
+  return typeof Reflect.get(value, "endSessions") === "function";
+}
+
+async function endSessionsOf(authn: Authn, userId: string): Promise<Result<void, KestrelError<"TRANSIENT">>> {
+  if (!endsSessions(authn)) return ok();
+  const ended = await authn.endSessions(userId);
+  if (isRecord(ended) && ended.ok === true) return ok();
+  const cause = isRecord(ended) ? ended.error : undefined;
+  const why = isRecord(cause) && typeof cause.message === "string" ? cause.message : "the authn@1 module gave no reason";
+  return err(failure("TRANSIENT", `mfa/totp: the second factor is reset, but sessions opened with it may still be open, and no enrollment code was answered: ${why}`, { cause, hint: "reset the second factor again; that ends the sessions and answers a new code" }));
+}
+
 const NO_ACCOUNT = "the caller has no active account any more";
 const BEYOND_ACCOUNT = "the user has rights the caller does not have (`details.reason` `account-beyond-rights`)";
 
@@ -141,6 +154,16 @@ export default defineModule({
         message: "mfa/totp: the module that provides authn@1 has several accounts but does not provide accounts@1, so mfa.reset and mfa.forget remove the second factor of any account for every caller a pipeline lets through",
         hint: "use an authn module that provides accounts@1 as well, such as authn/multi, or give the permission in front of these steps only to accounts that may do everything",
       });
+    }
+    if (!endsSessions(mfa.authn)) {
+      for (const { name } of kestrel.describe().pipelines.filter(({ steps }) => steps.some((step) => step.name === "mfa.reset"))) {
+        kestrel.warn?.({
+          check: "sessions-not-ended",
+          pipeline: name,
+          message: `mfa/totp: pipeline "${name}" runs mfa.reset, but the module that provides authn@1 has no endSessions, so the sessions opened with the old second factor stay open after the reset`,
+          hint: "use an authn module with endSessions(userId), such as authn/multi, or give the project's own module that method",
+        });
+      }
     }
     const problems = loginsWithoutCheck(kestrel.describe()).map((pipeline) => `mfa/totp: pipeline "${pipeline}" runs authn.login without mfa.check right after it – a sign-in through it would open a session with the password alone; put mfa.check directly after authn.login`);
     if (problems.length > 0) throw new Error(problems.join("\n"));
@@ -187,6 +210,8 @@ export default defineModule({
       if (beyond !== undefined) return ctx.fail(beyond);
       const reset = await mfa.reset(id);
       if (isErr(reset)) return ctx.fail(reset.error);
+      const ended = await endSessionsOf(mfa.authn, id);
+      if (isErr(ended)) return ctx.fail(ended.error);
       return ok({ ...ctx, result: { ok: true, enrollmentCode: reset.value.enrollmentCode } });
     },
     forget: async (ctx: Context) => {
@@ -231,7 +256,7 @@ export default defineModule({
     },
     reset: {
       effect: "write",
-      summary: "Remove another user's second factor and answer the one-time enrollment code its owner needs to set up a new one; run it after a step that ends that user's sessions. A caller needs every right of the user",
+      summary: "Remove another user's second factor, end every session of that user after it when the authn@1 module has endSessions, and answer the one-time enrollment code the owner needs to set up a new one. A caller needs every right of the user",
       reads: ["identity?", "params.id"],
       writes: ["result"],
       output: { type: "object", properties: { ok: { type: "boolean" }, enrollmentCode: { type: "string" } }, required: ["ok", "enrollmentCode"] },
