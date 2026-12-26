@@ -9,6 +9,7 @@ import type { FoundRef } from "@michaelthielemann/kestrel-contracts/transferCont
 import { isGeneratedId } from "@michaelthielemann/kestrel-contracts/helpers/transfer";
 import { mediaTypeMatches } from "@michaelthielemann/kestrel-contracts/helpers/mediaType";
 import { acceptProblems, carriesAccept, isAcceptPattern, schemaRefPositions, walkedProjection, type ValuePath } from "./schema-refs.ts";
+import { createPacer, createRebuild, INDEX, META, type Building, type Rebuilt, type Reconciled } from "./rebuild.ts";
 import { fieldWalk, type FieldRef } from "./walk.ts";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 import { contentFieldDefinition } from "@michaelthielemann/kestrel-contracts/helpers/content-schema";
@@ -21,8 +22,7 @@ export const MEDIA_TYPE_NOT_ACCEPTED = "MEDIA_TYPE_NOT_ACCEPTED";
 /** The status of {@link MEDIA_TYPE_NOT_ACCEPTED}. */
 export const MEDIA_TYPE_NOT_ACCEPTED_STATUS = 400;
 
-export const INDEX = "references_index";
-export const META = "references_meta";
+export { INDEX, INDEX_BUILDING, META, type Building } from "./rebuild.ts";
 
 /** Part of the extraction hash; changes whenever what the index extracts from a document changes. */
 export const EXTRACTOR_VERSION = 2;
@@ -117,9 +117,18 @@ export interface References {
   referrers(target: string, id: string): Promise<Result<Referrer[], ReferencesError>>;
   scan(): Promise<Result<{ checked: number; broken: number }, ReferencesError>>;
   report(target?: string): Promise<Result<IndexEntry[], ReferencesError>>;
-  rebuild(): Promise<Result<{ documents: number; entries: number }, ReferencesError>>;
-  /** Rebuilds the index when the extraction config differs from the one it was built with, and records the new one. */
-  reconcile(): Promise<Result<{ rebuilt: false } | { rebuilt: true; documents: number; entries: number }, ReferencesError>>;
+  /** Indexes every document again and then removes the entries whose document is gone, one rebuild after the other. The event loop gets its turn at least every few milliseconds, and saves may go on meanwhile. */
+  rebuild(): Promise<Result<Rebuilt, ReferencesError>>;
+  /**
+   * Rebuilds the index when the extraction config differs from the one it was built with, and records the new one at the
+   * end. From the call until it succeeds `referrers`, `scan` and `report` answer `TRANSIENT` with `details.reason`
+   * {@link INDEX_BUILDING}, since they need the whole index.
+   */
+  reconcile(): Promise<Result<Reconciled, ReferencesError>>;
+  /** How far `reconcile` is, or `null` while the index is complete. */
+  building(): Building | null;
+  /** Ends a rebuild or a scan after the document or entry it is at; an index that is not complete is built anew at the next start. */
+  stop(): Promise<void>;
 }
 
 const PAGE = 100;
@@ -302,47 +311,32 @@ export function createReferencesDefault(config: Config, content: Content, db: Pe
   const ready = (async () => {
     const prepared = await db.ensureCollection(INDEX, { fromType: "string", fromId: "string", field: "string", locale: "string", toTarget: "string", toId: "string", via: "string", broken: "boolean", checkedAt: "number" }, { indexes: [["fromType", "fromId"], ["toTarget", "toId"]] });
     if (isErr(prepared)) throw new Error(`references/default: cannot prepare collection "${INDEX}": ${prepared.error.message}`);
+    const meta = await db.ensureCollection(META, { hash: "string" });
+    if (isErr(meta)) throw new Error(`references/default: cannot prepare collection "${META}": ${meta.error.message}`);
   })();
 
   const withVia = (row: IndexEntry): IndexEntry => (row.via === "body" ? row : { ...row, via: "field" });
 
-  const index: References["index"] = async (type, id) => {
-    knownType(type);
-    await ready;
+  const write = async (type: string, id: string): Promise<Result<number, ReferencesError>> => {
     const entries = await entriesOf(type, id);
     if (isErr(entries)) return entries;
-    const deleted = await db.deleteMany(INDEX, { fromType: type, fromId: id });
-    if (isErr(deleted)) return deleted;
+    const before = await db.findMany<IndexEntry>(INDEX, { fromType: type, fromId: id });
+    if (isErr(before)) return before;
     if (entries.value.length > 0) {
       const created = await db.createMany<IndexEntry>(INDEX, entries.value);
       if (isErr(created)) return created;
     }
+    if (before.value.items.length > 0) {
+      const deleted = await db.deleteMany(INDEX, { id: { in: before.value.items.map((row) => row.id) } });
+      if (isErr(deleted)) return deleted;
+    }
     return ok(entries.value.length);
   };
 
-  const indexedType = (type: string): boolean => Object.hasOwn(model.types, type) && (refFields(type).length > 0 || bodyFields(type).length > 0);
+  const types = Object.keys(model.types).filter((type) => refFields(type).length > 0 || bodyFields(type).length > 0);
+  const whole = createRebuild({ db, content, hash: extractionHash(config, model), types, ready, write });
 
-  const dropOrphans = async (): Promise<Result<void, ReferencesError>> => {
-    const checked = new Set<string>();
-    return eachPage<IndexEntry, ReferencesError>(db, INDEX, { pageSize: PAGE }, async (rows) => {
-      for (const row of rows) {
-        const key = `${row.fromType}\u0000${row.fromId}`;
-        if (checked.has(key)) continue;
-        checked.add(key);
-        if (indexedType(row.fromType)) {
-          const doc = await content.get(row.fromType, row.fromId);
-          if (isErr(doc)) return doc;
-          if (doc.value !== null && doc.value.id === row.fromId) continue;
-        }
-        const deleted = await db.deleteMany(INDEX, { fromType: row.fromType, fromId: row.fromId });
-        if (isErr(deleted)) return deleted;
-      }
-      return ok();
-    });
-  };
-
-  const hash = extractionHash(config, model);
-  const api: References = {
+  return {
     async missing(type, data) {
       knownType(type);
       const out: Missing[] = [];
@@ -405,14 +399,20 @@ export function createReferencesDefault(config: Config, content: Content, db: Pe
       for (const field of defer) if (Object.hasOwn(data, field)) rewritten[field] = null;
       return ok({ data: rewritten, found });
     },
-    index,
+    async index(type, id) {
+      knownType(type);
+      await ready;
+      return whole.saving(type, id, () => write(type, id));
+    },
     async unindex(type, id) {
       knownType(type);
       await ready;
-      return db.deleteMany(INDEX, { fromType: type, fromId: id });
+      return whole.saving(type, id, () => db.deleteMany(INDEX, { fromType: type, fromId: id }));
     },
     async referrers(target, id) {
       knownTarget(target);
+      const refused = whole.refusal();
+      if (refused !== null) return err(refused);
       await ready;
       const page = await db.findMany<IndexEntry>(INDEX, { toTarget: target, toId: id }, { sort: { fromType: "asc", fromId: "asc" } });
       if (isErr(page)) return page;
@@ -425,77 +425,48 @@ export function createReferencesDefault(config: Config, content: Content, db: Pe
       return ok(found.referrers());
     },
     async scan() {
+      const refused = whole.refusal();
+      if (refused !== null) return err(refused);
       await ready;
-      const cache = new Map<string, boolean>();
-      let checked = 0;
-      let broken = 0;
-      for (let offset = 0; ; offset += PAGE) {
-        const page = await db.findMany<IndexEntry>(INDEX, {}, { sort: { id: "asc" }, limit: PAGE, offset });
-        if (isErr(page)) return page;
-        for (const row of page.value.items) {
-          const key = `${row.toTarget}/${row.toId}`;
-          let known = cache.get(key);
-          if (known === undefined) {
-            const found = await exists(knownTarget(row.toTarget), row.toId);
+      return whole.alone(async () => {
+        const known = new Map<string, boolean>();
+        const pace = createPacer();
+        let checked = 0;
+        let broken = 0;
+        const walked = await eachPage<IndexEntry, ReferencesError>(db, INDEX, { pageSize: PAGE }, async (rows) => {
+          for (const row of rows) {
+            await pace();
+            const end = whole.stopped();
+            if (end !== null) return err(end);
+            const key = `${row.toTarget}/${row.toId}`;
+            const found = known.has(key) ? ok(known.get(key) === true) : await exists(knownTarget(row.toTarget), row.toId);
             if (isErr(found)) return found;
-            known = found.value;
-            cache.set(key, known);
+            known.set(key, found.value);
+            checked += 1;
+            if (!found.value) broken += 1;
+            if (row.broken === !found.value && row.checkedAt !== null) continue;
+            const updated = await db.updateOne<IndexEntry>(INDEX, row.id, { broken: !found.value, checkedAt: now() });
+            if (isErr(updated) && updated.error.code !== "NOT_FOUND") return err(updated.error);
           }
-          checked += 1;
-          if (!known) broken += 1;
-          if (row.broken !== !known || row.checkedAt === null) {
-            const updated = await db.updateOne<IndexEntry>(INDEX, row.id, { broken: !known, checkedAt: now() });
-            if (isErr(updated)) return updated;
-          }
-        }
-        if (page.value.items.length < PAGE) break;
-      }
-      return ok({ checked, broken });
+          return ok();
+        });
+        return isErr(walked) ? walked : ok({ checked, broken });
+      });
     },
     async report(target) {
-      await ready;
       if (target !== undefined && !Object.hasOwn(config.targets, target)) return err(failure("VALIDATION", `references/default: unknown target "${target}"`));
+      const refused = whole.refusal();
+      if (refused !== null) return err(refused);
+      await ready;
       const page = await db.findMany<IndexEntry>(INDEX, target === undefined ? { broken: true } : { broken: true, toTarget: target }, { sort: { fromType: "asc", fromId: "asc" } });
       if (isErr(page)) return page;
       return ok(page.value.items.map(withVia));
     },
-    async rebuild() {
-      await ready;
-      let documents = 0;
-      let entries = 0;
-      for (const type of Object.keys(model.types)) {
-        if (refFields(type).length === 0 && bodyFields(type).length === 0) continue;
-        for (let offset = 0; ; offset += PAGE) {
-          const page = await content.list(type, {}, { limit: PAGE, offset });
-          if (isErr(page)) return page;
-          for (const doc of page.value.items) {
-            documents += 1;
-            const count = await index(type, doc.id);
-            if (isErr(count)) return count;
-            entries += count.value;
-          }
-          if (page.value.items.length < PAGE) break;
-        }
-      }
-      const dropped = await dropOrphans();
-      if (isErr(dropped)) return dropped;
-      return ok({ documents, entries });
-    },
-    async reconcile() {
-      await ready;
-      const prepared = await db.ensureCollection(META, { hash: "string" });
-      if (isErr(prepared)) return prepared;
-      const row = await db.findOne<Document & { hash: string }>(META, { id: "extraction" });
-      if (isErr(row)) return row;
-      if (row.value?.hash === hash) return ok({ rebuilt: false });
-      const rebuilt = await api.rebuild();
-      if (isErr(rebuilt)) return rebuilt;
-      const written = row.value === null ? await db.createOne(META, { id: "extraction", hash }) : await db.updateOne(META, "extraction", { hash });
-      if (isErr(written)) return written;
-      return ok({ rebuilt: true, ...rebuilt.value });
-    },
+    rebuild: whole.rebuild,
+    reconcile: whole.reconcile,
+    building: whole.building,
+    stop: whole.stop,
   };
-  return api;
 }
 
 function localesOf(found: ReadonlySet<string>): string[] {

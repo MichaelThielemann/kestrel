@@ -240,6 +240,7 @@ export async function targetOnRunner(raw: Record<string, unknown>, deps: TargetD
 
   const target: CloudFoundryTarget = {
     transport: "promote",
+    ...(config.readyUrl === undefined ? {} : { readyUrl: config.readyUrl }),
     config,
 
     async describe(): Promise<TargetFacts> {

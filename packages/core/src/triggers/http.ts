@@ -1,9 +1,9 @@
 import { randomUUID } from "node:crypto";
 import { createServer, type IncomingHttpHeaders, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { requestIdOf, type ContextInput, type UploadedFile } from "../context.ts";
-import type { InstanceHealth } from "../defineModule.ts";
 import { isRecord } from "../guards.ts";
 import { logWarn, type Logger } from "../logger.ts";
+import { publicHealth, type HealthReading } from "../publicHealth.ts";
 import type { Runner } from "../runner.ts";
 import { createAllowlist } from "./allowlist.ts";
 import { createBodyBudget, type BodyBudget, type BodyBudgetUse, type BodyLease, type BodyPot } from "./bodyBudget.ts";
@@ -420,7 +420,8 @@ export interface HttpOptions extends ClientIpOptions {
   maxBufferedBodyBytes?: number | undefined;
   multipart?: MultipartLimits;
   healthPath?: string | null;
-  health?: () => Pick<InstanceHealth, "ok" | "restartRequired">;
+  /** Read on every request to `healthPath`; the answer holds what `publicHealth` leaves of it. */
+  health?: () => HealthReading;
   inlineTypes?: readonly string[];
   timeouts?: HttpTimeouts;
 }
@@ -661,8 +662,7 @@ export function createHttpServer(routes: readonly Route[], run: Runner, logger: 
     const url = dotSegment ? undefined : new URL(target, "http://localhost");
     if (healthPath && url?.pathname === healthPath && req.method === "GET") {
       const meta: ResponseMeta = requestId === undefined ? { runId: randomUUID() } : { runId: randomUUID(), requestId };
-      const { ok, restartRequired } = options.health?.() ?? { ok: true, restartRequired: false };
-      write(res, buildResponse(restartRequired ? 503 : 200, { ok, restartRequired }, meta));
+      write(res, buildResponse(...publicHealth(options.health?.()), meta));
       return undefined;
     }
     const headers: Record<string, string> = {};

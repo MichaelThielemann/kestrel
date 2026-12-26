@@ -118,6 +118,8 @@ function providers(entries: ReadonlyArray<readonly [Contract<unknown>, unknown]>
  */
 export class FakeApp implements Target {
   readonly transport = "promote" as const;
+  /** The readiness URL of the target; a test that sets it serves the answer itself. */
+  readyUrl?: string;
   readonly file: string;
   db: DatabaseSync | null = null;
   replication: Replication | null = null;

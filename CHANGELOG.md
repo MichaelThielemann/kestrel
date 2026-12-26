@@ -826,7 +826,13 @@ section and later are checked against the rule reference.
   which refuses none; a rule no save takes ends in the import as `failed`.
 - `authz-roles`, `authn-multi`: a role name in the config, or a name in `bootstrap`, that is stored in another form than it
   is written gets a boot warning (`role-name-corrected`, `role-name-unusable`, `bootstrap-corrected`).
-
+- `core`: `ModuleHealth` has an optional `progress: { what, done, total, failed? }` for work a module still does in the
+  background. `http.healthPath` answers it as `progress: [{ what, percent, failed? }]` while there is some, and
+  `publicProgress(kestrel.health().modules)` gives a host with a health route of its own the same list.
+- `kestrel-ops`: `status` names what the running app still builds in the background, as a warning and as `building` in `--json`.
+  A target passes the URL it reads this from as the optional `readyUrl` of `Target`; the local and the Cloud Foundry target do.
+- `references-default`: `References` has `building()`, how far a build of the index is, and `stop()`, which ends a rebuild or a
+  scan. The reason `reference-index-building` is exported as `INDEX_BUILDING` from `/impl`.
 - `upgrade`: `DataContentField.slug` marks a `slug` field in a plugin's `dataModel`, for `data/slug-length`.
 - `core`: `testing/nestedRepetition` with `findNestedRepetition(pattern)`, which names a nested repetition in the
   `pattern` of a step declaration, for a test.
@@ -1963,6 +1969,18 @@ section and later are checked against the rule reference.
 
 ### Fixed
 
+- `references-default`: the server answers while the reference index is built at the first start after a change of the
+  content model or of the module's config. In 6.0.0, 6.0.1 and 6.1.0 the process answered nothing until the index was
+  complete, not even `http.healthPath`: about 3 s with 2,000 entries and 8 to 13 s with 10,000, so a platform could end it as
+  failed. The build now runs in steps of about 10 ms, the start waits for it one second at most, and until it is complete the steps
+  `references.guard`, `guardAll`, `dropReferenced`, `referrers`, `referrersMany`, `report` and `scan` refuse with
+  `TRANSIENT` (503, `Retry-After`, `details.reason` `reference-index-building` with `done` and `total`), since half an
+  index would let a delete through that a reference forbids. A build that fails after the start is tried again by itself.
+  See `docs/upgrading.md` § references-default: the index is built while the server answers.
+- `references-default`: a rebuild skips no entry when others are deleted while it runs, and a guard never finds an entry
+  without its references while the entry is indexed again. `references.scan` no longer blocks the server either.
+- `references-default`: an index whose build ended in the middle counts as unfinished also when the next start runs with the
+  configuration before the change.
 - `content-default`: a `date` field written over HTTP as an ISO date or date-time is accepted, as documented; the
   declared input of the write steps refused every string with `expected number, got string`. The answer stays
   milliseconds. A step of a project's own behind `content.validate`, `content.planImport` or a write step now sees the

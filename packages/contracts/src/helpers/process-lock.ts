@@ -70,5 +70,5 @@ export function withLockHealth(lock: ProcessLock, own: ModuleHealth): ModuleHeal
   const held = lock.health();
   if (!held.ok) return held;
   if (!own.ok || held.note === undefined) return own;
-  return { ok: true, note: own.note === undefined ? held.note : `${own.note}; ${held.note}` };
+  return { ...own, note: own.note === undefined ? held.note : `${own.note}; ${held.note}` };
 }

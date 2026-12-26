@@ -157,19 +157,30 @@ export interface ModuleTriggers<P> {
   event?(instance: P, entries: readonly EventEntry[], run: Runner, logger: Logger): () => void;
 }
 
+/** Work a module does in the background while it already serves, such as building an index. */
+export interface ModuleProgress {
+  /** What the work brings about, in one or two words without a verb, such as `reference index`. */
+  what: string;
+  done: number;
+  /** What `done` counts towards; 0 while it is not known yet. */
+  total: number;
+  /** The last attempt failed, and the module makes another one by itself. */
+  failed?: true;
+}
+
 /**
  * A module's own read of its instance state, synchronous and with no I/O: never the outcome of a
  * call, since a readiness probe must never depend on lock contention or an in-flight request.
  *
  * `ok: true` may carry an informational `note` (e.g. a pending action that does not affect
- * service). `ok: false` names the `reason` and whether the process needs a restart before the
+ * service) and, while the module still works on something in the background, its `progress`. `ok: false` names the `reason` and whether the process needs a restart before the
  * module can serve again; a module never reports transient contention (a busy lock, a retryable
  * timeout) through this hook.
  *
  * A count of failed work (a dead letter, a failed delivery) is never health: it does not stop this
  * instance from serving.
  */
-export type ModuleHealth = { ok: true; note?: string } | { ok: false; reason: string; restartRequired: boolean };
+export type ModuleHealth = { ok: true; note?: string; progress?: ModuleProgress } | { ok: false; reason: string; restartRequired: boolean };
 
 /**
  * The aggregate health of a booted instance, over every module that declares `health()`; a module

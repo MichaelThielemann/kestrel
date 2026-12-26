@@ -234,7 +234,8 @@ without Nuxt: [`../examples/h3`](../examples/h3).
   or a date alone (`2024-05-01`), which is read as midnight UTC, with at most 64 characters. Every other string is 400 (`VALIDATION`), since it
   would depend on the server's time zone.
 - **Health**: `GET /health` → `{ "ok": boolean, "restartRequired": boolean }`, no auth; 503 once a
-  module reports `restartRequired`, otherwise 200.
+  module reports `restartRequired`, otherwise 200. While a module works in the background, also
+  `"progress": [{ "what": "reference index", "percent": 48 }]`, with `"failed": true` after a failed attempt.
 
 ### Zero-Trust
 
@@ -1338,6 +1339,11 @@ Stats: `failed` counts every run or step whose outcome is not ok — 4xx include
 | GET | `/admin/references/to/pages?ids=a,b,c`, `/admin/references/to/media?ids=a,b,c` | `{ [id]: [{ type, field, id, via, locales }] }` – batch variant of the route above, max. 200 ids, comma-separated; missing or empty `ids`, or more than 200 → 400 (`pages.manage`) |
 | GET | `/admin/links/broken` | `[{ url, fromType, fromId, field, locale, ok, status, error, checkedAt }]` – external links that failed the nightly check (`?type=pages` filters) (`pages.manage`) |
 | POST | `/admin/links/rebuild` | `{ documents, entries }` (`pages.manage`) |
+
+After an update that changes the content model, the reference index can still be built while the server answers. Until it is complete,
+`/admin/references/broken`, `/admin/references/to/…` and every delete a reference can forbid answer 503 (`TRANSIENT`) with
+`Retry-After` and `details: { reason: "reference-index-building", done, total, retryAfterSeconds }`, in entries of the content model, plus `failed: true` after a failed
+attempt. A client shows that the index is being built and how far it is, never that nothing refers to the item.
 
 ### Event queue
 

@@ -1,3 +1,4 @@
+export type { AppProgress } from "./appProgress.ts";
 export { AreaMap, resolveEnvironment, withAreas, type AreaFinding, type AreaFacts, type BlobArea, type KeyRole, type KeySpan, type OpsEnvironment, type SiteAreas, type StoredGroup } from "./areas.ts";
 export { acceptSeal, createBackup, listBackups, precopy, prune, readManifest, readSeal, sampleSize, unpin, verifyBackup, PRUNE_MIN_AGE_MS, type BackupMode, type BackupOptions, type BackupResult, type BackupSummary, type Problem, type PruneResult, type Verification } from "./backup.ts";
 export { writeBundle, OPS_PACKAGE, type BundleInfo } from "./bundle.ts";

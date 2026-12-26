@@ -43,6 +43,7 @@ function fakeContent(): Content & { docs: Map<string, Record<string, unknown>> }
     async list(type, filter = {}, options = {}) {
       const locale = options.locale ?? "de";
       const all = [...docs.values()].filter((r) => r.type === type).map((r) => resolve(r, locale)).filter((d) => matchesFilter(d, filter));
+      if (options.sort?.id !== undefined) all.sort((a, b) => (a.id < b.id ? -1 : 1));
       const offset = options.offset ?? 0;
       return ok({ items: all.slice(offset, options.limit === undefined ? undefined : offset + options.limit), total: all.length });
     },
@@ -209,7 +210,8 @@ describe("references/default", () => {
         expectOk(await refs.index("pages", page.id));
       }
       expect(expectOk(await refs.rebuild())).toEqual({ documents: 120, entries: 120 });
-      expect(seen).toEqual([120, 120, 120]);
+      expect(seen.length).toBeGreaterThan(1);
+      expect(seen.filter((count) => count !== 120)).toEqual([]);
     });
 
     it("keeps the entries of a document visible while index() reads it", async () => {

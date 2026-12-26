@@ -40,6 +40,8 @@ export interface TargetFacts {
  */
 export interface Target {
   readonly transport: "promote" | "file";
+  /** The URL {@link Target.waitReady} asks; `status` reads from its answer what the app still works on in the background. */
+  readonly readyUrl?: string;
   describe(): Promise<TargetFacts>;
   status(): Promise<TargetStatus>;
   /** Stops the app and resolves once it reports stopped, with the time it stopped. */
@@ -204,6 +206,7 @@ export const localTarget: TargetFactory = (raw, deps) => {
   };
   const target: Target = {
     transport: config.disk === "ephemeral" ? "promote" : "file",
+    ...(config.readyUrl === undefined ? {} : { readyUrl: config.readyUrl }),
     async describe() {
       return { kind: "local", packages: installedPackages(dir), packagesFrom: dir, dir: config.dir, database: config.database, disk: config.disk };
     },

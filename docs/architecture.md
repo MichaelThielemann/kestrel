@@ -173,10 +173,12 @@ listeners; no cron tick starts a run once `stop()` has begun.
 
 `health(instance)` is synchronous and does no I/O: it reads state the module already tracks (a
 flag, a counter), never the result of a call it would have to make. It returns a `ModuleHealth`:
-`{ ok: true, note? }` when the module can serve, or `{ ok: false, reason, restartRequired }` when
-it cannot. A module never reports transient contention (a busy lock, a retryable timeout) through
-this hook — that is what the pipeline's own error path is for; `health()` reports a standing
-condition, not the outcome of one attempt.
+`{ ok: true, note?, progress? }` when the module can serve, or
+`{ ok: false, reason, restartRequired }` when it cannot. `progress` is `{ what, done, total, failed? }` for work the module still does in
+the background, such as building an index; what needs the result refuses with `TRANSIENT` meanwhile.
+A module never reports transient contention (a busy lock, a retryable timeout) through this hook —
+that is what the pipeline's own error path is for; `health()` reports a standing condition, not the
+outcome of one attempt.
 
 `kestrel.health()` aggregates every module that declares the hook into one `InstanceHealth`:
 `{ ok, restartRequired, modules }`, where `modules` lists `{ module, ...ModuleHealth }` for each
@@ -188,8 +190,9 @@ not ok; `restartRequired` is true if any listed module reports it. A readiness p
 false means route no traffic here — and this never depends on lock contention, since no module
 hook may report the outcome of a call. A liveness probe reads `restartRequired` — true means the
 process cannot recover on its own and needs a restart, not a retry. The built-in HTTP server's
-`http.healthPath` is that liveness probe: it answers only `{ ok, restartRequired }`, with 503 while
-`restartRequired` is true and 200 otherwise.
+`http.healthPath` is that liveness probe: it answers only `{ ok, restartRequired }` and, while a module works in the
+background, `progress` as percentages, with 503 while `restartRequired` is true and 200 otherwise. A host with a health
+route of its own gets the same list from `publicProgress(kestrel.health().modules)`.
 
 A `health()` hook that throws does not make `kestrel.health()` throw: the module is listed as
 `{ ok: false, reason: "health() threw <ErrorName>; the server log has the error", restartRequired: false }`,

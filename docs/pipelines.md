@@ -420,7 +420,8 @@ the response header. Each request produces one `http` line; its fields and the
 refusal reasons are in [`configuration.md`](configuration.md) § Logging. `http.timeouts` sets `requestMs`
 (30 s), `headersMs` (10 s) and `keepAliveMs` (5 s) on the server. `http.healthPath` (default
 `/health`, `null` disables it) answers without running a pipeline, with `{ ok, restartRequired }`
-from `kestrel.health()`: 503 once a module reports `restartRequired`, 200 otherwise.
+and the `progress` of work in the background from `kestrel.health()`: 503 once a module reports `restartRequired`,
+200 otherwise.
 
 **Dot segments.** A request target whose path has a `.` or `..` segment, literal or
 percent-encoded (`%2e`), with `/` or `\` as separator, answers 400 on the core server and in the h3

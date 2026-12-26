@@ -40,7 +40,7 @@ describe("references/default indexes", () => {
   it("rewrites the entries of one document through the owner index", async () => {
     const refs = await indexedReferences();
     expectOk(await refs.index("pages", "p1"));
-    for (const statement of probe.serving(INDEX, "DELETE", '"fromType" = ?', '"fromId" = ?')) expect(statement.indexes).toContain(OWNER_INDEX);
+    for (const statement of probe.serving(INDEX, "SELECT", '"fromType" = ?', '"fromId" = ?')) expect(statement.indexes).toContain(OWNER_INDEX);
   });
 
   it("drops the entries of one document through the owner index", async () => {

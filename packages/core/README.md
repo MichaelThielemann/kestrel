@@ -54,6 +54,9 @@ its resolved steps, every trigger. `kestrel.observe(observer)` registers a `RunO
 returns the unsubscribe. `kestrel.health()` aggregates every module's own `health()` hook,
 synchronously and with no I/O: `ok: false` means a readiness probe should route no traffic here,
 `restartRequired: true` means a liveness probe should restart the process rather than retry.
+A module that still works on something in the background, such as building an index, stays ok and adds
+`progress: { what, done, total, failed? }`; `publicProgress(kestrel.health().modules)` answers it as percentages, as
+`http.healthPath` does.
 While a run has been going for at least the top-level config `longRunThresholdMs` (default
 300000), it adds one entry `{ module: "kestrel", ok: true, note }` naming each such run, which
 changes neither. A module reaches all three through its

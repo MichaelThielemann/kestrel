@@ -25,7 +25,7 @@ other targets come as their own packages.
 
 | Command | What it does |
 |---|---|
-| `status` | Target state, newest replica generation, its seal and age, where the site keeps its files and what the store holds besides them, backups, open runs, held locks, clock skew against the store, and whether the app's own credentials can delete backups. Exit 1 when it finds a problem: see below for what counts. |
+| `status` | Target state, newest replica generation, its seal and age, where the site keeps its files and what the store holds besides them, backups, open runs, held locks, clock skew against the store, whether the app's own credentials can delete backups, and what the running app still builds in the background, as a percentage. Exit 1 when it finds a problem: see below for what counts. |
 | `backup create [--freeze] [--kind manual\|scheduled\|cutover]` | Writes a backup and verifies it. `--freeze` stops the app first and starts it again afterwards; without it the database comes from the replica of the running app, and a stale replica of a running app is reported after the backup is written (see below). |
 | `backup list` | Every backup of the environment, with its verification state and pins; one that lacks stored files is marked (`lacksFiles` in the JSON document). |
 | `backup verify <id>` | Verifies a backup again from what the backup location holds and records the result next to it. Exit 1 names the failing part or key; stored files the backup lacks since it was taken are named in a warning each and do not change the result; an id the location holds nothing under is reported, and nothing is written under that id (the run leaves its journal entries and lock trace like every writing command). |
@@ -380,6 +380,9 @@ Raise the limit only in the last case: in every other one it silences the findin
 - Without it, the limit is 26 hours (the 24 h default snapshot interval plus a margin) and the finding is a
   warning with exit 0 in both commands, so a project whose app uses a longer `snapshotSeconds` does not fail.
   Set `app.replicaMaxAgeHours` to report it as a problem; use a value above `snapshotSeconds` in hours.
+- `status --json` lists what the running app still builds in the background, such as the reference index after an update, as
+  `building: [{ what, percent, failed? }]`, read from the `progress` of the answer of the target's `readyUrl`; `null` when the
+  app does not run, the target has no `readyUrl` or the URL answers no JSON object. It is a warning and not a problem.
 - `status --json` carries the age as `replica.ageMs` and the warnings as `warnings`; `backup create --json` carries
   `replica` with `generation`, `lastFrameAt` and `ageMs`, measured against this machine's clock. `backup create` writes
   no probe into the app's store for it.

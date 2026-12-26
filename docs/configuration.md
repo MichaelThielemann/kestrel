@@ -215,7 +215,7 @@ event and cron triggers still run.
 | `trustedHeader` | string | – | A header the trusted proxy sets to the client address; wins over `trustProxy` |
 | `trustedProxies` | string[] | `["127.0.0.0/8", "::1"]` | Peers (addresses or CIDR ranges) whose forwarding headers count |
 | `allow` | string[] | `[]` | IPv4/IPv6 addresses or CIDR ranges; empty means open |
-| `healthPath` | string \| `null` | `"/health"` | Answers `{ ok, restartRequired }` from `kestrel.health()` without a pipeline |
+| `healthPath` | string \| `null` | `"/health"` | Answers `{ ok, restartRequired, progress? }` from `kestrel.health()` without a pipeline |
 | `inlineTypes` | string[] | `[]` | Content types served `inline` beyond the built-in safe set |
 | `timeouts.requestMs` | integer | `30000` | `server.requestTimeout`, and how long a body may take to arrive after the headers; a body that takes longer answers 408. `0` turns `server.requestTimeout` off and leaves a body the default, 30 s |
 | `timeouts.headersMs` | integer | `10000` | `server.headersTimeout` |
@@ -225,17 +225,20 @@ event and cron triggers still run.
 `trustedProxies` that is neither an address nor a CIDR range aborts the boot. `image/svg+xml` in `inlineTypes` requires a module that
 registers the step `sanitize.svg`, otherwise the boot aborts.
 
-`healthPath` is a liveness probe and needs no authentication. It answers `{ ok, restartRequired }`
-from `kestrel.health()` (see [`architecture.md`](architecture.md) § Module hooks and
-`kestrel.health()`), read afresh on every request: 503 once a module reports
-`restartRequired: true`, because the process cannot recover without a restart, and 200 otherwise —
-also while `ok` is false, since a module that is not ok but needs no restart recovers on its own. The
-body carries nothing else; which module is not ok, and why, stays in `kestrel.health().modules`, for
-code that holds the booted `Kestrel` instance to expose behind its own access check. A readiness
-probe routes on `ok`; a host that needs one answers its own route from `kestrel.health()`. A probe
-from a trusted proxy that lacks the client address — without `trustedHeader` under that option, or
-without any `X-Forwarded-For` under `trustProxy` alone — is checked against `allow` by its peer address,
-since platform probes rarely carry those headers.
+`healthPath` is a liveness probe and needs no authentication. It answers `{ ok, restartRequired }` from
+`kestrel.health()` (see [`architecture.md`](architecture.md) § Module hooks and `kestrel.health()`),
+read afresh on every request: 503 once a module reports `restartRequired: true`, because the process
+cannot recover without a restart, and 200 otherwise — also while `ok` is false, since a module that is
+not ok but needs no restart recovers on its own. While a module works on something in the background,
+such as the index of `references/default` after an update, the body also has `progress`, a list of
+`{ what, percent, failed? }`; `ok` stays true and the status 200. `percent` is whole and 99 at most, and
+`failed: true` means that the last attempt failed and another one follows. The number of entries is left
+out, since anyone may read this path. The body carries nothing else; which module is not ok, and why,
+stays in `kestrel.health().modules`, for code that holds the booted `Kestrel` instance to expose behind
+its own access check. A readiness probe routes on `ok`; a host that needs one answers its own route from
+`kestrel.health()`. A probe from a trusted proxy that lacks the client address — without `trustedHeader`
+under that option, or without any `X-Forwarded-For` under `trustProxy` alone — is checked against
+`allow` by its peer address, since platform probes rarely carry those headers.
 
 Request and response behaviour — headers, the `http` log line, client-address resolution, binary
 results — is described in [`pipelines.md`](pipelines.md) § HTTP Operation.

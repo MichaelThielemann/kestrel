@@ -1283,6 +1283,17 @@ Apart from `restartOnStorageFault`, nothing asks for a restart after a storage f
 `false`, and the call that failed still answers `500` (`INTERNAL`). Once the disk has room again, restart the
 instance yourself; behind a readiness probe it stays out of rotation until then.
 
+### references-default: the index is built while the server answers
+
+In 6.x the first start after a change of the content model or of the config of `references-default` built the
+reference index before the server answered anything. It now goes on beside the server after one second, and
+until it is complete `references.guard`, `guardAll`, `dropReferenced`, `referrers`, `referrersMany`, `report`
+and `scan` refuse with `TRANSIENT` (503, `details.reason` `reference-index-building`, `Retry-After: 5`). A
+client of these routes shows that as a wait and never as "not used". A pipeline of your own that runs right
+after the boot, such as a scan, is refused the same way; run `references.rebuild` before it, which waits for the
+index. A host with a health route of its own passes the state on with
+`publicProgress(kestrel.health().modules)`. See `docs/operations.md` § The reference index after an update.
+
 ### events-queue: `exclusiveStore` on a shared database file
 
 `exclusiveStore: true` in `events-queue` fails the boot while `persistence-sqlite` has `allowConcurrentProcesses:

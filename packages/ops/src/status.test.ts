@@ -1,3 +1,4 @@
+import { createServer } from "node:http";
 import { afterEach, describe, expect, it } from "vitest";
 import { createHarness, LOCATION, type Harness } from "./harness.fixture.ts";
 import { backupId, jsonBytes, keys } from "./layout.ts";
@@ -229,5 +230,59 @@ describe("status of update runs", () => {
     writeJournal(s, "update-done", [opened("update deploy"), { step: "verify", state: "done", data: { verdict: "passed" } }, { step: "accept", state: "done" }]);
     writeJournal(s, "update-prepared", [opened("update prepare", { phase: "prepare" }), { step: "receipt", state: "done", data: { phase: "prepare" } }]);
     expect((await s.status()).code).toBe(0);
+  });
+});
+
+describe("status of what a running app still builds", () => {
+  const servers: Array<() => Promise<void>> = [];
+  afterEach(async () => {
+    for (const close of servers.splice(0)) await close();
+  });
+
+  async function answering(body: string): Promise<Scene> {
+    const s = await scene();
+    const server = createServer((_request, response) => response.end(body));
+    await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+    servers.push(() => new Promise((done) => server.close(() => done())));
+    const address = server.address();
+    s.h.app.readyUrl = `http://127.0.0.1:${typeof address === "object" && address !== null ? address.port : 0}/health`;
+    return s;
+  }
+
+  it("names the work and how far it is as a warning, and ends with exit 0", async () => {
+    const s = await answering(JSON.stringify({ ok: true, restartRequired: false, progress: [{ what: "reference index", percent: 48 }] }));
+    const { code, json, stderr } = await s.status();
+    expect(json.building).toEqual([{ what: "reference index", percent: 48 }]);
+    expect(warningsOf(json)).toContain("the app is still building its reference index (48 %) and refuses the requests that need it with 503 until it is complete; no action is needed");
+    expect(stderr).toContain("still building its reference index (48 %)");
+    expect(code).toBe(0);
+  });
+
+  it("says that the last attempt failed", async () => {
+    const s = await answering(JSON.stringify({ progress: [{ what: "reference index", percent: 3, failed: true }] }));
+    const { json } = await s.status();
+    expect(json.building).toEqual([{ what: "reference index", percent: 3, failed: true }]);
+    expect(warningsOf(json).join("\n")).toContain("could not build its reference index (3 %)");
+  });
+
+  it("reports nothing that is still built once the answer lists nothing", async () => {
+    const { json } = await (await answering(JSON.stringify({ ok: true, restartRequired: false }))).status();
+    expect(json.building).toEqual([]);
+    expect(warningsOf(json).filter((warning) => warning.includes("building"))).toEqual([]);
+  });
+
+  it.each([
+    ["text", "ready", null],
+    ["a list", "[]", null],
+    ["entries of another shape", JSON.stringify({ progress: ["index", { what: "index" }, { what: "\u001b[2Jindex", percent: 5 }, { what: "index", percent: 500 }] }), []],
+  ])("takes nothing from an answer with %s", async (_name, body, building) => {
+    expect((await (await answering(body)).status()).json.building).toEqual(building);
+  });
+
+  it("does not know it without a readiness URL and for a stopped app", async () => {
+    expect((await (await scene()).status()).json.building).toBeNull();
+    const stopped = await answering(JSON.stringify({ progress: [{ what: "reference index", percent: 48 }] }));
+    await stopped.h.app.stop();
+    expect((await stopped.status()).json.building).toBeNull();
   });
 });

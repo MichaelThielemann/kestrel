@@ -1,0 +1,356 @@
+import { randomUUID } from "node:crypto";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { CONTENT, type Content } from "@michaelthielemann/kestrel-contracts/content";
+import { failure } from "@michaelthielemann/kestrel-contracts/errors";
+import { MEDIA } from "@michaelthielemann/kestrel-contracts/media";
+import { PERSISTENCE, type Persistence } from "@michaelthielemann/kestrel-contracts/persistence2";
+import { createFakeMedia } from "@michaelthielemann/kestrel-contracts/testing/fakeMedia";
+import { createFakePersistence } from "@michaelthielemann/kestrel-contracts/testing/fakePersistence";
+import { expectErr, expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
+import { boundaryCast } from "@michaelthielemann/kestrel/cast";
+import { createContext, type Context, type Step } from "@michaelthielemann/kestrel/context";
+import type { Contract } from "@michaelthielemann/kestrel/defineContract";
+import type { Deps, ModuleHealth } from "@michaelthielemann/kestrel/defineModule";
+import { silentLogger, type Logger } from "@michaelthielemann/kestrel/logger";
+import { err } from "@michaelthielemann/kestrel/result";
+import { createReferencesDefault, INDEX, META, type IndexEntry, type References } from "./impl.ts";
+import module, { configSchema } from "./module.ts";
+import { gateAt, site, targets } from "./site.fixture.ts";
+
+const referencesOf = (content: Content, db: Persistence): References => createReferencesDefault({ targets }, content, db, () => 1, createFakeMedia());
+
+async function rowsOf(db: Persistence): Promise<string[]> {
+  const rows = expectOk(await db.findMany<IndexEntry>(INDEX, {})).items;
+  return rows.map((row) => [row.fromType, row.fromId, row.field, row.locale, row.toTarget, row.toId, row.via].join(" ")).sort();
+}
+
+async function rowsAtRest(content: Content): Promise<string[]> {
+  const db = createFakePersistence();
+  expectOk(await referencesOf(content, db).rebuild());
+  return rowsOf(db);
+}
+
+function busyFor(ms: number): void {
+  const until = performance.now() + ms;
+  while (performance.now() < until);
+}
+
+async function turnsDuring(work: Promise<unknown>): Promise<number> {
+  let over = false;
+  let turns = 0;
+  const watching = (async () => {
+    while (!over) {
+      await new Promise((resolve) => setImmediate(resolve));
+      turns += 1;
+    }
+  })();
+  await work.finally(() => {
+    over = true;
+  });
+  await watching;
+  return turns;
+}
+
+describe("the rebuild gives the event loop its turn", () => {
+  it("runs in steps bounded by time, not in one", async () => {
+    const { content, hooks } = site(200);
+    hooks.get = () => busyFor(2);
+    const refs = referencesOf(content, createFakePersistence());
+    expect(await turnsDuring(refs.rebuild())).toBeGreaterThan(20);
+  });
+
+  it("re-checks the references in steps too, and leaves out an entry removed in between", async () => {
+    const { content, hooks, docs } = site(120);
+    const db = createFakePersistence();
+    const refs = referencesOf(content, db);
+    for (const id of docs.keys()) docs.set(id, { ...docs.get(id)!, parent: randomUUID(), hero: null });
+    expectOk(await refs.rebuild());
+    hooks.get = () => busyFor(2);
+    const scan = refs.scan();
+    const removing = (async () => {
+      await new Promise((resolve) => setImmediate(resolve));
+      for (const id of [...docs.keys()].slice(0, 60)) {
+        docs.delete(id);
+        expectOk(await refs.unindex("pages", id));
+      }
+    })();
+    expect(await turnsDuring(Promise.all([scan, removing]))).toBeGreaterThan(10);
+    expectOk(await scan);
+    expect(expectOk(await refs.report())).toHaveLength(60);
+  });
+});
+
+describe("an index built while entries change is the index built at rest", () => {
+  it("skips no entry when entries it has passed are deleted", async () => {
+    const { content, docs, hooks } = site(400);
+    const db = createFakePersistence();
+    const refs = referencesOf(content, db);
+    let read = 0;
+    hooks.get = async (id) => {
+      read += 1;
+      if (read !== 150) return;
+      for (const passed of [...docs.keys()].filter((other) => other < id).slice(0, 100)) {
+        docs.delete(passed);
+        expectOk(await refs.unindex("pages", passed));
+      }
+    };
+    expectOk(await refs.rebuild());
+    hooks.get = undefined;
+    expect(await rowsOf(db)).toEqual(await rowsAtRest(content));
+    expect(await rowsOf(db)).toHaveLength(300);
+  });
+
+  it("keeps what is created, changed and deleted between its steps", async () => {
+    const { content, docs, hooks, add } = site(300);
+    const db = createFakePersistence();
+    const refs = referencesOf(content, db);
+    for (const id of docs.keys()) expectOk(await refs.index("pages", id));
+    hooks.get = () => busyFor(0.5);
+    let over = false;
+    let writes = 0;
+    const editor = (async () => {
+      while (!over) {
+        await new Promise((resolve) => setImmediate(resolve));
+        const ids = [...docs.keys()];
+        const [changed, deleted] = [ids[(writes * 7919) % ids.length]!, ids[(writes * 104729 + 13) % ids.length]!];
+        expectOk(await refs.index("pages", add({ hero: `m${writes}` })));
+        docs.set(changed, { ...docs.get(changed)!, hero: null, parent: randomUUID() });
+        expectOk(await refs.index("pages", changed));
+        docs.delete(deleted);
+        expectOk(await refs.unindex("pages", deleted));
+        writes += 1;
+      }
+    })();
+    const rebuilt = await refs.rebuild().finally(() => {
+      over = true;
+    });
+    await editor;
+    expectOk(rebuilt);
+    hooks.get = undefined;
+    expect(writes).toBeGreaterThan(5);
+    expect(await rowsOf(db)).toEqual(await rowsAtRest(content));
+  });
+
+  it.each([1, 2, 3, 4, 5, 6])("reads an entry again that was changed while it was being indexed, %i turns into it", async (turns) => {
+    const { content, docs, hooks, add } = site();
+    const db = createFakePersistence();
+    const refs = referencesOf(content, db);
+    const id = add({ hero: "old" });
+    const save = async (): Promise<void> => {
+      for (let turn = 0; turn < turns; turn += 1) await Promise.resolve();
+      docs.set(id, { ...docs.get(id)!, hero: "new" });
+      expectOk(await refs.index("pages", id));
+    };
+    let saved: Promise<void> | undefined;
+    hooks.get = () => {
+      saved ??= save();
+    };
+    expectOk(await refs.rebuild());
+    await saved;
+    expect((await rowsOf(db)).map((row) => row.split(" ")[5])).toEqual(["new"]);
+  });
+
+  it("keeps the entries of a document that comes back under its id while stale entries are removed", async () => {
+    const { content, docs, hooks, add } = site(1);
+    const db = createFakePersistence();
+    const refs = referencesOf(content, db);
+    const id = add({ hero: "before" });
+    expectOk(await refs.index("pages", id));
+    docs.delete(id);
+    hooks.get = async (asked) => {
+      if (asked !== id || docs.has(id)) return;
+      docs.set(id, { id, createdAt: 1, updatedAt: 1, type: "pages", hero: "after" });
+      expectOk(await refs.index("pages", id));
+    };
+    expectOk(await refs.rebuild());
+    hooks.get = undefined;
+    expect(await rowsOf(db)).toEqual(await rowsAtRest(content));
+    expect(await rowsOf(db)).toHaveLength(2);
+  });
+});
+
+describe("a rebuild of a complete index", () => {
+  it("never shows an entry without its references to a request that reads in between", async () => {
+    const { content, docs } = site(30);
+    const db = createFakePersistence();
+    const seen = new Set<number>();
+    const watched: Persistence = {
+      ...db,
+      async createMany(collection, rows) {
+        seen.add((await rowsOf(db)).filter((row) => row.includes(" m1 ")).length);
+        return db.createMany(collection, rows);
+      },
+      async deleteMany(collection, filter) {
+        const deleted = await db.deleteMany(collection, filter);
+        seen.add(expectOk(await refs.referrers("media", "m1")).length);
+        return deleted;
+      },
+    };
+    const refs = referencesOf(content, watched);
+    for (const id of docs.keys()) expectOk(await refs.index("pages", id));
+    seen.clear();
+    expect(expectOk(await refs.rebuild())).toEqual({ documents: 30, entries: 30 });
+    expect([...seen]).toEqual([30]);
+    expect(refs.building()).toBeNull();
+  });
+});
+
+interface Started {
+  refs: References;
+  health: () => ModuleHealth | undefined;
+  stop: () => Promise<void>;
+}
+
+const running: Started[] = [];
+
+async function start(content: Content, db: Persistence, logger: Logger = silentLogger, extra: Record<string, unknown> = {}): Promise<Started> {
+  const providers = new Map<string, unknown>([[CONTENT.name, content], [PERSISTENCE.name, db], [MEDIA.name, createFakeMedia()]]);
+  const deps: Deps = {
+    get: <T>(contract: Contract<T>): T => boundaryCast<T>(providers.get(contract.name), "host"),
+    find: <T>(contract: Contract<T>): T | undefined => boundaryCast<T | undefined>(providers.get(contract.name), "host"),
+    logger,
+    root: process.cwd(),
+    eventTriggers: [],
+  };
+  const refs = boundaryCast<References>(await module.setup(configSchema.parse({ targets, ...extra }), deps), "host");
+  const started: Started = { refs, health: () => module.health?.(refs), stop: async () => module.teardown?.(refs) };
+  running.push(started);
+  return started;
+}
+
+const contextOf = (params: Record<string, string>, more: Partial<Context> = {}): Context => ({ ...createContext({ trigger: { kind: "http", name: "t" }, params }), ...more });
+
+describe("a start whose index has to be built", () => {
+  afterEach(async () => {
+    vi.useRealTimers();
+    for (const started of running.splice(0)) await started.stop();
+  });
+
+  async function startedInTheMiddle(count = 40, logger: Logger = silentLogger) {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const made = site(count);
+    const gate = gateAt(made.hooks, 21);
+    const db = createFakePersistence();
+    const starting = start(made.content, db, logger);
+    await gate.waiting;
+    await vi.advanceTimersByTimeAsync(1000);
+    const started = await starting;
+    const finish = async (): Promise<void> => {
+      gate.open();
+      await vi.waitFor(() => expect(started.refs.building()).toBeNull());
+    };
+    return { ...made, db, started, finish, gate };
+  }
+
+  it("is over before the module is ready when the build is quick", async () => {
+    const { content } = site(30);
+    const db = createFakePersistence();
+    const { refs, health } = await start(content, db);
+    expect(refs.building()).toBeNull();
+    expect(health()).toEqual({ ok: true });
+    expect(await rowsOf(db)).toHaveLength(30);
+  });
+
+  it("goes on beside the server when the build takes longer, and says how far it is", async () => {
+    const { started, finish, db } = await startedInTheMiddle();
+    expect(started.refs.building()).toEqual({ done: 20, total: 40, failed: false });
+    expect(started.health()).toEqual({ ok: true, note: "the reference index is being built, 20 of 40 entries are done", progress: { what: "reference index", done: 20, total: 40 } });
+    await finish();
+    expect(started.health()).toEqual({ ok: true });
+    expect(await rowsOf(db)).toHaveLength(40);
+  });
+
+  const needIndex: Array<[string, (steps: ReturnType<NonNullable<typeof module.steps>>) => Step, Context]> = [
+    ["references.guard", (steps) => steps.guard("media"), contextOf({ id: "unused" })],
+    ["references.guardAll", (steps) => steps.guardAll("media"), contextOf({}, { result: { ids: ["unused"] } })],
+    ["references.dropReferenced", (steps) => steps.dropReferenced("media"), contextOf({}, { result: { ids: ["unused"] } })],
+    ["references.referrers", (steps) => steps.referrers("media"), contextOf({ id: "unused" })],
+    ["references.referrersMany", (steps) => steps.referrersMany("media"), contextOf({}, { payload: { ids: "unused" } })],
+    ["references.report", (steps) => steps.report, contextOf({})],
+    ["references.scan", (steps) => steps.scan, contextOf({})],
+  ];
+
+  it.each(needIndex)("refuses %s with 503 until the index is complete", async (_name, stepOf, ctx) => {
+    const { started, finish } = await startedInTheMiddle();
+    const step = stepOf(module.steps!(started.refs));
+    expect(expectErr(await step(ctx), "TRANSIENT")).toMatchObject({
+      status: 503,
+      retryable: true,
+      message: "references/default: the reference index cannot be read: it is being built, 20 of 40 entries are done",
+      details: { reason: "reference-index-building", done: 20, total: 40, retryAfterSeconds: 5 },
+      hint: expect.stringContaining("kestrel status") as unknown,
+    });
+    await finish();
+    expectOk(await step(ctx));
+  });
+
+  it("goes on checking, writing and removing references, and a report scope needs no index", async () => {
+    const { started, finish, docs, add, db, content } = await startedInTheMiddle();
+    const steps = module.steps!(started.refs);
+    const made = add({ hero: "m2" });
+    const gone = [...docs.keys()].sort()[0]!;
+    docs.delete(gone);
+    expectOk(await steps.index("pages")(contextOf({}, { result: { id: made } })));
+    expectOk(await steps.unindex("pages")(contextOf({ id: gone })));
+    expectOk(await steps.check("pages")(contextOf({}, { payload: { title: "a" } })));
+    expectOk(await steps.remap("pages")(contextOf({}, { payload: { title: "a" } })));
+    expectOk(await steps.reportScope(contextOf({})));
+    await finish();
+    expect(await rowsOf(db)).toEqual(await rowsAtRest(content));
+  });
+
+  it("lets a rebuild asked for meanwhile read every entry again, after the one of the start", async () => {
+    const { started, finish, docs, db, content } = await startedInTheMiddle();
+    for (const [id, doc] of docs) docs.set(id, { ...doc, hero: "m3" });
+    const asked = started.refs.rebuild();
+    await finish();
+    expect(expectOk(await asked)).toEqual({ documents: 40, entries: 40 });
+    expect(await rowsOf(db)).toEqual(await rowsAtRest(content));
+  });
+
+  it("starts over at the next start when it was stopped in the middle", async () => {
+    const { started, db, content, gate } = await startedInTheMiddle();
+    const stopping = started.stop();
+    gate.open();
+    await stopping;
+    expect(await rowsOf(db)).toHaveLength(21);
+    vi.useRealTimers();
+    const next = await start(content, db);
+    expect(next.refs.building()).toBeNull();
+    expect(await rowsOf(db)).toHaveLength(40);
+  });
+
+  it("counts an index left in the middle as unfinished for the configuration before, too", async () => {
+    const { content, hooks } = site(40);
+    const db = createFakePersistence();
+    await start(content, db);
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const gate = gateAt(hooks, 21);
+    const changed = start(content, db, silentLogger, { richtextLinks: true });
+    await gate.waiting;
+    await vi.advanceTimersByTimeAsync(1000);
+    await changed;
+    expect(expectOk(await db.findOne(META, { id: "extraction" }))).toMatchObject({ hash: "" });
+    hooks.get = undefined;
+    vi.useRealTimers();
+    const lines: string[] = [];
+    await start(content, db, { ...silentLogger, info: (message) => lines.push(message) });
+    expect(lines).toEqual(["references/default: index rebuilt"]);
+    gate.open();
+  });
+
+  it("says that a build failed, keeps refusing, and tries again by itself", async () => {
+    const errors: Array<[string, Record<string, unknown> | undefined]> = [];
+    const { started, hooks, gate } = await startedInTheMiddle(40, { ...silentLogger, error: (message, data) => errors.push([message, data]) });
+    hooks.list = () => err(failure("TRANSIENT", "the store does not answer"));
+    gate.open();
+    await vi.waitFor(() => expect(started.refs.building()).toMatchObject({ failed: true }));
+    expect(errors).toEqual([[expect.stringContaining("the reference index could not be built") as unknown, expect.objectContaining({ code: "TRANSIENT", error: "the store does not answer", retryInMs: 5000 }) as unknown]]);
+    expect(expectErr(await started.refs.referrers("media", "m1"), "TRANSIENT").message).toBe("references/default: the reference index cannot be read: it could not be built, and the next attempt follows");
+    expect(started.health()).toMatchObject({ ok: true, progress: { failed: true } });
+    hooks.list = undefined;
+    await vi.advanceTimersByTimeAsync(5000);
+    await vi.waitFor(() => expect(started.refs.building()).toBeNull());
+    expect(expectOk(await started.refs.referrers("media", "m1"))).toHaveLength(40);
+  });
+});

@@ -524,6 +524,7 @@ describe("Cloud Foundry target", { timeout: 60_000 }, () => {
       const address = server.address();
       const port = typeof address === "object" && address !== null ? address.port : 0;
       const t = await target({ readyUrl: `http://127.0.0.1:${port}/api/ready` });
+      expect(t.readyUrl).toBe(`http://127.0.0.1:${port}/api/ready`);
       expect(await t.waitReady(60)).toBe(false);
       ready = true;
       expect(await t.waitReady(5000)).toBe(true);

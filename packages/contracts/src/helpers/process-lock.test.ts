@@ -73,6 +73,7 @@ describe("withLockHealth", () => {
   it("joins the notes of a healthy module and its lock", () => {
     expect(withLockHealth(held, { ok: true, note: "own" })).toEqual({ ok: true, note: "own; lock note" });
     expect(withLockHealth(held, { ok: true })).toEqual({ ok: true, note: "lock note" });
+    expect(withLockHealth(held, { ok: true, progress: { what: "index", done: 1, total: 2 } })).toEqual({ ok: true, note: "lock note", progress: { what: "index", done: 1, total: 2 } });
   });
 
   it("keeps an unhealthy module's own answer", () => {

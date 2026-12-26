@@ -844,6 +844,32 @@ verifies it once it is ready. Point the platform's own health check at a livenes
 release boots, not at the readiness path: the platform restarts an instance whose health check fails for longer
 than its own timeout, and no wait of the tool extends that.
 
+#### The reference index after an update
+
+The first start after a change of the content model, the locales or the config of `references-default` builds
+the reference index anew. The start waits up to one second for it. After that the app is ready and goes on
+building beside its requests: pages, saves and the health path answer as always, while deletes that a reference
+can forbid, usage lists, emptying the trash and the report of missing targets are refused with 503,
+`Retry-After: 5` and the `details.reason` `reference-index-building`. The log has a warning when the start did
+not wait for the end, and `references/default: index rebuilt` once the index is complete. `kestrel status` names
+the state with its percentage as a warning and in `building` of `--json`, when the target has a `readyUrl` whose
+answer passes on the `progress` of the health path, as `http.healthPath` does. No action is needed, and a
+process that ends meanwhile starts over at its next start.
+
+Measured with the core, `persistence-sqlite`, `content-default` and `references-default` on an AMD Ryzen 9 7950X with an NVMe
+SSD and Node 22.23, three runs each, while other work kept the 32 threads of the machine busy (load average 36 to 59). An entry has two
+languages, about 17 KB and five references:
+
+| | 2,000 entries, built during the start | 2,000 entries, built beside requests | 10,000 entries, built during the start | 10,000 entries, built beside requests |
+|---|---|---|---|---|
+| First answer of a host that listens before the boot | 2.8–3.6 s | 0.02–0.04 s | 7.7–12.6 s | 0.02–0.03 s |
+| First answer of `/health` of the kestrel server | 2.9–3.7 s | 1.1 s | 7.8–12.7 s | 1.1 s |
+| Longest pause of the event loop | 2.9–3.7 s | 36–63 ms | 7.8–12.7 s | 42–98 ms |
+| Index complete | 2.8–3.6 s | 1.7–3.1 s | 7.8–12.7 s | 8.5–9.3 s |
+
+6.0.0 to 6.1.0 build it during the start and answer nothing until it is complete, so on these releases the
+health check of the platform has to allow for that time.
+
 ### Rollback
 
 A rollback reads the cutover backup's database, stops the app if it runs, waits for the seal, promotes that database

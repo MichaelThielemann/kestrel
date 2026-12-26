@@ -1,4 +1,5 @@
 import { storageReasonOf } from "@michaelthielemann/kestrel-contracts/helpers/storage-reason";
+import { progressWarning, readAppProgress, type AppProgress } from "./appProgress.ts";
 import { AREAS_NOTICE_HINT, AreaMap, type SiteAreas, type StoredGroup } from "./areas.ts";
 import { listBackups, type BackupSummary } from "./backup.ts";
 import { runtimeVersion, type OpsContext } from "./context.ts";
@@ -24,6 +25,8 @@ export type Protection = "yes" | "no" | "unknown";
 export interface StatusReport {
   env: string;
   target: TargetStatus & { facts: TargetFacts };
+  /** What the running app still builds in the background; null when it does not run, the target has no readiness URL or the URL gives no such answer. */
+  building: AppProgress[] | null;
   /** `ageMs` is the age of the newest generation against the store's clock; negative when the generation is stamped after it. */
   replica: { generations: number; newest: string | null; lastFrameAt: number | null; sealed: boolean; runtime: string | null; ageMs?: number };
   backups: BackupSummary[];
@@ -73,12 +76,14 @@ export async function probeProtection(tool: ObjectStore, app: ObjectStore | null
  * update run in an open state that no live process continues, a newest replica generation older than
  * `app.replicaMaxAgeHours` while the app runs, and a newest verified backup older than `backups.maxAgeHours`. A
  * running backup or update with a live lock is none. Without `app.replicaMaxAgeHours`, a replica older than 26 hours
- * is a warning, and so are files in no area.
+ * is a warning, and so are files in no area and what the running app still builds in the background.
  */
 export async function status(ctx: OpsContext, appCredentialStore: ObjectStore | null): Promise<StatusReport> {
   const now = ctx.clock();
   const facts = await ctx.target.describe();
   const targetStatus = await ctx.target.status();
+  const readyUrl = targetStatus.state === "started" ? ctx.target.readyUrl : undefined;
+  const building = readyUrl === undefined ? null : await readAppProgress(readyUrl);
   const { areas } = ctx.env.app;
   const gens = areas.replica === null ? [] : await listGenerations(ctx.app, areas.replica);
   const newest = gens.at(-1) ?? null;
@@ -94,6 +99,7 @@ export async function status(ctx: OpsContext, appCredentialStore: ObjectStore | 
   const unnamed = stored.filter((group) => group.module === null);
   const notice = ctx.areaState?.notice ?? null;
   const warnings: string[] = [
+    ...(building ?? []).map(progressWarning),
     ...(notice === null ? [] : [fixedText`${notice}; ${AREAS_NOTICE_HINT}`]),
     ...(unnamed.length === 0 ? [] : [fixedText`${unnamedFiles(unnamed)}; ${UNNAMED_HINT}`]),
     ...(listing.incomplete === null ? [] : [fixedText`${PARTIAL_LISTING}; ${PARTIAL_LISTING_HINT}`]),
@@ -118,6 +124,7 @@ export async function status(ctx: OpsContext, appCredentialStore: ObjectStore | 
   return {
     env: ctx.envName,
     target: { ...targetStatus, facts },
+    building,
     replica: { generations: gens.length, newest: newest?.name ?? null, lastFrameAt: newest?.lastFrameAt ?? null, sealed: newest?.files["sealed.json"] !== undefined, runtime: runtimeVersion(facts), ...(ageMs === undefined ? {} : { ageMs }) },
     backups,
     openRuns: openRuns(await listRuns(ctx.backups, ctx.location), now).filter((r) => r.runId !== ctx.runId),

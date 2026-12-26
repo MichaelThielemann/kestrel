@@ -4,6 +4,7 @@ import { boot, type Kestrel } from "./boot.ts";
 import { defineContract } from "./defineContract.ts";
 import { defineModule, type Introspection, type ModuleHealth } from "./defineModule.ts";
 import { silentLogger, type Logger } from "./logger.ts";
+import { publicProgress } from "./publicHealth.ts";
 
 interface Store {
   get(id: string): Promise<string | null>;
@@ -127,6 +128,18 @@ describe("kestrel.health()", () => {
   });
 });
 
+describe("publicProgress()", () => {
+  const percentOf = (done: number, total: number) => publicProgress([{ module: "a/b", ok: true, progress: { what: "index", done, total } }])[0]?.percent;
+
+  it("counts in whole percent and reaches 100 for nothing that is still going on", () => {
+    expect([percentOf(0, 0), percentOf(0, 3), percentOf(1, 3), percentOf(999, 1000), percentOf(5, 5), percentOf(7, 5)]).toEqual([0, 0, 33, 99, 99, 99]);
+  });
+
+  it("leaves out modules without progress and keeps a failed attempt", () => {
+    expect(publicProgress([{ module: "a/b", ok: true, note: "idle" }, { module: "c/d", ok: false, reason: "lost", restartRequired: true }, { module: "e/f", ok: true, progress: { what: "index", done: 1, total: 2, failed: true } }])).toEqual([{ what: "index", percent: 50, failed: true }]);
+  });
+});
+
 describe("http.healthPath", () => {
   let state: ModuleHealth | "throws" = { ok: true };
   const watched = defineModule({
@@ -160,6 +173,18 @@ describe("http.healthPath", () => {
     const res = await fetch(`${base}/health`);
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ ok: true, restartRequired: false });
+    await kestrel.stop();
+  });
+
+  it("stays 200 and ok while a module works on something in the background, and says how far it is without the number of entries", async () => {
+    state = { ok: true, note: "the index is being built, 20 of 41 entries are done", progress: { what: "index", done: 20, total: 41 } };
+    const { kestrel, base } = await served();
+    const res = await fetch(`${base}/health`);
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ ok: true, restartRequired: false, progress: [{ what: "index", percent: 48 }] });
+    expect(kestrel.health().modules).toEqual([{ module: "watcher/switchable", ...state }]);
+    state = { ok: true };
+    expect(await (await fetch(`${base}/health`)).json()).toEqual({ ok: true, restartRequired: false });
     await kestrel.stop();
   });
 

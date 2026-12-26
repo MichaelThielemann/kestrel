@@ -12,7 +12,8 @@ import { defineModule } from "@michaelthielemann/kestrel/defineModule";
 import { logWarn } from "@michaelthielemann/kestrel/logger";
 import { isErr, ok, type Result } from "@michaelthielemann/kestrel/result";
 import { customFailure } from "@michaelthielemann/kestrel/errors";
-import { createReferencesDefault, MEDIA_TYPE_NOT_ACCEPTED, MEDIA_TYPE_NOT_ACCEPTED_STATUS, readSchemaFile, type IndexEntry, type References, type Referrer, type Refused, type SchemaSource } from "./impl.ts";
+import { createReferencesDefault, INDEX_BUILDING, MEDIA_TYPE_NOT_ACCEPTED, MEDIA_TYPE_NOT_ACCEPTED_STATUS, readSchemaFile, type IndexEntry, type References, type Referrer, type Refused, type SchemaSource } from "./impl.ts";
+import { buildAtStart, progressText } from "./rebuild.ts";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 import { DELETE_REFUSAL_SCHEMA, deletePipelineSteps, type DeletePipelineRuns, type DeleteRefusal } from "@michaelthielemann/kestrel-contracts/helpers/deleteRefusals";
 import { parseStepArgument } from "@michaelthielemann/kestrel-contracts/helpers/step-argument";
@@ -41,7 +42,9 @@ function refusalReason(refused: Refused): string {
   return `${refused.path.length === 0 ? "" : `${refused.path.join(".")} `}accepts only ${refused.accept.join(", ")}; the chosen file is ${refused.contentType}`;
 }
 
-type Instance = References & { reportAccess?: (identity: Identity, type: string) => Promise<Result<boolean, AuthzError>>; reportTypes?: () => string[]; deletePipelineRuns?: DeletePipelineRuns };
+type Instance = References & { endBuild: () => Promise<void>; reportAccess?: (identity: Identity, type: string) => Promise<Result<boolean, AuthzError>>; reportTypes?: () => string[]; deletePipelineRuns?: DeletePipelineRuns };
+
+const BUILDING = { 503: `the reference index is still being built after an update or a change of its configuration (\`details.reason\` \`${INDEX_BUILDING}\`, with \`done\` and \`total\`)` };
 
 const guardSpec = (target: string): string => `references.guard:${target}`;
 
@@ -117,11 +120,9 @@ export default defineModule({
       deps.find(MEDIA),
       (message, data) => logWarn(deps.logger, message, data),
     );
-    const reconciled = await refs.reconcile();
-    if (isErr(reconciled)) throw new Error(`references/default: the reference index could not be rebuilt: ${reconciled.error.message}`);
-    if (reconciled.value.rebuilt) deps.logger.info("references/default: index rebuilt", { documents: reconciled.value.documents, entries: reconciled.value.entries });
-    if (verb === undefined || authz === undefined) return refs;
-    return Object.assign(refs, { reportAccess: (identity: Identity, type: string) => authz.can(identity, `${type}.${verb}`), reportTypes: () => Object.keys(content.model().types) });
+    const instance = Object.assign(refs, { endBuild: await buildAtStart(refs, deps.logger) });
+    if (verb === undefined || authz === undefined) return instance;
+    return Object.assign(instance, { reportAccess: (identity: Identity, type: string) => authz.can(identity, `${type}.${verb}`), reportTypes: () => Object.keys(content.model().types) });
   },
 
   attach(refs, kestrel) {
@@ -134,6 +135,15 @@ export default defineModule({
     });
     for (const warning of missing) kestrel.warn?.(warning);
   },
+
+  health(refs) {
+    const building = refs.building();
+    if (building === null) return { ok: true };
+    const { failed, ...progress } = building;
+    return { ok: true, note: progressText("the reference index", building), progress: { what: "reference index", ...progress, ...(failed ? { failed } : {}) } };
+  },
+
+  teardown: (refs) => refs.endBuild(),
 
   steps: (refs) => ({
     check: stepFactory((type: string) => async (ctx: Context) => {
@@ -289,7 +299,7 @@ export default defineModule({
     }),
     index: (type: string) => ({ effect: "write" as const, summary: `Index the references of a ${type} document`, reads: ["result.id"], writes: [], atomicSafe: true }),
     unindex: (type: string) => ({ effect: "write" as const, summary: `Drop indexed references of a ${type} document`, reads: ["params.id"], writes: [], errors: { 400: "missing id" }, atomicSafe: true }),
-    guard: (target: string) => ({ effect: "read" as const, summary: `Refuse deletion while ${target} is referenced`, reads: ["params.id"], writes: [], errors: { 400: "missing id", 409: "still referenced" }, atomicSafe: true }),
+    guard: (target: string) => ({ effect: "read" as const, summary: `Refuse deletion while ${target} is referenced`, reads: ["params.id"], writes: [], errors: { 400: "missing id", 409: "still referenced", ...BUILDING }, atomicSafe: true }),
     referrers: (arg: string) => {
       const { target, raw } = parseStepArgument(arg);
       return {
@@ -297,7 +307,7 @@ export default defineModule({
         summary: `Documents referencing a ${target}${raw.deletedBy === undefined ? "" : ` and what the guard of ${raw.deletedBy} refuses over`}`,
         reads: ["params.id"],
         writes: ["result"],
-        errors: { 400: "missing id" },
+        errors: { 400: "missing id", ...BUILDING },
         output: answerSchema(REFERRERS_SCHEMA, REFUSALS_SCHEMA, raw.deletedBy !== undefined),
         atomicSafe: true,
       };
@@ -311,26 +321,27 @@ export default defineModule({
         writes: ["result"],
         query: { ids: { type: "string" } },
         output: answerSchema({ type: "object", additionalProperties: REFERRERS_SCHEMA }, { type: "object", additionalProperties: REFUSALS_SCHEMA }, raw.deletedBy !== undefined),
-        errors: { 400: "missing ids or more than 200 ids" },
+        errors: { 400: "missing ids or more than 200 ids", ...BUILDING },
         atomicSafe: true,
       };
     },
-    guardAll: (target: string) => ({ effect: "read" as const, summary: `Refuse while any of result.ids of ${target} is referenced`, reads: ["result.ids"], writes: [], errors: { 409: "still referenced" } }),
+    guardAll: (target: string) => ({ effect: "read" as const, summary: `Refuse while any of result.ids of ${target} is referenced`, reads: ["result.ids"], writes: [], errors: { 409: "still referenced", ...BUILDING } }),
     dropReferenced: (target: string) => ({
       effect: "read" as const,
       summary: `Keep only the ${target} ids in result.ids that nothing references and add each referenced one to result.skipped as { id, reason: "referenced" }, so a following delete leaves it alone`,
       reads: ["result.ids", "result.skipped?"],
       writes: ["result.ids", "result.skipped"],
       extendsOutput: { type: "object", properties: { ids: { type: "array", items: { type: "string" } }, skipped: { type: "array", items: { type: "object", properties: { id: { type: "string" }, reason: { type: "string" } }, required: ["id", "reason"] } } }, required: ["ids", "skipped"] },
+      errors: BUILDING,
     }),
-    scan: { effect: "write", summary: "Re-check every reference", reads: [], writes: ["result"], output: { type: "object", properties: { checked: { type: "number" }, broken: { type: "number" } }, required: ["checked", "broken"] } },
+    scan: { effect: "write", summary: "Re-check every reference", reads: [], writes: ["result"], errors: BUILDING, output: { type: "object", properties: { checked: { type: "number" }, broken: { type: "number" } }, required: ["checked", "broken"] } },
     report: {
       effect: "read",
       summary: "Broken references; with reportVerb only those of collections the caller may <fromType>.<reportVerb>",
       reads: refs.reportAccess === undefined ? [] : ["identity?"],
       writes: ["result"],
       query: { target: { type: "string" } },
-      errors: { 400: "unknown target" },
+      errors: { 400: "unknown target", ...BUILDING },
       output: {
         type: "array",
         items: {
