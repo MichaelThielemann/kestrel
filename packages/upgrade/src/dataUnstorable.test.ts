@@ -104,6 +104,17 @@ describe("data/unstorable-characters", () => {
     expect(found[1]?.message).toContain('stored is "Stand\\u0000 Juni"');
   });
 
+  it("reads the comments of the workflow and the names of accounts, each with what to do about it", () => {
+    store("workflow_history", [{ id: "h1", comment: "Bitte\0 pr\u00fcfen" }, { id: "h2", comment: null }]);
+    store("authn_users", [{ id: "u1", username: "ada\0b" }, { id: "u2", username: "bob" }]);
+    const found = unstorableCharacterFindings(file, undefined);
+    expect(found.map((f) => [f.id, f.severity])).toEqual([[`${RULE}:workflow_history.comment:h1`, "warning"], [`${RULE}:authn_users.username:u1`, "warning"]]);
+    expect(found[0]?.message).toContain('stored is "Bitte\\u0000 pr\u00fcfen"');
+    expect(found[0]?.suggestion).toMatch(/^nothing has to be done: no save writes a comment/);
+    expect(found[1]?.message).toContain('it reads as "ada", and stored is "ada\\u0000b"');
+    expect(found[1]?.suggestion).toMatch(/^the account signs in with the name as it is read/);
+  });
+
   it("reads a field without a declared type as text and as JSON", () => {
     store("pages", [{ id: "p1", body: "a\0b", seo: JSON.stringify({ title: "c\0d" }) }]);
     const found = unstorableCharacterFindings(file, { types: { pages: { fields: { body: {}, seo: {} } } } });

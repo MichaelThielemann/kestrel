@@ -23,7 +23,7 @@ const workspace = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const packagesDir = join(workspace, "packages") + sep;
 const example = join(workspace, "examples", "minimal");
 
-const PASS_THROUGH = [`persistence-sqlite${sep}`, join("contracts", "src", "helpers", "persistence.owned.ts")];
+const PASS_THROUGH = [`persistence-sqlite${sep}`, ...["owned", "masked"].map((view) => join("contracts", "src", "helpers", `persistence.${view}.ts`))];
 
 function frameFile(line: string): string | null {
   const match = /(file:\/\/[^\s)]+|\/[^\s)]+?)(?::\d+){1,2}\)?\s*$/.exec(line.trim());

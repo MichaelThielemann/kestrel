@@ -232,7 +232,7 @@ export async function bootSite(options: SiteOptions = {}): Promise<Site> {
       modules: [
         { use: "persistence", config: { file } },
         { use: "blobstore", config: {} },
-        { use: "content", config: { locales: ["en", "de", "fr"], defaultLocale: "en", trashRetentionDays: 30, types: { notes: { kind: "multi", fields: { title: { type: "text", required: true, localized: true }, slug: { type: "slug", unique: true }, status: { type: "enum", options: ["draft", "published"] }, parent: { type: "ref", to: "notes" } } }, pages: { kind: "multi", fields: { title: { type: "text", required: true }, status: { type: "enum", options: ["draft", "published"] }, parent: { type: "ref", to: "pages" } } } } } },
+        { use: "content", config: { locales: ["en", "de", "fr"], defaultLocale: "en", trashRetentionDays: 30, types: { notes: { kind: "multi", fields: { title: { type: "text", required: true, localized: true }, blocks: { type: "json", localized: true }, slug: { type: "slug", unique: true }, status: { type: "enum", options: ["draft", "published"] }, parent: { type: "ref", to: "notes" } } }, pages: { kind: "multi", fields: { title: { type: "text", required: true }, status: { type: "enum", options: ["draft", "published"] }, parent: { type: "ref", to: "pages" } } } } } },
         { use: "references", config: { targets: { pages: { content: "pages" }, notes: { content: "notes" } } } },
         { use: "workflow", config: { collections: { pages: "default" } } },
         { use: "authz", config: { roles: { admin: ["*"], editor: ["pages.*", "notes.*", "media.*"], reader: ["pages.read"] } } },

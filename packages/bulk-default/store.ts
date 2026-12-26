@@ -1,4 +1,5 @@
 import type { DetachedTranslation } from "@michaelthielemann/kestrel-contracts/detachedTranslations";
+import type { Correction } from "@michaelthielemann/kestrel-contracts/helpers/corrections";
 import type { EntryState } from "@michaelthielemann/kestrel-contracts/helpers/jobs.entries";
 import type { JobState } from "@michaelthielemann/kestrel-contracts/helpers/jobs.steps";
 import type { Schema } from "@michaelthielemann/kestrel-contracts/persistence2";
@@ -119,6 +120,18 @@ export interface Follow {
   failed: FailedRun[];
 }
 
+/** A text of an entry from the trash that was stored in another form than the trash held it. The text itself is not repeated, so the row names no content; the document holds it. */
+export interface EntryCorrection extends Omit<Correction, "written"> {
+  /** The language the text was brought back in; absent in a collection without languages. */
+  locale?: string;
+}
+
+/** What the runs of an entry corrected, as the answer of a single write holds it in `_corrected`. */
+export interface EntryCorrections {
+  corrections: EntryCorrection[];
+  total: number;
+}
+
 export interface EntryRow extends EntryState {
   jobId: string;
   state: State;
@@ -140,6 +153,8 @@ export interface EntryRow extends EntryState {
   documentId: string | null;
   /** `null` for an entry that is not from the trash or whose document is not back. */
   follow: Follow | null;
+  /** Noted in the transaction that brings a document or a translation back; `null` while every text came back as the trash held it. */
+  corrected: EntryCorrections | null;
 }
 
 /** The schema of {@link ENTRIES} this release reads and writes: no title and no time. */
@@ -159,6 +174,7 @@ export const ENTRIES_SCHEMA: Schema = {
   failure: "json",
   documentId: "string",
   follow: "json",
+  corrected: "json",
 };
 
 /** The secondary indexes of {@link ENTRIES}. */

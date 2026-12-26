@@ -16,6 +16,7 @@ interface TextColumn {
   named: string;
   json: boolean;
   text: boolean;
+  suggestion?: string;
 }
 
 interface Places {
@@ -27,6 +28,8 @@ interface Places {
 const TEXTS_BESIDE_THE_MODEL: Readonly<Record<string, readonly TextColumn[]>> = {
   media_items: ["alt", "title", "description", "provenance"].map((column) => ({ column, named: `field "${column}"`, json: true, text: false })),
   revisions_entries: [{ column: "label", named: 'field "label"', json: false, text: true }],
+  workflow_history: [{ column: "comment", named: 'field "comment"', json: false, text: true, suggestion: "nothing has to be done: no save writes a comment of the history again, so the column keeps the whole text, although every read of it ends there; copy the stored text from here when it is still needed" }],
+  authn_users: [{ column: "username", named: 'field "username"', json: false, text: true, suggestion: "the account signs in with the name as it is read, before the update and after it; rename it when it should have another one, and tell the person" }],
 };
 
 function columnsOf(model: DataContentModel, typeName: string): TextColumn[] {
@@ -51,7 +54,7 @@ function quoted(text: string): string {
   return printable(JSON.stringify(text));
 }
 
-function cutFinding(table: string, id: string, { column, named }: TextColumn, stored: string): Finding {
+function cutFinding(table: string, id: string, { column, named, suggestion }: TextColumn, stored: string): Finding {
   return {
     id: `data/unstorable-characters:${table}.${column}:${printable(id)}`,
     rule: "data/unstorable-characters",
@@ -59,7 +62,7 @@ function cutFinding(table: string, id: string, { column, named }: TextColumn, st
     tier: "data",
     where: { path: `${table}.${column}` },
     message: `"${table}/${printable(id)}", ${named}: the stored text holds U+0000, where every read of the column ends; it reads as ${quoted(stored.slice(0, stored.indexOf("\0")))}, and stored is ${quoted(stored)}`,
-    suggestion: "the next save writes only what is read today; before it, enter the stored text again by hand without \\u0000 (it is written as a JSON string, so \\n stands for a line break)",
+    suggestion: suggestion ?? "the next save writes only what is read today; before it, enter the stored text again by hand without \\u0000 (it is written as a JSON string, so \\n stands for a line break)",
     fix: { kind: "manual" },
     docs: upgradingDocs("data-unstorable-characters"),
   };
@@ -100,7 +103,7 @@ function listFinding(id: string, table: string, places: readonly string[], messa
 
 /**
  * `data/unstorable-characters`: stored texts with U+0000 or a surrogate without its partner, in the content model, the
- * texts of the media items and the names of versions. A text column that holds U+0000 reads as ended there: one warning
+ * texts of the media items, the names of versions, the comments of the workflow and the names of accounts. A text column that holds U+0000 reads as ended there: one warning
  * per text, with the text as it is stored. A text in a JSON column reads in full, so the places are listed once per
  * collection, as are the texts with U+FFFD, which a text column holds in place of such a surrogate.
  */

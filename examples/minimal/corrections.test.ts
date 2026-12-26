@@ -273,4 +273,15 @@ describe("examples/minimal: pipelines whose steps correct a name or an address",
       ["corrections-not-answered", "setRedirects", 'pipeline "setRedirects" runs redirects.validate'],
     ]);
   });
+
+  it("are named at boot for a transition and a plain write too, whose modules look after them", async () => {
+    const kestrel = await bootWith(
+      definePipeline({ name: "transitionNewsPublish", steps: ["authn.requireUser", "authz.requireRole", "authz.require:news.publish", { atomic: ["workflow.apply:news?transition=publish", "revisions.record:news"] }, "events.emit:news.updated", "events.relay", "content.get:news"] }),
+      definePipeline({ name: "keepNote", steps: ["authn.requireUser", "authz.requireRole", "persistence.createOne:notes", "content.get:redirects"] }),
+    );
+    expect(found(kestrel).map(({ check, pipeline, message }) => [check, pipeline, message.slice(0, message.indexOf(","))]).sort()).toEqual([
+      ["corrections-not-answered", "keepNote", 'pipeline "keepNote" runs persistence.createOne:notes'],
+      ["corrections-not-answered", "transitionNewsPublish", 'pipeline "transitionNewsPublish" runs workflow.apply:news?transition=publish'],
+    ]);
+  });
 });

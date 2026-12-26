@@ -194,7 +194,7 @@ function describeContent(content: ContentInstance) {
       effect: "write" as const,
       summary: `Store the deleted ${typeOf(arg)} of the trash entry params.entry again under its id; a required field may be empty, everything else is checked as in content.create`,
       reads: ["params.entry"],
-      writes: ["result"],
+      writes: WRITES,
       input: writeSchema(typeOf(arg), "restore"),
       query: localeQuery(),
       output: answerSchema(typeOf(arg)),
@@ -242,7 +242,7 @@ function describeContent(content: ContentInstance) {
       errors: { 400: listFilterSpec(model, arg) === undefined ? "invalid limit, offset, sort or locale" : "invalid limit, offset, sort, locale or filter value (details.reason invalid-filter-value, unsupported-filter-operator or conflicting-filter-operators)" },
       atomicSafe: true,
     }),
-    update: (arg: string) => ({ effect: "write" as const, summary: writeArgument("update", arg).restores ? `Put the translation of the trash entry params.entry back into the stored ${typeOf(arg)}; neither an empty required field nor completeWhen refuses it` : `Update a ${typeOf(arg)}`, reads: writeArgument("update", arg).restores ? ["params.entry"] : ["params.id"], writes: writeArgument("update", arg).restores ? ["result"] : WRITES, input: writeSchema(typeOf(arg), writeArgument("update", arg).restores ? "restore" : "update"), query: writeQuery(), requiredQuery: requiredQuery("update", arg), output: answerSchema(typeOf(arg)), errors: { 400: `validation failed${missing("update", arg)}`, 404: "not found", 409: STALE }, atomicSafe: true }),
+    update: (arg: string) => ({ effect: "write" as const, summary: writeArgument("update", arg).restores ? `Put the translation of the trash entry params.entry back into the stored ${typeOf(arg)}; neither an empty required field nor completeWhen refuses it` : `Update a ${typeOf(arg)}`, reads: writeArgument("update", arg).restores ? ["params.entry"] : ["params.id"], writes: WRITES, input: writeSchema(typeOf(arg), writeArgument("update", arg).restores ? "restore" : "update"), query: writeQuery(), requiredQuery: requiredQuery("update", arg), output: answerSchema(typeOf(arg)), errors: { 400: `validation failed${missing("update", arg)}`, 404: "not found", 409: STALE }, atomicSafe: true }),
     remove: (arg: string) => ({ effect: "write" as const, summary: `Delete a ${typeOf(arg)}`, reads: ["params.id"], writes: ["result"], output: { type: "object", properties: { ok: { type: "boolean" } }, required: ["ok"] }, errors: { 400: "missing id" }, atomicSafe: true }),
     removeTranslation: (arg: string) => ({
       effect: "write" as const,

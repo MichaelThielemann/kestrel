@@ -265,6 +265,7 @@ describe("questions and refusals when a credential equals a word of them", { tim
       if (app === null) throw new Error("the new release does not run");
       app.run(`INSERT INTO pages VALUES ('news', 'News', 'Written after the update')`);
       app.run(`INSERT INTO authn_users VALUES ('u9', 'rollback-editor', 'x', '["editor"]', 1, 0, 'rollback-editor')`);
+      app.run(`INSERT INTO authn_users VALUES ('v1', 'zoe' || char(10) || 'none' || char(27) || '[2J', 'x', '["editor"]', 1, 0, 'zoe')`);
       await app.sync();
 
       const prompts: string[] = [];
@@ -283,6 +284,7 @@ describe("questions and refusals when a credential equals a word of them", { tim
       expect(info).toContain(" that the rollback discards or reverts:");
       expect(info).toContain(`  ${MASK}: 1 newer row(s) dropped, 0 changed row(s) reverted, 0 deleted row(s) back`);
       expect(info).toContain(`access changes: \n  created: ${MASK}-editor`);
+      for (const shown of [info, prompts[0]]) expect(shown).toContain(`  created: ${MASK}-editor, zoe\\u000anone\\u001b[2J\n`);
       expect(info).toContain("every login session ends; everyone signs in again");
       expect(prompts).toHaveLength(1);
       expect(prompts[0]).toContain("that the rollback discards or reverts:");

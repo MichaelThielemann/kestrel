@@ -1,3 +1,4 @@
+import { printable } from "@michaelthielemann/kestrel/logger";
 import { acceptSeal, createBackup, verifiedText, type BackupMode } from "../backup.ts";
 import { beforeStop, readReplica, UNTOUCHED, warnUnreadable, type ReplicaCheck } from "../beforeStop.ts";
 import { failureOf, startTarget } from "../context.ts";
@@ -95,7 +96,7 @@ function lossLines(loss: LossReport | null, since: number): string[] {
   if (loss.auditEntriesAfter > 0) lines.push(fixedText`  audit entries after the cutover: ${loss.auditEntriesAfter}`);
   const a = loss.access;
   lines.push(a.checked ? fixedText`access changes: ${hasAccessChanges(loss) ? literal("") : literal("none")}` : fixedText`access changes not checked: no authn_users table`);
-  for (const [label, users] of [["created", a.created], ["deleted", a.deleted], ["deactivated", a.deactivated], ["roles changed", a.rolesChanged], ["second factor reset", a.mfaReset]] as const) if (users.length > 0) lines.push(fixedText`  ${literal(label)}: ${users.join(", ")}`);
+  for (const [label, users] of [["created", a.created], ["deleted", a.deleted], ["deactivated", a.deactivated], ["roles changed", a.rolesChanged], ["second factor reset", a.mfaReset]] as const) if (users.length > 0) lines.push(fixedText`  ${literal(label)}: ${users.map(printable).join(", ")}`);
   return lines;
 }
 

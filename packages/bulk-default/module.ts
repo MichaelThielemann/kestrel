@@ -275,6 +275,8 @@ export default defineModule({
         translations: ctx.detachedTranslations ?? [],
         ...(compared === undefined ? {} : { found: Number(compared) }),
         ...(typeof left === "number" ? { left } : {}),
+        corrected: ctx.corrections,
+        ...(isText(ctx.body.locale) ? { locale: ctx.body.locale } : {}),
       });
       if (isErr(recorded)) return ctx.fail(recorded.error);
       return ok(ctx);
@@ -302,7 +304,7 @@ export default defineModule({
     list: { effect: "read", summary: `The jobs the caller started, the newest first, with their counts and, for a stopped one, the reason. ${OWN_ONLY}`, reads: ["identity", "query"], writes: ["result"], query: PAGE_QUERY, output: JOBS_PAGE, errors: { 400: "an invalid limit or offset" } },
     job: {
       effect: "read",
-      summary: `The caller's job params.id with its counts, one page of its failed entries with the reason of each, and one page of the entries without an outcome; limit and offset hold for both. ${OWN_ONLY}`,
+      summary: `The caller's job params.id with its counts, one page of its failed entries with the reason of each, one page of the entries without an outcome, and one page of the entries from the trash of which a text was stored in another form than the trash held it; limit and offset hold for each. ${OWN_ONLY}`,
       reads: ["params.id", "identity", "query"],
       writes: ["result"],
       query: PAGE_QUERY,
@@ -378,8 +380,8 @@ export default defineModule({
     },
     recordRestore: {
       effect: "write",
-      summary: "Note in the transaction of the write that the entry this run holds is back from the trash, with its document params.id and the translations content.dropTrash left, which the next runs of the entry bring back; refuses a run that lost its entry, which undoes the transaction. deriveBulkPipelines puts it behind content.dropTrash",
-      reads: ["params.id", "detachedTranslations", "query", "result?"],
+      summary: "Note in the transaction of the write that the entry this run holds is back from the trash, with its document params.id and the translations content.dropTrash left, which the next runs of the entry bring back, and the texts the write corrected, which bulk.job answers; refuses a run that lost its entry, which undoes the transaction. deriveBulkPipelines puts it behind content.dropTrash",
+      reads: ["params.id", "detachedTranslations", "query", "body", "result?", "corrections?"],
       writes: [],
       atomicSafe: true,
       storesDocument: false,

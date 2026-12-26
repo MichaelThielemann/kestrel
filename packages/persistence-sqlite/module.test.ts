@@ -69,6 +69,18 @@ describe("persistence/sqlite module via runPipeline", () => {
     instance.close();
   });
 
+  it("createOne and updateOne correct a value of the query too, since they store it", async () => {
+    const instance = await boot();
+    const _corrected = { corrections: [{ path: "/a", changes: ["control-characters"], removed: ["U+0000"], written: "xy" }], total: 1 };
+    const create = definePipeline({ name: "create", steps: ["persistence.createOne:t"] });
+    const created = await runPipeline(create, { query: { a: "x\u0000y" } }, { modules: [{ module, instance }] });
+    expect(created).toMatchObject({ status: 200, result: { a: "xy", _corrected } });
+    const { id } = boundaryCast<{ id: string }>(created.result, "host");
+    const update = definePipeline({ name: "update", steps: ["persistence.updateOne:t"] });
+    expect(await runPipeline(update, { params: { id }, query: { a: "x\u0000y" } }, { modules: [{ module, instance }] })).toMatchObject({ status: 200, result: { a: "xy", _corrected } });
+    instance.close();
+  });
+
   it("createOne rejects a non-object body as VALIDATION before the step runs", async () => {
     const instance = await boot();
     const pipeline = definePipeline({ name: "create-invalid", steps: ["persistence.createOne:t"] });

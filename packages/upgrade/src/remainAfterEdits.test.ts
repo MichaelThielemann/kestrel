@@ -101,7 +101,7 @@ describe("fix preview counts what a boot of the fully edited copy would still re
   });
 
   it("keeps an unknown-step boot error no edit resolves, and names the pipeline the failure left unchecked", async () => {
-    expect(await remainLine("minimal-6.0")).toBe("after these edits: 1 errors remain (0 need your answer, 1 manual) (1 not checked)");
+    expect(await remainLine("minimal-6.0")).toBe("after these edits: 1 errors remain (0 need your answer, 1 manual) (2 not checked)");
   });
 });
 

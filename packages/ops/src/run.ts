@@ -14,7 +14,7 @@ import { Journal } from "./journal.ts";
 import { Interrupt, interruptible, type SignalSource } from "./interrupt.ts";
 import { hex, parseBackupId, parseJson, type BackupKind } from "./layout.ts";
 import { acquireLock, breakLocks, type Lock } from "./lock.ts";
-import { createOutput, reportFailure, type Output } from "./output.ts";
+import { createOutput, printableLines, reportFailure, type Output } from "./output.ts";
 import { packageDir, packageEntry } from "./packages.ts";
 import type { Prompt } from "./questions.ts";
 import { fixedText, literal, Redactor } from "./redact.ts";
@@ -368,7 +368,7 @@ export async function openContext(options: RunOptions, request: ContextRequest):
     const target = await loadTarget(environment, options, request.root, clock, redactor);
     const journal = new Journal(runId, backups, environment.backups.prefix, redactor, clock, workspace.path("journal.jsonl"));
     const ask = options.prompt ?? terminalPrompt(interrupt.signal);
-    const prompt: Prompt | undefined = ask && ((question) => interrupt.race(ask(redactor.apply(question))));
+    const prompt: Prompt | undefined = ask && ((question) => interrupt.race(ask(printableLines(redactor.apply(question)))));
     const ctx: OpsContext = {
       envName,
       env: placed,
@@ -422,7 +422,7 @@ export async function runOps(argv: readonly string[], options: RunOptions = {}):
   const out = createOutput(redactor, stdout, stderr, json);
   const uncheckedRebuilds: UncheckedRebuild[] = [];
   const emit = (name: string, payload: Record<string, unknown>): void => {
-    if (json) stdout(redactor.document({ schema: `kestrel-ops/${name}@1`, ...payload, ...(uncheckedRebuilds.length > 0 ? { uncheckedRebuilds } : {}) }, 2) + "\n");
+    if (json) stdout(printableLines(redactor.document({ schema: `kestrel-ops/${name}@1`, ...payload, ...(uncheckedRebuilds.length > 0 ? { uncheckedRebuilds } : {}) }, 2)) + "\n");
   };
   let cmd: Command;
   let parsed: Parsed;

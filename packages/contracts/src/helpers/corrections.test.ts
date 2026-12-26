@@ -132,6 +132,7 @@ describe("noting and answering corrections", () => {
     const written = { ...item, properties: { ...item.properties, ...CORRECTED_OUTPUT.properties } };
     expect(CORRECTED_OUTPUT.properties._corrected.properties.corrections.items.properties.changes.items.enum).toEqual(CORRECTION_CHANGES);
     expect(correctedOutput(item)).toEqual(written);
+    expect(correctedOutput({ type: "object" })).toEqual(CORRECTED_OUTPUT);
     expect(correctedOutput({ oneOf: [item, item] })).toEqual({ oneOf: [written, written] });
   });
 });
@@ -217,9 +218,29 @@ describe("unmergedCorrections", () => {
       expect(unmergedCorrections(site([loads("transferJob"), corrects, silent]))).toEqual([]);
     });
 
+    it("accepts it when a step behind it keeps the corrections with the job, which the start cannot know", () => {
+      const keeps = step("bulk.recordRestore", { reads: ["params.id", NOTES_CORRECTIONS] });
+      expect(unmergedCorrections(site([loads(), moves, keeps], signedIn, starts([])))).toEqual([]);
+      expect(unmergedCorrections(site([loads(), keeps, moves], signedIn, starts([])))).toHaveLength(1);
+    });
+
     it("names the start of the job when its own answer leaves the corrections out", () => {
       expect(unmergedCorrections(site([loads(), moves], starts([NOTES_CORRECTIONS]), silent)).map(({ check, pipeline: name }) => [check, name])).toEqual([["corrections-not-answered", "startMove"]]);
     });
+  });
+
+  it("names a step that answers its own corrections without noting them when a later one replaces the answer, and each pipeline once", () => {
+    const applies = step("workflow.apply:pages?transition=publish", { writes: ["result"], extendsOutput: correctedOutput(DOCUMENT) });
+    expect(unmergedCorrections(pipeline(applies))).toEqual([]);
+    expect(unmergedCorrections(pipeline(applies, silent), "workflow/default")).toEqual([
+      {
+        check: "corrections-not-answered",
+        pipeline: "save",
+        message: 'pipeline "save" runs workflow.apply:pages?transition=publish, which corrects sent values, but own.set replaces the answer that carries the corrections, so a caller is not told that a value was stored in another form than it was sent',
+        hint: "take _corrected over from the answer of workflow.apply:pages?transition=publish and declare it in the output of that step, or run that step in front of workflow.apply:pages?transition=publish",
+      },
+    ]);
+    expect(unmergedCorrections(pipeline(corrects, answers, applies, silent)).map(({ message }) => message.split(",")[0])).toEqual(['pipeline "save" runs redirects.validate']);
   });
 
   it("looks only at the steps of a module when one is named", () => {

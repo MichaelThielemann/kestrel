@@ -55,6 +55,7 @@ describe("the texts a request sends", () => {
     const ctx = correctSentTexts(context({ blocks: Array.from({ length: CORRECTIONS_LIMIT + 7 }, () => "a\u0000") }));
     const { _corrected } = withCorrections(ctx, {});
     expect([_corrected?.corrections.length, _corrected?.total]).toEqual([CORRECTIONS_LIMIT, CORRECTIONS_LIMIT + 7]);
+    expect(correctSentTexts(context({ blocks: Array.from({ length: 200_000 }, () => "\u0000") })).corrections?.total).toBe(200_000);
   });
 
   it("leave a value alone that only the query carries, and a member another step corrects", () => {

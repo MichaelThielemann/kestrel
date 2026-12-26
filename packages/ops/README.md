@@ -136,7 +136,8 @@ from.
   finish within 60 s (a password manager waiting to be unlocked), prints more than 1 MiB or exits with an
   error stops the run with exit 2, naming which of these happened but never what it printed. Values stay in
   memory. Every line the tool writes to the terminal, questions included, passes a redactor that masks them,
-  also where one is part of other text. The documents it stores (journal, manifests, verifications, receipts,
+  also where one is part of other text. A control character of a stored value, such as a user name, or of a command's output is
+  printed as its escape, such as `\u001b`, in the `--json` output too. The documents it stores (journal, manifests, verifications, receipts,
   the recorded configuration) and the `--json` output hold names, ids, keys and hashes, never a credential's
   value. A plain value of the recorded configuration is kept as a fingerprint when it holds a credential of 16 or
   more characters, or a shorter one as a token of its own or as the user or password of a URL, and verbatim

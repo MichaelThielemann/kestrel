@@ -6517,7 +6517,8 @@
                 "total"
               ]
             }
-          }
+          },
+          "required": []
         },
         "errors": {
           "409": "a document with that id or a unique value already exists"
@@ -6655,7 +6656,8 @@
                 "total"
               ]
             }
-          }
+          },
+          "required": []
         },
         "errors": {
           "400": "missing id",

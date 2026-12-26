@@ -8,7 +8,7 @@ import type { PipelineFacts } from "./derive.ts";
 import type { Lifecycle } from "./lifecycle.ts";
 import type { BulkRequestReason } from "./reasons.ts";
 import { translationOnly } from "./stages.ts";
-import { ENDED_PHASES, ENTRIES, JOBS, OPEN_PHASES, OPEN_STATES, type BulkStop, type EntryFailure, type EntryRow, type JobRow, type Phase } from "./store.ts";
+import { ENDED_PHASES, ENTRIES, JOBS, OPEN_PHASES, OPEN_STATES, type BulkStop, type EntryCorrections, type EntryFailure, type EntryRow, type JobRow, type Phase } from "./store.ts";
 
 /** An entry a request selects. For a restore from the trash `id` is the one of the entry there or, with `updatedAt`, a deleted document in the version it was deleted in; with `translationOf`, `updatedAt` is the version of that document the translation is written onto. */
 export interface SelectedEntry {
@@ -63,10 +63,17 @@ export interface BulkFailure extends EntryFailure {
   retryable: boolean;
 }
 
-/** A job with one page of its failed entries and one of the entries without an outcome. */
+/** An entry from the trash of which a text was stored in another form than the trash held it. */
+export interface BulkCorrected {
+  id: string;
+  _corrected: EntryCorrections;
+}
+
+/** A job with one page of its failed entries, one of the entries without an outcome and one of those a restore corrected. */
 export interface BulkJobDetail extends BulkJob {
   failures: { items: BulkFailure[]; total: number };
   left: { items: string[]; total: number };
+  corrected: { items: BulkCorrected[]; total: number };
 }
 
 export interface Page {
@@ -167,7 +174,7 @@ export function createControl(config: BulkConfig, { db, now, lifecycle, facts, n
 
   const complete = async (job: JobRow, selected: readonly SelectedEntry[]): Promise<Result<BulkJob, KestrelError>> => {
     if (job.phase !== "starting") return viewOf(job);
-    const rows = selected.map((entry, index): EntryRow => ({ id: `${job.id}:${index}`, jobId: job.id, position: index, targetId: entry.id, version: entry.updatedAt ?? null, state: "pending", generation: 0, attempts: 0, runId: null, started: false, written: false, deferredAt: null, retryable: false, failure: null, documentId: entry.translationOf ?? null, follow: entry.translationOf === undefined ? null : translationOnly(entry.id) }));
+    const rows = selected.map((entry, index): EntryRow => ({ id: `${job.id}:${index}`, jobId: job.id, position: index, targetId: entry.id, version: entry.updatedAt ?? null, state: "pending", generation: 0, attempts: 0, runId: null, started: false, written: false, deferredAt: null, retryable: false, failure: null, documentId: entry.translationOf ?? null, follow: entry.translationOf === undefined ? null : translationOnly(entry.id), corrected: null }));
     const stored = await db.createMany<EntryRow>(ENTRIES, rows);
     if (isErr(stored) && stored.error.code !== "CONFLICT") return stored;
     const moved = await moveJob(db, JOBS, job, { phase: "running", updatedAt: now() });
@@ -317,7 +324,7 @@ export function createControl(config: BulkConfig, { db, now, lifecycle, facts, n
       return ok({ items, total: found.value.total });
     },
 
-    /** One job of the user with a page of its failed entries and of those without an outcome. */
+    /** One job of the user with a page of its failed entries, of those without an outcome and of those a restore corrected. */
     async read(id: string, userId: string, { limit, offset }: Page): Promise<Result<BulkJobDetail, KestrelError>> {
       const job = await ownJob(id, userId);
       if (isErr(job)) return job;
@@ -328,8 +335,10 @@ export function createControl(config: BulkConfig, { db, now, lifecycle, facts, n
       if (isErr(failed)) return failed;
       const left = await db.findMany<EntryRow>(ENTRIES, { jobId: id, state: { in: [...OPEN_STATES] } }, page);
       if (isErr(left)) return left;
+      const corrected = await db.findMany<EntryRow>(ENTRIES, { jobId: id, corrected: { ne: null } }, { ...page, withTotal: true });
+      if (isErr(corrected)) return corrected;
       const failures = failed.value.items.map(({ targetId, retryable, failure: why }): BulkFailure => ({ id: targetId, retryable, ...(why ?? { code: "INTERNAL", message: "no cause was recorded" }) }));
-      return ok({ ...view.value, failures: { items: failures, total: view.value.failed }, left: { items: left.value.items.map((entry) => entry.targetId), total: view.value.open } });
+      return ok({ ...view.value, failures: { items: failures, total: view.value.failed }, left: { items: left.value.items.map((entry) => entry.targetId), total: view.value.open }, corrected: { items: corrected.value.items.map(({ targetId, corrected: found }) => ({ id: targetId, _corrected: found ?? { corrections: [], total: 0 } })), total: corrected.value.total } });
     },
 
     /** Starts no further entry of the job; what was done stays. */

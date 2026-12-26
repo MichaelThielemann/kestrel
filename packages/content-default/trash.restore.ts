@@ -1,12 +1,10 @@
 import type { Manifest } from "@michaelthielemann/kestrel";
-import { withCorrections } from "@michaelthielemann/kestrel-contracts/helpers/corrections";
-import { correctSentTexts } from "@michaelthielemann/kestrel-contracts/helpers/corrections.texts";
 import { parseStepArgument } from "@michaelthielemann/kestrel-contracts/helpers/step-argument";
 import type { Context, Step } from "@michaelthielemann/kestrel/context";
 import { KestrelBootError } from "@michaelthielemann/kestrel/errors";
-import { isErr, ok } from "@michaelthielemann/kestrel/result";
+import { isErr } from "@michaelthielemann/kestrel/result";
 import type { ContentDefault } from "./impl.ts";
-import { expectedOf, payloadOf } from "./request.ts";
+import { answered, expectedOf, payloadOf } from "./request.ts";
 import type { TrashEntry } from "./trash.ts";
 
 const RESTORES: ReadonlySet<string> = new Set(["content.createWithId", "content.update"]);
@@ -29,7 +27,7 @@ export function restoreStep(content: ContentDefault, step: string, type: string,
     if (isErr(expected)) return expected;
     const written = await content.restoreEntry(entry, payloadOf(ctx), expected.value);
     if (isErr(written)) return ctx.fail(written.error);
-    return ok({ ...ctx, result: withCorrections(correctSentTexts(ctx), written.value) });
+    return answered(ctx, type, written.value);
   };
 }
 

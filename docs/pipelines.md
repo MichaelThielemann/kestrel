@@ -214,7 +214,8 @@ every correction, those of one field in the order the field holds them, and leav
 
 `redirects.validate` notes, and `content.create`, `content.createWithId`, `content.set` and `content.update` add what the
 steps before them noted. The steps of `authn-multi`, `media-default` and `revisions-default` do both, and so do the
-`content.*` steps for the texts they store. A pipeline of your own that corrects and
+`content.*` steps, `persistence.createOne` and `persistence.updateOne` for the texts they store. `workflow.apply` answers
+what it corrected in the comment and notes nothing for a later step. A pipeline of your own that corrects and
 does not say so gets a boot warning, a `module-warning` that names the pipeline and the step: `corrections-not-answered`
 when no step adds the corrections or a later one replaces the answer, and `corrections-cut` when `authz.fields` at the end
 leaves `_corrected` out for a role. Grant `_corrected` where a write ends with `authz.fields`. The modules look after
@@ -226,7 +227,9 @@ starts the job corrects the value once, stores the corrected one with the job an
 does it with the folder of a move, and adds to its answer what a step in front of it noted. Without that the boot warns
 with `corrections-not-reported`. The boot finds the start by its argument: the step that starts the job names the pipeline
 there, as in `bulk.start:bulkMoveMedia`. A job whose start does not name the pipeline, or that nothing starts, gets the
-warning as well.
+warning as well. What the start cannot know, such as a text the trash holds, a step behind the write keeps with the job, and
+the job answers it: `bulk.recordRestore` does it for `bulk.job`. Such a step names `corrections?` in its `reads`, and the
+boot does not warn.
 
 ### Step Arguments
 

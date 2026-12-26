@@ -42,4 +42,31 @@ describe("a version history an earlier release stored", () => {
       db.close();
     }
   });
+
+  it("goes on from the head 6.1.0 stored under its own key beside the one of 7.0", async () => {
+    const dir = tempDir("kestrel-minimal-heads-");
+    dirs.push(dir);
+    const file = join(dir, "kestrel.db");
+    const first = createPersistenceSqlite({ file });
+    const before = await createRevisionsDefault(CONFIG, { db: first, logger: silentLogger });
+    const stale = expectOk(await before.record(saved("A")));
+    const newest = expectOk(await before.record(saved("B")));
+    first.close();
+    const raw = new DatabaseSync(file);
+    raw.prepare("UPDATE revisions_heads SET revisionId = ?, updatedAt = 1").run(stale.id);
+    raw.prepare("INSERT INTO revisions_heads (id, collection, documentId, locale, revisionId, updatedAt) VALUES ('pages' || char(0) || 'p1' || char(0) || 'de', 'pages', 'p1', 'de', ?, 2)").run(newest.id);
+    raw.close();
+
+    const db = createPersistenceSqlite({ file });
+    try {
+      const revisions = await createRevisionsDefault(CONFIG, { db, logger: silentLogger });
+      expect(expectOk(await revisions.list("pages", "p1", "de")).head).toBe(newest.id);
+      expect(expectOk(await revisions.prune())).toEqual({ inspected: 2, removed: 0 });
+      const next = expectOk(await revisions.record(saved("C")));
+      expect(next.parentId).toBe(newest.id);
+      expect(expectOk(await revisions.list("pages", "p1", "de")).head).toBe(next.id);
+    } finally {
+      db.close();
+    }
+  });
 });

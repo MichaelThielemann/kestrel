@@ -1,6 +1,6 @@
 import { z } from "zod";
-import { correctedOutput, NOTES_CORRECTIONS, withCorrections } from "@michaelthielemann/kestrel-contracts/helpers/corrections";
-import { correctSentTexts } from "@michaelthielemann/kestrel-contracts/helpers/corrections.texts";
+import { correctedOutput, noteCorrections, NOTES_CORRECTIONS, unmergedCorrections, withCorrections } from "@michaelthielemann/kestrel-contracts/helpers/corrections";
+import { correctTexts } from "@michaelthielemann/kestrel-contracts/helpers/corrections.texts";
 import { databaseLossState, withoutRestartWhileUnsaved, type DatabaseLossState } from "@michaelthielemann/kestrel-contracts/helpers/database-file";
 import { lockDatabaseFile, withLockHealth, type ProcessLock } from "@michaelthielemann/kestrel-contracts/helpers/process-lock";
 import { PERSISTENCE } from "@michaelthielemann/kestrel-contracts/persistence2";
@@ -51,6 +51,11 @@ async function guard(ctx: Context, fn: () => Promise<void>): Promise<Err<Kestrel
   }
 }
 
+function correctedPayload(sent: Context): Context {
+  const { value: payload, corrected } = correctTexts(sent.payload, "");
+  return { ...noteCorrections(sent, corrected), payload };
+}
+
 /** The instance this module sets up. */
 export interface PersistenceSqliteInstance extends PersistenceSqlite {
   /** `false` when `allowConcurrentProcesses` lets other processes open the file, `true` otherwise, `:memory:` included; outside the persistence contract, for a module that relies on being the only process on the store. */
@@ -87,6 +92,10 @@ export default defineModule({
     }
   },
 
+  attach(_db, kestrel) {
+    for (const warning of unmergedCorrections(kestrel.describe(), "persistence/sqlite")) kestrel.warn?.(warning);
+  },
+
   atomicScope: (db, info, body) => db.scope(info, body),
 
   health: (db) => {
@@ -100,7 +109,7 @@ export default defineModule({
     checkpoint: async (ctx: Context) => (await guard(ctx, () => db.checkpoint())) ?? ok(ctx),
     snapshot: stepFactory((file: string) => async (ctx: Context) => (await guard(ctx, () => db.snapshot(file))) ?? ok({ ...ctx, result: { file } })),
     createOne: stepFactory((collection: string) => async (sent: Context) => {
-      const ctx = correctSentTexts(sent);
+      const ctx = correctedPayload(sent);
       const created = await db.createOne(collection, ctx.payload);
       if (isErr(created)) return ctx.fail(created.error);
       return ok({ ...ctx, result: withCorrections(ctx, created.value) });
@@ -117,7 +126,7 @@ export default defineModule({
       return ok({ ...ctx, result: page.value });
     }),
     updateOne: stepFactory((collection: string) => async (sent: Context) => {
-      const ctx = correctSentTexts(sent);
+      const ctx = correctedPayload(sent);
       if (!ctx.params.id) return ctx.fail("VALIDATION", "missing id");
       const doc = await db.updateOne(collection, ctx.params.id, ctx.payload);
       if (isErr(doc)) return ctx.fail(doc.error);

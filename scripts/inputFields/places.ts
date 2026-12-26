@@ -70,5 +70,5 @@ export const STEPS_WITHOUT_INPUT: Readonly<Record<string, string>> = {
     "transfer/default transfer.exportPart",
   ]),
   ...because("they judge a write whose values the step behind them declares", ["content/default content.complete", "content/default content.planComplete", "media/default media.expectTexts", "revisions/default revisions.keepLive", "workflow/default workflow.guard"]),
-  ...because("they read what an event or an earlier step put there", ["authn/multi authn.checkRecipient", "authn/single authn.checkRecipient", "bulk/default bulk.expectUntranslated", "content/default content.anonymizeTrashActor", "migrations/default migrations.upgrade"]),
+  ...because("they read what an event or an earlier step put there", ["authn/multi authn.checkRecipient", "authn/single authn.checkRecipient", "bulk/default bulk.expectUntranslated", "bulk/default bulk.recordRestore", "content/default content.anonymizeTrashActor", "migrations/default migrations.upgrade"]),
 };

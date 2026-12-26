@@ -7,7 +7,7 @@ import { messageOf, notesOf, OpsError } from "../errors.ts";
 import { Interrupted } from "../interrupt.ts";
 import { hex } from "../layout.ts";
 import { acquireLock, breakLocks, type Lock } from "../lock.ts";
-import { createOutput, reportFailure } from "../output.ts";
+import { createOutput, printableLines, reportFailure } from "../output.ts";
 import { fixedText, literal, Redactor } from "../redact.ts";
 import { flagValue, openContext, parseArgs, selectEnvironment, type OpenedContext, type ParsedArgs, type RunOptions } from "../run.ts";
 import { abort } from "./abort.ts";
@@ -141,7 +141,7 @@ export async function runUpdate(argv: readonly string[], options: RunOptions = {
   const out = createOutput(redactor, stdout, stderr, json);
   const uncheckedRebuilds: UncheckedRebuild[] = [];
   const emit = (schema: string, payload: Record<string, unknown>): void => {
-    if (json) stdout(redactor.document({ schema: `kestrel-ops/${schema}@1`, ...payload, ...(uncheckedRebuilds.length > 0 ? { uncheckedRebuilds } : {}) }, 2) + "\n");
+    if (json) stdout(printableLines(redactor.document({ schema: `kestrel-ops/${schema}@1`, ...payload, ...(uncheckedRebuilds.length > 0 ? { uncheckedRebuilds } : {}) }, 2)) + "\n");
   };
   if (argv[0] === "--help" || argv[0] === "-h" || argv[0] === "help") {
     stdout(`${UPDATE_USAGE}\n`);

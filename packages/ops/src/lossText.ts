@@ -1,3 +1,4 @@
+import { printable } from "@michaelthielemann/kestrel/logger";
 import type { OpsContext } from "./context.ts";
 import { fixedText, literal } from "./redact.ts";
 import { hasAccessChanges, type LossReport } from "./sqlite.ts";
@@ -18,7 +19,7 @@ export function describeLoss(ctx: OpsContext, loss: LossReport, point: string): 
   if (!a.checked) lines.push(fixedText`access changes not checked: no authn_users table`);
   else lines.push(fixedText`access changes:`);
   if (a.checked && !hasAccessChanges(loss)) lines.push(fixedText`  none`);
-  for (const [label, users] of access) if (users.length > 0) lines.push(fixedText`  ${literal(label)}: ${users.join(", ")}`);
+  for (const [label, users] of access) if (users.length > 0) lines.push(fixedText`  ${literal(label)}: ${users.map(printable).join(", ")}`);
   for (const line of lines) ctx.out.info(line);
   return lines;
 }

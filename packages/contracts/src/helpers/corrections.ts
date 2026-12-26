@@ -106,7 +106,7 @@ export const CORRECTED_OUTPUT = {
 /** `schema`, the `output` of a step that answers through {@link withCorrections}, with the member `_corrected`; in a schema with `oneOf`, each of its branches has it. */
 export function correctedOutput(schema: JsonSchema): JsonSchema {
   if (Array.isArray(schema.oneOf)) return { ...schema, oneOf: schema.oneOf.map((branch: unknown) => (isRecord(branch) ? correctedOutput(branch) : branch)) };
-  return { ...schema, properties: { ...(isRecord(schema.properties) ? schema.properties : {}), ...CORRECTED_OUTPUT.properties } };
+  return { ...schema, properties: { ...(isRecord(schema.properties) ? schema.properties : {}), ...CORRECTED_OUTPUT.properties }, ...(schema.required === undefined ? { required: [] } : {}) };
 }
 
 /** The JSON Pointer to the place the `keys` lead to. */
@@ -216,6 +216,8 @@ function declaresMember(schema: unknown): boolean {
 }
 
 const declaresWrite = ({ description }: PipelineStepManifest, key: string): boolean => description.writes.some((write) => write === key || write === `${key}?`);
+const readsNotes = ({ description }: PipelineStepManifest): boolean => description.reads.includes(NOTES_CORRECTIONS);
+const answersMember = ({ description }: PipelineStepManifest): boolean => declaresMember(description.output ?? description.extendsOutput);
 const UNTOLD = "is not told that a value was stored in another form than it was sent";
 
 function unreported(pipelines: readonly PipelineManifest[], pipeline: string): Pick<UnmergedCorrections, "message" | "hint"> | null {
@@ -239,8 +241,9 @@ type Fate = { answered: false; replacedBy?: string } | { answered: true; cutBy?:
 function fateOf(steps: readonly PipelineStepManifest[], from: number): Fate {
   const signedIn = steps.some((step) => step.description.security === "required" && step.name !== "authz.require");
   let fate: Fate = { answered: false };
-  for (const { spec, description } of steps.slice(from)) {
-    if (declaresMember(description.output) || (description.output === undefined && declaresMember(description.extendsOutput))) fate = { answered: true };
+  for (const step of steps.slice(from)) {
+    const { spec, description } = step;
+    if (answersMember(step)) fate = { answered: true };
     else if (description.output !== undefined && fate.answered) fate = { answered: false, replacedBy: spec };
     if (description.narrows === undefined || !fate.answered) continue;
     const audiences = Object.entries(description.narrows.answers).flatMap(([audience, paths]) => (paths.includes(MEMBER) || (signedIn && audience === "anonymous") ? [] : [audience]));
@@ -255,23 +258,29 @@ function fateOf(steps: readonly PipelineStepManifest[], from: number): Fate {
  * out. A pipeline a job runs, with a step in front that `writes` the `actor`, has an answer nobody reads. There an import
  * reports the corrections, when that step also writes the `transferJob`; for any other job the pipeline that starts it
  * has to note them, in the step whose argument names the pipeline of the job, as in `bulk.start:<pipeline>`, or in front
- * of it; a start that does not name it is not seen. Judged from what the steps declare: a step notes corrections when it
- * `writes` {@link NOTES_CORRECTIONS} and adds them when its `output` or `extendsOutput` has the member.
+ * of it; a start that does not name it is not seen. What the start cannot know, as in a text the entry itself holds, a
+ * step behind this one keeps with the job: it `reads` {@link NOTES_CORRECTIONS}. Judged from what the steps declare: a
+ * step notes corrections when it `writes` {@link NOTES_CORRECTIONS} and adds them when its `output` or `extendsOutput`
+ * has the member. The first step of a pipeline that adds them without noting them counts as one that corrects.
  */
 export function unmergedCorrections(manifest: { pipelines: readonly PipelineManifest[] }, module?: string): UnmergedCorrections[] {
   return manifest.pipelines.flatMap(({ name: pipeline, steps }) =>
     steps.flatMap((step, i): UnmergedCorrections[] => {
-      if (!declaresWrite(step, NOTES) || (module !== undefined && step.module !== module)) return [];
-      const head = `pipeline "${pipeline}" runs ${step.spec}, which corrects sent values`;
       const ahead = steps.slice(0, i);
+      const notes = declaresWrite(step, NOTES);
+      const corrects = notes || (answersMember(step) && !ahead.some((other) => declaresWrite(other, NOTES) || answersMember(other)));
+      if (!corrects || (module !== undefined && step.module !== module)) return [];
+      const head = `pipeline "${pipeline}" runs ${step.spec}, which corrects sent values`;
       if (ahead.some((other) => declaresWrite(other, "actor"))) {
-        const found = ahead.some((other) => declaresWrite(other, "transferJob")) ? null : unreported(manifest.pipelines, pipeline);
+        const kept = ahead.some((other) => declaresWrite(other, "transferJob")) || steps.slice(i + 1).some(readsNotes);
+        const found = kept ? null : unreported(manifest.pipelines, pipeline);
         return found === null ? [] : [{ check: "corrections-not-reported", pipeline, message: `${head}, but for a job, where nobody reads the answer, and ${found.message}`, hint: found.hint }];
       }
       const fate = fateOf(steps, i);
       if (!fate.answered) {
         const cause = fate.replacedBy === undefined ? "no step after it adds the corrections to the answer" : `${fate.replacedBy} replaces the answer that carries the corrections`;
-        return [{ check: "corrections-not-answered", pipeline, message: `${head}, but ${cause}, so a caller ${UNTOLD}`, hint: `answer the write with withCorrections() and declare ${MEMBER} in the output of that step` }];
+        const hint = notes ? `answer the write with withCorrections() and declare ${MEMBER} in the output of that step` : `take ${MEMBER} over from the answer of ${step.spec} and declare it in the output of that step, or run that step in front of ${step.spec}`;
+        return [{ check: "corrections-not-answered", pipeline, message: `${head}, but ${cause}, so a caller ${UNTOLD}`, hint }];
       }
       if (fate.cutBy === undefined) return [];
       return [{ check: "corrections-cut", pipeline, message: `${head}, but the field grants of ${fate.cutBy.audiences.join(", ")} at ${fate.cutBy.spec} leave out ${MEMBER}, so such a caller ${UNTOLD}`, hint: `add ${MEMBER} to these grants` }];

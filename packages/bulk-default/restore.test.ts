@@ -1,7 +1,10 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import { failure } from "@michaelthielemann/kestrel/errors";
+import { localizedColumn } from "@michaelthielemann/kestrel-contracts/helpers/content-locale";
+import { CORRECTIONS_LIMIT } from "@michaelthielemann/kestrel-contracts/helpers/corrections";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
+import { PERSISTENCE } from "@michaelthielemann/kestrel-contracts/persistence2";
 import { createFakePersistence } from "@michaelthielemann/kestrel-contracts/testing/fakePersistence";
 import { expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
 import { configSchema } from "./config.ts";
@@ -96,6 +99,37 @@ describe.each(["direct", "queue"] as const)("a bulk job that restores entries fr
     expect(await titles(site, notes[1]?.id ?? "")).toEqual([null, "Erste", null]);
     expect(await trash(site)).toEqual([]);
     await expect.poll(async () => (await raised(site)).slice(since).sort()).toEqual([`note.restored ${notes[0]?.id ?? ""}`, `note.restored ${notes[1]?.id ?? ""}`, `note.updated ${notes[0]?.id ?? ""}`, `note.updated ${notes[0]?.id ?? ""}`].sort());
+  });
+
+  it("names per entry each text it could not bring back as the trash held it, the ones of a translation with the language", async () => {
+    const site = await bootSite({ delivery });
+    const [cut, whole, many] = [await addNote(site, ["en", "de"]), await addNote(site, ["en"]), await addNote(site, ["en", "de"])];
+    const store = async (id: string, blocks: Record<string, unknown>): Promise<void> => {
+      const patch = Object.fromEntries(Object.entries(blocks).map(([locale, value]) => [localizedColumn("blocks", locale), value]));
+      expectOk(await site.kestrel.contracts.get(PERSISTENCE).updateOne("notes", id, patch));
+    };
+    await store(cut.id, { en: [{ text: "a\u0000b" }], de: [{ text: "ok" }, { text: "c\ud800d" }] });
+    const long = Array.from({ length: CORRECTIONS_LIMIT }, () => "e\u0000");
+    await store(many.id, { en: long, de: long });
+    const [first, second, third] = await trashed(site, cut, whole, many);
+    const { id } = await site.start("startRestoreNotes", "owner", [first, second, third].map((entry) => ({ id: entry?.id ?? "" })));
+    const job = await site.until("owner", id, "finished");
+    expect(job).toMatchObject({ done: 3, failed: 0 });
+    expect(job.corrected.total).toBe(2);
+    expect(job.corrected.items[0]).toEqual({
+      id: first?.id,
+      _corrected: {
+        corrections: [
+          { path: "/blocks/0/text", changes: ["control-characters"], removed: ["U+0000"], locale: "en" },
+          { path: "/blocks/1/text", changes: ["control-characters"], removed: ["U+D800"], locale: "de" },
+        ],
+        total: 2,
+      },
+    });
+    expect((await site.note(cut.id, "de"))?.blocks).toEqual([{ text: "ok" }, { text: "cd" }]);
+    const { id: of, _corrected } = job.corrected.items[1] ?? {};
+    expect([of, _corrected?.corrections.length, _corrected?.total]).toEqual([third?.id, CORRECTIONS_LIMIT, 2 * CORRECTIONS_LIMIT]);
+    expect(await site.answered("bulkJob", "owner", { params: { id }, query: { limit: "1", offset: "1" } })).toMatchObject({ corrected: { items: [{ id: third?.id }], total: 2 } });
   });
 
   it("brings nothing back twice when the process ends, whichever run is under way", async () => {

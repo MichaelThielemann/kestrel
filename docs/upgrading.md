@@ -1400,7 +1400,8 @@ since a text column of SQLite cannot give either back, and the answer of the wri
 - **Before the first save:** a title or another text column that holds U+0000 reads as ended there, and a save writes back only
   what is read. Run `kestrel upgrade data --db <copy>` before the update. For each such text
   [`data/unstorable-characters`](#data-unstorable-characters) gives the place and the full stored text; enter it again by
-  hand, before or after the update, but before the entry is saved for another reason. Nothing is migrated.
+  hand, before or after the update, but before the entry is saved for another reason. Nothing is migrated. Moving the entry
+  to the trash loses the rest as well: the trash keeps the entry as it is read, so a restore brings back the cut text.
 - Alternative text, title and description of a medium, and `tool` and `model` of a text origin, accept every control
   character, where 6.x answered some of them with `400`. A client or a test that expects that `400` sees `200`. A place of your
   own that prints such a text where a control character acts, such as a terminal, a log or a plain-text file read line by line, masks it, for
@@ -1418,6 +1419,9 @@ since a text column of SQLite cannot give either back, and the answer of the wri
   in the header of a part. 6.x stored U+FFFD for each such byte. A client that sends Latin-1 has to encode its text as UTF-8.
 - A pipeline of your own that ends a write of content, a version name, a working copy or a workflow step with
   `authz.fields` has to grant `_corrected`, as [above](#names-and-addresses-are-corrected-on-a-write).
+- **After a rollback to 6.x**, the version list of an entry whose first version 7.0 stored names no current version, and the
+  next save starts a new line there, because 7.0 stores the current version of an entry under a key without U+0000. Every
+  version stays. After the next update 7.0 goes on from the current version that was stored last, whichever release stored it.
 
 ### Steps that read the identity
 
@@ -2127,12 +2131,15 @@ tool reads the verified copy only.
 
 #### data-unstorable-characters
 `data/unstorable-characters` reads the texts of the content model, the `alt`, `title`, `description` and `provenance` of
-the media items and the names of versions, and reports those with U+0000 or a surrogate without its partner:
+the media items, the names of versions, the comments of the workflow and the names of accounts, and reports those with
+U+0000 or a surrogate without its partner:
 
 - One warning per text in a text column that holds U+0000. Such a text reads as ended there, although the column holds all
   of it, and the next save stores only what is read. The message gives the entry, the field, the language, what is read
   and the full stored text as a JSON string, so `\u0000` is the character and `\n` a line break. Enter the text again by hand
-  without the character before the entry is saved for the first time. The report has every such text in full.
+  without the character before the entry is saved for the first time or moved to the trash. The report has every such text
+  in full. No later save writes a comment of the workflow, so its column keeps the text, and an account signs in with its
+  name as it is read; the suggestion of each says what to do.
 - One info per collection with the places in JSON fields. These texts read in full; the next save takes the characters out
   and names them in its answer. Nothing has to be done.
 - One info per collection with the texts that hold U+FFFD. SQLite stores this character in place of a surrogate without its

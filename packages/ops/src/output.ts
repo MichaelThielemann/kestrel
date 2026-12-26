@@ -1,7 +1,13 @@
+import { printable } from "@michaelthielemann/kestrel/logger";
 import { describeFailure, notesOf, OpsError, type FailureNotes } from "./errors.ts";
 import { fixedText, type Redactor } from "./redact.ts";
 
-/** Where a command's lines go; every line passes the redactor first. */
+/** `text` with every line of it {@link printable}: a stored value or the output of a command in it starts no terminal command. A value that must not start a line either is made printable by itself, before it is put into the text. */
+export function printableLines(text: string): string {
+  return text.split("\n").map(printable).join("\n");
+}
+
+/** Where a command's lines go; every line passes the redactor first and is printed as {@link printableLines} writes it. */
 export interface Output {
   /** `notes` go to the error output, each as a line of its own; a quiet output prints them too. */
   info(line: string, notes?: FailureNotes): void;
@@ -13,17 +19,18 @@ export interface Output {
 
 /** Writes lines to two streams through a redactor; `quiet` keeps `info` off stdout, for `--json`. */
 export function createOutput(redactor: Redactor, stdout: (text: string) => void, stderr: (text: string) => void, quiet = false): Output {
+  const shown = (text: string): string => printableLines(redactor.apply(text));
   const below = (notes: FailureNotes): void => {
-    if (notes.output !== undefined) stderr(`output: ${redactor.apply(notes.output)}\n`);
-    if (notes.hint !== undefined) stderr(`hint: ${redactor.apply(notes.hint)}\n`);
+    if (notes.output !== undefined) stderr(`output: ${shown(notes.output)}\n`);
+    if (notes.hint !== undefined) stderr(`hint: ${shown(notes.hint)}\n`);
   };
   const failed = (label: "warning" | "error") => (line: string, notes: FailureNotes = {}): void => {
-    stderr(`${label}: ${redactor.apply(line)}\n`);
+    stderr(`${label}: ${shown(line)}\n`);
     below(notes);
   };
   return {
     info: (line, notes = {}) => {
-      if (!quiet) stdout(redactor.apply(line) + "\n");
+      if (!quiet) stdout(shown(line) + "\n");
       below(notes);
     },
     warn: failed("warning"),

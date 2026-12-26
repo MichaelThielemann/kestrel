@@ -5,11 +5,13 @@ import { err, isErr, ok, type Result } from "@michaelthielemann/kestrel/result";
 import type { Content } from "@michaelthielemann/kestrel-contracts/content";
 import type { DetachedTranslation } from "@michaelthielemann/kestrel-contracts/detachedTranslations";
 import { contentFieldDefinition } from "@michaelthielemann/kestrel-contracts/helpers/content-schema";
+import type { Corrections } from "@michaelthielemann/kestrel-contracts/helpers/corrections";
 import { createAdvancing, failureLine } from "@michaelthielemann/kestrel-contracts/helpers/jobs.advancing";
 import { createEntryRuns, isSuperseded } from "@michaelthielemann/kestrel-contracts/helpers/jobs.entries";
 import { advanceInSteps, RESTS, WAITS, type JobStep } from "@michaelthielemann/kestrel-contracts/helpers/jobs.steps";
 import type { MediaFiles } from "@michaelthielemann/kestrel-contracts/media";
 import type { BulkConfig } from "./config.ts";
+import { correctedWith } from "./corrections.ts";
 import { DOCUMENT_KINDS, RECORD_WRITE, RESTORE_KINDS, scheduledEvent, type BulkRoute, type PipelineFacts } from "./derive.ts";
 import type { Lifecycle, LifecycleDeps } from "./lifecycle.ts";
 import { actionGone, carriedOut, documentGone, failureOf, givenUp, madeAlready, mediumFailure, missesOwn, putBack, referringIds, stopOf, translationExists, versionMissing } from "./outcome.ts";
@@ -346,8 +348,8 @@ export function createRuns(config: BulkConfig, { db, events, logger, now, conten
       return written ? err(translationExists(documentId, locale ?? defaultLocale)) : ok(undefined);
     },
 
-    /** Records that the document `documentId` or a translation of it is back, and with the document the translations the next runs of the entry bring back; refused like {@link recordWrite}. Another entry of the job that names the version this run found goes on from the one it left, since that change is the job's own. */
-    async recordRestore(runId: string, { documentId, translations, found, left }: Restored): Promise<Result<void, KestrelError>> {
+    /** Records that the document `documentId` or a translation of it is back, with the texts that came back corrected, and with the document the translations the next runs of the entry bring back; refused like {@link recordWrite}. Another entry of the job that names the version this run found goes on from the one it left, since that change is the job's own. */
+    async recordRestore(runId: string, { documentId, translations, found, left, corrected, locale }: Restored): Promise<Result<void, KestrelError>> {
       const held = await entries.heldBy(runId);
       if (isErr(held)) return held;
       if (held.value === null) return entryLost("bulk.recordRestore");
@@ -355,7 +357,7 @@ export function createRuns(config: BulkConfig, { db, events, logger, now, conten
       const job = await db.findOne<JobRow>(JOBS, { id: jobId });
       if (isErr(job)) return job;
       const next = routes.get(job.value?.pipeline ?? "")?.translations === undefined ? [] : [...translations];
-      const recorded = await entries.end(held.value, runId, { written: true, documentId, follow: follow ?? { current: null, next, failed: [] } });
+      const recorded = await entries.end(held.value, runId, { written: true, documentId, follow: follow ?? { current: null, next, failed: [] }, corrected: correctedWith(held.value.corrected, corrected, locale) });
       if (isErr(recorded)) return recorded;
       if (!recorded.value) return entryLost("bulk.recordRestore");
       if (follow === null || found === undefined || left === undefined) return ok(undefined);
@@ -374,6 +376,9 @@ export interface Restored {
   found?: number | undefined;
   /** The version of the document it left. */
   left?: number | undefined;
+  /** What the run corrected, and the language it brought back. */
+  corrected?: Corrections | undefined;
+  locale?: string | undefined;
 }
 
 /** The runs {@link createRuns} builds. */

@@ -22,6 +22,15 @@ describe("createOutput", () => {
     expect(stderr()).toBe(`warning: the listing is late\nhint: wait\nerror: the push failed\noutput: token ${MASK} expired\nhint: sign in again\nerror: alone\n`);
     expect(stdout()).toBe("");
   });
+
+  it("prints a character a terminal acts on as its escape and keeps the line breaks of a text of several lines", () => {
+    const { out, stdout, stderr } = capture();
+    out.info("user a\u001b[2J\u009b1m");
+    out.warn("two\nlines\r", { output: "first\u0007\nsecond", hint: "\u001b]0;x\u0007" });
+    out.error("e\u2028f");
+    expect(stdout()).toBe("user a\\u001b[2J\\u009b1m\n");
+    expect(stderr()).toBe("warning: two\nlines\\u000d\noutput: first\\u0007\nsecond\nhint: \\u001b]0;x\\u0007\nerror: e\\u2028f\n");
+  });
 });
 
 describe("reportFailure", () => {

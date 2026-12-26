@@ -147,6 +147,33 @@ describe("backup and restore against an in-memory store", () => {
     }
   });
 
+  it("prints a stored user name so that it starts neither a line nor a terminal command, in the list, at the prompt and as JSON", async () => {
+    const h = createHarness({ store: memoryStore(new MemoryBucket("names")) });
+    try {
+      await h.app.start();
+      await h.app.seed();
+      const backup = await h.run(["backup", "create", "--freeze", "--json"]);
+      h.app.run(`INSERT INTO authn_users VALUES ('u3', 'intern' || char(27) || '[2J' || char(10) || 'error: x' || char(155), 'hash-3', '["editor"]', 1, 3, 'intern')`);
+      await h.app.sync();
+      const shown = "users created after the backup, removed: intern\\u001b[2J\\u000aerror: x\\u009b";
+      const questions: string[] = [];
+      const refused = await h.run(["restore", "--backup", String(backup.json.id), "--yes"], {
+        prompt: async (question) => {
+          questions.push(question);
+          return "no";
+        },
+      });
+      expect(refused.code).toBe(1);
+      expect(refused.stdout).toContain(shown);
+      expect(questions).toEqual([expect.stringContaining(shown)]);
+      const accepted = await h.run(["restore", "--backup", String(backup.json.id), "--yes", "--answers", h.answers({ "access-changes": "accept" }), "--json"]);
+      expect(accepted.json).toMatchObject({ loss: { access: { created: ["intern\u001b[2J\nerror: x\u009b"] } } });
+      for (const text of [refused.stdout, refused.stderr, accepted.stdout, accepted.stderr, ...questions]) expect(text).not.toMatch(/[^\P{Cc}\n]|^error: x/mu);
+    } finally {
+      await h.dispose();
+    }
+  });
+
   it("warns, asks access-changes in every environment and still restores when the current database has the users table without the sessions table", async () => {
     const h = createHarness({ store: memoryStore(new MemoryBucket("half-pair")), production: false });
     try {

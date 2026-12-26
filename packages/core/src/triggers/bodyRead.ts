@@ -15,7 +15,9 @@ export function utf8Text(bytes: Uint8Array, what: string): string {
   const text = sent.toString("utf8");
   if (isUtf8(sent)) return text;
   const decoded = Buffer.from(text, "utf8");
-  const at = sent.findIndex((byte, i) => byte !== decoded[i]);
+  const differs = sent.findIndex((byte, i) => byte !== decoded[i]);
+  let at = differs < 0 ? sent.length : differs;
+  while (((decoded[at] ?? 0) & 0xc0) === 0x80) at -= 1;
   throw new InvalidBody(`${what} is not UTF-8: no character begins at byte ${at}; send it encoded as UTF-8`);
 }
 

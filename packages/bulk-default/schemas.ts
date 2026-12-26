@@ -1,4 +1,5 @@
 import type { JsonSchema } from "@michaelthielemann/kestrel/defineModule";
+import { CORRECTED_OUTPUT } from "@michaelthielemann/kestrel-contracts/helpers/corrections";
 
 /** The most items one page of `bulk.list` or `bulk.job` holds, and how many it holds when the request names no `limit`. */
 export const MAX_LIMIT = 100;
@@ -58,15 +59,36 @@ const FAILURE: JsonSchema = {
   required: FAILURE_REQUIRED,
 };
 
-/** A job with a page of its failures and one of the entries without an outcome, as `bulk.job` answers it. */
+const { _corrected: CORRECTED } = CORRECTED_OUTPUT.properties;
+const { corrections: CORRECTIONS } = CORRECTED.properties;
+const { changes, removed } = CORRECTIONS.items.properties;
+
+const CORRECTED_ENTRY: JsonSchema = {
+  type: "object",
+  properties: {
+    id: { type: "string" },
+    _corrected: {
+      ...CORRECTED,
+      description: "The texts stored in another form than the trash held them, in the document and its translations together",
+      properties: {
+        ...CORRECTED.properties,
+        corrections: { ...CORRECTIONS, description: `The first ${CORRECTIONS.maxItems} of them, in the order they came back`, items: { ...CORRECTIONS.items, properties: { path: { type: "string", description: "JSON Pointer into the fields the trash held; the document holds the text" }, changes, removed, locale: { type: "string", description: "The language the text was brought back in; absent in a collection without languages" } } } },
+      },
+    },
+  },
+  required: ["id", "_corrected"],
+};
+
+/** A job with a page of its failures, one of the entries without an outcome and one of those a restore corrected, as `bulk.job` answers it. */
 export const JOB_DETAIL: JsonSchema = {
   type: "object",
   properties: {
     ...JOB_PROPERTIES,
     failures: { type: "object", properties: { items: { type: "array", items: FAILURE }, total: { type: "integer" } }, required: ["items", "total"] },
     left: { type: "object", description: "The ids of the entries without an outcome", properties: { items: { type: "array", items: { type: "string" } }, total: { type: "integer" } }, required: ["items", "total"] },
+    corrected: { type: "object", description: "The entries from the trash of which a text was stored in another form than the trash held it", properties: { items: { type: "array", items: CORRECTED_ENTRY }, total: { type: "integer" } }, required: ["items", "total"] },
   },
-  required: [...JOB_REQUIRED, "failures", "left"],
+  required: [...JOB_REQUIRED, "failures", "left", "corrected"],
 };
 
 const startRequest = (fields: Record<string, JsonSchema>): JsonSchema => ({

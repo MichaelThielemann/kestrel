@@ -59,7 +59,7 @@ export function correctSentTexts(ctx: Context, { except = [], document }: { exce
     Object.entries(ctx.payload).map(([key, value]) => {
       if (except.includes(key) || (Object.hasOwn(ctx.query, key) && !Object.hasOwn(ctx.body, key))) return [key, value];
       const texts = correctTexts(value, pointerTo(key));
-      found.push(...texts.corrected);
+      for (const one of texts.corrected) found.push(one);
       return [key, texts.value];
     }),
   );

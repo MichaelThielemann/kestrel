@@ -8,7 +8,7 @@ import { CONTENT } from "@michaelthielemann/kestrel-contracts/content";
 import { EVENTS, type Events } from "@michaelthielemann/kestrel-contracts/events";
 import { PERSISTENCE } from "@michaelthielemann/kestrel-contracts/persistence2";
 import { WORKFLOW, type WorkflowActor, type WorkflowError } from "@michaelthielemann/kestrel-contracts/workflow";
-import { correctedOutput, withCorrections } from "@michaelthielemann/kestrel-contracts/helpers/corrections";
+import { correctedOutput, unmergedCorrections, withCorrections } from "@michaelthielemann/kestrel-contracts/helpers/corrections";
 import { correctSentTexts, storableTexts } from "@michaelthielemann/kestrel-contracts/helpers/corrections.texts";
 import { ADDS_TO_TRANSLATION, deletePipelineSteps, missingTranslationAnswers, translationOf, type DeletePipelineRuns } from "@michaelthielemann/kestrel-contracts/helpers/deleteRefusals";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
@@ -199,7 +199,7 @@ export default defineModule({
     const manifest = kestrel.describe();
     workflow.reportsMissed = runsStep(manifest, "workflow.emitMissed");
     workflow.deletePipelineRuns = deletePipelineSteps(manifest, "workflow/default", ["workflow.translationRefusals"]);
-    for (const warning of wiredByHalves(manifest)) kestrel.warn?.(warning);
+    for (const warning of [...wiredByHalves(manifest), ...unmergedCorrections(manifest, "workflow/default")]) kestrel.warn?.(warning);
     const localized = Object.keys(workflow.workflows).filter((collection) => workflow.workflows[collection]?.localized === true);
     const refusing = (deletedBy: string, removed: readonly string[]) => removed.filter((type) => localized.includes(type) && workflow.deletePipelineRuns?.(deletedBy, removalGuardSpec(type)) === true);
     for (const warning of missingTranslationAnswers(manifest, "workflow.translationRefusals", refusing, "translation-refusals-without-workflow", "it does not say that a live translation keeps that pipeline from removing it")) kestrel.warn?.(warning);

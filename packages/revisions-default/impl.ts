@@ -156,9 +156,9 @@ export async function createRevisionsDefault(config: RevisionsConfig, deps: Revi
   };
 
   const headOf = async (collection: string, documentId: string, locale: string): Promise<Result<string | null, RevisionsError>> => {
-    const row = await db.findOne<HeadRow>(HEADS, { collection, documentId, locale });
-    if (isErr(row)) return err(storageError(row.error));
-    return ok(row.value?.revisionId ?? null);
+    const rows = await db.findMany<HeadRow>(HEADS, { collection, documentId, locale }, { sort: { updatedAt: "desc" }, limit: 1 });
+    if (isErr(rows)) return err(storageError(rows.error));
+    return ok(rows.value.items[0]?.revisionId ?? null);
   };
 
   const setHead = async (collection: string, documentId: string, locale: string, revisionId: string): Promise<Result<void, RevisionsError>> => {
@@ -297,10 +297,11 @@ export async function createRevisionsDefault(config: RevisionsConfig, deps: Revi
       if (scope.collection !== undefined) filter.collection = scope.collection;
       if (scope.documentId !== undefined) filter.documentId = scope.documentId;
       if (scope.locale !== undefined) filter.locale = scope.locale;
-      const groups = await db.findMany<HeadRow>(HEADS, filter);
-      if (isErr(groups)) return err(storageError(groups.error));
+      const heads = await db.findMany<HeadRow>(HEADS, filter);
+      if (isErr(heads)) return err(storageError(heads.error));
+      const groups = new Map(heads.value.items.map((row) => [headKey(row.collection, row.documentId, row.locale), row]));
       const report: PruneReport = { inspected: 0, removed: 0 };
-      for (const group of groups.value.items) {
+      for (const group of groups.values()) {
         const pruned = await pruneGroup(group.collection, group.documentId, group.locale);
         if (isErr(pruned)) return pruned;
         report.inspected += pruned.value.inspected;

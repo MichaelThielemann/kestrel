@@ -842,7 +842,8 @@ section and later are checked against the rule reference.
   list refused as a whole. The other members of `details` are unchanged.
 - `contracts`: `helpers/identifiers`, `helpers/corrections`, `helpers/corrections.texts` and `helpers/text-characters`, with
   which a step of your own corrects a name or a text and says so in the answer, and `helpers/persistence.masked`, which
-  stores a path or the text of an error with U+0000 in visible form. `redirects-default`, `authn-multi`, `media-default` and `bulk-default` warn at
+  stores a path or the text of an error with U+0000 in visible form. `redirects-default`, `authn-multi`, `media-default`,
+  `content-default`, `revisions-default`, `workflow-default`, `persistence-sqlite` and `bulk-default` warn at
   boot about a pipeline that corrects a value and does not say so (`corrections-not-answered`, `corrections-cut`,
   `corrections-not-reported`). See
   `docs/pipelines.md` § Correcting a Value and Saying So.
@@ -864,7 +865,8 @@ section and later are checked against the rule reference.
   that holds documents. `kestrel check --db` shows the same warning for every migration that database lacks.
 - `core`: `printable()` in `@michaelthielemann/kestrel/logger` writes a control character, U+2028 and U+2029 as an escape
   such as `\u001b`, for a text that is printed to a log or a terminal.
-- `upgrade`: `kestrel upgrade data` lists the stored texts with U+0000 or a surrogate without its partner, and gives a text
+- `upgrade`: `kestrel upgrade data` lists the stored texts with U+0000 or a surrogate without its partner, the comments of the
+  workflow and the names of accounts included, and gives a text
   that reads as ended at U+0000 in full (`data/unstorable-characters`).
 - `upgrade`: `DataContentField.slug` marks a `slug` field in a plugin's `dataModel`, for `data/slug-length`.
 - `core`: `testing/nestedRepetition` with `findNestedRepetition(pattern)`, which names a nested repetition in the
@@ -1483,7 +1485,9 @@ section and later are checked against the rule reference.
   knows whether it is. `bulk.finished` tells of a
   job that ended with failures or stopped. A route of kind `restore` brings deleted documents back from the trash, each with its
   translations, and a selection of kind `job` takes a bulk delete back: exactly the documents that job deleted. Content that
-  somebody wrote in the language of a translation meanwhile is not overwritten: the translation stays in the trash. The collections `bulk_jobs` and
+  somebody wrote in the language of a translation meanwhile is not overwritten: the translation stays in the trash. `bulk.job`
+  answers in `corrected` the entries of which a restore removed U+0000 or a surrogate without its partner, each with
+  `_corrected` as a single write answers it, with the language and without the text. The collections `bulk_jobs` and
   `bulk_entries` hold no title and no time per entry; a job is removed seven days after its end. See
   `packages/bulk-default/README.md`.
 - `presence-memory` (new package `@michaelthielemann/kestrel-presence-memory`, module `presence/memory`, no
@@ -2601,6 +2605,12 @@ section and later are checked against the rule reference.
 - `cli`: `kestrel transfer` prints a control character of a name, a title or an error as its escape. In 6.1.0
   `kestrel transfer import` printed the titles of the transfer file as they are, so a file from somebody else could send
   commands to the terminal of the person who imports it. With 6.1.0, import such a file in the admin.
+- `kestrel-ops`: `status`, `backup`, `restore` and `update` print a control character of a stored value and of the output of a
+  command as its escape, in lines, questions and `--json`, and a user name with a line break stays on its line. In 6.0.0 to
+  6.1.0 `kestrel restore` and `kestrel update rollback` printed the names of the accounts they discard or bring back as they
+  are, so somebody who may create or rename accounts could send commands to the terminal of the operator and write a line of
+  their own into the list the operator confirms. With one of these releases, run them with `--answers <file>` and
+  `2>&1 | cat -v`, and compare the names with the list of accounts in the admin.
 
 ## 6.1.0 – 2026-12-12
 
