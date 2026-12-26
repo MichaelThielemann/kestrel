@@ -56,6 +56,14 @@ describe("uncleanedWrites", () => {
     expect(certainty(found([load, store()], on("jobs.write.scheduled")))).toEqual([["content.create:notes", true]]);
   });
 
+  it("does not take a validate.check that corrects the field for one that cleans it, nor for one that writes HTML behind the cleaning", () => {
+    for (const writes of [["payload.body"], ["payload.body?"], ["payload.*"]]) {
+      const corrects = step("validate.check:notes.body", "validate/jsonschema", { writes, input: anything });
+      expect(certainty(found([corrects, store()]))).toEqual([["content.create:notes", true]]);
+      expect(found([corrects, clean, corrects, store()])).toEqual([]);
+    }
+  });
+
   it("finds nothing for a write that refuses the field, of another type or that stores no document", () => {
     expect(found([store({ type: "object", properties: { title: {} }, additionalProperties: false })])).toEqual([]);
     expect(found([step("content.create:pages", "content/default", { effect: "write", writes: ["result"], input: anything })])).toEqual([]);
