@@ -149,9 +149,9 @@ export function createEntryTurns(): EntryTurns {
   };
 }
 
-/** Removes the rows of `index` whose entry, named by `fromType` and `fromId`, is gone or of none of `types`. An error `stopped` answers ends it. */
+/** Removes the rows of `index` whose entry, named by `fromType` and `fromId`, is gone or of none of `types`. An error `stopped` answers ends it, and so does one of `mayDrop`, which is asked after the rows were read and ahead of each removal. */
 export async function dropRowsOfMissing<E = never>(
-  { db, index, content, types, pace }: { db: Persistence; index: string; content: Pick<Content, "get">; types: readonly string[]; pace: Pace },
+  { db, index, content, types, pace, mayDrop }: { db: Persistence; index: string; content: Pick<Content, "get">; types: readonly string[]; pace: Pace; mayDrop?: () => Promise<Result<void, E>> },
   stopped: () => E | null = () => null,
 ): Promise<Result<void, ContentError | PersistenceError | KestrelError<"VALIDATION"> | E>> {
   const stored = new Set<string>();
@@ -171,6 +171,8 @@ export async function dropRowsOfMissing<E = never>(
       if (missing.has(key)) orphans.push(id);
     }
     if (orphans.length === 0) return ok();
+    const may = await mayDrop?.();
+    if (may !== undefined && isErr(may)) return may;
     const deleted = await db.deleteMany(index, { id: { in: orphans } });
     return isErr(deleted) ? deleted : ok();
   });

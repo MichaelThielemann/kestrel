@@ -13448,7 +13448,7 @@
             }
           },
           "503": {
-            "description": "a process with another configuration builds the index meanwhile (`details.reason` `reference-index-taken-over`)",
+            "description": "another process has taken the index over meanwhile (`details.reason` `reference-index-taken-over`)",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",

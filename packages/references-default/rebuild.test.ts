@@ -395,6 +395,41 @@ describe("a server beside one with another configuration", () => {
   });
 });
 
+describe("a rebuild another process takes over", () => {
+  afterEach(async () => {
+    vi.useRealTimers();
+    for (const started of running.splice(0)) await started.stop();
+  });
+
+  it("is not tried again, and the log says who builds the index next instead of promising an attempt", async () => {
+    const { content, hooks } = site(3);
+    const db = createFakePersistence();
+    const warned: unknown[] = [];
+    const errors: unknown[] = [];
+    const started = await start(content, db, { ...silentLogger, warn: (message, data) => warned.push([message, data]), error: (message) => errors.push(message) });
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    hooks.get = async () => {
+      hooks.get = undefined;
+      await start(content, db, silentLogger, { richtextLinks: true });
+    };
+    const rebuilt = await module.steps!(started.refs).rebuild(contextOf({}));
+    expect(expectErr(rebuilt, "TRANSIENT")).toMatchObject({ message: "references/default: the rebuild of the reference index was given up, because another process has taken it over", details: { reason: "reference-index-taken-over" } });
+    expect(warned).toEqual([
+      [
+        "references/default: the rebuild of the reference index was given up, because another process has taken it over; the next request that reads it builds it anew if it does not follow this configuration then",
+        { reason: "reference-index-taken-over", hint: expect.stringContaining("end the processes that still run with another configuration") as unknown },
+      ],
+    ]);
+    let read = 0;
+    hooks.get = () => void (read += 1);
+    await vi.advanceTimersByTimeAsync(600_000);
+    expect([errors, read]).toEqual([[], 0]);
+    expectErr(await started.refs.referrers("media", "m1"), "TRANSIENT");
+    hooks.get = undefined;
+    await vi.waitFor(async () => expect(expectOk(await started.refs.referrers("media", "m1"))).toHaveLength(3));
+  });
+});
+
 describe("a rebuild that is asked for", () => {
   afterEach(async () => {
     vi.useRealTimers();
@@ -552,7 +587,7 @@ describe("a rebuild that is asked for", () => {
     const { made, db, started, rebuild, remove } = await complete(40, { ...silentLogger, error: (message) => errors.push(message) });
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     move(made, "m2");
-    const update = vi.spyOn(db, "updateOne").mockResolvedValueOnce(err(failure("TRANSIENT", "the disk is full", { details: { reason: "storage-full" } })));
+    const update = vi.spyOn(db, "updateMany").mockResolvedValueOnce(err(failure("TRANSIENT", "the disk is full", { details: { reason: "storage-full" } })));
     const failed = expectErr(await rebuild(), "TRANSIENT");
     expect(failed.message).toBe("references/default: the reference index was not rebuilt, and a start before the next attempt may take it for complete, because it could not be marked as unfinished: the disk is full");
     expect(failed.details).toEqual({ reason: "storage-full" });

@@ -22723,7 +22723,7 @@
           "result"
         ],
         "errors": {
-          "503": "a process with another configuration builds the index meanwhile (`details.reason` `reference-index-taken-over`)"
+          "503": "another process has taken the index over meanwhile (`details.reason` `reference-index-taken-over`)"
         },
         "output": {
           "type": "object",
@@ -47319,7 +47319,7 @@
               "result"
             ],
             "errors": {
-              "503": "a process with another configuration builds the index meanwhile (`details.reason` `reference-index-taken-over`)"
+              "503": "another process has taken the index over meanwhile (`details.reason` `reference-index-taken-over`)"
             },
             "output": {
               "type": "object",
@@ -47862,7 +47862,7 @@
               "result"
             ],
             "errors": {
-              "503": "a process with another configuration builds the index meanwhile (`details.reason` `reference-index-taken-over`)"
+              "503": "another process has taken the index over meanwhile (`details.reason` `reference-index-taken-over`)"
             },
             "output": {
               "type": "object",

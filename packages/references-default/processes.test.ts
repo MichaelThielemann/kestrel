@@ -9,7 +9,7 @@ import { createReferencesDefault, INDEX, META, type IndexEntry, type References,
 import { OUTDATED } from "./owner.ts";
 import { site, targets, type Site } from "./site.fixture.ts";
 
-type Point = "before the rows are read" | "before the content is read" | "before the new rows are stored" | "before the old rows go";
+type Point = "before the rows are read" | "before the content is read" | "before the new rows are stored" | "before the old rows go" | "before the rows of deleted entries are looked for" | "after the state of the index is read";
 const POINTS: Point[] = ["before the rows are read", "before the content is read", "before the new rows are stored", "before the old rows go"];
 
 const PLAIN = { type: "object", properties: { image: { type: "string" } } };
@@ -24,9 +24,14 @@ function processOn(db: Persistence, content: Content, schema: Record<string, unk
   };
   const store: Persistence = {
     ...db,
-    findMany: async (collection: string, ...rest: [never, never]) => {
-      if (collection === INDEX) await at("before the rows are read");
-      return db.findMany(collection, ...rest);
+    findMany: async (collection: string, filter: Record<string, unknown>, ...rest: [never]) => {
+      if (collection === INDEX) await at("fromId" in filter || "toId" in filter ? "before the rows are read" : "before the rows of deleted entries are looked for");
+      return db.findMany(collection, filter, ...rest);
+    },
+    findOne: async (collection: string, ...rest: [never]) => {
+      const found = await db.findOne<never>(collection, ...rest);
+      if (collection === META) await at("after the state of the index is read");
+      return found;
     },
     createMany: async (collection, rows) => {
       if (collection === INDEX) await at("before the new rows are stored");
@@ -105,6 +110,17 @@ describe("two processes that write the references of one entry at once", () => {
     expectOk(await watched.refs.rebuild());
     expect(building).toBeDefined();
     expect(seen.filter((rows) => !rows.includes(String(pages.docs.get(id)?.hero)))).toEqual([]);
+  });
+
+  it("both succeed when one of them has built the index and begins again while the other one is still at it", async () => {
+    const { building, other } = await two();
+    building.interrupt("before the rows of deleted entries are looked for", async () => {
+      expectOk(await other.refs.rebuild());
+      const begun = new Promise<void>((resolve) => other.interrupt("before the rows are read", () => new Promise(() => resolve())));
+      void other.refs.rebuild();
+      await begun;
+    });
+    expect(expectOk(await building.refs.rebuild())).toEqual({ documents: 1, entries: 1 });
   });
 
   it("remove a reference that is stored twice when one of them builds the index", async () => {
@@ -240,6 +256,67 @@ describe("two processes with different configurations on one store", () => {
     await refusedFor(next.refs, "other-configuration");
     next.interrupt("before the new rows are stored", async () => void expectOk(await earlier.refs.rebuild()));
     expect(expectErr(await next.refs.rebuild(), "TRANSIENT")).toMatchObject({ details: { reason: "reference-index-taken-over" }, hint: expect.stringContaining("references.rebuild") as unknown });
+  });
+});
+
+describe("a build that another configuration interrupts", () => {
+  const wider = (content: Content): Content => {
+    const model = content.model();
+    return { ...content, model: () => ({ ...model, types: { ...model.types, people: { kind: "multi", fields: { photo: { type: "ref", to: "media" } } } } }) };
+  };
+  const LATE: Point[] = ["before the rows of deleted entries are looked for", "before the content is read", "before the old rows go"];
+
+  it.each(LATE)("removes no reference of a type only the next one knows, when that one builds the index %s", async (point) => {
+    const pages = site(1);
+    pages.add({ type: "people", hero: null, photo: "portrait" });
+    const db = createFakePersistence();
+    const [earlier, next] = [processOn(db, pages.content), processOn(db, wider(pages.content))];
+    expectOk(await next.refs.reconcile());
+    const build = async (): Promise<void> => void expectOk(await next.refs.reconcile());
+    earlier.interrupt("before the rows of deleted entries are looked for", point === LATE[0] ? build : async () => earlier.interrupt(point, build));
+    expect(expectErr(await earlier.refs.rebuild(), "TRANSIENT").details).toMatchObject({ reason: "reference-index-taken-over" });
+    expect(await users(next.refs, "portrait")).toBe(1);
+  });
+
+  it.each([["none was ever built", false], ["the earlier one built it", true]])("lets two processes of the next one build it at once when both find that %s", async (_what, built) => {
+    const pages = site();
+    pages.add({ hero: "h", body: { image: "used" } });
+    const db = createFakePersistence();
+    if (built) expectOk(await processOn(db, pages.content, PLAIN).refs.reconcile());
+    const [first, second] = [processOn(db, pages.content, MARKED), processOn(db, pages.content, MARKED)];
+    let goOn = (): void => {};
+    const claimed = new Promise<void>((resolve) => first.interrupt("before the rows are read", () => new Promise((released) => ((goOn = released), resolve()))));
+    let rebuilt: ReturnType<References["rebuild"]> | undefined;
+    second.interrupt("after the state of the index is read", async () => {
+      rebuilt = first.refs.rebuild();
+      await claimed;
+    });
+    second.interrupt("before the rows are read", async () => {
+      goOn();
+      expect(expectOk(await rebuilt!)).toMatchObject({ documents: 1 });
+    });
+    expect(expectOk(await second.refs.rebuild())).toMatchObject({ documents: 1 });
+    expect([await users(first.refs, "used"), await users(second.refs, "used")]).toEqual([1, 1]);
+  });
+
+  it("does not count as complete when a second process of its own configuration has taken the index back and stopped halfway", async () => {
+    const pages = site();
+    pages.add({ hero: "h", body: { image: "used" } });
+    const db = createFakePersistence();
+    const stopsAt = async (point: Point, { refs, interrupt }: ReturnType<typeof processOn>): Promise<void> => {
+      const reached = new Promise<void>((resolve) => interrupt(point, () => new Promise(() => resolve())));
+      void refs.rebuild();
+      await reached;
+    };
+    const building = processOn(db, pages.content, MARKED);
+    building.interrupt("before the rows of deleted entries are looked for", async () => {
+      await stopsAt("before the rows of deleted entries are looked for", processOn(db, pages.content, PLAIN));
+      await stopsAt("before the rows are read", processOn(db, pages.content, MARKED));
+    });
+    expect(expectErr(await building.refs.rebuild(), "TRANSIENT").details).toMatchObject({ reason: "reference-index-taken-over" });
+    const started = processOn(db, pages.content, MARKED).refs;
+    expect(expectOk(await started.reconcile())).toMatchObject({ rebuilt: true });
+    expect(await users(started, "used")).toBe(1);
   });
 });
 

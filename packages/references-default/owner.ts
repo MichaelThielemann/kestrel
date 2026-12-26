@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { isErr, ok, type Result } from "@michaelthielemann/kestrel-contracts/errors";
 import type { Pace } from "@michaelthielemann/kestrel-contracts/helpers/background-work";
 import type { Document, PersistenceError } from "@michaelthielemann/kestrel-contracts/persistence2";
@@ -15,6 +16,7 @@ const NOTES = 100;
 interface StoredState extends Document {
   hash: string;
   rules: string | null;
+  claim: string | null;
   pulse: number | null;
 }
 
@@ -30,11 +32,11 @@ export interface IndexOwner {
   prepare(): Promise<Result<void, PersistenceError>>;
   /** Whether the complete index was built with `hash`. */
   isBuiltWith(hash: string): Promise<Result<boolean, PersistenceError>>;
-  /** Marks the index as unfinished and as this configuration's. */
+  /** Marks the index as unfinished and as this configuration's. The claim stays the same one until another configuration claims the index, so processes of one configuration build it side by side. */
   claim(): Promise<Result<void, PersistenceError>>;
   /** Shows other processes that the build goes on. */
   pulse(): Promise<void>;
-  /** Marks the index as complete. `false` when it belongs to another configuration by now. */
+  /** Marks the index as complete. `false` when another configuration has claimed it since the last `claim` of this process, also when it is this configuration's again. */
   complete(hash: string): Promise<Result<boolean, PersistenceError>>;
   /** Whether the index is this configuration's, also when none was ever built. */
   isOwn(): Promise<Result<boolean, PersistenceError>>;
@@ -52,25 +54,26 @@ export interface IndexOwner {
 /** The {@link IndexOwner} of a process whose configuration extracts references by `rules`. */
 export function createIndexOwner(db: Store, rules: string): IndexOwner {
   const shared = isShared(db);
+  let claimed: string | null = null;
   let pulsedAt = 0;
   let seen: { state: string; at: number } | null = null;
 
   const read = (): Promise<Result<StoredState | null, PersistenceError>> => db.findOne<StoredState>(META, { id: EXTRACTION });
 
   const change = async (patch: Partial<Omit<StoredState, "id">>): Promise<Result<boolean, PersistenceError>> => {
-    const changed = await db.updateMany<StoredState>(META, { id: EXTRACTION, rules }, patch);
+    const changed = await db.updateMany<StoredState>(META, { id: EXTRACTION, claim: claimed }, patch);
     return isErr(changed) ? changed : ok(changed.value > 0);
   };
 
-  const standsStill = ({ rules: of, hash, pulse }: StoredState): boolean => {
-    const state = JSON.stringify([of, hash, pulse]);
+  const standsStill = ({ claim, hash, pulse }: StoredState): boolean => {
+    const state = JSON.stringify([claim, hash, pulse]);
     if (seen?.state !== state) seen = { state, at: performance.now() };
     return performance.now() - seen.at >= STOPPED_AFTER_MS;
   };
 
   return {
     async prepare() {
-      const meta = await db.ensureCollection(META, { hash: "string", rules: "string", pulse: "number" });
+      const meta = await db.ensureCollection(META, { hash: "string", rules: "string", claim: "string", pulse: "number" });
       return isErr(meta) ? meta : db.ensureCollection(OUTDATED, { fromType: "string", fromId: "string" });
     },
 
@@ -84,17 +87,24 @@ export function createIndexOwner(db: Store, rules: string): IndexOwner {
     },
 
     async claim() {
-      const row = await read();
-      if (isErr(row)) return row;
-      if (row.value?.hash === UNFINISHED && row.value.rules === rules) return ok();
-      const state = { hash: UNFINISHED, rules, pulse: Date.now() };
-      if (row.value === null) {
-        const created = await db.createOne<StoredState>(META, { id: EXTRACTION, ...state });
-        if (!isErr(created)) return ok();
-        if (created.error.code !== "CONFLICT") return created;
+      for (;;) {
+        const row = await read();
+        if (isErr(row)) return row;
+        const stored = row.value;
+        const own = stored?.rules === rules ? stored.claim : null;
+        claimed = own ?? randomUUID();
+        if (own !== null && stored?.hash === UNFINISHED) return ok();
+        const state = { hash: UNFINISHED, rules, claim: claimed, pulse: Date.now() };
+        if (stored === null) {
+          const created = await db.createOne<StoredState>(META, { id: EXTRACTION, ...state });
+          if (!isErr(created)) return ok();
+          if (created.error.code !== "CONFLICT") return created;
+          continue;
+        }
+        const changed = await db.updateMany<StoredState>(META, { id: EXTRACTION, claim: stored.claim }, state);
+        if (isErr(changed)) return changed;
+        if (changed.value > 0) return ok();
       }
-      const claimed = await db.updateOne<StoredState>(META, EXTRACTION, state);
-      return isErr(claimed) ? claimed : ok();
     },
 
     async pulse() {

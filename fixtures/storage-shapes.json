@@ -65,8 +65,8 @@
     },
     {
       "collection": "references_meta",
-      "fields": ["pulse", "rules"],
-      "note": "Nullable columns that name the configuration the index follows and that its build goes on: a row without them belongs to no known configuration, so the index is built anew."
+      "fields": ["claim", "pulse", "rules"],
+      "note": "Nullable columns that name the configuration the index follows, the claim its build belongs to and that the build goes on: a row without them belongs to no known configuration, so the index is built anew."
     },
     {
       "collection": "references_outdated",

@@ -383,6 +383,6 @@ export default defineModule({
       atomicSafe: true,
     },
     reportScope: { effect: "read", summary: "Whether references.report leaves rows out for the caller, as result.filtered", reads: refs.reportAccess === undefined ? [] : ["identity?"], writes: ["result"], output: { type: "object", properties: { filtered: { type: "boolean" } }, required: ["filtered"] }, atomicSafe: true },
-    rebuild: { effect: "write", summary: "Rebuild the reference index", reads: [], writes: ["result"], errors: { 503: `a process with another configuration builds the index meanwhile (\`details.reason\` \`${INDEX_TAKEN_OVER}\`)` }, output: { type: "object", properties: { documents: { type: "number" }, entries: { type: "number" } }, required: ["documents", "entries"] } },
+    rebuild: { effect: "write", summary: "Rebuild the reference index", reads: [], writes: ["result"], errors: { 503: `another process has taken the index over meanwhile (\`details.reason\` \`${INDEX_TAKEN_OVER}\`)` }, output: { type: "object", properties: { documents: { type: "number" }, entries: { type: "number" } }, required: ["documents", "entries"] } },
   }),
 });

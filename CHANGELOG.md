@@ -2530,8 +2530,9 @@ section and later are checked against the rule reference.
   start noticed, so a file only a new rule finds counted as unused and could be deleted. Such a process now leaves a note
   for each entry it saves; until the entry is read again, every step that reads the index refuses with 503
   `reference-index-building` and the reason in `details.cause`. A process that finds the index unfinished, or built with
-  another configuration, refuses as well instead of answering from it. Affected: 6.0.0, 6.0.1 and 6.1.0 with several
-  processes on one database. A 6.x process beside this major leaves no notes; see `docs/upgrading.md`.
+  another configuration, refuses as well instead of answering from it. A build another process takes over removes nothing
+  more and never counts as complete. Affected: 6.0.0, 6.0.1 and 6.1.0 with several processes on one database. A 6.x
+  process beside this major leaves no notes; see `docs/upgrading.md`.
 - `references-default`: a rebuild of the reference index keeps the references another process saves at the same moment. The
   index could hold those of the content before instead, so a file in use counted as unused and could be deleted, and a
   file no entry uses any more could not; two rebuilds at once left references stored twice. It stayed that way until the

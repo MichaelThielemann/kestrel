@@ -1,6 +1,7 @@
 import type { Content } from "@michaelthielemann/kestrel-contracts/content";
 import { err, failure, isErr, ok, type KestrelError, type Result } from "@michaelthielemann/kestrel-contracts/errors";
 import { createBesideWork, createEntryTurns, createPacer, dropRowsOfMissing, eachEntryPage, progressText, RETRY_AFTER_SECONDS, type Building, type Pace } from "@michaelthielemann/kestrel-contracts/helpers/background-work";
+import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 import type { PendingMigration } from "@michaelthielemann/kestrel-contracts/migrations";
 import { logWarn, type Logger } from "@michaelthielemann/kestrel/logger";
 import type { Doubt, IndexOwner } from "./owner.ts";
@@ -14,7 +15,7 @@ export const INDEX_BUILDING = "reference-index-building";
 /** `details.reason` of the refusal while a migration is not applied, which only applying it ends. */
 export const INDEX_MIGRATION_PENDING = "reference-index-migration-pending";
 
-/** `details.reason` of a rebuild that was given up, because a process with another configuration built the index meanwhile. */
+/** `details.reason` of a rebuild that was given up, because another process has taken the index over meanwhile. */
 export const INDEX_TAKEN_OVER = "reference-index-taken-over";
 
 type RebuildError = KestrelError<"VALIDATION" | "NOT_FOUND" | "CONFLICT" | "TRANSIENT" | "INTERNAL">;
@@ -50,10 +51,10 @@ function doubtRefusal(doubt: Doubt): KestrelError<"TRANSIENT"> {
   });
 }
 
-const isTakenOver = ({ details }: RebuildError): boolean => details?.reason === INDEX_TAKEN_OVER;
+const isTakenOver = (error: unknown): boolean => isRecord(error) && isRecord(error.details) && error.details.reason === INDEX_TAKEN_OVER;
 
 const takenOver = (): KestrelError<"TRANSIENT"> =>
-  failure("TRANSIENT", "references/default: the rebuild of the reference index was given up, because a process with another configuration builds it now", { details: { reason: INDEX_TAKEN_OVER }, hint: "end the processes that still run with another configuration or release, then run `references.rebuild` again" });
+  failure("TRANSIENT", "references/default: the rebuild of the reference index was given up, because another process has taken it over", { details: { reason: INDEX_TAKEN_OVER }, hint: "end the processes that still run with another configuration or release, then run `references.rebuild` again" });
 
 const APPLY_HINT = "apply the migration: run a pipeline with `migrations.apply`, or start once with `mode: \"apply\"` in the config of the migrations module";
 
@@ -216,6 +217,12 @@ export function createRebuild({ db, content, basisNow, types, ready, owner, writ
       return isErr(written) ? written : ok(written.value.own);
     });
 
+  const stillOwn = async (): Promise<Result<void, RebuildError>> => {
+    const own = isShared(db) ? await owner.isOwn() : ok(true);
+    if (isErr(own)) return own;
+    return own.value ? ok() : err(takenOver());
+  };
+
   const buildAll = async (progress: Building): Promise<Result<Rebuilt, RebuildError>> => {
     const total = await countEntries();
     if (isErr(total)) return total;
@@ -226,7 +233,7 @@ export function createRebuild({ db, content, basisNow, types, ready, owner, writ
       progress.total = Math.max(progress.total, progress.done);
     });
     if (isErr(walked)) return walked;
-    const dropped = await dropRowsOfMissing({ db, index: INDEX, content, types, pace }, stopped);
+    const dropped = await dropRowsOfMissing<RebuildError>({ db, index: INDEX, content, types, pace, mayDrop: stillOwn }, stopped);
     if (isErr(dropped)) return dropped;
     const noted = await readNoted(pace);
     if (isErr(noted)) return noted;
@@ -367,7 +374,7 @@ interface Startable {
 
 /** The work on the index a module started and has to end. */
 export interface Upkeep {
-  /** Logs `error`, with which a rebuild failed, and tries again after a growing pause until the index is complete. */
+  /** Logs `error`, with which a rebuild failed, and tries again after a growing pause until the index is complete. One that another process has taken over is not tried again: the next read builds the index anew when it has to. */
   retry: (error: unknown) => void;
   /** Ends the build and the attempts. */
   end: () => Promise<void>;
@@ -378,8 +385,17 @@ export interface Upkeep {
  * beside the server. A build that fails within that time fails the start; after a later failure it is tried again.
  */
 export async function keepBuilt(refs: Startable, logger: Logger): Promise<Upkeep> {
+  const gaveUp = (error: unknown): boolean => {
+    if (!isTakenOver(error)) return false;
+    const { message, hint } = takenOver();
+    logWarn(logger, `${message}; the next request that reads it builds it anew if it does not follow this configuration then`, { reason: INDEX_TAKEN_OVER, hint });
+    return true;
+  };
   const beside = createBesideWork<Reconciled | Rebuilt>({
-    again: () => refs.rebuild(),
+    again: async () => {
+      const rebuilt = await refs.rebuild();
+      return isErr(rebuilt) && gaveUp(rebuilt.error) ? ok({ rebuilt: false }) : rebuilt;
+    },
     due: () => refs.building()?.failed === true,
     done: (result) => {
       if ("documents" in result) logger.info("references/default: index rebuilt", { documents: result.documents, entries: result.entries });
@@ -403,5 +419,8 @@ export async function keepBuilt(refs: Startable, logger: Logger): Promise<Upkeep
     late: () => logWarn(logger, "references/default: the reference index is still being built, so deletes, usage lists and the report of missing targets are refused with 503 until it is complete", { hint: "wait for the line \"references/default: index rebuilt\"; `kestrel status` shows how far it is" }),
     refused: (error) => new Error(`references/default: the reference index could not be rebuilt: ${error.message}`),
   });
-  return { retry: beside.retry, end: () => beside.end(() => refs.stop()) };
+  const retry = (error: unknown): void => {
+    if (!gaveUp(error)) beside.retry(error);
+  };
+  return { retry, end: () => beside.end(() => refs.stop()) };
 }
