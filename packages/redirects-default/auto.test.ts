@@ -16,7 +16,7 @@ import type { Deps } from "@michaelthielemann/kestrel/defineModule";
 import { definePipeline } from "@michaelthielemann/kestrel/definePipeline";
 import { silentLogger } from "@michaelthielemann/kestrel/logger";
 import { runPipeline } from "@michaelthielemann/kestrel/testing/runPipeline";
-import { createRedirects, type Move } from "./impl.ts";
+import { createRedirects, type Config, type Move } from "./impl.ts";
 import module from "./module.ts";
 import { RedirectRuleError } from "./rules.ts";
 
@@ -351,5 +351,36 @@ describe("redirects/default at boot", () => {
     const kestrel = await boot({ config: { modules: [{ use: "./content-default" }, { use: "./blobstore-memory" }, { use: "./persistence-memory" }, redirects()], triggers: [], http: null }, modules: { "./content-default": contentModule, "./blobstore-memory": blobstoreModule, "./persistence-memory": persistenceModule, "@michaelthielemann/kestrel-redirects-default": module }, pipelines: [], logger: silentLogger });
     expect(kestrel.describe().modules.find((m) => m.name === "redirects/default")?.requires).toEqual(["content@1", "blobstore@1", "persistence@2"]);
     await kestrel.stop();
+  });
+});
+
+describe("how long an automatic redirect may be kept", () => {
+  async function published(autoMaxAge: number | false | undefined) {
+    const blobs = fakeBlobs();
+    const parsed = boundaryCast<Config>(module.configSchema.parse(autoMaxAge === undefined ? {} : { autoMaxAge }), "host");
+    const r = await createRedirects(parsed, { content: fakeContent([{ from: "/event", to: "/aktion" }]), blobs, db: createFakePersistence(), logger: silentLogger });
+    expectOk(await r.recordMoves([move({ type: "page", id: "d1", locale: "de", from: "/a", to: "/b", seq: 1 })]));
+    expectOk(await r.export("run"));
+    const listed = boundaryCast<Array<Record<string, unknown>>>(JSON.parse(new TextDecoder().decode(blobs.blobs.get("redirects.json"))), "json");
+    return { r, listed: listed.map(({ from, maxAge }) => [from, maxAge]) };
+  }
+
+  it("is 3600 seconds by default, in the list and in the lookup, and a rule of an editor says nothing", async () => {
+    const { r, listed } = await published(undefined);
+    expect(listed).toEqual([["/event", undefined], ["/a", 3600]]);
+    expect(expectOk(await r.lookup("/a"))).toEqual({ to: "/b", status: 301, maxAge: 3600 });
+    expect(expectOk(await r.lookup("/event"))).toEqual({ to: "/aktion", status: 301 });
+  });
+
+  it("is what autoMaxAge says", async () => {
+    const { r, listed } = await published(60);
+    expect(listed).toEqual([["/event", undefined], ["/a", 60]]);
+    expect(expectOk(await r.lookup("/a"))).toEqual({ to: "/b", status: 301, maxAge: 60 });
+  });
+
+  it("is not said with autoMaxAge false", async () => {
+    const { r, listed } = await published(false);
+    expect(listed).toEqual([["/event", undefined], ["/a", undefined]]);
+    expect(expectOk(await r.lookup("/a"))).toEqual({ to: "/b", status: 301 });
   });
 });

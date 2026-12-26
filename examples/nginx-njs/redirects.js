@@ -151,6 +151,7 @@ function redirect(r) {
     const m = matchRule(rule, path);
     if (!m) continue;
     const target = rule.target.replace(/\$(\d+)/g, (_, n) => m[Number(n) - 1] || "");
+    if (typeof rule.maxAge === "number") r.headersOut["Cache-Control"] = "max-age=" + rule.maxAge;
     r.return(rule.status, target);
     return;
   }

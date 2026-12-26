@@ -11,6 +11,8 @@ export interface RedirectRule {
   pattern: string;
   target: string;
   status: number;
+  /** The seconds a browser may keep this redirect, sent as `Cache-Control: max-age`; only on an automatic redirect. */
+  maxAge?: number;
 }
 
 /** The statuses the editor offers. 301/302 cover SEO; 307/308 preserve the method on non-GET requests. */

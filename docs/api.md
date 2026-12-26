@@ -468,8 +468,9 @@ needs no further request. Paths come from `site-default`'s routed mode: a path b
 one page per language. A language without its own slug reaches the page through the default
 language's slug (`/en/kontakt`) until another published page takes `/en/kontakt` with a slug of its
 own. When a page's path changes (slug renamed, translation removed, taken over), the old path
-answers `{ redirect: { to: "<new path>", status: 301 } }` from then on, and `redirects.json` lists
-it after the editor's rules. An old path under `reservedPaths` of `redirects-default` (`/admin`, `/api`
+answers `{ redirect: { to: "<new path>", status: 301, maxAge: 3600 } }` from then on, and `redirects.json` lists
+it after the editor's rules. `maxAge` is what a host sends as `Cache-Control: max-age` with this redirect (see
+`autoMaxAge` of `redirects-default`); a redirect of an editor rule has none. An old path under `reservedPaths` of `redirects-default` (`/admin`, `/api`
 and `/media` by default) gets no automatic redirect: `redirects.lookup`, `redirects.export` and
 `redirects.render` leave it out. With `waitForDelivery` of `redirects-default`, `redirects.json` leads an old path to where the
 static files of the page lie, and not to its new one before they do; the route itself redirects at once.
@@ -654,7 +655,7 @@ non-empty strings, no other fields — otherwise 400 with path and reason
 |---|---|---|---|
 | GET | `/redirects` | – | document; as long as it was never set: 200 with an empty document (`redirects.read`) |
 | PUT | `/redirects` | `{ rules: [{ from, to, status? }] }` | document with the rules as stored, and [`_corrected`](#corrected-values) for each `from` and `to` that was corrected; writes `redirects.json` to the blob store (`redirects.write`); 400 `redirects: Row N: …` on an invalid rule, also on a `from` that can match a reserved path (`/admin`, `/api` and `/media` by default, `reservedPaths` of `redirects-default`); `details` is `{ row, field, reason, path?, fields }`, `fields` being `[{ field, path, message }]` with `field` the list field of `redirects-default` (`rules`) and `path` the JSON Pointer to the refused value (`/rules/1/to`); `details.field` is one of `from`, `to`, `status` and `reason` a stable code (for a reserved path `reserved-path` with `path` the reserved prefix, e.g. `/admin`), a rejected list as a whole carries `{ reason, fields }` only, `path` being `/rules`; the codes are listed in the `redirects-default` README. Where the pipeline runs `validate.check:redirects.rules` before `redirects.validate`, as in `examples/minimal`, a malformed rule (a missing or empty `from` or `to`, a `status` outside the enumeration, a body that is not a list) is refused by that step first, with `details.problems` and without `row`, `field` or `reason`; the structured `details` come from `redirects.validate` for everything the schema lets through, such as `reserved-path`, placeholders, the URL form of `to` and redirect loops |
-| GET | `/redirects.json` | – | `[{ from, pattern, target, status }]` – public, same content as the file in the blob store; editor rules first, then the automatic redirects of moved pages |
+| GET | `/redirects.json` | – | `[{ from, pattern, target, status, maxAge? }]`, `maxAge` on automatic redirects only – public, same content as the file in the blob store; editor rules first, then the automatic redirects of moved pages |
 | GET | `/admin/redirects/auto` | – | `[{ from, to, type, docId, locale, seq }]` – automatic redirects in effect, sorted by `from` (`redirects.read`) |
 | DELETE | `/admin/redirects/auto/*path` | – | removes the automatic redirect at that path (a later move of a page away from that path creates a new one) and rewrites `redirects.json` (`redirects.write`); 404 when there is none |
 

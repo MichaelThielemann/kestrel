@@ -4663,6 +4663,19 @@
               "type": "boolean",
               "default": false,
               "description": "Publishes an automatic redirect only to an address the delivery serves the page at, so that the old address goes on answering while the render at the new one fails; needs a step that writes `deliveredPaths`, such as `delivery.deliveredPaths`, in front of `redirects.export`, `redirects.skipCurrent` and `redirects.render`"
+            },
+            "autoMaxAge": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "exclusiveMinimum": 0
+                },
+                {
+                  "const": false
+                }
+              ],
+              "default": 3600,
+              "description": "Seconds a browser may keep an automatic redirect, so that a page moved back is not looped between a kept redirect and the new one; `redirects.lookup` and the published list say it as `maxAge` on automatic redirects only, never on the rules of an editor. `false` says nothing"
             }
           },
           "additionalProperties": false
@@ -4741,6 +4754,17 @@
             "value": true,
             "redacted": false,
             "default": false
+          },
+          {
+            "path": "autoMaxAge",
+            "type": "union",
+            "required": false,
+            "secret": false,
+            "set": false,
+            "status": "default",
+            "value": 3600,
+            "redacted": false,
+            "default": 3600
           }
         ]
       },
@@ -24441,7 +24465,7 @@
       "factory": false,
       "description": {
         "effect": "read",
-        "summary": "End the pipeline with { redirect: { to, status } } on an editor rule or an automatic redirect (a moved document's old path); pass through otherwise",
+        "summary": "End the pipeline with { redirect: { to, status, maxAge? } } on an editor rule or an automatic redirect (a moved document's old path); maxAge is on automatic ones only; pass through otherwise",
         "reads": [
           "params.path"
         ],
@@ -24465,6 +24489,9 @@
                     307,
                     308
                   ]
+                },
+                "maxAge": {
+                  "type": "integer"
                 }
               },
               "required": [
@@ -24878,6 +24905,9 @@
                   307,
                   308
                 ]
+              },
+              "maxAge": {
+                "type": "integer"
               }
             },
             "required": [
@@ -48043,6 +48073,9 @@
                       307,
                       308
                     ]
+                  },
+                  "maxAge": {
+                    "type": "integer"
                   }
                 },
                 "required": [
@@ -49302,7 +49335,7 @@
           "module": "redirects/default",
           "description": {
             "effect": "read",
-            "summary": "End the pipeline with { redirect: { to, status } } on an editor rule or an automatic redirect (a moved document's old path); pass through otherwise",
+            "summary": "End the pipeline with { redirect: { to, status, maxAge? } } on an editor rule or an automatic redirect (a moved document's old path); maxAge is on automatic ones only; pass through otherwise",
             "reads": [
               "params.path"
             ],
@@ -49326,6 +49359,9 @@
                         307,
                         308
                       ]
+                    },
+                    "maxAge": {
+                      "type": "integer"
                     }
                   },
                   "required": [

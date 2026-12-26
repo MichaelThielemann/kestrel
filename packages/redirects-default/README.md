@@ -12,7 +12,7 @@ such as `/rules/1/to`, or to the list, `/rules`, when it is rejected as a whole)
 `site.pathsMoved` moves to the automatic-redirect state; `redirects.lookup` in the site pipeline before
 `site.resolve` – on a hit (editor or automatic) the pipeline ends with `{ redirect: { to, status } }`;
 `redirects.export` after save and in publish-all writes `<prefix>redirects.json` (`[{ from, pattern,
-target, status }]`, editor rules first then automatic ones, `[]` when empty; broken legacy rows are skipped and
+target, status, maxAge? }]`, editor rules first then automatic ones, `[]` when empty; broken legacy rows are skipped and
 logged); `redirects.requestRefresh` and `redirects.skipCurrent` write the same file in the background, once for many
 moves (see Writing redirects.json in the background); `redirects.render` serves the same list from the DB; `redirects.listAuto` and `redirects.removeAuto`
 back the admin view of automatic redirects; `redirects.match` tells an admin which editor rule would redirect which request paths (see Matching).
@@ -22,13 +22,24 @@ Not included: query matching/forwarding, regex authoring, the edge handler itsel
 
 Editors never write a regex. `from` is a path with `*` (one segment) or `**` (one or more)
 wildcards, and `to` references them positionally as `$1`, `$2`, … in authored order. The exported list is
-`{ from, pattern, target, status }` for every rule and nothing else, so a consumer such as the njs handler
+`{ from, pattern, target, status }` for every rule, `maxAge` besides on an automatic redirect, and nothing else, so a consumer such as the njs handler
 needs no per-item shape check. `from` is the canonical form (leading slash, no trailing slash); `pattern`
 is the same rule as an anchored regex source, for consumers that match with a regex engine.
 
 A `from` holds at most 8 wildcards and 512 characters; a longer one is rejected with the row number.
 A list holds at most 1000 rules (`MAX_RULES`): saving more fails with `VALIDATION`, and publishing a
 stored longer list keeps the first 1000 and logs the rest as skipped.
+
+## How long a redirect may be kept
+
+A browser may keep a 301 without `Cache-Control` for good. A page that is moved and later moved back would then send
+it to and fro between the redirect it kept and the new one. An automatic redirect therefore carries `maxAge`, in
+`redirects.json`, in `redirects.render` and in the answer of `redirects.lookup`: the seconds of `autoMaxAge`, 3600 by
+default. `autoMaxAge: false` leaves it out. The redirects of editor rules carry none.
+
+The host that answers the redirect sends it: where a rule or the answer has `maxAge`, add
+`Cache-Control: max-age=<maxAge>` to the response, and add no such header otherwise. `../../examples/nginx-njs` does
+so; a front end that redirects with what `redirects.lookup` answered, a CDN rule or another proxy has to do the same.
 
 ## Corrected addresses
 
@@ -318,13 +329,14 @@ on every request.
 | `key` | string | no | `"redirects.json"` |
 | `reservedPaths` | array | no | `["/admin","/api","/media"]` |
 | `waitForDelivery` | boolean | no | `false` |
+| `autoMaxAge` | union | no | `3600` |
 
 | Step | Summary | Reads | Writes | Input | Output | Errors | Portable | Atomic-safe |
 |---|---|---|---|---|---|---|---|---|
 | `redirects.correct` | Correct the from and to of the redirect rules in the payload as redirects.validate does, except those the stored list holds at the same place as sent, so that a comparison with the stored list finds a real change only; refuses nothing and notes nothing. For the check pass of an import | – | `payload?` | object | – | 503 the stored list could not be read | – | no |
 | `redirects.validate` | Correct the from and to of the redirect rules in the payload (control characters, white space at the edges, the slash at the start and at the end), note each correction for the answer of the write, and compile the rules; VALIDATION names the offending row, also for a rule that redirects into an active automatic redirect and for rules that redirect in a loop | – | `payload?`, `corrections?` | { rules?: object[] } | – | 400 Row N: <reason>; details carries { row, field, reason, path?, fields }, fields naming the list field and the JSON Pointer to the value refused | – | no |
 | `redirects.recordMoves` | Apply site.pathsMoved moves to the automatic-redirect state: per document the highest seq wins, a tie inside one run favours the destination path | `payload` | `result.autoRedirects` | { moves?: object[], … } | { autoRedirects: object, … } | 400 payload.moves is missing or malformed | – | no |
-| `redirects.lookup` | End the pipeline with { redirect: { to, status } } on an editor rule or an automatic redirect (a moved document's old path); pass through otherwise | `params.path` | `result?` | – | – (ends: { redirect: object }) | – | – | no |
+| `redirects.lookup` | End the pipeline with { redirect: { to, status, maxAge? } } on an editor rule or an automatic redirect (a moved document's old path); maxAge is on automatic ones only; pass through otherwise | `params.path` | `result?` | – | – (ends: { redirect: object }) | – | – | no |
 | `redirects.match` | Answer { matches, skippedRules }: per path in payload.paths the editor rule that redirects it, or null; tests the rules in the payload when it carries them, the stored rules otherwise, and applies the reserved paths, the skipped rows and the matching of redirects.lookup | `payload` | `result` | { paths: string[], rules?: object[] } | { matches: object[], skippedRules: object[], … } | 400 payload.paths is missing, not a list of strings or longer than 1000; the rules in the payload are not a list | – | no |
 | `redirects.coveredPaths` | Answer the paths a stored editor rule redirects, out of payload.paths or else out of result.paths, as result.paths; matches as redirects.match does | `payload`, `result.paths?` | `result` | { paths?: string[], … } | { paths: string[], … } | 400 neither payload.paths nor result.paths is a list of strings, or payload.paths is longer than 1000 | – | no |
 | `redirects.export` | Write redirects.json to the blobstore: editor rules first, then automatic ones (adds `redirects: { rules, skipped, skippedRules }` to the result); with waitForDelivery an automatic redirect leads to the address its page is delivered at, and stays out while there is none or it is the old one | `deliveredPaths?` | `result.redirects` | – | { redirects: object, … } | 503 the stored rules, the automatic redirects or the delivered addresses could not be read, or the file could not be written; the file stays as it is | – | no |

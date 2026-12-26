@@ -17,6 +17,8 @@ NGINX reverse proxy in front of a static bucket periodically fetches `redirects.
   wins, `$n` is substituted from its wildcards; no match → `internalRedirect("@origin")`. The
   list comes from Kestrel's compiler and is guaranteed `{ from, pattern, target, status }`, so the
   handler checks no item shapes.
+- A rule with `maxAge`, which only an automatic redirect has, is answered with `Cache-Control: max-age=<maxAge>`;
+  without it a browser may keep a 301 for good. Set the duration with `autoMaxAge` of `redirects-default`.
 - The handler matches `from` with the same linear algorithm as `redirects.lookup` (see
   [`../../packages/redirects-default/README.md`](../../packages/redirects-default/README.md)), not the
   `pattern` regex, so no request path can make a rule expensive; a path longer than 2048 characters

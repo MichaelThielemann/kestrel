@@ -21,6 +21,8 @@ export interface Config {
   reservedPaths: readonly string[];
   /** Publishes an automatic redirect only once the delivery serves its page at the target. */
   waitForDelivery?: boolean;
+  /** The `maxAge` of an automatic redirect; `false` leaves it out. */
+  autoMaxAge?: number | false;
 }
 
 export type RedirectsError = KestrelError<"TRANSIENT">;
@@ -260,6 +262,8 @@ export async function createRedirects(config: Config, deps: { content: Content; 
     return ok({ served, waiting });
   }
 
+  const kept = typeof config.autoMaxAge === "number" ? { maxAge: config.autoMaxAge } : {};
+
   async function autoRules(editorRules: RedirectRule[], delivered: DeliveredPaths | undefined, report: (message: string, details: Record<string, unknown>) => void): Promise<Result<RedirectRule[], RedirectsError>> {
     const effective = await effectiveAutoRedirects();
     if (isErr(effective)) return effective;
@@ -284,7 +288,7 @@ export async function createRedirects(config: Config, deps: { content: Content; 
         report(`redirects/default: skipped the automatic redirect ${auto.from} -> ${auto.to}, an editor rule already redirects its target`, { from: auto.from, to: auto.to });
         continue;
       }
-      rules.push({ from: auto.from, pattern: exactPathPatternSource(auto.from), target: auto.to, status: 301 });
+      rules.push({ from: auto.from, pattern: exactPathPatternSource(auto.from), target: auto.to, status: 301, ...kept });
     }
     return ok(rules);
   }
@@ -376,7 +380,7 @@ export async function createRedirects(config: Config, deps: { content: Content; 
         const auto = await autoAt(canonical);
         if (isErr(auto)) return auto;
         if (!auto.value || matchRedirect(rules.value, auto.value.to)) return ok(null);
-        return ok({ to: auto.value.to, status: 301 });
+        return ok({ to: auto.value.to, status: 301, ...kept });
       });
     },
     async match(paths, draft) {

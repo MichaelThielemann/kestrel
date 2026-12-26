@@ -52,15 +52,17 @@ describe("the njs redirect handler", () => {
 interface Reply {
   returned: [number, string][];
   internal: string[];
+  headers: Record<string, string>;
 }
 
 function runRedirect(rules: unknown, uri: string, env: Record<string, string> = {}): Reply {
   const source = readFileSync(new URL("./redirects.js", import.meta.url), "utf8").replace(/^export default .*$/m, "");
   const store = new Map<string, string>([["rules", JSON.stringify(rules)], ["ready", "1"]]);
   const dict = { get: (key: string) => store.get(key), set: (key: string, value: string) => store.set(key, value) };
-  const reply: Reply = { returned: [], internal: [] };
+  const reply: Reply = { returned: [], internal: [], headers: {} };
   const request = {
     uri,
+    headersOut: reply.headers,
     return: (status: number, target: string) => reply.returned.push([status, target]),
     internalRedirect: (location: string) => reply.internal.push(location),
   };
@@ -73,13 +75,13 @@ describe("the njs handler leaves the reserved paths to the origin", () => {
 
   it("never redirects the admin, api and media paths, whatever the list says", () => {
     for (const uri of ["/admin", "/admin/login", "/api/me", "/media/a/b.png"]) {
-      expect(runRedirect(rules, uri), uri).toEqual({ returned: [], internal: ["@origin"] });
+      expect(runRedirect(rules, uri), uri).toEqual({ returned: [], internal: ["@origin"], headers: {} });
     }
   });
 
   it("still redirects a path that only shares the characters of a reserved prefix", () => {
     for (const uri of ["/administration", "/api-docs", "/blog"]) {
-      expect(runRedirect(rules, uri), uri).toEqual({ returned: [[301, "/elsewhere"]], internal: [] });
+      expect(runRedirect(rules, uri), uri).toEqual({ returned: [[301, "/elsewhere"]], internal: [], headers: {} });
     }
   });
 
@@ -97,5 +99,14 @@ describe("the example container", () => {
     const from = dockerfile.split("\n").filter((line) => line.startsWith("FROM "));
     expect(from).toHaveLength(1);
     expect(from[0]).toMatch(/^FROM nginx:\d+\.\d+-alpine@sha256:[0-9a-f]{64}$/);
+  });
+});
+
+describe("the njs handler says how long a redirect may be kept", () => {
+  const rule = { from: "/a", pattern: "^/a$", target: "/b", status: 301 };
+
+  it("sends the max-age of a rule as Cache-Control, and no header for a rule without", () => {
+    expect(runRedirect([{ ...rule, maxAge: 3600 }], "/a").headers).toEqual({ "Cache-Control": "max-age=3600" });
+    expect(runRedirect([rule], "/a").headers).toEqual({});
   });
 });

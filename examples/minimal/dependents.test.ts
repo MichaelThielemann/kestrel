@@ -370,7 +370,7 @@ for (const mode of ["direct", "queue"] as const) {
         expect(page(example, "/en/program")).toContain("<h1>Program</h1>");
         await pollUntil(async () => {
           const res = await example.kestrel.run("resolvePage", { trigger, params: { path: "programm" } });
-          return JSON.stringify(res.result) === JSON.stringify({ redirect: { to: "/festival", status: 301 } });
+          return JSON.stringify(res.result) === JSON.stringify({ redirect: { to: "/festival", status: 301, maxAge: 3600 } });
         });
         const exported = () => boundaryCast<Array<{ target: string }>>(JSON.parse(readFileSync(join(example.site, "redirects.json"), "utf8")), "json");
         await pollUntil(() => exported().some(({ target }) => target === "/festival"));

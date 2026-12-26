@@ -27,6 +27,7 @@ export const configSchema = z
       .default([...DEFAULT_RESERVED_PATHS])
       .describe("Path prefixes no redirect source may match, each the path itself and everything below it; a rule already stored under one is left out of the published list with a log line"),
     waitForDelivery: z.boolean().default(false).describe("Publishes an automatic redirect only to an address the delivery serves the page at, so that the old address goes on answering while the render at the new one fails; needs a step that writes `deliveredPaths`, such as `delivery.deliveredPaths`, in front of `redirects.export`, `redirects.skipCurrent` and `redirects.render`"),
+    autoMaxAge: z.union([z.number().int().positive(), z.literal(false)]).default(3600).describe("Seconds a browser may keep an automatic redirect, so that a page moved back is not looped between a kept redirect and the new one; `redirects.lookup` and the published list say it as `maxAge` on automatic redirects only, never on the rules of an editor. `false` says nothing"),
   })
   .strict();
 
@@ -43,7 +44,7 @@ export function blobAreas(input: unknown): BlobArea[] {
   return [{ prefix: `${config.prefix}${config.key}`, role: "delivery" }];
 }
 
-const RULE_SCHEMA = { type: "object", properties: { from: { type: "string" }, pattern: { type: "string" }, target: { type: "string" }, status: { type: "integer", enum: [301, 302, 307, 308] } }, required: ["from", "pattern", "target", "status"] };
+const RULE_SCHEMA = { type: "object", properties: { from: { type: "string" }, pattern: { type: "string" }, target: { type: "string" }, status: { type: "integer", enum: [301, 302, 307, 308] }, maxAge: { type: "integer" } }, required: ["from", "pattern", "target", "status"] };
 const ROW_SCHEMA = { type: "object", properties: { from: { type: "string" }, to: { type: "string" }, status: { type: ["string", "number"] } } };
 const SKIPPED_RULE_SCHEMA = { type: "object", properties: { row: { type: "integer" }, field: { type: "string", enum: ["from", "to", "status"] }, reason: { type: "string", enum: [...REDIRECT_RULE_REASONS] }, path: { type: "string" } }, required: ["row", "reason"] };
 const MATCH_SCHEMA = { type: "object", properties: { row: { type: "integer" }, from: { type: "string" }, to: { type: "string" }, status: { type: "integer", enum: [301, 302, 307, 308] } }, required: ["row", "from", "to", "status"] };
@@ -212,12 +213,12 @@ export default defineModule({
     },
     lookup: {
       effect: "read",
-      summary: "End the pipeline with { redirect: { to, status } } on an editor rule or an automatic redirect (a moved document's old path); pass through otherwise",
+      summary: "End the pipeline with { redirect: { to, status, maxAge? } } on an editor rule or an automatic redirect (a moved document's old path); maxAge is on automatic ones only; pass through otherwise",
       reads: ["params.path"],
       writes: ["result?"],
       terminalOutput: {
         type: "object",
-        properties: { redirect: { type: "object", properties: { to: { type: "string" }, status: { type: "integer", enum: [301, 302, 307, 308] } }, required: ["to", "status"], additionalProperties: false } },
+        properties: { redirect: { type: "object", properties: { to: { type: "string" }, status: { type: "integer", enum: [301, 302, 307, 308] }, maxAge: { type: "integer" } }, required: ["to", "status"], additionalProperties: false } },
         required: ["redirect"],
         additionalProperties: false,
       },
