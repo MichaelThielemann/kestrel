@@ -1,10 +1,13 @@
+import { symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { boot, silentLogger } from "@michaelthielemann/kestrel";
 import type { Authn } from "@michaelthielemann/kestrel-contracts/authn";
 import { AUTHN } from "@michaelthielemann/kestrel-contracts/authn";
+import { hashPassword } from "@michaelthielemann/kestrel-contracts/helpers/password";
+import { PERSISTENCE } from "@michaelthielemann/kestrel-contracts/persistence2";
 import { loadConfig, loadModules } from "@michaelthielemann/kestrel/load";
-import { copyProject, MINIMAL, removeDir, runWithInput } from "./harness.ts";
+import { CLI_DIR, copyProject, MINIMAL, removeDir, runWithInput, tempDir } from "./harness.ts";
 
 async function loginAs(dir: string, username: string, password: string): Promise<boolean> {
   const previous = process.cwd();
@@ -118,5 +121,44 @@ describe("kestrel user set-password", { timeout: 120_000 }, () => {
     } finally {
       removeDir(dir);
     }
+  });
+});
+
+describe("kestrel user in a project whose configuration recovers an account", { timeout: 120_000 }, () => {
+  const STORE = "@michaelthielemann/kestrel-persistence-sqlite";
+  const project = (roles: string[]): string => {
+    const dir = tempDir("user-recovery");
+    symlinkSync(join(CLI_DIR, "node_modules"), join(dir, "node_modules"), "dir");
+    writeFileSync(join(dir, "package.json"), JSON.stringify({ type: "module" }));
+    const modules = [
+      { use: STORE, config: { file: "./data/kestrel.db" } },
+      {
+        use: "@michaelthielemann/kestrel-authn-multi",
+        config: { minPasswordLength: 8, bootstrap: { username: "admin", passwordHash: hashPassword("The-First-Password-1"), roles: ["admin"] }, recovery: { username: "admin", passwordHash: hashPassword("The-Recovery-Password-1"), roles } },
+      },
+      { use: "@michaelthielemann/kestrel-authz-roles", config: { roles: { admin: ["*"], editor: ["pages.*"] }, publicWrites: ["login"], anonymousFields: { pages: ["id"] } } },
+    ];
+    writeFileSync(join(dir, "kestrel.config.ts"), `export default { modules: ${JSON.stringify(modules)}, triggers: [], http: null };\n`);
+    return dir;
+  };
+  const rolesIn = async (dir: string): Promise<unknown> => {
+    const config = await loadConfig(join(dir, "kestrel.config.ts"));
+    const modules = await loadModules(dir, config);
+    const kestrel = await boot({ config: { modules: [{ use: STORE, config: { file: join(dir, "data", "kestrel.db") } }], triggers: [], http: null }, modules, pipelines: [], root: dir, logger: silentLogger });
+    try {
+      const db = kestrel.contracts.get(PERSISTENCE);
+      await db.ensureCollection("authn_users", { username: "string", roles: "json" });
+      const users = await db.findMany("authn_users", {});
+      return users.ok ? users.value.items.map(({ username, roles }) => [username, roles]) : users.error;
+    } finally {
+      await kestrel.stop();
+    }
+  };
+
+  it("sets the password and leaves the roles alone when the configuration misspells them", async () => {
+    const dir = project(["admni"]);
+    const result = await runWithInput(["user", "set-password", "admin"], "Set-By-The-Command-1\n", dir);
+    expect(result).toMatchObject({ code: 0, stderr: "" });
+    expect(await rolesIn(dir)).toEqual([["admin", ["admin"]]]);
   });
 });

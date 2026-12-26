@@ -14,6 +14,7 @@ import { COMMAND_USAGE } from "../usage.ts";
 type ProjectModules = Awaited<ReturnType<ProjectCore["loadModules"]>>;
 
 const AUTHN_CONTRACT = "authn@1";
+const RIGHTS_CONTRACT = "rights@1";
 const MFA_MODULE = "mfa/totp";
 
 interface UserAdmin {
@@ -155,6 +156,10 @@ function watchTeardown(modules: ProjectModules, tearing: Set<string>): ProjectMo
   return Object.fromEntries(Object.entries(modules).map(([use, module]) => [use, watched(module)]));
 }
 
+function withoutAttach(modules: ProjectModules, uses: ReadonlySet<string>): ProjectModules {
+  return Object.fromEntries(Object.entries(modules).map(([use, module]): [string, ModuleDefinition] => [use, uses.has(use) ? { ...module, attach: () => undefined } : module]));
+}
+
 async function onAccount(core: ProjectCore, root: string, name: string, plan: Plan): Promise<Exit> {
   const config = await core.loadConfig(resolve(root, "kestrel.config.ts"));
   const tearing = new Set<string>();
@@ -164,11 +169,12 @@ async function onAccount(core: ProjectCore, root: string, name: string, plan: Pl
     return module === undefined ? [] : [{ use: entry.use, module }];
   });
   const authn = moduleClosure(listed, AUTHN_CONTRACT);
+  const rights = moduleClosure(listed, RIGHTS_CONTRACT).filter((use) => !authn.includes(use));
   const contract = authnContract(modules, authn);
   if (contract === undefined) return { code: report({ refused: `no module of this project provides ${AUTHN_CONTRACT}`, exit: 2 }), stuck: false };
   const action = plan(config, listed);
   if ("refused" in action) return { code: report(action), stuck: false };
-  const booted = await bootAudited(core, root, config, modules, listed, new Set([...authn, ...action.uses]), action.pipelines);
+  const booted = await bootAudited(core, root, config, withoutAttach(modules, new Set(rights)), listed, new Set([...authn, ...rights, ...action.uses]), action.pipelines);
   const changed = await changeAccount(booted, contract, action, name).then(
     (exit) => ({ exit }),
     (error: unknown) => ({ error }),
