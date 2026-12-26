@@ -82,7 +82,7 @@ export default defineModule({
         if (!(field in given.payload) || given.payload[field] === null) return ok(given);
         const ctx = corrects ? corrected(given) : given;
         const result = inspect(ctx.payload[field]);
-        if (result.ok) return ok(result.unoffered === undefined ? ctx : { ...ctx, unofferedRestore: [...(ctx.unofferedRestore ?? []), ...result.unoffered.map((path) => `${pointerTo(field)}${path}`)] });
+        if (result.ok) return ok(result.unoffered === undefined ? ctx : { ...ctx, unofferedRestore: [...new Set([...(ctx.unofferedRestore ?? []), ...result.unoffered.map((path) => `${pointerTo(field)}${path}`)])] });
         const message = `${target}: ${result.problems.map((p) => `${p.path} ${p.message}`).join("; ")}`;
         const details: Record<string, unknown> = { problems: result.problems };
         if (result.unknownProperties.length > 0) details.unknownProperties = result.unknownProperties;

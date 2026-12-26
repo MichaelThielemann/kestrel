@@ -70,7 +70,7 @@ describe("a stored value under the bounds of its schema", () => {
     ["a text for offered numbers", { enum: [1, 2] }, "1"],
     ["a list for a single choice", { anyOf: [{ type: "string", enum: ["a"] }, { type: "null" }] }, ["a"]],
     ["another type in a list of choices", { type: "array", items: { type: "string", enum: ["a"] } }, ["a", 5]],
-    ["a value that is not offered under not", { type: "string", not: { enum: ["admin"] } }, "admin"],
+    ["a value under not", { type: "string", not: { enum: ["admin"] } }, "admin"],
     ["a pattern", { type: "string", pattern: "^https:", maxLength: 2 }, "script:"],
     ["a pattern beside a rule", { type: "string", pattern: "^https:", "x-kestrel-rules": ["url"] }, "script:"],
     ["a member another one asks for", { type: "object", dependencies: { a: ["b"] } }, { a: 1 }],
@@ -88,17 +88,60 @@ describe("a stored value under the bounds of its schema", () => {
     expect(stored.ok).toBe(false);
   });
 
+  const chosen = (values: unknown[], more: Schema = {}): Schema => ({ ...more, enum: values, "x-kestrel-choice": true });
+  const member = (values: unknown[]): Schema => ({ type: "object", properties: { tone: chosen(values) } });
+  const card = { type: "object", properties: { type: { const: "card" }, tone: chosen(["a"], { type: "string" }), rows: { type: "array", items: { type: "object", properties: { "a/b": chosen(["a"]) } } }, inner: { type: "array", items: { $ref: "#/$defs/node" } } }, required: ["type"] };
+  const other = { type: "object", properties: { type: { const: "other" }, tone: chosen(["a"]) }, required: ["type"] };
+
   it.each<[string, Schema, unknown, string[]]>([
-    ["a single choice", { type: "string", enum: ["a"] }, "b", [""]],
-    ["a single choice that may be empty", { anyOf: [{ type: "string", enum: ["a"] }, { type: "null" }] }, "b", [""]],
-    ["a choice without a type", { enum: ["a", null] }, "b", [""]],
-    ["several choices", { anyOf: [{ type: "array", items: { type: "string", enum: ["a"] } }, { type: "null" }] }, ["b", "a", "c"], ["/0", "/2"]],
-    ["offered numbers", { type: "number", enum: [1, 2] }, 3, [""]],
-    ["choices in a block, its rows and a block inside it", { type: "array", items: { $ref: "#/$defs/node" }, $defs: { node: { oneOf: [{ type: "object", properties: { type: { const: "card" }, tone: { type: "string", enum: ["a"] }, rows: { type: "array", items: { type: "object", properties: { "a/b": { type: "string", enum: ["a"] } } } }, inner: { type: "array", items: { $ref: "#/$defs/node" } } }, required: ["type"] }] } } }, [{ type: "card", tone: "b", rows: [{ "a/b": "a" }, { "a/b": "b" }], inner: [{ type: "card", tone: "b" }] }], ["/0/tone", "/0/rows/1/a~1b", "/0/inner/0/tone"]],
+    ["a field that is one choice", { type: "string", enum: ["a"] }, "b", [""]],
+    ["a field that is one choice or empty", { anyOf: [{ type: "string", enum: ["a"] }, { type: "null" }] }, "b", [""]],
+    ["a field that is one choice or empty by oneOf", { oneOf: [{ type: "string", enum: ["a"] }, { type: "null" }] }, "b", [""]],
+    ["a field without a type", { enum: ["a", null] }, "b", [""]],
+    ["a field of several choices", { anyOf: [{ type: "array", items: { type: "string", enum: ["a"] } }, { type: "null" }] }, ["b", "a", "c"], ["/0", "/2"]],
+    ["a field of offered numbers", { type: "number", enum: [1, 2] }, 3, [""]],
+    ["a marked member that may be empty", { type: "object", properties: { tone: { anyOf: [chosen(["a"], { type: "string" }), { type: "null" }] } } }, { tone: "b" }, ["/tone"]],
+    ["a marked member that may be empty by oneOf", { type: "object", properties: { tone: { oneOf: [chosen(["a"], { type: "string" }), { type: "null" }] } } }, { tone: "b" }, ["/tone"]],
+    ["marked members in a block, its rows and a block inside it", { type: "array", items: { $ref: "#/$defs/node" }, $defs: { node: { oneOf: [card, other] } } }, [{ type: "card", tone: "b", rows: [{ "a/b": "a" }, { "a/b": "b" }], inner: [{ type: "other", tone: "b" }] }], ["/0/tone", "/0/rows/1/a~1b", "/0/inner/0/tone"]],
+    ["a marked member a condition reads that only asks for filled places", { ...member(["a"]), allOf: [{ if: { properties: { tone: { const: "a" } }, required: ["tone"] }, then: { "x-kestrel-filled": ["title"] } }] }, { tone: "b" }, ["/tone"]],
   ])("passes a value that is not offered in %s and names where it stands", async (_name, schema, value, unoffered) => {
     const { input, stored } = await judged(schema, value);
     expect(input.ok).toBe(false);
     expect(stored).toEqual({ ok: true, problems: [], unknownProperties: [], unoffered });
+  });
+
+  const url = { type: "string", pattern: "^https:" };
+  const kind = (name: string, more: Schema = {}): Schema => ({ type: "object", properties: { type: { enum: [name] }, ...more }, required: ["type"] });
+
+  it.each<[string, Schema, unknown]>([
+    ["an enum without the mark in a member", { type: "object", properties: { tone: { type: "string", enum: ["a"] } } }, { tone: "b" }],
+    ["an enum without the mark that tells the branches of anyOf apart", { anyOf: [kind("external", { url }), kind("note", { text: { type: "string" } })] }, { type: "external", url: "javascript:alert(1)" }],
+    ["an enum without the mark that an if reads", { type: "object", properties: { type: { type: "string", enum: ["external", "mail"] }, url: { type: "string" } }, if: { properties: { type: { const: "external" } } }, then: { properties: { url } } }, { type: "ftp", url: "javascript:x" }],
+  ])("refuses a stored value for %s", async (_name, schema, value) => {
+    expect((await judged(schema, value)).stored.ok).toBe(false);
+  });
+
+  it("keeps what an enum tells apart where only a bound is broken", async () => {
+    const schema = { oneOf: [kind("quote", { text: { type: "string", maxLength: 3 } }), kind("note", { text: { type: "string" } })] };
+    expect((await judged(schema, { type: "quote", text: "long" })).stored).toEqual({ ok: true, problems: [], unknownProperties: [] });
+  });
+
+  it("names nothing where another alternative takes the value once the bounds are left out", async () => {
+    const schema = { anyOf: [{ type: "string", enum: ["a"] }, { type: "string", maxLength: 2 }] };
+    expect((await judged(schema, "long")).stored).toEqual({ ok: true, problems: [], unknownProperties: [] });
+  });
+
+  it.each<[string, Schema, RegExp]>([
+    ["tells the branches of a union apart", { anyOf: [{ type: "object", properties: { type: chosen(["external"]), url }, required: ["type"] }, kind("note")] }, /x-kestrel-choice at #\/anyOf\/0\/properties\/type tells the alternatives/],
+    ["stands in a branch beside free text", { anyOf: [chosen(["a"], { type: "string" }), url] }, /tells the alternatives/],
+    ["stands in a block no constant tells from another", { type: "array", items: { anyOf: [member(["a"]), { type: "object", properties: { tone: url } }] } }, /tells the alternatives/],
+    ["stands under if", { type: "object", if: { properties: { tone: chosen(["a"]) } }, then: { required: ["url"] } }, /decides which rule applies/],
+    ["is read by if", { type: "object", properties: { type: chosen(["external", "mail"]) }, if: { properties: { type: { const: "external" } } }, then: { properties: { url } } }, /read by the if at #\/if/],
+    ["is read by if in allOf", { type: "object", properties: { type: chosen(["external"]) }, allOf: [{ if: { properties: { type: { const: "external" } } }, then: { required: ["url"] } }] }, /read by the if/],
+    ["has no enum beside it", { type: "string", "x-kestrel-choice": true }, /enum of single values/],
+    ["is not true", { type: "string", enum: ["a"], "x-kestrel-choice": "yes" }, /must be true/],
+  ])("refuses a schema whose mark %s", async (_name, schema, cause) => {
+    await expect(judged(schema, null)).rejects.toThrow(cause);
   });
 
   it("names only what still refuses it", async () => {

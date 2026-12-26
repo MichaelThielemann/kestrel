@@ -12,7 +12,8 @@ import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import type { ModuleWarningInput } from "@michaelthielemann/kestrel/defineModule";
 import type { Logger } from "@michaelthielemann/kestrel/logger";
 import { checkAddressParts, correctAddresses, marksAddresses } from "./addresses.ts";
-import { isChoice, typesOfChoice, withoutBounds } from "./bounds.ts";
+import { withoutBounds } from "./bounds.ts";
+import { CHOICE_KEYWORD, checkChoiceMarks, isChoice, typesOfChoice, unmarkedChoices } from "./choices.ts";
 import { addDecimalsKeyword } from "./decimals.ts";
 import { compileWithGaps, type CompiledWithGaps } from "./gaps.ts";
 import { compilePattern, matchesPattern, PatternError, schemaPatterns, unfollowedRefs } from "./patterns.ts";
@@ -138,10 +139,10 @@ function valueAt(root: unknown, path: string): unknown {
   return node;
 }
 
-function unofferedOf(errors: ErrorObject[] | null | undefined, value: unknown): string[] {
+function unofferedOf(errors: ErrorObject[] | null | undefined, value: unknown, isWhole: boolean): string[] {
   const found = new Set<string>();
   for (const e of errors ?? []) {
-    if (e.keyword !== "enum") continue;
+    if (e.keyword !== "enum" || !(isWhole || (isNode(e.parentSchema) && e.parentSchema[CHOICE_KEYWORD] === true))) continue;
     const allowed = (e.params as { allowedValues?: unknown }).allowedValues;
     const held = valueAt(value, e.instancePath);
     if (isChoice(allowed) && typesOfChoice(allowed).includes(held === null ? "null" : typeof held)) found.add(e.instancePath);
@@ -244,7 +245,7 @@ function isTimeZoneName(value: string): boolean {
 function newAjv(): Ajv2020 {
   const engine = (pattern: string) => ({ ...compilePattern(pattern), toString: () => pattern });
   const regExp = Object.assign(engine, { code: "compilePattern" });
-  const ajv = new Ajv2020({ allErrors: true, strict: false, allowUnionTypes: true, discriminator: true, code: { regExp } });
+  const ajv = new Ajv2020({ allErrors: true, strict: false, allowUnionTypes: true, discriminator: true, verbose: true, code: { regExp } });
   addFormats.default(ajv);
   ajv.addFormat("html", () => true);
   ajv.addFormat("timezone", isTimeZoneName);
@@ -291,6 +292,7 @@ function checkMarks(schema: Record<string, unknown>): void {
   const unread = schemaWalk(schema, matchesPattern).unread([HTML_MARK, ADDRESS_MARK, ...FILLED_MARKS]);
   if (unread.length > 0) throw new Error(unreadMarksText(unread));
   checkAddressParts(schema);
+  checkChoiceMarks(schema);
 }
 
 function compileSchema(schema: Record<string, unknown>): Compiled {
@@ -487,7 +489,7 @@ export async function createValidator(config: Config, root: string, logger: Logg
         if (judged.ok) return judged;
         const errors = compiledFor(target).fn.errors;
         const stored = inspect(target, value, compiledFor(target).unbounded());
-        const unoffered = stored.ok ? unofferedOf(errors, value) : [];
+        const unoffered = stored.ok ? unofferedOf(errors, value, unmarkedChoices(compiledFor(target).schema).length > 0) : [];
         return unoffered.length === 0 ? stored : { ...stored, unoffered };
       };
     },

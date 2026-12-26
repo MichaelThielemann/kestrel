@@ -33,15 +33,28 @@ marks such an entry `invalid` in the check pass and names the field in its failu
 A restore from the trash undoes a delete, so there `validate.check:<type>.<field>?origin=trash` passes a value outside a
 bound of its schema. The bounds are `minLength`, `maxLength`, `minimum`, `maximum`, `exclusiveMinimum`,
 `exclusiveMaximum`, `multipleOf`, `minItems`, `maxItems`, `minProperties`, `maxProperties`, `x-kestrel-decimals` and the rules of
-`x-kestrel-rules`, at any depth, and `integer` accepts any number. A value that an `enum` of single values does not list, the
-option of a choice that is not offered now, passes too; its type is judged, taken from `type` or else from the listed values.
-The step notes where such a value stands, and `content.dropTrash` names it in the answer as `_unoffered`. In two places such a value is still refused: in a
-`oneOf` whose branches only a bound tells apart, since without it more than one of them matches, and in a `$defs` entry
-that an `if`, `not`, `contains` or `propertyNames` refers to as well, whose bounds stay. Everything else refuses as in a save: another type, a missing or unknown property, an
-unknown block, `enum`, `const`, `pattern`, `format`, `uniqueItems`, `x-kestrel-ascending`, `maxDepth` and `maxNodes`. A
-bound inside `if`, `not`, `contains` or `propertyNames` decides which rule applies and counts as before. The restored
-value is stored content like any other: the next save that carries the field is judged by its bounds. Boot refuses
-`origin=trash` in a pipeline without `content.loadTrash:<type>` before it, and any other argument.
+`x-kestrel-rules`, at any depth, and `integer` accepts any number.
+
+The options of a choice refuse nothing there either. An `enum` of single values is a choice where it is the whole field
+(alone, or as the `items` of its list, in both cases also beside a `null` branch) or where it carries
+`x-kestrel-choice: true`, which says that these are the options of an input and no structural marker:
+
+```json
+{ "type": "object", "properties": { "tone": { "type": "string", "enum": ["light", "dark"], "x-kestrel-choice": true } } }
+```
+
+The type of the value is still judged, taken from `type` or else from the listed values. The step notes where a value that
+is not offered stands, and `content.dropTrash` names it in the answer as `_unoffered`. Boot refuses the mark without an
+`enum` beside it, under `if`, `not`, `contains` or `propertyNames`, on a value an `if` reads (unless `then` and `else` only
+ask for filled places), and in a branch of `anyOf` or `oneOf` that another branch, `null` aside, is not kept apart from by
+the type or by a `const` or unmarked `enum` of a member both require.
+
+Everything else refuses as in a save: another type, a missing or unknown property, an unknown block, every other `enum`,
+`const`, `pattern`, `format`, `uniqueItems`, `x-kestrel-ascending`, `maxDepth` and `maxNodes`. A bound inside `if`, `not`,
+`contains` or `propertyNames` decides which rule applies and counts as before, and so does one in a `$defs` entry such a
+keyword refers to. A `oneOf` whose branches only a bound tells apart matches more than once without it and is refused. The
+restored value is stored content like any other: the next save that carries the field is judged by its bounds and options.
+Boot refuses `origin=trash` in a pipeline without `content.loadTrash:<type>` before it, and any other argument.
 A schema that wraps its type in `anyOf` with a `null` branch reports the problem of the null branch (`must be null`) next to the real one; write
 `"type": ["string", "null"]` to get one problem per violation.
 A `oneOf` that more than one alternative matches is a problem of its own at the path of the value, `does not match the

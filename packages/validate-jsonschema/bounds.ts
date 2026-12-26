@@ -1,9 +1,11 @@
+import { choiceNodes, typesOfChoice } from "./choices.ts";
 import { isNode, targetOf, type Node } from "./pointer.ts";
 
 /** Each keyword kestrel defines itself: a `bound`, which an entry of the trash may break, or `structure`, which it may not. */
 export const OWN_KEYWORDS: Readonly<Record<string, "bound" | "structure">> = {
   "x-kestrel-accept": "structure",
   "x-kestrel-ascending": "structure",
+  "x-kestrel-choice": "structure",
   "x-kestrel-decimals": "bound",
   "x-kestrel-filled": "structure",
   "x-kestrel-filled-unless": "structure",
@@ -62,29 +64,21 @@ function withoutWholeNumber(type: unknown): unknown {
   return type === "integer" ? "number" : type;
 }
 
-/** The options of a choice: an `enum` of single values. */
-export function isChoice(values: unknown): values is unknown[] {
-  return Array.isArray(values) && values.every((value) => value === null || ["string", "number", "boolean"].includes(typeof value));
-}
-
-/** The JSON types of the options of a choice. */
-export function typesOfChoice(values: readonly unknown[]): string[] {
-  return [...new Set(values.map((value) => (value === null ? "null" : typeof value)))];
-}
-
 /**
  * A copy of `root` that says the same of the type and the structure, and nothing of which options a choice offers, how
  * long, how large or how many, nor of the rules of an input: without the bounds, with `number` for `integer`, and with
- * the type of its options for an `enum` that names no type. A bound or an `enum` in `if`, `not`, `contains` or
+ * the type of its options for the `enum` of a choice that names no type. An `enum` is a choice where its node carries
+ * `x-kestrel-choice` or is the whole field; every other `enum` stays. A bound or a choice in `if`, `not`, `contains` or
  * `propertyNames`, or in a part such a condition refers to, decides which rule applies and stays.
  */
 export function withoutBounds(root: Node): Node {
   const { judging, deciding } = partsOf(root);
+  const choices = choiceNodes(root);
   const copy = (part: unknown): unknown => {
     if (Array.isArray(part)) return part.map(copy);
     if (!isNode(part) || deciding.has(part)) return part;
     const judges = judging.has(part);
-    const offered = judges && isChoice(part.enum) ? part.enum : undefined;
+    const offered = judges && choices.has(part) && Array.isArray(part.enum) ? part.enum : undefined;
     const kept = Object.entries(part)
       .filter(([key]) => !judges || (!BOUNDS.has(key) && !(key === "enum" && offered !== undefined)))
       .map(([key, value]): [string, unknown] => [key, judges && key === "type" ? withoutWholeNumber(value) : copy(value)]);

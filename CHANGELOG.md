@@ -1584,8 +1584,11 @@ section and later are checked against the rule reference.
   warning `write-without-revision`.
 - `validate-jsonschema`: `validate.check:<type>.<field>?origin=trash` checks an entry the trash brings back. A value outside a
   bound of its schema passes, such as `maxLength`, `maximum` or `maxItems`, and so does one that breaks a rule of
-  `x-kestrel-rules`, also inside a block, and `integer` accepts any number; type, structure, the keyword
-  `pattern` and `format` are checked as in a save. Boot refuses it in a pipeline
+  `x-kestrel-rules`, also inside a block, and `integer` accepts any number; type, structure, allowed values, the keyword
+  `pattern` and `format` are checked as in a save. A choice that is not offered now passes too: an `enum` that carries the
+  new keyword `x-kestrel-choice: true`, or that is the whole field, and `content.dropTrash` names each such value as
+  `_unoffered`. An `enum` field of the content model is taken in the same way. Boot refuses the mark where it tells the
+  branches of a union apart or is read by an `if`. Boot refuses it in a pipeline
   without `content.loadTrash:<type>` before it. A restore pipeline a project wrote itself needs the argument, see
   `docs/upgrading.md` § Restoring published documents from the trash.
 - `core`, `openapi`: a step description may list in `requiredQuery` the parameters of its `query` a run must carry.
@@ -2213,9 +2216,6 @@ section and later are checked against the rule reference.
   failures names it with the reason `paths-replaced`, and `health()` of `site-default` notes a wait of over a minute. A
   project with one process is not concerned. This holds for 6.0.0 to 6.1.0 with `routes`;
   pages that lost their files are written again by `delivery.publishAll`.
-- `content-default`, `validate-jsonschema`: a restore from the trash brings back a value that a single or multiple choice does
-  not offer now, in a field, a block or a repeater row, where it refused the entry. The type of the value is still judged.
-  The answer names each such value as `_unoffered`, and the next save that carries the field refuses it.
 - `redirects-default`, `delivery-static`: a page that got a new address no longer becomes unreachable on a static host when its
   render there fails. In 6.0.0, 6.0.1 and 6.1.0 `redirects.json` named the redirect as soon as the page was saved, so the old
   address led to one without a page, although the last version still lay there. With `waitForDelivery: true` and

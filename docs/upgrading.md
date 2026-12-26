@@ -655,7 +655,7 @@ and publish it. With `requireTranslatedFields: false` on the route nothing chang
 
 In the same pipelines, write each `validate.check:<type>.<field>` as `validate.check:<type>.<field>?origin=trash`. Without
 it, an entry outside a bound its field has now, such as `maxLength` or `maxItems`, one that holds a value a choice does not
-offer now, or one that breaks a rule of
+offer now (mark a choice inside a block or an object with `x-kestrel-choice: true`, see the `validate-jsonschema` README), or one that breaks a rule of
 `x-kestrel-rules`, such as `noEmptyContent`, `email` or a pattern rule, is refused at every attempt and is deleted for good
 when its time in the trash is over.
 
