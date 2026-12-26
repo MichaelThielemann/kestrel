@@ -23,8 +23,6 @@ export interface StoredTextOrigin extends TextOrigin {
 /** The stored origins of an item: per text field, per locale. A text without an entry has no recorded origin. */
 export type StoredTextOrigins = Record<string, Record<string, StoredTextOrigin>>;
 
-// eslint-disable-next-line no-control-regex
-const CONTROL_CHARS = /[\u0000-\u001F\u007F]/;
 const ORIGIN_KEYS = new Set(["kind", "tool", "model"]);
 
 function isPlainRecord(value: unknown): value is Record<string, unknown> {
@@ -36,21 +34,21 @@ function isKind(value: unknown): value is TextOriginKind {
 }
 
 function boundedName(value: unknown): value is string {
-  return typeof value === "string" && value.trim() !== "" && value.length <= MAX_ORIGIN_CHARS && !CONTROL_CHARS.test(value);
+  return typeof value === "string" && value.trim() !== "" && value.length <= MAX_ORIGIN_CHARS;
 }
 
 function invalid(message: string): KestrelError<"VALIDATION"> {
   return failure("VALIDATION", `media/default: ${message}`);
 }
 
-/** Checks one origin: exactly `kind` (`ai` or `mixed`), `tool` and `model` (each 1 to {@link MAX_ORIGIN_CHARS} characters of one line, not blank). */
+/** Checks one origin: exactly `kind` (`ai` or `mixed`), `tool` and `model` (each 1 to {@link MAX_ORIGIN_CHARS} characters, not blank). */
 export function parseTextOrigin(path: string, value: unknown): Result<TextOrigin, KestrelError<"VALIDATION">> {
   if (!isPlainRecord(value)) return err(invalid(`${path} must be an object { kind, tool, model }`));
   const extra = Object.keys(value).find((key) => !ORIGIN_KEYS.has(key));
   if (extra !== undefined) return err(invalid(`${path} has the unknown member ${JSON.stringify(extra)}`));
   if (!isKind(value.kind)) return err(invalid(`${path}.kind must be ai or mixed`));
   for (const member of ["tool", "model"] as const) {
-    if (!boundedName(value[member])) return err(invalid(`${path}.${member} must be a non-blank string of at most ${MAX_ORIGIN_CHARS} characters without control characters`));
+    if (!boundedName(value[member])) return err(invalid(`${path}.${member} must be a non-blank string of at most ${MAX_ORIGIN_CHARS} characters`));
   }
   return ok({ kind: value.kind, tool: String(value.tool), model: String(value.model) });
 }

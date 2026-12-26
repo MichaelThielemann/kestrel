@@ -3,6 +3,7 @@ import { BLOBSTORE } from "@michaelthielemann/kestrel-contracts/blobstore";
 import { CONTENT } from "@michaelthielemann/kestrel-contracts/content";
 import { EVENTS } from "@michaelthielemann/kestrel-contracts/events";
 import { PERSISTENCE } from "@michaelthielemann/kestrel-contracts/persistence2";
+import { maskedPersistence } from "@michaelthielemann/kestrel-contracts/helpers/persistence.masked";
 import { noteCorrections, NOTES_CORRECTIONS, pointerTo, unmergedCorrections } from "@michaelthielemann/kestrel-contracts/helpers/corrections";
 import { ownedPersistence } from "@michaelthielemann/kestrel-contracts/helpers/persistence.owned";
 import type { Context } from "@michaelthielemann/kestrel/context";
@@ -76,7 +77,7 @@ export default defineModule({
   configSchema,
 
   async setup(config, deps): Promise<Redirects & { type: string; field: string }> {
-    const db = ownedPersistence(deps.get(PERSISTENCE), "redirects/default", COLLECTIONS);
+    const db = ownedPersistence(maskedPersistence(deps.get(PERSISTENCE)), "redirects/default", COLLECTIONS);
     const redirects = await createRedirects(config, { content: deps.get(CONTENT), blobs: deps.get(BLOBSTORE), db, events: deps.find(EVENTS), logger: deps.logger });
     return { ...redirects, type: config.type, field: config.field };
   },

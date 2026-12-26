@@ -6,6 +6,7 @@ import { EVENTS } from "@michaelthielemann/kestrel-contracts/events";
 import { IMAGES } from "@michaelthielemann/kestrel-contracts/images";
 import { MEDIA } from "@michaelthielemann/kestrel-contracts/media";
 import { PERSISTENCE } from "@michaelthielemann/kestrel-contracts/persistence2";
+import { maskedPersistence } from "@michaelthielemann/kestrel-contracts/helpers/persistence.masked";
 import { ownedPersistence } from "@michaelthielemann/kestrel-contracts/helpers/persistence.owned";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import { binaryResult, first, stepFactory, type Context } from "@michaelthielemann/kestrel/context";
@@ -190,7 +191,7 @@ export default defineModule({
     const guarded = await guardStorage(storage(), { db: deps.get(PERSISTENCE), blobs: deps.get(BLOBSTORE), mode: config.storageMigrations });
     if (isErr(guarded)) throw new Error(guarded.error.message);
     const bus = deps.find(EVENTS);
-    const db = ownedPersistence(deps.get(PERSISTENCE), "images/default", COLLECTIONS);
+    const db = ownedPersistence(maskedPersistence(deps.get(PERSISTENCE)), "images/default", COLLECTIONS);
     return createImages(config, { blobs: deps.get(BLOBSTORE), db, media: deps.get(MEDIA), logger: deps.logger, localStart: deps.localStart === true, ...(bus ? { events: bus } : {}) });
   },
 

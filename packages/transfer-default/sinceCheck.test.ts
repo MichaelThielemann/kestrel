@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Content } from "@michaelthielemann/kestrel-contracts/content";
+import { storableTexts } from "@michaelthielemann/kestrel-contracts/helpers/corrections.texts";
 import { createFakePersistence } from "@michaelthielemann/kestrel-contracts/testing/fakePersistence";
 import { expectErr, expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
@@ -66,6 +67,14 @@ describe("filling in the references of an entry without a noted version", () => 
     const { db, row } = await stored({ pass: "relink", outcome: "deferred", defer: ["next"], notes, check: { status: "new", refs } });
     const content = boundaryCast<Content>({ get: async () => ok({ ...written, ...changed }), model: () => ({ types: { pages: { kind: "multi", fields } } }), validate: (_type: string, given: Record<string, unknown>) => ({ ok: true, data: given }) }, "host");
     expect(expectOk(await sinceCheck({ db, content }, row, "update", "a", data, ids))).toEqual(since);
+  });
+
+  it("writes them too when the import took characters out of a text inside a field", async () => {
+    const corrected = { reason: "corrected", document: "a", locale: "de", field: "body", value: "x\u0000", written: "x", path: "/body/0/text", changes: ["control-characters"], removed: ["U+0000"] };
+    const { db, row } = await stored({ pass: "relink", outcome: "deferred", defer: ["next"], notes: [...notes, corrected], check: { status: "new", refs } });
+    const content = boundaryCast<Content>({ get: async () => ok(written), model: () => ({ types: { pages: { kind: "multi", fields } } }), validate: (_type: string, given: Record<string, unknown>) => ({ ok: true, data: storableTexts(given) }) }, "host");
+    const sent = { ...data, body: [{ link: "old-link", text: "x\u0000" }] };
+    expect(expectOk(await sinceCheck({ db, content }, row, "update", "a", sent, ids))).toEqual({ query: { expectedUpdatedAt: 8 }, held: { storedAt: 8 } });
   });
 });
 

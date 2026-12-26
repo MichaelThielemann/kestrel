@@ -815,20 +815,40 @@ section and later are checked against the rule reference.
   members of an answer has to allow `_corrected`, and a pipeline that ends such a write with `authz.fields` has to grant
   it. Stored values stay as they are. See `docs/upgrading.md` § Names and addresses are corrected on a write.
   Upgrade rule: none, by hand
+- `content-default`, `media-default`, `revisions-default`, `workflow-default`, `bulk-default`, `persistence-sqlite`: a text
+  is stored as typed. The texts of a medium and the `tool` and `model` of a text origin accept every control character, where
+  6.x answered some with `400`; the name of a version and the comment of a workflow step keep white space at the edges. U+0000 and a
+  surrogate without its partner are removed from every text, in a text field and inside a JSON field, and the answer names
+  them in `_corrected`. Stored values stay as they are, but a text with U+0000 in a text column reads as ended there: enter
+  it again by hand from the list of `kestrel upgrade data` before its entry is saved. See `docs/upgrading.md` § Texts are
+  stored as typed, and U+0000 is removed.
+  Upgrade rule: `data/unstorable-characters`
+- `persistence-sqlite`: a write with U+0000 or a surrogate without its partner in the `id` or a `string` field is refused
+  before the first row, with `TRANSIENT`, `retryable: false` and `details.reason` `text-not-storable`, where the text was
+  stored and read back changed. A module of your own corrects such a text with `helpers/corrections.texts` or masks it with
+  `helpers/persistence.masked` of the contracts package. A `json` field holds both characters.
+  Upgrade rule: none, by hand
+- `core`, `h3`: a JSON body, a field of a multipart form or the header of a part that is not UTF-8 answers `400` with the
+  place of the first wrong byte, where each such byte was stored as U+FFFD.
+  Upgrade rule: none, by hand
+- `media-default`: a `provenance` with a `tool` or `model` that is no text or an `at` that is no number, `null` included,
+  answers `400` and names the member, where it was left out without a word.
+  Upgrade rule: none, by hand
 
 ### Added
 
 - `redirects-default`: a refusal of `redirects.validate` carries `details.fields`, `[{ field, path, message }]`, with the
   list field of its `field` config and the JSON Pointer to the refused value, such as `/rules/1/to`, or `/rules` for a
   list refused as a whole. The other members of `details` are unchanged.
-- `contracts`: `helpers/identifiers`, `helpers/corrections` and `helpers/text-characters`, with which a step of your own
-  corrects a name and says so in the answer. `redirects-default`, `authn-multi`, `media-default` and `bulk-default` warn at
+- `contracts`: `helpers/identifiers`, `helpers/corrections`, `helpers/corrections.texts` and `helpers/text-characters`, with
+  which a step of your own corrects a name or a text and says so in the answer, and `helpers/persistence.masked`, which
+  stores a path or the text of an error with U+0000 in visible form. `redirects-default`, `authn-multi`, `media-default` and `bulk-default` warn at
   boot about a pipeline that corrects a value and does not say so (`corrections-not-answered`, `corrections-cut`,
   `corrections-not-reported`). See
   `docs/pipelines.md` § Correcting a Value and Saying So.
 - `transfer-default`: the report of an import names each corrected name and address as a note with the reason `corrected`,
-  the value of the file and the stored one, the first 50 of an entry one by one and then the number of all with the reason
-  `corrected-more`. The check pass compares the corrected values. For redirects it runs the new step `redirects.correct`,
+  the value of the file, the stored one and the `path`, `changes` and `removed` of `_corrected`, the first 50 of an entry one by
+  one and then, with the reason `corrected-more`, the number of all in `total` and that of each change in `counts`. The check pass compares the corrected values. For redirects it runs the new step `redirects.correct`,
   which refuses none; a rule no save takes ends in the import as `failed`.
 - `authz-roles`, `authn-multi`: a role name in the config, or a name in `bootstrap`, that is stored in another form than it
   is written gets a boot warning (`role-name-corrected`, `role-name-unusable`, `bootstrap-corrected`).
@@ -842,6 +862,10 @@ section and later are checked against the rule reference.
   `reference-index-migration-pending` as `INDEX_MIGRATION_PENDING`. `referrersMany(target, ids)` answers for several ids at once.
 - `migrations-default`: a start in `mode: "off"` warns with `migration-not-applied` when a migration is pending on a database
   that holds documents. `kestrel check --db` shows the same warning for every migration that database lacks.
+- `core`: `printable()` in `@michaelthielemann/kestrel/logger` writes a control character, U+2028 and U+2029 as an escape
+  such as `\u001b`, for a text that is printed to a log or a terminal.
+- `upgrade`: `kestrel upgrade data` lists the stored texts with U+0000 or a surrogate without its partner, and gives a text
+  that reads as ended at U+0000 in full (`data/unstorable-characters`).
 - `upgrade`: `DataContentField.slug` marks a `slug` field in a plugin's `dataModel`, for `data/slug-length`.
 - `core`: `testing/nestedRepetition` with `findNestedRepetition(pattern)`, which names a nested repetition in the
   `pattern` of a step declaration, for a test.
@@ -2567,6 +2591,16 @@ section and later are checked against the rule reference.
 - `transfer-default`: an import no longer replaces the alt text, title or description somebody typed after the file was
   stored, for example before `transfer.retry` repeated the entry. The text stays, the report names it next to the
   one of the file (`text-kept`), and an entry of which no text was written is `skipped`.
+
+### Security
+
+- `core`: a line of the log carries every control character of a value as its JSON escape. In 5.0.0 to 6.1.0 U+0080 to
+  U+009F, U+2028 and U+2029 were written as they are, so a value from a request that a line names could send a command to the
+  terminal that shows the log, and start a line of its own in a program that ends a line at U+0085 or U+2028. With one of these
+  releases, read the log through `cat -v` or in a log collector.
+- `cli`: `kestrel transfer` prints a control character of a name, a title or an error as its escape. In 6.1.0
+  `kestrel transfer import` printed the titles of the transfer file as they are, so a file from somebody else could send
+  commands to the terminal of the person who imports it. With 6.1.0, import such a file in the admin.
 
 ## 6.1.0 – 2026-12-12
 

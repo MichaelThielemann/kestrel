@@ -157,7 +157,8 @@ kestrel help [<command>] | kestrel --help | kestrel --version
   (default 1000), and prints it to standard error. The summary counts the
   created and updated entries as imported, names how many ended otherwise (unchanged, skipped, written without all of their
   references, cancelled or failed), and lists the notes of the report, such as a
-  workflow state a migration did not keep, with document and locale. `--report` writes the import's report as JSON; `--json` prints
+  workflow state a migration did not keep, with document and locale. A control character in a name or a text it prints is
+  shown as its escape, such as `\u001b`, so nothing a transfer file holds acts on the terminal. `--report` writes the import's report as JSON; `--json` prints
   the result as JSON. When a request gets no answer, the command names the address and why, such as a refused
   connection or a certificate that is not accepted, and for a started import that the server goes on with it: read
   its state in the admin before running the command again. Exit `0` done, `1` refused, failed or an import with failed entries, `2` usage error. What a job does,

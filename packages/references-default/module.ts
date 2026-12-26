@@ -6,6 +6,7 @@ import { CONTENT } from "@michaelthielemann/kestrel-contracts/content";
 import { MEDIA } from "@michaelthielemann/kestrel-contracts/media";
 import { MIGRATIONS } from "@michaelthielemann/kestrel-contracts/migrations";
 import { PERSISTENCE } from "@michaelthielemann/kestrel-contracts/persistence2";
+import { maskedPersistence } from "@michaelthielemann/kestrel-contracts/helpers/persistence.masked";
 import "@michaelthielemann/kestrel-contracts/transferContext";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import { first, stepFactory, type Context } from "@michaelthielemann/kestrel/context";
@@ -116,7 +117,7 @@ export default defineModule({
     const refs = createReferencesDefault(
       { targets: config.targets, schemas, watch: config.watch, richtextLinks: config.richtextLinks, ...(config.accept === undefined ? {} : { accept: config.accept }) },
       content,
-      deps.get(PERSISTENCE),
+      maskedPersistence(deps.get(PERSISTENCE)),
       Date.now,
       deps.find(MEDIA),
       (message, data) => logWarn(deps.logger, message, data),

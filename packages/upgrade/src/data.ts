@@ -20,6 +20,7 @@ import { slugLengthFindings } from "./dataSlugLength.ts";
 import { redirectReservedPathFindings } from "./dataRedirects.ts";
 import { reservedFieldCounts, reservedFieldFindings } from "./dataReservedFields.ts";
 import { undeliveredOutputFindings } from "./dataUndeliveredOutputs.ts";
+import { unstorableCharacterFindings } from "./dataUnstorable.ts";
 import { accountFindings } from "./dataUsernameFold.ts";
 import { errorText, isRecord, spaceHint } from "./guards.ts";
 import type { DataContentField, DataContentModel, DataContentType, DataRoute, UpgradePlugin } from "./plugin.ts";
@@ -649,8 +650,7 @@ export async function runDataStep(dbFile: string, root: string, plugins: readonl
     let queued: { findings: Finding[]; error?: string };
     let counts: Record<string, Record<string, number | null>>;
     let reservedFields: Record<string, Record<string, number | null>>;
-    let sizeLimits: Finding[];
-    let columnTypes: Finding[];
+    let columns: Finding[];
     let accounts: Finding[];
     let mediaLayout: Finding[];
     let dataModelIssues: Finding[];
@@ -669,8 +669,7 @@ export async function runDataStep(dbFile: string, root: string, plugins: readonl
       dataModelIssues = [...loadIssuesAsFindings(detectIssues), ...(configs.problem === undefined ? [] : [configLoadFailedFinding(configs.problem, plugin)]), ...issues];
       counts = contentModel === undefined ? {} : await underscoreFieldCounts(copy, db, contentModel);
       reservedFields = contentModel === undefined ? {} : await reservedFieldCounts(copy, db, contentModel);
-      sizeLimits = [...jsonBodyLimitFindings(copy, contentModel, configs.bodyLimits), ...slugLengthFindings(copy, contentModel)];
-      columnTypes = columnTypeFindings(copy, contentModel);
+      columns = [...jsonBodyLimitFindings(copy, contentModel, configs.bodyLimits), ...slugLengthFindings(copy, contentModel), ...columnTypeFindings(copy, contentModel), ...unstorableCharacterFindings(copy, contentModel)];
       accounts = accountFindings(copy);
       mediaLayout = await storageFindings(root, copy, db, plugins, configs);
       translationSlugs = await translationSlugFindings(db, contentModel);
@@ -682,7 +681,7 @@ export async function runDataStep(dbFile: string, root: string, plugins: readonl
       db.close();
     }
     const blobs = await blobstoreFindings(root, configs, mediaIds);
-    const findings = [...queued.findings, ...underscoreFieldFindings(counts), ...reservedFieldFindings(reservedFields), ...sizeLimits, ...columnTypes, ...accounts, ...mediaLayout, ...translationSlugs, ...redirectRules, ...undelivered, ...blobs, ...dataModelIssues, ...fromPlugin];
+    const findings = [...queued.findings, ...underscoreFieldFindings(counts), ...reservedFieldFindings(reservedFields), ...columns, ...accounts, ...mediaLayout, ...translationSlugs, ...redirectRules, ...undelivered, ...blobs, ...dataModelIssues, ...fromPlugin];
     const report: UpgradeReport = {
       schema: 1,
       tool: { name: "kestrel-upgrade", version: toolVersion() },

@@ -1,4 +1,6 @@
 import { isErr, ok, type Result } from "@michaelthielemann/kestrel-contracts/errors";
+import { withCorrections } from "@michaelthielemann/kestrel-contracts/helpers/corrections";
+import { correctSentTexts } from "@michaelthielemann/kestrel-contracts/helpers/corrections.texts";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 import { contentFieldDefinition } from "@michaelthielemann/kestrel-contracts/helpers/content-schema";
 import { parseStepArgument } from "@michaelthielemann/kestrel-contracts/helpers/step-argument";
@@ -134,7 +136,8 @@ export function saveCopyStep(revisions: Instance) {
   return copyStep(
     revisions,
     "saveCopy",
-    (collection, copies, flags) => async (ctx) => {
+    (collection, copies, flags) => async (sent) => {
+      const ctx = correctSentTexts(sent);
       const id = ctx.params.id;
       if (!id) return ctx.fail("VALIDATION", "missing id");
       const expected = expectedFrom(ctx.query.expectedUpdatedAt);
@@ -159,7 +162,7 @@ export function saveCopyStep(revisions: Instance) {
         ...(rebase.value === undefined ? {} : { rebaseOnto: rebase.value }),
       });
       if (isErr(saved)) return ctx.fail(saved.error);
-      return ok({ ...ctx, result: saved.value });
+      return ok({ ...ctx, result: withCorrections(ctx, saved.value) });
     },
     ["distinctEditor"],
   );

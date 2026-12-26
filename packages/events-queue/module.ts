@@ -5,6 +5,7 @@ import { eventEnvelope, mergeRelayReport } from "@michaelthielemann/kestrel-cont
 import { withEventIdentity } from "@michaelthielemann/kestrel-contracts/helpers/events.envelope";
 import { DELIVERY_STATUS_SCHEMA, RELAY_SCHEMA } from "@michaelthielemann/kestrel-contracts/events.steps";
 import { PERSISTENCE } from "@michaelthielemann/kestrel-contracts/persistence2";
+import { maskedPersistence } from "@michaelthielemann/kestrel-contracts/helpers/persistence.masked";
 import { first, stepFactory, type Context } from "@michaelthielemann/kestrel/context";
 import { defineModule, type JsonSchema } from "@michaelthielemann/kestrel/defineModule";
 import type { Logger } from "@michaelthielemann/kestrel/logger";
@@ -107,7 +108,7 @@ export default defineModule({
     if (config.exclusiveStore && reportsShared(db)) {
       throw new Error("events/queue: exclusiveStore: true says no other process uses the store, but the persistence module reports exclusive: false, so other processes may open it (in persistence/sqlite: allowConcurrentProcesses: true); set exclusiveStore to false or make the store exclusive");
     }
-    const queue = await createEventsQueue(config, { db, logger: deps.logger });
+    const queue = await createEventsQueue(config, { db: maskedPersistence(db), logger: deps.logger });
     const names = [...new Set(deps.eventTriggers.map((entry) => entry.event))];
     if (names.length === 0) queue.setDelivery([], NO_SUBSCRIBER_RUN);
     const offs = names.map((name) =>

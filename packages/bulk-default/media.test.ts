@@ -124,6 +124,15 @@ describe("a bulk move to a folder whose name is stored in another form than it w
     expect(await site.start("startArchive", "owner", media, { body: { folder: " archive" } })).toMatchObject({ body: { folder: "archive" }, _corrected: corrected("archive", "edge-white-space") });
   });
 
+  it("corrects the texts of the change once as well, before the entries", async () => {
+    const site = await bootSite();
+    const media = [await site.addMedia("one.pdf"), await site.addMedia("two.pdf")];
+    const started = await site.start("startMoveMedias", "owner", await site.listed(media), { body: { folder: "brochures", title: "Spring\u0000\u0007" } });
+    expect(started).toMatchObject({ body: { folder: "brochures", title: "Spring\u0007" }, _corrected: { corrections: [{ path: "/body/title", written: "Spring\u0007", changes: ["control-characters"], removed: ["U+0000"] }], total: 1 } });
+    expect(await site.until("owner", started.id, "finished")).toMatchObject({ done: 2, failed: 0 });
+    expect(await Promise.all(media.map((medium) => site.folder(medium)))).toEqual(["brochures", "brochures"]);
+  });
+
   it("leaves nothing for the entries to correct, and no pipeline of the site keeps a correction to itself", async () => {
     const site = await bootSite();
     expect(unmergedCorrections(site.kestrel.describe())).toEqual([]);

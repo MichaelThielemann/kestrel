@@ -562,6 +562,15 @@ describe("media/default", () => {
     expect(expectOk(await media.list()).items.every((i) => i.provenance.origin !== undefined)).toBe(true);
   });
 
+  it("keeps the tool and the model of a provenance as typed and names a member of another type", () => {
+    const typed = { origin: "ai", tool: " Tool\n2 \u0007", model: "  " };
+    expect(expectOk(parseProvenance(typed))).toEqual(typed);
+    expect(expectOk(parseProvenance(JSON.stringify(typed)))).toEqual(typed);
+    for (const [member, value] of [["tool", 5], ["tool", null], ["model", ["x"]], ["at", "2026"]] as const) {
+      expect(expectErr(parseProvenance(JSON.stringify({ origin: "ai", [member]: value })), "VALIDATION").message).toMatch(new RegExp(`provenance\\.${member} must be a `));
+    }
+  });
+
   it("searches, sorts, filters folders recursively and lists folders", async () => {
     const blobs = fakeBlobstore();
     let t = 0;
@@ -677,13 +686,13 @@ describe("media/default", () => {
     expect(expectErr(await media.get(item.id, "fr"), "VALIDATION").message).toMatch(/unknown locale/);
   });
 
-  it("takes the texts as plain text: markup stays intact, control characters and overlong values are rejected", async () => {
+  it("takes the texts as plain text: markup and control characters stay as typed, what no text holds goes, an overlong value is refused", async () => {
     const { media } = await make();
     const item = expectOk(await media.upload(png)).item;
-    const kept = expectOk(await media.update(item.id, { alt: "5 < 6 & 7 > 6", description: "Zeile 1\nZeile 2\tEnde" }));
-    expect(kept).toMatchObject({ alt: "5 < 6 & 7 > 6", description: "Zeile 1\nZeile 2\tEnde" });
+    const kept = expectOk(await media.update(item.id, { alt: "5 < 6 & 7 > 6", title: " \u0007\u001b\u0085\u2028\ufffe ", description: "Zeile 1\r\nZeile 2\tEnde\u0000\ud800" }));
+    expect(kept).toMatchObject({ alt: "5 < 6 & 7 > 6", title: " \u0007\u001b\u0085\u2028\ufffe ", description: "Zeile 1\r\nZeile 2\tEnde" });
     for (const field of ["alt", "title", "description"] as const) {
-      expect(expectErr(await media.update(item.id, { [field]: "a\u0000b" }), "VALIDATION").message).toMatch(new RegExp(`${field} must be plain text \\(max 2000 chars\\)`));
+      expect(expectErr(await media.update(item.id, { [field]: "a".repeat(2001) }), "VALIDATION").message).toMatch(new RegExp(`${field} must be plain text \\(max 2000 chars\\)`));
     }
   });
 

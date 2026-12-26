@@ -252,8 +252,12 @@ written. An import keeps the workflow's ordinary rules.
 
 <a id="corrected-names"></a>**Corrected names and addresses.** An import corrects a user name, a role name, a redirect
 address and a folder name of the file as any other write does (see [api.md](../../docs/api.md#corrected-values)). A
-correction is a note of the entry, `{ reason: "corrected", document, field, value, written }`, with the value of the file
-and the stored one; one longer than 1024 characters is left out of the note. The outcome of the entry stays what it is.
+correction is a note of the entry, `{ reason: "corrected", document, field, value, written, path, changes, removed }`:
+`value` is the one of the file and `written` the stored one, each left out when it is longer than 1024 characters, and
+`path`, `changes` and `removed` are those of `_corrected`. The outcome of the entry stays what it is.
+
+A text of the content or of a medium stays as the file has it, other than U+0000 and a surrogate without its partner, which
+no text column holds. They are removed, and the note names the place and the characters.
 
 The notes name the first 50 corrections of an entry, in the order the file holds them. When there are more, one last note
 gives the exact number of all and how many values have each change; a value with two changes counts for both:
@@ -263,11 +267,13 @@ gives the exact number of all and how many values have each change; a value with
   "reason": "corrected-more",
   "document": "1a1a1a1a-0000-4000-8000-00000000001a",
   "value": "1200 corrected values, each as sent in the file",
-  "written": "each as stored in the entry; changes: 1200 edge-white-space, 30 address-form"
+  "written": "each as stored in the entry; changes: 1200 edge-white-space, 30 address-form",
+  "total": 1200,
+  "counts": { "edge-white-space": 1200, "address-form": 30 }
 }
 ```
 
-`value` starts with the number. To see the values that are not named, compare the entry in the file with the stored one.
+`value` and `written` say it in English; `total` and `counts` are for a program that says it otherwise. To see the values that are not named, compare the entry in the file with the stored one.
 
 The check compares the corrected values, so an entry that differs from the stored one only in what a write corrects is
 `unchanged`, and so is one that repeats a stored value that was never corrected. It does not judge a redirect, since an

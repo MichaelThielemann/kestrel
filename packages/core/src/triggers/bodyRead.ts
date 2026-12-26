@@ -1,9 +1,23 @@
+import { isUtf8 } from "node:buffer";
 import type { BodyLease } from "./bodyBudget.ts";
 
 export class BodyTooLarge extends Error {}
 
 /** A body that arrived but does not parse; the message says why and answers the caller. */
 export class InvalidBody extends Error {}
+
+/**
+ * The text of `bytes` in the encoding of JSON; bytes in another encoding are refused as `what`. Decoding would put U+FFFD
+ * in the place of each and store that, and nobody would know what was sent.
+ */
+export function utf8Text(bytes: Uint8Array, what: string): string {
+  const sent = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const text = sent.toString("utf8");
+  if (isUtf8(sent)) return text;
+  const decoded = Buffer.from(text, "utf8");
+  const at = sent.findIndex((byte, i) => byte !== decoded[i]);
+  throw new InvalidBody(`${what} is not UTF-8: no character begins at byte ${at}; send it encoded as UTF-8`);
+}
 
 /** A request body whose declared type is neither JSON nor multipart form data. */
 export class UnsupportedMediaType extends Error {}

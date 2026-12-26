@@ -80,6 +80,12 @@ describe("links/default", () => {
     expect([...findUrls(42)]).toEqual([]);
   });
 
+  it("encodes in a url what no text column holds, as a browser does that follows it", () => {
+    const [url] = findUrls("see https://a.example/x\u0000y\ud800z");
+    expect(url).toBe("https://a.example/x%00y%EF%BF%BDz");
+    expect(new URL("https://a.example/x\u0000y\ud800z").href).toBe(url);
+  });
+
   it("refuses private hosts and non-http schemes", () => {
     for (const h of ["localhost", "127.0.0.1", "10.1.2.3", "172.16.0.1", "192.168.1.1", "169.254.1.1", "::1", "fd00::1", "api.internal"]) expect(isPrivateHost(h)).toBe(true);
     expect(isPrivateHost("example.org")).toBe(false);

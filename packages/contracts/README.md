@@ -326,8 +326,13 @@ redirect address and a folder name in the form they are stored in, with what was
 `helpers/corrections` (`noteCorrections`, `withCorrections`, `pointerTo`, `NOTES_CORRECTIONS`, `CORRECTED_OUTPUT`,
 `correctedOutput`, `WRITTEN_LIMIT`, `CORRECTIONS_LIMIT`, `firstInBody`, `unmergedCorrections` — how a write says in `_corrected` which
 values it corrected, and the pipelines that do not say it),
-`helpers/text-characters` (`controlCharactersIn`, `withoutControlCharacters`, `removedCharacters`, `REMOVED_LIMIT` — the
-control characters of a text, with their positions),
+`helpers/corrections.texts` (`correctText`, `correctTexts`, `storableTexts`, `correctSentTexts` — a text somebody typed,
+alone, in a value of any depth or in the body of a request, without the two characters no text column holds),
+`helpers/text-characters` (`controlCharactersIn`, `withoutControlCharacters`, `unstorableCharactersIn`,
+`withoutUnstorableCharacters`, `maskUnstorableCharacters`, `removedCharacters`, `REMOVED_LIMIT` — the control characters of a
+text and the two among them no text column holds, with their positions),
+`helpers/persistence.masked` (`maskedPersistence` — the store of a module that writes what a machine made, such as a path or
+the text of an error: the two characters are written in visible form, as `\u0000`),
 `helpers/live-when` (`isScalar`, `isStatable`, `stated`, `requirement` — a `liveWhen` condition compared with the value
 one step argument names),
 `helpers/private-file` (`createPrivateDirectory`, `createPrivateFile`, `recreatePrivateFile`, `shareWithGroup`, `discardFile`,

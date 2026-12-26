@@ -8,6 +8,8 @@ import { CONTENT } from "@michaelthielemann/kestrel-contracts/content";
 import { EVENTS, type Events } from "@michaelthielemann/kestrel-contracts/events";
 import { PERSISTENCE } from "@michaelthielemann/kestrel-contracts/persistence2";
 import { WORKFLOW, type WorkflowActor, type WorkflowError } from "@michaelthielemann/kestrel-contracts/workflow";
+import { correctedOutput, withCorrections } from "@michaelthielemann/kestrel-contracts/helpers/corrections";
+import { correctSentTexts, storableTexts } from "@michaelthielemann/kestrel-contracts/helpers/corrections.texts";
 import { ADDS_TO_TRANSLATION, deletePipelineSteps, missingTranslationAnswers, translationOf, type DeletePipelineRuns } from "@michaelthielemann/kestrel-contracts/helpers/deleteRefusals";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import { first, stepFactory, type Context, type Step, type StepResult } from "@michaelthielemann/kestrel/context";
@@ -16,6 +18,7 @@ import { isErr, ok, type Result } from "@michaelthielemann/kestrel/result";
 import { bootProblems, runsStep, wiredByHalves } from "./checks.ts";
 import { configSchema, expandWorkflows } from "./definitions.ts";
 import { APPLY_INPUT, APPLY_QUERY, DUE_OUTPUT, ENTRY, EVENT_INPUT, SKIPPED, HISTORY_PAGE, LOCALE_QUERY, REASSIGN, SCHEDULE, SCHEDULE_INPUT, STATUS, guardArgument, historyQuery, plainArgument, transitionArgument, translationRefusalsArgument, type GuardArgument, type TransitionArgument } from "./describe.ts";
+import { maskedPersistence } from "@michaelthielemann/kestrel-contracts/helpers/persistence.masked";
 import { parseStepArgument } from "@michaelthielemann/kestrel-contracts/helpers/step-argument";
 import { createWorkflowDefault, type Located, type WorkflowDefault } from "./impl.ts";
 import { createMissedSchedules, emitMissedStep, loadMissedStep, MISSED_EVENT, MISSED_OUTPUT, MISSED_SKIPPED, type MissedSchedules } from "./missed.ts";
@@ -152,7 +155,7 @@ function applyStep(workflow: WorkflowDefault, argument: TransitionArgument): Ste
     const raw = ctx.query.expectedUpdatedAt;
     const text = typeof raw === "number" ? String(raw) : first(raw);
     if (text !== undefined && !/^\d+$/.test(text)) return ctx.fail("VALIDATION", "workflow/default: expectedUpdatedAt must be the updatedAt of the document as read, a non-negative integer");
-    const comment = typeof ctx.body.comment === "string" ? ctx.body.comment : null;
+    const comment = typeof ctx.body.comment === "string" ? storableTexts(ctx.body.comment) : null;
     const done = await workflow.run({
       target: { collection: argument.collection, documentId: ctx.params.id, locale: localeOf(ctx, workflow, false) },
       transition: argument.transition,
@@ -161,7 +164,7 @@ function applyStep(workflow: WorkflowDefault, argument: TransitionArgument): Ste
       ...(text === undefined ? {} : { expectedUpdatedAt: Number(text) }),
     });
     if (isErr(done)) return ctx.fail(done.error);
-    return ok({ ...ctx, result: { ...done.value.document, _workflow: done.value.entry } });
+    return ok({ ...ctx, result: withCorrections(correctSentTexts(ctx), { ...done.value.document, _workflow: done.value.entry }) });
   };
 }
 
@@ -183,7 +186,7 @@ export default defineModule({
     const content = deps.get(CONTENT);
     const workflows = expandWorkflows(config, content.model());
     const completeness = deps.find(COMPLETENESS);
-    const db = deps.get(PERSISTENCE);
+    const db = maskedPersistence(deps.get(PERSISTENCE));
     const workflow = await createWorkflowDefault(config, workflows, { db, content, logger: deps.logger, ...(completeness === undefined ? {} : { completeness }) });
     const authz = deps.find(AUTHZ);
     const can: Can | undefined = authz === undefined ? undefined : (identity, permission) => authz.can(identity, permission);
@@ -351,7 +354,7 @@ export default defineModule({
       writes: ["result"],
       query: APPLY_QUERY,
       input: APPLY_INPUT,
-      extendsOutput: { type: "object", properties: { _workflow: ENTRY }, required: ["_workflow"] },
+      extendsOutput: correctedOutput({ type: "object", properties: { _workflow: ENTRY }, required: ["_workflow"] }),
       errors: { 400: "missing id, unknown locale, a malformed expectedUpdatedAt or a missing required comment", 404: "no such document", 409: "stale, the state does not allow the transition, or a condition blocks it" },
       atomicSafe: true,
     }),

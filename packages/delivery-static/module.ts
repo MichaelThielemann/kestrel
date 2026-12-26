@@ -6,6 +6,7 @@ import { IMAGES } from "@michaelthielemann/kestrel-contracts/images";
 import { MEDIA } from "@michaelthielemann/kestrel-contracts/media";
 import { MEDIA_VIEW } from "@michaelthielemann/kestrel-contracts/media-view";
 import { PERSISTENCE } from "@michaelthielemann/kestrel-contracts/persistence2";
+import { maskedPersistence } from "@michaelthielemann/kestrel-contracts/helpers/persistence.masked";
 import { RENDERER } from "@michaelthielemann/kestrel-contracts/renderer2";
 import { SITE } from "@michaelthielemann/kestrel-contracts/site";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
@@ -202,7 +203,7 @@ export default defineModule({
   configSchema,
 
   async setup(config, deps): Promise<Instance> {
-    const delivery = await createDeliveryStatic(config, { content: deps.get(CONTENT), site: deps.get(SITE), renderer: deps.get(RENDERER), blobs: deps.get(BLOBSTORE), db: deps.get(PERSISTENCE), logger: deps.logger, events: deps.find(EVENTS), media: deps.find(MEDIA), mediaView: deps.find(MEDIA_VIEW), images: deps.find(IMAGES), localStart: deps.localStart === true });
+    const delivery = await createDeliveryStatic(config, { content: deps.get(CONTENT), site: deps.get(SITE), renderer: deps.get(RENDERER), blobs: deps.get(BLOBSTORE), db: maskedPersistence(deps.get(PERSISTENCE)), logger: deps.logger, events: deps.find(EVENTS), media: deps.find(MEDIA), mediaView: deps.find(MEDIA_VIEW), images: deps.find(IMAGES), localStart: deps.localStart === true });
     return { ...delivery, render: config.dependencies.render, llmsFull: config.llms.full, search: config.search.enabled, dataCollections: Object.keys(config.data.collections), dataMedia: mediaFieldsOf(planData(config, deps.get(CONTENT).model())) };
   },
 

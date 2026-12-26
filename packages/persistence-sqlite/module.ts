@@ -1,4 +1,6 @@
 import { z } from "zod";
+import { correctedOutput, NOTES_CORRECTIONS, withCorrections } from "@michaelthielemann/kestrel-contracts/helpers/corrections";
+import { correctSentTexts } from "@michaelthielemann/kestrel-contracts/helpers/corrections.texts";
 import { databaseLossState, withoutRestartWhileUnsaved, type DatabaseLossState } from "@michaelthielemann/kestrel-contracts/helpers/database-file";
 import { lockDatabaseFile, withLockHealth, type ProcessLock } from "@michaelthielemann/kestrel-contracts/helpers/process-lock";
 import { PERSISTENCE } from "@michaelthielemann/kestrel-contracts/persistence2";
@@ -97,10 +99,11 @@ export default defineModule({
   steps: (db) => ({
     checkpoint: async (ctx: Context) => (await guard(ctx, () => db.checkpoint())) ?? ok(ctx),
     snapshot: stepFactory((file: string) => async (ctx: Context) => (await guard(ctx, () => db.snapshot(file))) ?? ok({ ...ctx, result: { file } })),
-    createOne: stepFactory((collection: string) => async (ctx: Context) => {
+    createOne: stepFactory((collection: string) => async (sent: Context) => {
+      const ctx = correctSentTexts(sent);
       const created = await db.createOne(collection, ctx.payload);
       if (isErr(created)) return ctx.fail(created.error);
-      return ok({ ...ctx, result: created.value });
+      return ok({ ...ctx, result: withCorrections(ctx, created.value) });
     }),
     findOne: stepFactory((collection: string) => async (ctx: Context) => {
       const doc = await db.findOne(collection, { id: ctx.params.id });
@@ -113,11 +116,12 @@ export default defineModule({
       if (isErr(page)) return ctx.fail(page.error);
       return ok({ ...ctx, result: page.value });
     }),
-    updateOne: stepFactory((collection: string) => async (ctx: Context) => {
+    updateOne: stepFactory((collection: string) => async (sent: Context) => {
+      const ctx = correctSentTexts(sent);
       if (!ctx.params.id) return ctx.fail("VALIDATION", "missing id");
       const doc = await db.updateOne(collection, ctx.params.id, ctx.payload);
       if (isErr(doc)) return ctx.fail(doc.error);
-      return ok({ ...ctx, result: doc.value });
+      return ok({ ...ctx, result: withCorrections(ctx, doc.value) });
     }),
     deleteOne: stepFactory((collection: string) => async (ctx: Context) => {
       if (!ctx.params.id) return ctx.fail("VALIDATION", "missing id");
@@ -140,9 +144,9 @@ export default defineModule({
       effect: "write" as const,
       summary: `Create one ${collection} document from the payload`,
       reads: [],
-      writes: ["result"],
+      writes: ["result", "payload?", NOTES_CORRECTIONS],
       input: { type: "object", additionalProperties: true },
-      output: { type: "object" },
+      output: correctedOutput({ type: "object" }),
       errors: { 409: "a document with that id or a unique value already exists" },
     }),
     findOne: (collection: string) => ({
@@ -164,9 +168,9 @@ export default defineModule({
       effect: "write" as const,
       summary: `Patch the ${collection} document named by params.id from the payload`,
       reads: ["params.id"],
-      writes: ["result"],
+      writes: ["result", "payload?", NOTES_CORRECTIONS],
       input: { type: "object", additionalProperties: true },
-      output: { type: "object" },
+      output: correctedOutput({ type: "object" }),
       errors: { 400: "missing id", 404: "no such document", 409: "a unique value already exists" },
     }),
     deleteOne: (collection: string) => ({

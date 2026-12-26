@@ -98,6 +98,14 @@ describe("revisions/default working copies: save and read", () => {
     expect(Object.keys(other).sort()).toEqual(["baseRevisionId", "baseUpdatedAt", "bytes", "collection", "documentId", "locale", "mine", "snapshot", "updatedAt"]);
   });
 
+  it("keeps what was typed and says which characters it took away, those no text column holds", async () => {
+    const wired = await wire();
+    const { id, updatedAt } = await seed(wired);
+    const saved = await save(wired, "alice", id, updatedAt, { title: " Dra\u0000ft\u0007 ", status: "published" });
+    expect(saved).toMatchObject({ status: 200, result: { snapshot: { title: " Draft\u0007 " }, _corrected: { corrections: [{ path: "/title", changes: ["control-characters"], removed: ["U+0000"], written: " Draft\u0007 " }] } } });
+    expect(record((await read(wired, "alice", id)).result)).toMatchObject({ snapshot: { title: " Draft\u0007 " } });
+  });
+
   it("stores no name and no editor list unless the apply step needs the four-eyes rule", async () => {
     const wired = await wire();
     const { id, updatedAt } = await seed(wired);

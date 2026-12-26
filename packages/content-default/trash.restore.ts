@@ -1,5 +1,6 @@
 import type { Manifest } from "@michaelthielemann/kestrel";
 import { withCorrections } from "@michaelthielemann/kestrel-contracts/helpers/corrections";
+import { correctSentTexts } from "@michaelthielemann/kestrel-contracts/helpers/corrections.texts";
 import { parseStepArgument } from "@michaelthielemann/kestrel-contracts/helpers/step-argument";
 import type { Context, Step } from "@michaelthielemann/kestrel/context";
 import { KestrelBootError } from "@michaelthielemann/kestrel/errors";
@@ -28,7 +29,7 @@ export function restoreStep(content: ContentDefault, step: string, type: string,
     if (isErr(expected)) return expected;
     const written = await content.restoreEntry(entry, payloadOf(ctx), expected.value);
     if (isErr(written)) return ctx.fail(written.error);
-    return ok({ ...ctx, result: withCorrections(ctx, written.value) });
+    return ok({ ...ctx, result: withCorrections(correctSentTexts(ctx), written.value) });
   };
 }
 

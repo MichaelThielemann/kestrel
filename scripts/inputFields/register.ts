@@ -5,7 +5,8 @@ import { derivedKind, FIELD_KINDS, FIELD_SAMPLES, KINDS, LEFT_OUT, type Kind } f
 import { schemaFields, unconditioned, type SchemaField } from "./schemaFields.ts";
 import { gapByModule, type Gap, type InputSource } from "./sources.ts";
 
-interface RegisteredField {
+/** One field, its place in the input and the input that holds it. */
+export interface RegisteredField {
   field: InputField;
   place: SchemaField;
   input: InputSource;
@@ -118,7 +119,7 @@ export async function observeFields(register: InputRegister): Promise<InputObser
     const found = await probeInputField(field, async (value) => {
       if (value === MISSING && !place.named) return { notJudged: "an entry of a list or a member of any name, which has no place of its own" };
       const checked = await input.check(place.whole(value));
-      return "refused" in checked ? checked : { value: place.read(checked.value) };
+      return "refused" in checked ? checked : { ...checked, value: place.read(checked.value) };
     }, { probes: DATE_KINDS.has(field.kind) ? [...INPUT_PROBES, ...DATE_PROBES] : INPUT_PROBES });
     observations.push(...found);
   }

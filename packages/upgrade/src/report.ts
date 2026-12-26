@@ -1,3 +1,5 @@
+import { printable } from "@michaelthielemann/kestrel/logger";
+
 export type Severity = "error" | "warning" | "info";
 export type Tier = "source" | "load" | "boot" | "data";
 
@@ -93,6 +95,17 @@ function fixLabel(fix: FindingFix): string {
   return fix.kind;
 }
 
+/** `text` line by line without a character a terminal acts on, each written as its escape such as `\u001b`; for output that carries stored texts. */
+export function printableLines(text: string): string {
+  return text.split("\n").map(printable).join("\n");
+}
+
+/** The report as indented JSON for `--json`; a character of a stored text that a terminal acts on is written as its escape, which is the same JSON. */
+export function renderJson(report: object): string {
+  return printableLines(JSON.stringify(report, null, 2));
+}
+
+/** The report as text for a person; a character of a stored text that a terminal acts on is written as `\u001b`. */
 export function renderHuman(report: UpgradeReport): string {
   const lines: string[] = [];
   lines.push(`kestrel-upgrade ${report.tool.version} — project ${report.project.root} (${report.project.kind})`);
@@ -115,5 +128,5 @@ export function renderHuman(report: UpgradeReport): string {
   }
   const summary = report.summary;
   lines.push(`${summary.error} errors · ${summary.warning} warnings · ${summary.info} info · fixes: ${summary.auto} auto, ${summary.ask} ask, ${summary.manual} manual`);
-  return lines.join("\n");
+  return printableLines(lines.join("\n"));
 }

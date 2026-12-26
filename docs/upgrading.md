@@ -1391,6 +1391,34 @@ without one at the end. The answer of the write names each correction in `_corre
 Stored values stay as they are and need no migration. An account whose name has a control character signs in as before and
 changes its name only when it is renamed. A list of redirects is stored corrected with its next save.
 
+### Texts are stored as typed, and U+0000 is removed
+
+A text is stored as it was sent, control characters included. Only U+0000 and a surrogate without its partner are removed,
+since a text column of SQLite cannot give either back, and the answer of the write names them in `_corrected`; see
+[Corrected values](api.md#corrected-values).
+
+- **Before the first save:** a title or another text column that holds U+0000 reads as ended there, and a save writes back only
+  what is read. Run `kestrel upgrade data --db <copy>` before the update. For each such text
+  [`data/unstorable-characters`](#data-unstorable-characters) gives the place and the full stored text; enter it again by
+  hand, before or after the update, but before the entry is saved for another reason. Nothing is migrated.
+- Alternative text, title and description of a medium, and `tool` and `model` of a text origin, accept every control
+  character, where 6.x answered some of them with `400`. A client or a test that expects that `400` sees `200`. A place of your
+  own that prints such a text where a control character acts, such as a terminal, a log or a plain-text file read line by line, masks it, for
+  example with `printable()` of `@michaelthielemann/kestrel/logger`.
+- The name of a version and the comment of a workflow step are stored as typed, where 6.x cut white space at the edges. A
+  name of white space alone is a name. A required comment of white space alone is still refused.
+- `provenance` with a `tool` or `model` that is no text, or an `at` that is no number, `null` included, answers `400` and
+  names the member, where 6.x left it out without a word. Leave the member out instead.
+- A module of your own that writes U+0000 or a surrogate without its partner into a `string` field or an `id` gets the
+  write refused: `503`, `retryable: false`, `details.reason: "text-not-storable"`, nothing written. That includes a key
+  joined with U+0000; join with a character a text column holds, or store `JSON.stringify([...])`. Correct what somebody typed with
+  `correctSentTexts(ctx)`, and pass a store that takes machine values through `maskedPersistence(db)`. See
+  [Correcting a Value and Saying So](pipelines.md#correcting-a-value-and-saying-so).
+- A request body that is not UTF-8 answers `400` with the place of the first wrong byte, in JSON, in a field of a form and
+  in the header of a part. 6.x stored U+FFFD for each such byte. A client that sends Latin-1 has to encode its text as UTF-8.
+- A pipeline of your own that ends a write of content, a version name, a working copy or a workflow step with
+  `authz.fields` has to grant `_corrected`, as [above](#names-and-addresses-are-corrected-on-a-write).
+
 ### Steps that read the identity
 
 `authz.require`, `revisions.record`, `events.emit`, `mfa.startSetup`, `authn.deactivateUser` and `authn.endSessions`
@@ -1568,6 +1596,7 @@ old entry's `defaults`, because they belong to the module being removed.
 | [`data/reserved-field-stored`](#data-reserved-field-stored) | data | none (warning) | the `data` command counted a stored value under a field named `sortable` or `filter` |
 | [`data/json-body-limit`](#data-json-body-limit) | data | none (warning) | a stored document of a content collection whose columns add up to more than the JSON body limit (`http.maxJsonBodyBytes`, 1 MiB by default, or `http.maxBodyBytes` if smaller), which no editor can save from 7.0 on |
 | [`data/slug-length`](#data-slug-length) | data | none (warning) | a stored value of a `slug` field longer than 255 characters, which 7.0 refuses on every write |
+| [`data/unstorable-characters`](#data-unstorable-characters) | data | manual (warning) / none (info) | a stored text with U+0000, which reads as ended there and loses the rest with its next save (warning, with the full text), or with a surrogate without its partner (info) |
 | [`data/column-type`](#data-column-type) | data | none (error) | a field of the content model whose `persistence-sqlite` column is stored as the other kind of type, text against number, which 7.0 refuses to open |
 | [`data/password-hash`](#data-password-hash) | data | none (error / warning) | an `authn-multi` account whose stored password hash checks no password: a `scrypt$` hash with more than three parts, which can no longer sign in from 7.0 (error), or one that already fails on 6.x (warning) |
 | [`data/username-fold`](#data-username-fold) | data | none (error) | `authn-multi` accounts whose names differ only by letter case, Unicode form or surrounding spaces, for which the storage migration `authn-multi:username-key` of 7.0 refuses to run |
@@ -2095,6 +2124,23 @@ column, one column per locale for a localized field. One finding per collection 
 longest ten with their entry `id`, field (the column), length and the bound. There is no fix: shorten the slug before the
 update, and add a redirect if the long path is public. A plugin's `dataModel` marks such a field with `slug: true`. The
 tool reads the verified copy only.
+
+#### data-unstorable-characters
+`data/unstorable-characters` reads the texts of the content model, the `alt`, `title`, `description` and `provenance` of
+the media items and the names of versions, and reports those with U+0000 or a surrogate without its partner:
+
+- One warning per text in a text column that holds U+0000. Such a text reads as ended there, although the column holds all
+  of it, and the next save stores only what is read. The message gives the entry, the field, the language, what is read
+  and the full stored text as a JSON string, so `\u0000` is the character and `\n` a line break. Enter the text again by hand
+  without the character before the entry is saved for the first time. The report has every such text in full.
+- One info per collection with the places in JSON fields. These texts read in full; the next save takes the characters out
+  and names them in its answer. Nothing has to be done.
+- One info per collection with the texts that hold U+FFFD. SQLite stores this character in place of a surrogate without its
+  partner, and the original is gone. Read the text at that place. A U+FFFD somebody entered is listed as well.
+
+A collection of a module of your own is not read. For it, run
+`SELECT id FROM <table> WHERE instr(<column>, char(0)) > 0` on a copy. A plugin's `dataModel` gives the check the
+fields of its content; one without a `type` is read as text and as JSON. The tool reads the verified copy only.
 
 #### data-json-body-limit
 `data/json-body-limit` sums, for every collection of the content model, the stored size of every column of each row

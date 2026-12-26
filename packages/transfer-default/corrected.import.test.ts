@@ -116,8 +116,10 @@ const USER = "1a1a1a1a-0000-4000-8000-00000000001a";
 const ITEM = "0e0e0e0e-0000-4000-8000-00000000000e";
 const PDF = encode("%PDF-1.4\n");
 
-function transferFile({ rules = [{ from: "/a", to: "/b" }, { from: "c ", to: "/d" }], roles = ["editor "], active = true }: { rules?: Array<Record<string, unknown>>; roles?: string[]; active?: boolean } = {}): Uint8Array {
-  const item = { id: ITEM, file: "files/0", filename: "plan.pdf", folder: " plans //2026", contentType: "application/pdf", checksum: sha(PDF), provenance: null, locales: {} };
+type FileTexts = Record<string, Record<string, unknown>>;
+
+function transferFile({ locales = {}, rules = [{ from: "/a", to: "/b" }, { from: "c ", to: "/d" }], roles = ["editor "], active = true }: { locales?: FileTexts; rules?: Array<Record<string, unknown>>; roles?: string[]; active?: boolean } = {}): Uint8Array {
+  const item = { id: ITEM, file: "files/0", filename: "plan.pdf", folder: " plans //2026", contentType: "application/pdf", checksum: sha(PDF), provenance: null, locales };
   const files: Record<string, Uint8Array> = {
     "content/redirects.jsonl": encode(`${JSON.stringify({ locales: { de: { rules } } })}\n`),
     "media.jsonl": encode(`${JSON.stringify(item)}\n`),
@@ -186,6 +188,22 @@ describe("transfer/default importing names and addresses that are stored in anot
     expect(await run("getUser", { params: { id: USER } })).toMatchObject({ username: "Max", roles: ["editor"] });
   });
 
+  it("writes the texts of a medium as the file has them, and names what it takes out of one because no text column holds it", async () => {
+    const booted = await boot();
+    const typed = "One\nTwo\r\tand \u0007\u001b\u0085\u2028\ufffe";
+    const origin = { kind: "ai", tool: `${typed}\u0000`, model: typed };
+    const file = transferFile({ locales: { de: { alt: typed, title: `\ud800${typed}`, textOrigin: { alt: origin } } } });
+    const user = await seededUser(booted);
+    const { run, report, confirm } = await checked(booted, user, file);
+    await confirm();
+    expect(await run("getMedia", { params: { id: ITEM } })).toMatchObject({ alt: typed, title: typed, textOrigin: { alt: { kind: "ai", tool: typed, model: typed } } });
+    const details = (await report()).find(({ area }) => area === "details");
+    expect(details?.notes).toEqual([
+      { reason: "corrected", document: ITEM, field: "title", value: `\ud800${typed}`, written: typed, path: "/title", changes: ["control-characters"], removed: ["U+D800"] },
+      { reason: "corrected", document: ITEM, field: "textOrigin", value: `${typed}\u0000`, written: typed, path: "/textOrigin/alt/tool", changes: ["control-characters"], removed: ["U+0000"] },
+    ]);
+  });
+
   it("finds nothing changed in a file whose corrected values are the stored ones, in every area", async () => {
     const booted = await boot();
     const user = await seededUser(booted);
@@ -233,10 +251,10 @@ describe("transfer/default importing names and addresses that are stored in anot
     expect(entry).toMatchObject({ outcome: "created", failure: null });
     expect(entry?.notes).toHaveLength(CORRECTIONS_LIMIT + 1);
     expect(entry?.notes.slice(0, 2)).toEqual([
-      { reason: "corrected", document: USER, field: "username", value: "Ma\u0007x", written: "Max" },
-      { reason: "corrected", document: USER, field: "roles", value: "editor ", written: "editor" },
+      { reason: "corrected", document: USER, field: "username", value: "Ma\u0007x", written: "Max", path: "/username", changes: ["control-characters"], removed: ["U+0007"] },
+      { reason: "corrected", document: USER, field: "roles", value: "editor ", written: "editor", path: "/roles/0", changes: ["edge-white-space"] },
     ]);
-    expect(entry?.notes.at(-1)).toEqual({ reason: "corrected-more", document: USER, value: "100000 corrected values, each as sent in the file", written: "each as stored in the entry; changes: 99999 edge-white-space, 1 control-characters" });
+    expect(entry?.notes.at(-1)).toEqual({ reason: "corrected-more", document: USER, value: "100000 corrected values, each as sent in the file", written: "each as stored in the entry; changes: 99999 edge-white-space, 1 control-characters", total: 100_000, counts: { "edge-white-space": 99_999, "control-characters": 1 } });
     expect(JSON.stringify(entry).length).toBeLessThan(10_000);
   }, 60_000);
 

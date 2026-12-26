@@ -194,6 +194,13 @@ describe("references/default module steps", () => {
     expect(rebuilt.status).toBe(200);
   });
 
+  it("indexes and rebuilds an entry stored with a U+0000 and an unpaired surrogate in its reference", async () => {
+    const { instance, content } = await boot();
+    const page = expectOk(await content.create("pages", { title: "A\u0000", hero: "m1\u0000\ud800" }));
+    expect((await run(["test.seed", "references.index:pages"], {}, instance, seed({ id: page.id }))).status).toBe(200);
+    expect((await run(["references.rebuild"], {}, instance)).status).toBe(200);
+  });
+
   it("rejects a non-string ids query with 400 VALIDATION from the query schema", async () => {
     const { instance } = await boot();
     const res = await run(["references.referrersMany:media"], { query: { ids: 5 } }, instance);

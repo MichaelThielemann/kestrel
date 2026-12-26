@@ -8,6 +8,7 @@ import { noteRead } from "@michaelthielemann/kestrel/reads";
 import type { Err } from "@michaelthielemann/kestrel/result";
 import type { Document, Filter, FindOptions, Persistence, PersistenceError, Schema } from "@michaelthielemann/kestrel-contracts/persistence2";
 import { contentFieldDefinition } from "@michaelthielemann/kestrel-contracts/helpers/content-schema";
+import { storableTexts } from "@michaelthielemann/kestrel-contracts/helpers/corrections.texts";
 import { deepEqual } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 import { isGeneratedId } from "@michaelthielemann/kestrel-contracts/helpers/transfer";
 import type { ImportCheck } from "@michaelthielemann/kestrel-contracts/transferContext";
@@ -161,7 +162,7 @@ export async function createContentDefault(model: ContentModel, db: Persistence,
     }
     for (const [field, raw] of Object.entries(type.fields)) {
       const def = contentFieldDefinition(raw);
-      const value = data[field];
+      const value = storableTexts(data[field]);
       if (value === undefined || value === null) {
         if (refusesEmpty(def, value, presence, rejectNullRequired)) errors.push({ field, message: "required" });
         else if (value === null) out[field] = null;

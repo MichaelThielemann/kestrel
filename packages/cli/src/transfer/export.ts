@@ -1,3 +1,4 @@
+import { writeLines } from "../output.ts";
 import { TransferError, type TransferClient } from "./client.ts";
 import { pendingFile } from "./files.ts";
 import { idOf, waitFor, type Reporter } from "./jobs.ts";
@@ -38,7 +39,7 @@ export async function runExport(client: TransferClient, choice: ExportChoice, ta
       const header = Number(response.headers.get("x-kestrel-parts"));
       if (Number.isInteger(header) && header > 0) parts = header;
       await pending.append(new Uint8Array(await response.arrayBuffer()));
-      reporter.progress.write(`downloaded part ${part + 1}/${parts}\n`);
+      writeLines(reporter.progress, [`downloaded part ${part + 1}/${parts}`]);
     }
     const sha256 = pending.digest();
     if (typeof job.size === "number" && pending.size !== job.size) throw new TransferError(`the download has ${pending.size} bytes, the export ${job.size}, so it is incomplete and nothing was written`, { hint: "run the export again" });

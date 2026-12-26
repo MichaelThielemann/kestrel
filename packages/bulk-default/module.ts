@@ -10,6 +10,7 @@ import { correctFolder } from "@michaelthielemann/kestrel-contracts/helpers/iden
 import { parseStepArgument } from "@michaelthielemann/kestrel-contracts/helpers/step-argument";
 import { MEDIA } from "@michaelthielemann/kestrel-contracts/media";
 import { PERSISTENCE } from "@michaelthielemann/kestrel-contracts/persistence2";
+import { maskedPersistence } from "@michaelthielemann/kestrel-contracts/helpers/persistence.masked";
 import { first, stepFactory, type Context } from "@michaelthielemann/kestrel/context";
 import { defineModule } from "@michaelthielemann/kestrel/defineModule";
 import { failure, KestrelBootError } from "@michaelthielemann/kestrel/errors";
@@ -143,7 +144,7 @@ export default defineModule({
   emitsFromConfig: (config) => config.routes.map((route) => scheduledEvent(route.pipeline)),
 
   async setup(config, deps): Promise<BulkDefault> {
-    return createBulkDefault(config, { db: deps.get(PERSISTENCE), events: deps.get(EVENTS), content: deps.find(CONTENT), media: deps.find(MEDIA), logger: deps.logger, localStart: deps.localStart === true });
+    return createBulkDefault(config, { db: maskedPersistence(deps.get(PERSISTENCE)), events: deps.get(EVENTS), content: deps.find(CONTENT), media: deps.find(MEDIA), logger: deps.logger, localStart: deps.localStart === true });
   },
 
   attach(bulk, kestrel) {
@@ -289,7 +290,7 @@ export default defineModule({
         effect: "write" as const,
         summary: `Store the action ${raw.action ?? "<action>"} on the entries the body selects as a job of the caller and answer it at once; its entries run one by one through the pipeline ${target} in the background, with the rights the caller has at that time. A second request with the same requestKey gets the same job${set === "" ? "" : `. It sets ${set} in the body of every entry`}${moves ? ". The folder of a move is corrected once, for every entry, and the answer says so" : ""}`,
         reads: ["identity", "body"],
-        writes: ["result", ...(moves ? [NOTES_CORRECTIONS] : [])],
+        writes: ["result", NOTES_CORRECTIONS],
         input: moves ? MOVE_REQUEST : START_REQUEST,
         output: correctedOutput(JOB),
         errors: {

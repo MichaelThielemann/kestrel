@@ -9,6 +9,7 @@ import { chosenBlockFields } from "./hidden-blocks.ts";
 import { BLOCK_FIELDS_HINT } from "./hints.ts";
 import { cancelEntries, hasUndone, prepareEntries, type HeldJob } from "./claims.ts";
 import { changedMeanwhile, wrongPhase } from "./phase.ts";
+import type { CorrectedLine, CorrectedMoreLine } from "@michaelthielemann/kestrel-contracts/helpers/corrections";
 import type { TransferReportLine } from "@michaelthielemann/kestrel-contracts/transferContext";
 import type { OverwritePlan } from "./plan.ts";
 import { ENTRIES, JOBS, OPEN, type ConflictMode, type EntryCheck, type EntryFailure, type EntryRow, type JobKind, type JobRow, type Mode, type Outcome, type Pass, type Summary } from "./store.ts";
@@ -16,6 +17,9 @@ import { ENTRIES, JOBS, OPEN, type ConflictMode, type EntryCheck, type EntryFail
 const DAY_MS = 86_400_000;
 
 /** One entry of a job's report. */
+/** A note as the report answers it. The members beside those of the line belong to the reasons `corrected` and `corrected-more`. */
+export type ReportNote = TransferReportLine & Partial<Pick<CorrectedLine, "path" | "changes" | "removed">> & Partial<Pick<CorrectedMoreLine, "total" | "counts">>;
+
 export interface ReportEntry {
   entry: number;
   area: string;
@@ -31,7 +35,7 @@ export interface ReportEntry {
   attempts: number;
   failure: EntryFailure | null;
   /** What the steps of the entry's runs did not take from the file, e.g. a workflow state they did not keep. */
-  notes: TransferReportLine[];
+  notes: ReportNote[];
   problems: Pick<EntryCheck, "matches" | "missing" | "broken" | "cycle" | "defer" | "path" | "hiddenBlocks" | "incomplete">;
   /** After the check pass of an import: what an import with `conflictMode` `overwrite` does with the entry; `null` before it and for an export. */
   overwrite: OverwritePlan | null;

@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach } from "vitest";
-import type { Document, Filter, Persistence, Schema } from "./persistence2.ts";
+import type { Result } from "./errors.ts";
+import type { Document, Filter, Persistence, PersistenceError, Schema } from "./persistence2.ts";
 import { expectErr, expectOk } from "./testing/result.ts";
 
 interface Thing extends Document {
@@ -456,6 +457,43 @@ export function persistenceContractTests(make: () => Promise<Persistence>) {
         expectOk(await db.createOne("users", { id: "a", email: "a@x", name: "A" }));
         expectOk(await db.ensureCollection("users", { email: "string", name: "string" }));
         expectOk(await db.createOne("users", { id: "b", email: "a@x", name: "B" }));
+      });
+    });
+
+    describe("gives a text back as it was written, or refuses it and writes nothing", () => {
+      const awkward = { "U+0000": "\u0000", "a surrogate without its partner": "\ud800", "U+0007": "\u0007", "U+0085": "\u0085", "U+2028": "\u2028", "U+FFFE": "\ufffe", "a line break": "\r\n" };
+      const refusable = new Set(["U+0000", "a surrogate without its partner"]);
+      const cases = Object.entries(awkward).map(([name, character]) => ({ name, text: `ab${character}cd`, found: { character: character === "\ud800" ? "U+D800" : "U+0000", position: 2 } }));
+      const refusal = (field: string, found: object) => ({ code: "TRANSIENT", status: 503, retryable: false, details: { reason: "text-not-storable", collection: "things", field, ...found } });
+
+      it.each(cases)("$name in a text column", async ({ name, text, found }) => {
+        expectOk(await seed());
+        const writes: [string, () => Promise<Result<unknown, PersistenceError>>, Filter, string][] = [
+          ["name", () => db.createOne("things", { id: "new", name: text }), { id: "new" }, "name"],
+          ["name", () => db.createMany("things", [{ id: "first", name: "good" }, { id: "second", name: text }]), { id: "second" }, "name"],
+          ["name", () => db.updateOne("things", "a", { name: text }), { id: "a" }, "name"],
+          ["name", () => db.updateMany("things", { id: { in: ["b", "c"] } }, { n: 9, name: text }), { id: "c" }, "name"],
+          ["id", () => db.createOne("things", { id: text, name: "by its id" }), { name: "by its id" }, "id"],
+        ];
+        for (const [field, write, filter, read] of writes) {
+          const before = expectOk(await db.findMany("things", {}, { sort: { id: "asc" } })).items;
+          const written = await write();
+          if (written.ok) {
+            expect(expectOk(await db.findOne("things", filter))?.[read]).toBe(text);
+            continue;
+          }
+          expect(refusable.has(name)).toBe(true);
+          expect(written.error).toMatchObject(refusal(field, found));
+          expect(written.error.message).not.toContain(text);
+          expect(expectOk(await db.findMany("things", {}, { sort: { id: "asc" } })).items).toEqual(before);
+        }
+      });
+
+      it.each(cases)("$name in a JSON column, which holds every text", async ({ text }) => {
+        const meta = { tags: [text], [text]: { deep: text } };
+        expectOk(await db.createOne("things", { id: "a", meta }));
+        expect(expectOk(await db.findOne("things", { id: "a" }))).toMatchObject({ meta });
+        expect(expectOk(await db.updateOne("things", "a", { meta: { tags: [text, "b"] } }))).toMatchObject({ meta: { tags: [text, "b"] } });
       });
     });
 

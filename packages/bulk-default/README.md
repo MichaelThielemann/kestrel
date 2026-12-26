@@ -73,7 +73,8 @@ and `query` reach every entry, such as a comment, a locale or the target folder.
 
 The folder of a move is stored in the corrected form, as `media.update` does it for one medium. `bulk.start` corrects
 `body.folder` once, every entry runs with the corrected name, and the answer of the start names the change in `_corrected`
-with the path `/body/folder` (see [api.md](../../docs/api.md#corrected-values)). The run of an entry answers nobody, so a
+with the path `/body/folder` (see [api.md](../../docs/api.md#corrected-values)). U+0000 and a surrogate without its partner
+in any text of the body, such as a comment or the title of moved media, are removed and named the same way. The run of an entry answers nobody, so a
 step in a derived pipeline that corrects another value of the body gets the boot warning `corrections-not-reported`, and
 so does one of a route that no `bulk.start:<pipeline>` starts. Put a
 step of your own in front of `bulk.start` that corrects the value in `body.body` and notes it; `bulk.start` adds it to its
@@ -109,6 +110,9 @@ trash. A client that sends `updatedAt` beside `translationOf` has that version o
 since then is refused with the reason `stale`, as for the single action. Several translations of one document may name the same
 version: what the job wrote with another of them does not count as a change. A translation selected together with its deleted
 document goes without `updatedAt`, since the job itself changes that version when it brings the document back.
+
+The run of an entry answers nobody, so a restore does not say that U+0000 or a surrogate without its partner was removed
+from a text that a release before 7.0 stored inside a JSON field. A restore of one entry with `content.create` names it.
 
 ```ts
 { kind: "entries", entries: [{ id: "<trash entry>" }] }                                       // a deleted document, with its translations

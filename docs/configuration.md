@@ -598,6 +598,10 @@ and the audit trail, are the same in every mode. What the keys of a failure say 
 write per step; `"all"` is the setting for debugging. There is no other level or format setting: an
 embedded host passes its own `Logger` to `boot({ logger })`.
 
+No value in a line can start a line of its own or act on the terminal that shows it: a control character, U+2028 and
+U+2029 are written as their JSON escape, such as `\u009b`. A program that parses the line reads the value unchanged. A
+`Logger` of your own does the same with `printable()` of `@michaelthielemann/kestrel/logger`.
+
 A line that cannot be written is lost and never stops the server: the process that read the log has ended and closed
 the pipe, or the volume of the log file is full. The next line is tried again, so a log on a volume with free space
 again goes on. Nothing reports the gap, so watch the log collector and the volume. `consoleLogger`, the default of
@@ -624,7 +628,7 @@ The `http` line has the same fields in the core server and in `kestrel-h3`'s han
 | Status | `reason` |
 |---|---|
 | 204 | core server only: `cors preflight` (an `OPTIONS` request with `corsOrigin` set; no `pipeline`) |
-| 400 | `invalid path: dot segment` (no `pipeline`, `path` as sent), `invalid body: malformed JSON`, `invalid body: body must be a JSON object`, `invalid multipart body: <cause>` |
+| 400 | `invalid path: dot segment` (no `pipeline`, `path` as sent), `invalid body: malformed JSON`, `invalid body: body must be a JSON object`, `invalid body: <part> is not UTF-8: no character begins at byte <n>; send it encoded as UTF-8`, `invalid multipart body: <cause>` |
 | 400 | `invalid body: malformed HTTP framing` (the HTTP parser rejected the request's framing while the body was read; a connection that ends early stays `body not received: connection closed`) |
 | 400 | `body not received: connection closed` (the client closed the connection before the body was complete, so no answer reaches it) |
 | 400 | `body not read: <cause>` (reading the body failed for another reason; the answer says only that it could not be read) |

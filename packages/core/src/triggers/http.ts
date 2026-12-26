@@ -7,7 +7,7 @@ import { publicHealth, type HealthReading } from "../publicHealth.ts";
 import type { Runner } from "../runner.ts";
 import { createAllowlist } from "./allowlist.ts";
 import { createBodyBudget, type BodyBudget, type BodyBudgetUse, type BodyLease, type BodyPot } from "./bodyBudget.ts";
-import { BodyTooLarge, DEFAULT_MAX_BODY_BYTES, InvalidBody, jsonBodyLimit, readRequestBody, UnsupportedMediaType } from "./bodyRead.ts";
+import { BodyTooLarge, DEFAULT_MAX_BODY_BYTES, InvalidBody, jsonBodyLimit, readRequestBody, UnsupportedMediaType, utf8Text } from "./bodyRead.ts";
 import { bodyRefusal, type BodyRequest } from "./bodyRefusal.ts";
 import { httpLogLine, logHttpCrash, logHttpLine } from "./httpLog.ts";
 import { buildResponse, crashResponse, errorResponse, responseForRun, type HttpResponse, type ResponseMeta } from "./httpResponse.ts";
@@ -286,7 +286,7 @@ function parseMultipart(body: Uint8Array, contentType: string, limits: Multipart
     const emptyHeaders = buf.subarray(headersStart, headersStart + CRLF.length).equals(CRLF);
     const headersEnd = emptyHeaders ? headersStart : buf.indexOf(HEADERS_END, headersStart);
     if (headersEnd === -1) throw new InvalidMultipart("unterminated part headers");
-    const headers = buf.subarray(headersStart, headersEnd).toString("utf8");
+    const headers = utf8Text(buf.subarray(headersStart, headersEnd), "the header of a part");
     const disposition = dispositionOf(headers);
     if (disposition.filename !== undefined) fileCount += 1;
     tooMany(fileCount, limits.maxFiles, "files");
@@ -297,7 +297,7 @@ function parseMultipart(body: Uint8Array, contentType: string, limits: Multipart
     const data = buf.subarray(dataStart, next);
     if (disposition.filename === undefined) {
       onField?.(data.byteLength);
-      payload[disposition.name] = data.toString("utf8");
+      payload[disposition.name] = utf8Text(data, `the field "${disposition.name.slice(0, 100)}"`);
     } else files.push({ field: disposition.name, filename: disposition.filename, contentType: partContentType(headers), data: Uint8Array.prototype.slice.call(data) });
     at = next + CRLF.length;
   }
@@ -312,7 +312,7 @@ function parseMultipart(body: Uint8Array, contentType: string, limits: Multipart
  */
 export async function parseRequestBody(contentType: string, body: Uint8Array, limits: MultipartLimits = DEFAULT_MULTIPART_LIMITS, onField?: (bytes: number) => void): Promise<ParsedBody> {
   if (isMultipart(contentType)) return parseMultipart(body, contentType, limits, onField);
-  const text = Buffer.from(body).toString("utf8");
+  const text = utf8Text(body, "the body");
   if (text.trim() === "") return { payload: {}, files: [] };
   if (!isJson(contentType)) throw unsupportedMediaType(contentType);
   const parsed: unknown = JSON.parse(text);

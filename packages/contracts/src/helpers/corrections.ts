@@ -41,6 +41,17 @@ export interface NotedCorrections extends Corrections {
   changes: Readonly<Record<CorrectionChange, number>>;
 }
 
+/** A line of an import's report about one corrected value, `corrected`: what {@link Correction} names, as data beside the value of the file. */
+export interface CorrectedLine extends TransferReportLine, Pick<Correction, "path" | "changes" | "removed"> {}
+
+/** The line that ends the corrections of an entry in an import's report, `corrected-more`: the numbers its `value` and `written` give as a sentence, as data. */
+export interface CorrectedMoreLine extends TransferReportLine {
+  /** How many values were corrected, also those named one by one. */
+  total: number;
+  /** How many of them have each change; a value with two of them counts for both, and a change none has is left out. */
+  counts: Readonly<Partial<Record<CorrectionChange, number>>>;
+}
+
 /** A value a step has corrected, and the {@link pointerTo} its place in the sent body. */
 export interface CorrectedAt extends CorrectedValue {
   path: string;
@@ -130,10 +141,14 @@ function valueAt(value: unknown, keys: readonly string[]): unknown {
 
 const fits = (value: unknown): value is string => typeof value === "string" && value.length <= WRITTEN_LIMIT;
 
-function reported(ctx: Context, { path, value }: CorrectedAt): Pick<TransferReportLine, "field" | "value" | "written"> {
-  const keys = keysOf(path);
+function correctionOf({ path, value, changes, removed }: CorrectedAt): Correction {
+  return { path, ...(fits(value) ? { written: value } : {}), changes, ...(removed === undefined ? {} : { removed }) };
+}
+
+function correctedLine(ctx: Context, one: CorrectedAt): Omit<CorrectedLine, "reason" | "document"> {
+  const keys = keysOf(one.path);
   const sent = valueAt(ctx.payload, keys);
-  return { ...(keys[0] === undefined ? {} : { field: keys[0] }), ...(fits(sent) ? { value: sent } : {}), ...(fits(value) ? { written: value } : {}) };
+  return { ...(keys[0] === undefined ? {} : { field: keys[0] }), ...(fits(sent) ? { value: sent } : {}), ...correctionOf(one) };
 }
 
 function counted(before: NotedCorrections["changes"] | undefined, changed: readonly CorrectedAt[]): NotedCorrections["changes"] {
@@ -142,30 +157,34 @@ function counted(before: NotedCorrections["changes"] | undefined, changed: reado
   return counts;
 }
 
-function closingLine({ total, changes }: NotedCorrections): Pick<TransferReportLine, "value" | "written"> {
-  const each = CORRECTION_CHANGES.flatMap((change) => (changes[change] === 0 ? [] : [`${changes[change]} ${change}`]));
-  return { value: `${total} corrected values, each as sent in the file`, written: `each as stored in the entry; changes: ${each.join(", ")}` };
+function closingLine({ total, changes }: NotedCorrections): Omit<CorrectedMoreLine, "reason" | "document"> {
+  const each = CORRECTION_CHANGES.filter((change) => changes[change] > 0);
+  return {
+    value: `${total} corrected values, each as sent in the file`,
+    written: `each as stored in the entry; changes: ${each.map((change) => `${changes[change]} ${change}`).join(", ")}`,
+    total,
+    counts: Object.fromEntries(each.map((change) => [change, changes[change]])),
+  };
 }
 
 /**
  * `ctx` with every value of `list` that was changed noted for the answer of the write: the first
  * {@link CORRECTIONS_LIMIT} in the order of the body one by one, all of them in the total. `list` holds the values of one
  * field in the order that field holds them. In the run of an import, whose answer nobody reads, the same ones become
- * lines of the job's report (`corrected`) with the value of the file, about `document`, `params.id` unless given; when
- * there are more, a last line (`corrected-more`) gives the number of all, how many have each change, and where the values
- * are. Called with the context the values were sent in, before a corrected payload replaces them.
+ * lines of the job's report ({@link CorrectedLine}) with the value of the file, about `document`, `params.id` unless
+ * given; when there are more, a last line ({@link CorrectedMoreLine}) gives the number of all and how many have each change.
+ * Called with the context the values were sent in, before a corrected payload replaces them.
  */
 export function noteCorrections(ctx: Context, list: readonly CorrectedAt[], document: string = ctx.params.id ?? ""): Context {
   const changed = list.filter(({ changes }) => changes.length > 0);
   if (changed.length === 0) return ctx;
   const first = firstInBody(ctx.payload, changed, fieldOf);
-  const answered = first.map(({ path, value, changes, removed }): Correction => ({ path, ...(fits(value) ? { written: value } : {}), changes, ...(removed === undefined ? {} : { removed }) }));
   const corrections: NotedCorrections = {
-    corrections: firstInBody(ctx.payload, [...(ctx.corrections?.corrections ?? []), ...answered], fieldOf),
+    corrections: firstInBody(ctx.payload, [...(ctx.corrections?.corrections ?? []), ...first.map(correctionOf)], fieldOf),
     total: (ctx.corrections?.total ?? 0) + changed.length,
     changes: counted(ctx.corrections?.changes, changed),
   };
-  for (const one of first) ctx.transferJob?.report({ reason: "corrected", document, ...reported(ctx, one) });
+  for (const one of first) ctx.transferJob?.report({ reason: "corrected", document, ...correctedLine(ctx, one) });
   if (corrections.total > CORRECTIONS_LIMIT) ctx.transferJob?.report({ reason: "corrected-more", document, ...closingLine(corrections) });
   return { ...ctx, corrections };
 }

@@ -3,6 +3,7 @@ import type { Completeness } from "@michaelthielemann/kestrel-contracts/complete
 import type { Content, ContentDocument } from "@michaelthielemann/kestrel-contracts/content";
 import { err, failure, isErr, ok, type KestrelError, type Result } from "@michaelthielemann/kestrel-contracts/errors";
 import { incompleteCause, incompleteHint, incompleteIn } from "@michaelthielemann/kestrel-contracts/helpers/completeness";
+import { storableTexts } from "@michaelthielemann/kestrel-contracts/helpers/corrections.texts";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 import type { Document, Persistence } from "@michaelthielemann/kestrel-contracts/persistence2";
 import type { HistoryEntry, TransitionBlock, TransitionOption, Workflow, WorkflowActor, WorkflowDefinition, WorkflowError, WorkflowSchedule, WorkflowStatus, WorkflowTarget } from "@michaelthielemann/kestrel-contracts/workflow";
@@ -314,8 +315,8 @@ export async function createWorkflowDefault(config: WorkflowConfig, workflows: R
     const { target, workflow } = located;
     const transition = workflow.definition.transitions[request.transition];
     if (transition === undefined) return err(failure("VALIDATION", `workflow/default: "${target.collection}" has no transition "${request.transition}"`, { hint: `name the transition "${request.transition}" in the workflow of "${target.collection}" again, or plan one it has` }));
-    const comment = transition.comment === "none" ? null : (request.comment?.trim() || null);
-    if (transition.comment === "required" && comment === null) return err(failure("VALIDATION", `workflow/default: "${request.transition}" needs a comment`, { details: { reason: "comment" satisfies WorkflowReason } }));
+    const comment = transition.comment === "none" ? null : storableTexts(request.comment ?? null) || null;
+    if (transition.comment === "required" && (comment === null || comment.trim() === "")) return err(failure("VALIDATION", `workflow/default: "${request.transition}" needs a comment`, { details: { reason: "comment" satisfies WorkflowReason } }));
     const readIn = readerOf(located);
     const current = await readIn();
     if (isErr(current)) return current;

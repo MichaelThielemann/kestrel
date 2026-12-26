@@ -204,7 +204,9 @@ without Nuxt: [`../examples/h3`](../examples/h3).
   body) sets only that language. Non-localized fields apply to every language. A `?locale=` outside
   `locales` is 400 (`VALIDATION`), not 500 — for both reading and writing.
 - <a id="corrected-values"></a>**Corrected values**: a user name, a role name, the `from` and `to` of a redirect and a
-  folder name are stored without control characters and without white space at their edges. The answer of the write holds
+  folder name are stored without control characters and without white space at their edges. A text is stored as it was
+  sent, other than U+0000 and a surrogate without its partner, which no text column holds: they are removed from a text
+  field and from every text inside a JSON field. The answer of the write holds
   the stored value, and names what was changed in `_corrected`, which is absent when nothing was:
 
   ```json
@@ -224,8 +226,8 @@ without Nuxt: [`../examples/h3`](../examples/h3).
   `control-characters`, `unicode-form` (a name was put in Unicode NFC) and `address-form` (a slash added at the start or
   removed at the end of an address inside the site, or an empty part of a folder name removed). `removed` names the control
   characters that were removed, each once and at most 16, and is there exactly when `changes` holds `control-characters`.
-  These are U+0000 to U+001F with tab and line break, U+007F to U+009F, U+FFFE, U+FFFF and a surrogate without its
-  partner. A value nothing is left of is refused like an empty one. A password is never corrected. No read answers the
+  In a name or an address these are U+0000 to U+001F with tab and line break, U+007F to U+009F, U+FFFE, U+FFFF and a
+  surrogate without its partner, in a text only U+0000 and such a surrogate, which is named by its number, such as `U+D83D`. A value nothing is left of is refused like an empty one. A password is never corrected. No read answers the
   member, and a client does not send it back: a closed body schema refuses it with 400. The report of an import names the
   same first 50 per entry and then the number of all, see
   [Corrected names and addresses](../packages/transfer-default/README.md#corrected-names).
@@ -698,19 +700,20 @@ a directory: segments only `[A-Za-z0-9._-]`, separated by `/`, leading/trailing 
 — the response can differ from the value that was sent; the UI should adopt the response value.
 Image URL in the frontend: the item's own `path` — never build one from an id. A page references a
 medium via `hero: "<media-id>"`.
-`alt`, `title` and `description` are plain text and are validated as such: at most 2000 characters,
-no control characters other than tab and newline, otherwise 400
-(`media/default: alt must be plain text (max 2000 chars)`). Nothing is sanitized here — an HTML
+`alt`, `title` and `description` are plain text and are validated as such: at most 2000 characters, otherwise 400
+(`media/default: alt must be plain text (max 2000 chars)`). They are stored as sent, control characters included
+(see [Corrected values](#corrected-values) for the two that are removed). Nothing is sanitized here — an HTML
 sanitizer would corrupt legitimate text such as `5 < 6`; the frontend escapes on output.
 `GET /media?locale=en` and `?ids=…&locale=en` return the texts in that language.
 `provenance` states who produced the file (`human`, `ai`, `mixed`, `unknown`) — the frontend should
-visibly flag `ai`/`mixed` (EU AI Act Art. 50) and send the origin with every upload. Without one,
+visibly flag `ai`/`mixed` (EU AI Act Art. 50) and send the origin with every upload. `tool` and `model` are texts, stored
+as sent, and `at` is a number; another type is 400 and names the member. Without a provenance,
 `{ origin: "unknown" }` is stored: a missing value is not proof that a human created the file. Rows
 predating the field also read as `unknown`.
 `textOrigin` is separate from `provenance` and describes the texts, not the file:
 `{ alt, title, description }` for the answer's language, each `{ kind: "ai" | "mixed", tool, model }` or `null`.
-A PATCH sends `textOrigin: { alt?: {...} }` with the text it describes (`tool` and `model` 1 to 200 characters of
-one line, otherwise 400); a text sent without one loses the origin stored for it in that language. An anonymous
+A PATCH sends `textOrigin: { alt?: {...} }` with the text it describes (`tool` and `model` 1 to 200 characters, not blank,
+otherwise 400); a text sent without one loses the origin stored for it in that language. An anonymous
 caller receives it only where the field grant names `textOrigin` or `textOrigin.<field>`.
 
 With `publicCopy` configured, `media-default` also keeps a copy of every ready original under

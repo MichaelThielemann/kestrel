@@ -1,11 +1,12 @@
 import { extname, resolve as resolvePath } from "node:path";
 import type { PipelineManifest, PipelineStepManifest } from "@michaelthielemann/kestrel";
 import type { MediaFile, MediaFilesError, MediaFilter } from "@michaelthielemann/kestrel-contracts/media";
+import { storableTexts } from "@michaelthielemann/kestrel-contracts/helpers/corrections.texts";
 import { mediaTypeEssence, mediaTypeMatches, sniffMediaType } from "@michaelthielemann/kestrel-contracts/helpers/mediaType";
 import type { Filter } from "@michaelthielemann/kestrel-contracts/persistence2";
 import { err, failure, type KestrelError, ok, type Result } from "@michaelthielemann/kestrel-contracts/errors";
 import type { MediaError, MediaItem, MediaKind, MetadataState, Origin, Provenance, SortField } from "./types.ts";
-import { AVAILABLE, CONTROL_CHARS, MAX_TEXT_CHARS, METADATA_FORMATS, NAMING_STEPS, ORIGINS, READY, REMOVING, SANITIZE_STEP, STORE_HINT, STRIPPABLE_TYPES, TRASHED, UPLOAD_STEPS } from "./constants.ts";
+import { AVAILABLE, MAX_TEXT_CHARS, METADATA_FORMATS, NAMING_STEPS, ORIGINS, READY, REMOVING, SANITIZE_STEP, STORE_HINT, STRIPPABLE_TYPES, TRASHED, UPLOAD_STEPS } from "./constants.ts";
 import type { StripResult } from "./stripMetadata.ts";
 import { publishedFileOf, safeName } from "./names.ts";
 
@@ -152,6 +153,11 @@ export function isNonNullObject(value: unknown): value is Record<string, unknown
   return typeof value === "object" && value !== null;
 }
 
+/** A provenance as a form field carries it: the object when the text is one in JSON, otherwise what was sent. */
+export function sentProvenance(value: unknown): unknown {
+  return typeof value === "string" && value.startsWith("{") ? (parsedJson(value) ?? value) : value;
+}
+
 export function parsedJson(text: string): unknown {
   try {
     return JSON.parse(text);
@@ -162,19 +168,27 @@ export function parsedJson(text: string): unknown {
 
 export function parseProvenance(value: unknown): Result<Provenance, MediaError> {
   if (value === undefined || value === null || value === "") return ok({ origin: "unknown" });
-  const raw: unknown = typeof value === "string" ? (value.startsWith("{") ? parsedJson(value) : { origin: value }) : value;
+  const sent = sentProvenance(value);
+  const raw: unknown = typeof sent !== "string" ? sent : sent.startsWith("{") ? undefined : { origin: sent };
   if (!isNonNullObject(raw)) return err(failure("VALIDATION", "media/default: provenance must be an object, its JSON or an origin string"));
-  const p = raw;
+  const p = storableTexts(raw);
   if (typeof p.origin !== "string" || !isOrigin(p.origin)) return err(failure("VALIDATION", "media/default: provenance.origin must be human, ai, mixed or unknown"));
   const out: Provenance = { origin: p.origin };
-  if (typeof p.tool === "string" && p.tool !== "") out.tool = p.tool;
-  if (typeof p.model === "string" && p.model !== "") out.model = p.model;
-  if (typeof p.at === "number" && Number.isFinite(p.at)) out.at = p.at;
+  for (const member of ["tool", "model"] as const) {
+    const name = p[member];
+    if (name === undefined || name === "") continue;
+    if (typeof name !== "string") return err(failure("VALIDATION", `media/default: provenance.${member} must be a text`));
+    out[member] = name;
+  }
+  if (p.at !== undefined) {
+    if (typeof p.at !== "number" || !Number.isFinite(p.at)) return err(failure("VALIDATION", "media/default: provenance.at must be a number, the milliseconds since 1970"));
+    out.at = p.at;
+  }
   return ok(out);
 }
 
 export function checkPlainText(field: string, value: string): Result<void, MediaError> {
-  if (value.length > MAX_TEXT_CHARS || CONTROL_CHARS.test(value)) return err(failure("VALIDATION", `media/default: ${field} must be plain text (max ${MAX_TEXT_CHARS} chars)`));
+  if (value.length > MAX_TEXT_CHARS) return err(failure("VALIDATION", `media/default: ${field} must be plain text (max ${MAX_TEXT_CHARS} chars)`));
   return ok();
 }
 

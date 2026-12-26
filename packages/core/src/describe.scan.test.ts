@@ -300,12 +300,22 @@ const CORRECTING_STEPS = [
   "authn-multi/importUser",
   "authn-multi/updateUser",
   "bulk-default/start",
+  "content-default/create",
+  "content-default/createWithId",
+  "content-default/set",
+  "content-default/update",
   "media-default/createFolder",
   "media-default/renameFolder",
+  "media-default/replace",
   "media-default/update",
   "media-default/upload",
   "media-default/uploadWithId",
+  "persistence-sqlite/createOne",
+  "persistence-sqlite/updateOne",
   "redirects-default/validate",
+  "revisions-default/label",
+  "revisions-default/saveCopy",
+  "workflow-default/apply",
 ];
 
 const UNDECLARED_READ_EXCEPTIONS = new Map<string, string>([
@@ -337,7 +347,7 @@ const UNDECLARED_READ_EXCEPTIONS = new Map<string, string>([
     "site-default/planRebuild",
     "workflow-default/emitMissed",
   ]),
-  ...exceptions(FOLDS_CORRECTIONS, "corrections", [...CORRECTING_STEPS, "content-default/create", "content-default/createWithId", "content-default/set", "content-default/update"]),
+  ...exceptions(FOLDS_CORRECTIONS, "corrections", [...CORRECTING_STEPS, "media-default/importTexts"]),
   ...exceptions(REPORTS_TO_IMPORT, "transferJob", CORRECTING_STEPS),
 ]);
 

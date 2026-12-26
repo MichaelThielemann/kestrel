@@ -4,7 +4,7 @@ import { randomUUID } from "node:crypto";
 import type { AtomicOutcome, AtomicScopeInfo, AtomicVerdict } from "@michaelthielemann/kestrel/atomic";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import { err, failure, ok, type Result } from "../errors.ts";
-import { checkedIndexes, checkedRetiredFields, fieldDefinition } from "../helpers/persistence.ts";
+import { checkedIndexes, checkedRetiredFields, fieldDefinition, unstorableText } from "../helpers/persistence.ts";
 import type { CollectionOptions, Document, FieldDefinition, FieldType, Filter, FindManyOptions, NewDocument, Page, PageWithoutTotal, Persistence, PersistenceError, Schema } from "../persistence2.ts";
 
 type Row = Record<string, unknown>;
@@ -252,6 +252,8 @@ export function createFakePersistence(): FakePersistence {
       const injectedError = injected();
       if (injectedError) return err(injectedError);
       const { schema, rows } = table(collection);
+      const refused = unstorableText("fakePersistence", collection, schema, [data]);
+      if (refused) return err(refused);
       const id = data.id ?? randomUUID();
       if (rows.has(id)) return err(failure("CONFLICT", `fakePersistence: "${collection}/${id}" already exists`));
       const row: Row = { ...Object.fromEntries(Object.keys(schema).map((f) => [f, null])), ...normalize(schema, data), id };
@@ -414,10 +416,12 @@ export function createFakePersistence(): FakePersistence {
       return routed(collection, () => {
         const injectedError = injected();
         if (injectedError) return err(injectedError);
-        const { rows } = table(collection);
+        const { rows, schema } = table(collection);
+        const refused = unstorableText("fakePersistence", collection, schema, [patch]);
+        if (refused) return err(refused);
         const row = rows.get(id);
         if (!row) return err(failure("NOT_FOUND", `fakePersistence: "${collection}/${id}" does not exist`));
-        const next: Row = { ...row, ...normalize(table(collection).schema, patch), id };
+        const next: Row = { ...row, ...normalize(schema, patch), id };
         const violation = uniqueViolation(collection, next, id);
         if (violation) return err(violation);
         rows.set(id, next);
@@ -430,6 +434,8 @@ export function createFakePersistence(): FakePersistence {
         if (injectedError) return err(injectedError);
         const { rows, schema } = table(collection);
         const normalized = normalize(schema, patch);
+        const refused = unstorableText("fakePersistence", collection, schema, [normalized]);
+        if (refused) return err(refused);
         if (Object.keys(normalized).every((field) => field === "id")) return ok(0);
         const hits = selectEntries(collection, filter);
         for (const [id, row] of hits) {

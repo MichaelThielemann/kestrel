@@ -51,6 +51,20 @@ describe("consoleLogger", () => {
     expect(errorLine).toMatchObject({ level: "error", message: "oops", b: 2 });
   });
 
+  it("writes the characters a terminal or a line reader acts on as escapes, wherever they stand, and the line reads back as given", () => {
+    const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const acting = [...Array.from({ length: 33 }, (_, i) => String.fromCodePoint(0x7f + i)), "\u2028", "\u2029"];
+    const text = `a${acting.join("b")}\u001b[2J\u0000\r\nc`;
+    const key = "k\u009b\u2028\u001b[2J";
+    consoleLogger.error(text, { [key]: text, nested: [{ [key]: text }], error: new Error(text) });
+    consoleLogger.step({ runId: text, pipeline: text, step: text, ms: 1, outcome: "ok" });
+    for (const line of [String(errorSpy.mock.calls[0]?.[0]), String(logSpy.mock.calls[0]?.[0])]) expect(line).toMatch(/^[^\p{Cc}\u2028\u2029]+$/u);
+    expect(String(errorSpy.mock.calls[0]?.[0])).toContain("\\u009b");
+    expect(logLine(errorSpy.mock.calls, 0)).toMatchObject({ message: text, [key]: text, nested: [{ [key]: text }], error: { message: text } });
+    expect(logLine(logSpy.mock.calls, 0)).toMatchObject({ runId: text, pipeline: text, step: text });
+  });
+
   it("logs a failure outcome as fail(<code>)", () => {
     const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
     consoleLogger.step({ runId: "r1", pipeline: "p", step: "s", ms: 1, outcome: "fail(NOT_FOUND)" });
@@ -213,6 +227,7 @@ describe("consoleLogger", () => {
       "many members": [200_000, (size) => Object.fromEntries(Array.from({ length: size }, (_, index) => [`k${index}`, index]))],
       "a long text": [5_000_000, (size) => "x".repeat(size)],
       "a text that JSON writes longer": [5_000_000, (size) => "\u0001".repeat(size)],
+      "a text the line escapes": [5_000_000, (size) => "\u009b".repeat(size)],
       "a text whose beginning JSON writes longer": [5_000_000, (size) => "\u0001".repeat(32_000) + "x".repeat(size)],
       "short texts that JSON writes longer": [5000, (size) => Array.from({ length: size }, () => "\u0001".repeat(150))],
       "members with long names": [500, (size) => Object.fromEntries(Array.from({ length: size }, (_, index) => [`${index}${"\u0001".repeat(5000)}`, index]))],

@@ -14,10 +14,21 @@ const mediaEntry = (...paths: string[]): string[] => at("transfer/default mediaE
  */
 export const KNOWN_DIFFERENCES: readonly KnownDifference[] = [
   {
+    fields: [
+      ...["text", "richtext", "json", "ref"].flatMap((type) => [...createEvery(type, `${type}_optional`), ...updateEvery(type, `${type}_optional`)]),
+      ...["create", "update"].flatMap((verb) => [...at(`content/default content.${verb}:pages`, "$.title", "$.body", "$.seo", "$.hero", "$.parent"), ...at(`content/default content.${verb}:news`, "$.title", "$.body")]),
+      ...at("content/default content.set:settings", "$.title", "$.description", "$.navigation"),
+      ...at("content/default content.set:redirects", "$.rules"),
+    ],
+    probes: ["U+0000", "unpaired surrogate"],
+    outcome: 'corrected: to "{sample}{sample}"',
+    reason: "The check of the content module takes out the two characters no text column holds. The other fields are judged here by their declaration alone; the steps that store such a text take them out as well and name them in the answer, as `scripts/storableInputs.test.ts` proves.",
+  },
+  {
     fields: mediaEntry(...["alt", "title", "description"].flatMap((text) => ["tool", "model"].map((member) => `$.locales.*.textOrigin.${text}.${member}`))),
-    probes: ["spaces", "tab and line break only", "no-break space only", "tab", "line break", "CRLF", "U+0007", "U+0000"],
+    probes: ["spaces", "tab and line break only", "no-break space only"],
     outcome: "refused",
-    reason: "A transfer file takes the AI tool of a text only as one line with a visible character. The AI tool of a file's provenance, in the same file and in `media.update`, has no such rule. The declared input of the media steps has none for a text's tool either; the module checks that one itself.",
+    reason: "A transfer file takes the AI tool of a text only with a visible character. The AI tool of a file's provenance, in the same file and in `media.update`, has no such rule. The declared input of the media steps has none for a text's tool either; the module checks that one itself.",
   },
   {
     fields: ["publish", "unpublish"].map((transition) => `workflow/default workflow.apply:news?transition=${transition} $.comment`),

@@ -1,4 +1,7 @@
-import type { FieldDefinition, FieldType, IndexDeclaration, Schema } from "../persistence2.ts";
+import { STATUS_OF } from "@michaelthielemann/kestrel/errors";
+import { customFailure } from "../errors.ts";
+import type { FieldDefinition, FieldType, IndexDeclaration, PersistenceError, Schema } from "../persistence2.ts";
+import { unstorableCharactersIn } from "./text-characters.ts";
 
 export function fieldDefinition(value: FieldType | FieldDefinition): FieldDefinition {
   return typeof value === "string" ? { type: value } : value;
@@ -38,4 +41,26 @@ export function checkedRetiredFields(owner: string, collection: string, schema: 
     if (Object.hasOwn(schema, field)) throw new Error(`${owner}: field "${field}" of collection "${collection}" is retired and declared in the schema at once`);
   }
   return names;
+}
+
+/** The `details.reason` of a write refused for a text the store cannot give back as it was written. */
+export const TEXT_NOT_STORABLE = "text-not-storable";
+
+/**
+ * The refusal of a write whose `documents` or patches hold U+0000 or a surrogate without its partner in the id or in a
+ * field that `schema` declares as `string`; `null` when none does. A `json` field holds both. For a provider whose text
+ * columns change such a text; it asks with every document of the call before it writes the first. The refusal is a
+ * `TRANSIENT` that is not `retryable`; `details` name the collection, the field, the character and its position.
+ */
+export function unstorableText(owner: string, collection: string, schema: Schema, documents: readonly Readonly<Record<string, unknown>>[]): PersistenceError | null {
+  for (const [field, value] of documents.flatMap((document) => Object.entries(document))) {
+    if (typeof value !== "string" || (field !== "id" && (!Object.hasOwn(schema, field) || fieldDefinition(schema[field] ?? "json").type !== "string"))) continue;
+    const [found] = unstorableCharactersIn(value);
+    if (found === undefined) continue;
+    return customFailure("TRANSIENT", STATUS_OF.TRANSIENT, `${owner}: "${collection}.${field}" was not written, because a text column does not give ${found.character} at position ${found.position} back as it was stored`, {
+      details: { reason: TEXT_NOT_STORABLE, collection, field, ...found },
+      hint: "remove the character before the write with withoutUnstorableCharacters() of @michaelthielemann/kestrel-contracts/helpers/text-characters, or refuse the text",
+    });
+  }
+  return null;
 }

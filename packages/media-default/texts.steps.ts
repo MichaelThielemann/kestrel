@@ -2,13 +2,22 @@ import { first, type Context, type StepResult } from "@michaelthielemann/kestrel
 import { failure, isErr, ok, type KestrelError, type Result } from "@michaelthielemann/kestrel-contracts/errors";
 import type {} from "@michaelthielemann/kestrel-contracts/transferContext";
 import { withCorrections } from "@michaelthielemann/kestrel-contracts/helpers/corrections";
+import { correctSentTexts } from "@michaelthielemann/kestrel-contracts/helpers/corrections.texts";
 import { TEXT_FIELDS } from "./constants.ts";
 import { sentFolder } from "./folders.steps.ts";
+import { sentProvenance } from "./helpers.ts";
 import type { ItemPatch, Media, TextPatch } from "./types.ts";
 
 /** The locale a request names, in its route or its payload. */
 export function localeOf(ctx: Context): string | undefined {
   return ctx.params.locale ?? first(ctx.payload.locale);
+}
+
+/** `ctx` with the texts, the file name and the provenance a request sent in the form they are stored in, the corrections noted; the folder has a rule of its own, see {@link sentFolder}. */
+export function sentTexts(ctx: Context): Context {
+  const { provenance } = ctx.payload;
+  const parsed = sentProvenance(provenance);
+  return correctSentTexts(parsed === provenance ? ctx : { ...ctx, payload: { ...ctx.payload, provenance: parsed } }, { except: ["folder"] });
 }
 
 function textsOf(ctx: Context): TextPatch {
@@ -29,7 +38,8 @@ function expectedOf(ctx: Context): Result<{ expectedUpdatedAt?: number }, Kestre
 }
 
 /** Runs `media.update`: name, folder, provenance and texts of the item `params.id`. */
-export async function updateItem(media: Pick<Media, "update" | "toPublicItem">, ctx: Context): Promise<StepResult> {
+export async function updateItem(media: Pick<Media, "update" | "toPublicItem">, sent: Context): Promise<StepResult> {
+  const ctx = sentTexts(sent);
   if (!ctx.params.id) return ctx.fail("VALIDATION", "missing id");
   const expected = expectedOf(ctx);
   if (isErr(expected)) return expected;
@@ -54,7 +64,8 @@ export function expectTexts(ctx: Context): StepResult {
 }
 
 /** Runs `media.importTexts`: writes the texts of a transfer file where the item has none and reports each other one with the text the item keeps, which is the same where nothing was left to write. */
-export async function importTexts(media: Pick<Media, "importTexts" | "toPublicItem">, ctx: Context): Promise<StepResult> {
+export async function importTexts(media: Pick<Media, "importTexts" | "toPublicItem">, sent: Context): Promise<StepResult> {
+  const ctx = sentTexts(sent);
   const { id } = ctx.params;
   if (!id) return ctx.fail("VALIDATION", "missing id");
   const texts = textsOf(ctx);
@@ -64,5 +75,5 @@ export async function importTexts(media: Pick<Media, "importTexts" | "toPublicIt
   if (imported.value === null) return ctx.fail("NOT_FOUND", `media/${id} not found`);
   const { item, written, kept, same } = imported.value;
   for (const field of [...kept, ...same]) ctx.transferJob?.report({ reason: "text-kept", document: id, ...(locale === undefined ? {} : { locale }), field, value: texts[field] ?? "", written: item[field] ?? "" });
-  return written.length === 0 ? ctx.done({}) : ok({ ...ctx, result: media.toPublicItem(item) });
+  return written.length === 0 ? ctx.done({}) : ok({ ...ctx, result: withCorrections(ctx, media.toPublicItem(item)) });
 }

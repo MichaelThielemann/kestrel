@@ -85,7 +85,6 @@ describe("media/default text origins", () => {
       { alt: { ...SUGGESTED, model: "" } },
       { alt: { ...SUGGESTED, tool: "   " } },
       { alt: { ...SUGGESTED, tool: "x".repeat(201) } },
-      { alt: { ...SUGGESTED, model: "two\nlines" } },
       { alt: { ...SUGGESTED, model: 2 } },
       { alt: { ...SUGGESTED, at: 1 } },
     ];
@@ -103,6 +102,13 @@ describe("media/default text origins", () => {
     expect(row?.alt).toEqual({});
     expect(row?.title).toEqual({});
     expect(expectOk(await media.get(id, "en"))?.textOrigin).toEqual(NONE);
+  });
+
+  it("keeps the tool and the model as they were sent, line breaks and control characters too, without the two characters no text holds", async () => {
+    const { media, id } = await seeded();
+    const sent = { kind: "ai", tool: " two\nlines\u0007 ", model: "a\u0000b\udc00\u001b" };
+    expect(expectOk(await media.update(id, { alt: "A lake\u0000", textOrigin: { alt: sent } }, "en"))).toMatchObject({ alt: "A lake", textOrigin: { alt: { kind: "ai", tool: sent.tool, model: "ab\u001b" } } });
+    expect(expectOk(await media.get(id, "en"))?.textOrigin.alt).toEqual({ kind: "ai", tool: sent.tool, model: "ab\u001b" });
   });
 
   it("stores the fingerprint of the text with its origin and never answers it", async () => {

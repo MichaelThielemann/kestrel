@@ -79,7 +79,7 @@ export interface Copies {
 }
 
 function copyKey(collection: string, documentId: string, locale: string): string {
-  return `${collection}\u0000${documentId}\u0000${locale}`;
+  return JSON.stringify([collection, documentId, locale]);
 }
 
 function storageError(error: PersistenceError): RevisionsError {

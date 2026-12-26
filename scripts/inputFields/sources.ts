@@ -5,10 +5,11 @@ import { z } from "zod";
 import { boundaryCast } from "../../packages/core/src/cast.ts";
 import { createContext } from "../../packages/core/src/context.ts";
 import { isRecord } from "../../packages/core/src/guards.ts";
-import { boot, loadConfig, loadModules, loadPipelines, silentLogger, validateSchema, type JsonSchema, type Kestrel, type StepDescription } from "../../packages/core/src/index.ts";
+import { boot, loadConfig, loadModules, loadPipelines, silentLogger, validateSchema, type JsonSchema, type Kestrel, type Logger, type StepDescription } from "../../packages/core/src/index.ts";
 import { PLACEHOLDER_ARG } from "../../packages/core/src/registry.ts";
 import { CONTENT, type Content, type FieldDefinition, type FieldType } from "../../packages/contracts/src/content.ts";
 import { contentFieldDefinition } from "../../packages/contracts/src/helpers/content-schema.ts";
+import { correctTexts } from "../../packages/contracts/src/helpers/corrections.texts.ts";
 import { sizeSchema } from "../../packages/images-default/sizes.ts";
 import * as transferFormat from "../../packages/transfer-default/format.ts";
 import { withDataIn } from "../exampleData.ts";
@@ -16,8 +17,8 @@ import { descriptionOf, packageModules, standaloneSteps } from "../shippedSteps.
 import { STEPS_WITHOUT_INPUT, ZOD_PLACES } from "./places.ts";
 import { placesOf, zodUses } from "./zodUses.ts";
 
-/** What a check made of a whole input: refused, or the input as it goes on. */
-export type Checked = { refused: true } | { value: unknown };
+/** What a check made of a whole input: refused, or the input as it goes on, with `corrected` when the answer of the step names what was changed. */
+export type Checked = { refused: true } | { value: unknown; corrected?: boolean };
 
 /** One input a schema describes, with the check that judges it. */
 export interface InputSource {
@@ -51,6 +52,8 @@ export function gapByModule(reason: string, found: ReadonlyArray<{ step: string;
 const nameOf = (step: string): string => step.slice(step.indexOf(" ") + 1);
 
 export interface Sources {
+  /** The example the inputs are read from, for a test that runs its pipelines. */
+  kestrel: Kestrel;
   inputs: InputSource[];
   gaps: Gap[];
   /** What the lists of the places no field comes from say otherwise than the code, one line each. */
@@ -81,10 +84,10 @@ function withEveryFieldType(config: ExampleConfig): ExampleConfig {
   return { ...config, modules };
 }
 
-async function bootExample(root: string, data: string): Promise<{ kestrel: Kestrel; schemas: Record<string, JsonSchema> }> {
+async function bootExample(root: string, data: string, logger: Logger): Promise<{ kestrel: Kestrel; schemas: Record<string, JsonSchema> }> {
   const example = join(root, "examples", "minimal");
   const config = withEveryFieldType(withDataIn(await loadConfig(join(example, "kestrel.config.ts")), data));
-  const kestrel = await boot({ config: { ...config, http: null }, modules: await loadModules(example, config), pipelines: await loadPipelines(example, config.pipelinesDir ?? "./pipelines"), logger: silentLogger, root: example });
+  const kestrel = await boot({ config: { ...config, http: null }, modules: await loadModules(example, config), pipelines: await loadPipelines(example, config.pipelinesDir ?? "./pipelines"), logger, root: example });
   const configured = config.modules.map((entry) => entry.config).find((entry) => isRecord(entry) && isRecord(entry.schemas));
   const files = isRecord(configured) && isRecord(configured.schemas) ? configured.schemas : {};
   const schemas = Object.entries(files).map(([target, file]) => [target, typeof file === "string" ? boundaryCast<JsonSchema>(JSON.parse(readFileSync(join(example, file), "utf8")), "json") : file]);
@@ -112,7 +115,7 @@ function contentInputs(kestrel: Kestrel, content: Content): InputSource[] {
           if ("refused" in declared(schema)(input) || !isRecord(input)) return { refused: true };
           const { locale, ...data } = input;
           const result = content.validate(type, data, verb === "update" ? "update" : "create", typeof locale === "string" ? { locale } : {});
-          return result.ok ? { value: { ...result.data, ...(locale === undefined ? {} : { locale }) } } : { refused: true };
+          return result.ok ? { value: { ...result.data, ...(locale === undefined ? {} : { locale }) }, corrected: correctTexts(data, "").corrected.length > 0 } : { refused: true };
         },
       });
     }
@@ -246,8 +249,8 @@ export function undeclaredSteps(steps: ReadonlyArray<{ step: string; description
  * pipelines call it, any other as it describes itself without a configuration. The example gets one more content type
  * that has every field type, required and optional. A Zod schema that is part of another one is read there only.
  */
-export async function inputSources(root: string, data: string): Promise<Sources> {
-  const { kestrel, schemas } = await bootExample(root, data);
+export async function inputSources(root: string, data: string, logger: Logger = silentLogger): Promise<Sources> {
+  const { kestrel, schemas } = await bootExample(root, data, logger);
   const { steps, gaps } = await describedSteps(root, kestrel);
   const content = [...contentInputs(kestrel, kestrel.contracts.get(CONTENT)), ...fieldSchemaInputs(kestrel, schemas)];
   const judged = new Set(content.map(({ step }) => step));
@@ -256,6 +259,7 @@ export async function inputSources(root: string, data: string): Promise<Sources>
   const undeclared = undeclaredSteps(steps, STEPS_WITHOUT_INPUT);
   const zod = placesOf(zodUses(packageSources(root)), ZOD_PLACES, new Set(inputs.map(({ step }) => step)));
   return {
+    kestrel,
     inputs,
     unplaced: [
       ...undeclared.unplaced,

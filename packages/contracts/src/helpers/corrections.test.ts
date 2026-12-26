@@ -37,9 +37,9 @@ describe("noting and answering corrections", () => {
     noteCorrections(ctx, [NAME, ROLE]);
     noteCorrections(ctx, [NAME], "users");
     expect(lines).toEqual([
-      { reason: "corrected", document: "u1", field: "username", value: " max", written: "max" },
-      { reason: "corrected", document: "u1", field: "roles", value: "edi\u0007tor", written: "editor" },
-      { reason: "corrected", document: "users", field: "username", value: " max", written: "max" },
+      { reason: "corrected", document: "u1", field: "username", value: " max", ...ANSWERED[0] },
+      { reason: "corrected", document: "u1", field: "roles", value: "edi\u0007tor", ...ANSWERED[1] },
+      { reason: "corrected", document: "users", field: "username", value: " max", ...ANSWERED[0] },
     ]);
   });
 
@@ -60,8 +60,8 @@ describe("noting and answering corrections", () => {
     const noted = noteCorrections(ctx, [{ path: "/short", value: fits, changes: ["edge-white-space"] }, { path: "/long", value: long, changes: ["edge-white-space"] }]);
     expect(withCorrections(noted, {})).toEqual({ _corrected: { corrections: [{ path: "/short", written: fits, changes: ["edge-white-space"] }, { path: "/long", changes: ["edge-white-space"] }], total: 2 } });
     expect(lines).toEqual([
-      { reason: "corrected", document: "p1", field: "short", written: fits },
-      { reason: "corrected", document: "p1", field: "long" },
+      { reason: "corrected", document: "p1", field: "short", written: fits, path: "/short", changes: ["edge-white-space"] },
+      { reason: "corrected", document: "p1", field: "long", path: "/long", changes: ["edge-white-space"] },
     ]);
   });
 
@@ -102,7 +102,19 @@ describe("noting and answering corrections", () => {
       document: "p1",
       value: "20050 corrected values, each as sent in the file",
       written: "each as stored in the entry; changes: 20050 edge-white-space, 20000 address-form",
+      total: 20_050,
+      counts: { "edge-white-space": 20_050, "address-form": 20_000 },
     });
+  });
+
+  it("reports to an import with each value its place, what was changed and which characters went, also of a long one", () => {
+    const long = "x".repeat(WRITTEN_LIMIT + 1);
+    const { ctx, lines } = importing({ username: " max", blocks: [{ text: `${long}\u0000` }] });
+    noteCorrections(ctx, [NAME, { path: "/blocks/0/text", value: long, changes: ["control-characters"], removed: ["U+0000"] }]);
+    expect(lines).toEqual([
+      { reason: "corrected", document: "p1", field: "username", value: " max", written: "max", path: "/username", changes: ["edge-white-space"] },
+      { reason: "corrected", document: "p1", field: "blocks", path: "/blocks/0/text", changes: ["control-characters"], removed: ["U+0000"] },
+    ]);
   });
 
   it("reports no number to an import while each one is named", () => {

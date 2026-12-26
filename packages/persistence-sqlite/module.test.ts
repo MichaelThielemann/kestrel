@@ -56,6 +56,19 @@ describe("persistence/sqlite module via runPipeline", () => {
     instance.close();
   });
 
+  it("createOne and updateOne store a text without what no text column holds and say so", async () => {
+    const instance = await boot();
+    const _corrected = { corrections: [{ path: "/a", changes: ["control-characters"], removed: ["U+0000", "U+D800"], written: "x\u0007" }], total: 1 };
+    const create = definePipeline({ name: "create", steps: ["persistence.createOne:t"] });
+    const created = await runPipeline(create, { body: { a: "\u0000x\ud800\u0007" } }, { modules: [{ module, instance }] });
+    expect(created).toMatchObject({ status: 200, result: { a: "x\u0007", _corrected } });
+    const { id } = boundaryCast<{ id: string }>(created.result, "host");
+    const update = definePipeline({ name: "update", steps: ["persistence.updateOne:t"] });
+    expect(await runPipeline(update, { params: { id }, body: { a: "x\u0000\u0007\ud800" } }, { modules: [{ module, instance }] })).toMatchObject({ status: 200, result: { a: "x\u0007", _corrected } });
+    expect(expectOk(await instance.findOne("t", { id }))).toEqual({ id, a: "x\u0007" });
+    instance.close();
+  });
+
   it("createOne rejects a non-object body as VALIDATION before the step runs", async () => {
     const instance = await boot();
     const pipeline = definePipeline({ name: "create-invalid", steps: ["persistence.createOne:t"] });

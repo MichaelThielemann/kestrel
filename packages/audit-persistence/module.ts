@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { PERSISTENCE, type PersistenceError } from "@michaelthielemann/kestrel-contracts/persistence2";
+import { maskedPersistence } from "@michaelthielemann/kestrel-contracts/helpers/persistence.masked";
 import { stepFactory, type Context } from "@michaelthielemann/kestrel/context";
 import { defineModule } from "@michaelthielemann/kestrel/defineModule";
 import { isErr, ok, type Result } from "@michaelthielemann/kestrel/result";
@@ -114,7 +115,7 @@ export default defineModule({
   configSchema,
 
   async setup(config, deps): Promise<Instance> {
-    const audit = await createAuditPersistence(deps.get(PERSISTENCE));
+    const audit = await createAuditPersistence(maskedPersistence(deps.get(PERSISTENCE)));
     const counted = config.retentionDays === undefined ? await audit.countOlderThan(DEFAULT_RETENTION_DAYS) : null;
     if (counted !== null && isErr(counted)) deps.logger.error(`audit/persistence: could not count the entries older than ${DEFAULT_RETENTION_DAYS} days; the retention warning is skipped`, errorData(counted.error));
     return { ...audit, securityEvents: config.securityEvents, recordAttemptedUsername: config.recordAttemptedUsername, failedSteps: config.failedSteps, logger: deps.logger, retentionDays: config.retentionDays ?? DEFAULT_RETENTION_DAYS, overdue: counted === null || isErr(counted) ? 0 : counted.value };

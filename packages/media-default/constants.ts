@@ -80,6 +80,3 @@ export const PIXELS_HINT = "scale the picture down, or raise maxPixels";
 export const ORIGINS = new Set<string>(["human", "ai", "mixed", "unknown"]);
 
 export const MAX_TEXT_CHARS = 2000;
-
-// eslint-disable-next-line no-control-regex
-export const CONTROL_CHARS = /[\u0000-\u0008\u000B-\u001F\u007F]/;

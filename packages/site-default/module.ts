@@ -5,6 +5,7 @@ import { documentSchema } from "@michaelthielemann/kestrel-contracts/helpers/con
 import { parseStepArgument } from "@michaelthielemann/kestrel-contracts/helpers/step-argument";
 import { EVENTS } from "@michaelthielemann/kestrel-contracts/events";
 import { PERSISTENCE } from "@michaelthielemann/kestrel-contracts/persistence2";
+import { maskedPersistence } from "@michaelthielemann/kestrel-contracts/helpers/persistence.masked";
 import { ownedPersistence } from "@michaelthielemann/kestrel-contracts/helpers/persistence.owned";
 import { SITE, type SiteRules } from "@michaelthielemann/kestrel-contracts/site";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
@@ -294,7 +295,7 @@ export default defineModule({
       maxCascade: config.maxCascade,
     });
     checkRoutedModel(routes, content.model(), deps.logger);
-    const paths = await createSitePaths(routes, { content, db: ownedPersistence(db, "site/default", COLLECTIONS), events, logger: deps.logger, ...(deps.bootStartedAt === undefined ? {} : { bootedAt: deps.bootStartedAt }) });
+    const paths = await createSitePaths(routes, { content, db: ownedPersistence(maskedPersistence(db), "site/default", COLLECTIONS), events, logger: deps.logger, ...(deps.bootStartedAt === undefined ? {} : { bootedAt: deps.bootStartedAt }) });
     return createSiteDefault(content, paths);
   },
 

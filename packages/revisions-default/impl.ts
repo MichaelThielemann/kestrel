@@ -4,6 +4,7 @@ import type { Document, Persistence, PersistenceError } from "@michaelthielemann
 import type { NewRevision, PruneReport, PruneScope, RestoreReport, Revision, RevisionAuthor, RevisionListOptions, RevisionPage, Revisions, RevisionsError, RevisionSummary } from "@michaelthielemann/kestrel-contracts/revisions";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import { logWarn, type Logger } from "@michaelthielemann/kestrel/logger";
+import { storableTexts } from "@michaelthielemann/kestrel-contracts/helpers/corrections.texts";
 import { deepEqual } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 import { COPIES, createCopies, type Copies } from "./copies.ts";
 export { REVISIONS_REASONS, type RevisionsReason } from "./reasons.ts";
@@ -72,7 +73,7 @@ function storageError(error: PersistenceError): RevisionsError {
 }
 
 function headKey(collection: string, documentId: string, locale: string): string {
-  return `${collection}\u0000${documentId}\u0000${locale}`;
+  return JSON.stringify([collection, documentId, locale]);
 }
 
 function summaryOf(row: EntryRow): RevisionSummary {
@@ -138,7 +139,7 @@ export async function createRevisionsDefault(config: RevisionsConfig, deps: Revi
     snapshot: "json",
   }, { indexes: [["collection", "documentId", "locale", "createdAt"]] });
   if (isErr(prepared)) throw new Error(`revisions/default: cannot prepare "${ENTRIES}": ${prepared.error.message}`);
-  const preparedHeads = await db.ensureCollection(HEADS, { collection: "string", documentId: "string", locale: "string", revisionId: "string", updatedAt: "number" });
+  const preparedHeads = await db.ensureCollection(HEADS, { collection: "string", documentId: "string", locale: "string", revisionId: "string", updatedAt: "number" }, { indexes: [["collection", "documentId", "locale"]] });
   if (isErr(preparedHeads)) throw new Error(`revisions/default: cannot prepare "${HEADS}": ${preparedHeads.error.message}`);
 
   const newest = await db.findMany<EntryRow>(ENTRIES, {}, { sort: { createdAt: "desc" }, limit: 1 });
@@ -155,17 +156,16 @@ export async function createRevisionsDefault(config: RevisionsConfig, deps: Revi
   };
 
   const headOf = async (collection: string, documentId: string, locale: string): Promise<Result<string | null, RevisionsError>> => {
-    const row = await db.findOne<HeadRow>(HEADS, { id: headKey(collection, documentId, locale) });
+    const row = await db.findOne<HeadRow>(HEADS, { collection, documentId, locale });
     if (isErr(row)) return err(storageError(row.error));
     return ok(row.value?.revisionId ?? null);
   };
 
   const setHead = async (collection: string, documentId: string, locale: string, revisionId: string): Promise<Result<void, RevisionsError>> => {
-    const id = headKey(collection, documentId, locale);
-    const updated = await db.updateOne<HeadRow>(HEADS, id, { revisionId, updatedAt: now() });
-    if (!isErr(updated)) return ok();
-    if (updated.error.code !== "NOT_FOUND") return err(storageError(updated.error));
-    const created = await db.createOne<HeadRow>(HEADS, { id, collection, documentId, locale, revisionId, updatedAt: now() });
+    const updated = await db.updateMany<HeadRow>(HEADS, { collection, documentId, locale }, { revisionId, updatedAt: now() });
+    if (isErr(updated)) return err(storageError(updated.error));
+    if (updated.value > 0) return ok();
+    const created = await db.createOne<HeadRow>(HEADS, { id: headKey(collection, documentId, locale), collection, documentId, locale, revisionId, updatedAt: now() });
     if (isErr(created)) return err(storageError(created.error));
     return ok();
   };
@@ -247,7 +247,7 @@ export async function createRevisionsDefault(config: RevisionsConfig, deps: Revi
         authorId: entry.author.id,
         authorName: entry.author.name,
         kind: entry.kind,
-        label: entry.label ?? null,
+        label: storableTexts(entry.label ?? null),
         status: entry.status ?? null,
         live: entry.live ?? false,
         bytes,
@@ -285,7 +285,7 @@ export async function createRevisionsDefault(config: RevisionsConfig, deps: Revi
       const row = await db.findOne<EntryRow>(ENTRIES, { id: revisionId, collection, documentId });
       if (isErr(row)) return err(storageError(row.error));
       if (!row.value) return err(failure("NOT_FOUND", `revisions/default: no revision "${revisionId}" of ${collection}/${documentId}`));
-      const updated = await db.updateOne<EntryRow>(ENTRIES, revisionId, { label });
+      const updated = await db.updateOne<EntryRow>(ENTRIES, revisionId, { label: storableTexts(label) });
       if (isErr(updated)) return err(storageError(updated.error));
       return ok(summaryOf(updated.value));
     },

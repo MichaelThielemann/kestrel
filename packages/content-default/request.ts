@@ -1,17 +1,26 @@
+import type { ContentDocument } from "@michaelthielemann/kestrel-contracts/content";
+import { withCorrections } from "@michaelthielemann/kestrel-contracts/helpers/corrections";
+import { correctSentTexts, storableTexts } from "@michaelthielemann/kestrel-contracts/helpers/corrections.texts";
 import { first, type Context } from "@michaelthielemann/kestrel/context";
 import type { KestrelError } from "@michaelthielemann/kestrel/errors";
 import { isErr, ok, type Result } from "@michaelthielemann/kestrel/result";
 import { sortValues } from "./list-filter.ts";
 
-/** The fields a request writes: its payload without `locale` and without what only the query carries. */
+/** The fields a request writes, in the form they are stored in: its payload without `locale` and without what only the query carries. */
 export function payloadOf(ctx: Context): Record<string, unknown> {
   const data: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(ctx.payload)) {
     if (key === "locale") continue;
     const queryOnly = Object.hasOwn(ctx.query, key) && !Object.hasOwn(ctx.body, key) && ctx.query[key] === value;
-    if (!queryOnly) data[key] = value;
+    if (!queryOnly) data[key] = storableTexts(value);
   }
   return data;
+}
+
+/** The answer of a write that stored `document` of `type`: the document, with the texts of the request that were stored in another form under `_corrected`. */
+export function answered(ctx: Context, type: string, document: ContentDocument): Result<Context, KestrelError> {
+  const noted = correctSentTexts(ctx, { document: ctx.params.id ?? type });
+  return ok({ ...noted, result: withCorrections(noted, document) });
 }
 
 /** The locale a request names, in its route or its payload. */

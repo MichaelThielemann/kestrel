@@ -68,9 +68,7 @@ const rect = z.object({ x: z.number(), y: z.number(), w: z.number(), h: z.number
 /** The framing of an image as `images-default` stores it: a focus rectangle or `null`, and manual crops keyed by ratio. */
 export const framingSchema = z.object({ focus: rect.nullable(), crops: z.record(z.string().min(1).max(16), rect) }).strict();
 
-// eslint-disable-next-line no-control-regex
-const ONE_LINE = /^[^\u0000-\u001F\u007F]+$/;
-const originName = z.string().max(200).regex(ONE_LINE, "must be one line of text").refine((value) => value.trim() !== "", { message: "must not be blank" });
+const originName = z.string().max(200).refine((value) => value.trim() !== "", { message: "must not be blank" });
 
 /** Where one text came from, as `media-default` records it per text field and locale. */
 export const textOriginSchema = z.object({ kind: z.enum(["ai", "mixed"]), tool: originName, model: originName }).strict();

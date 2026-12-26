@@ -9,6 +9,9 @@ import { defineModule, type JsonSchema } from "@michaelthielemann/kestrel/define
 import { logWarn, type Logger } from "@michaelthielemann/kestrel/logger";
 import { isErr, ok, type Result } from "@michaelthielemann/kestrel/result";
 import { createRevisionsDefault, documentOf, restoreReportOf, snapshotFields, statusOf, withoutDropped, type RevisionsConfig, type RevisionsDefault } from "./impl.ts";
+import { correctedOutput, NOTES_CORRECTIONS, unmergedCorrections, withCorrections } from "@michaelthielemann/kestrel-contracts/helpers/corrections";
+import { correctSentTexts } from "@michaelthielemann/kestrel-contracts/helpers/corrections.texts";
+import { maskedPersistence } from "@michaelthielemann/kestrel-contracts/helpers/persistence.masked";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 import { ABSORB_QUERY, COPY_SCHEMA, EXPECTED_QUERY, FLAGGED, KEEP_QUERY, MARK, PAGE, READ_COPY, READ_QUERY, SAVE_QUERY, applyCopyStep, dropCopyStep, keepLiveStep, listCopiesStep, markCopiesStep, readCopyStep, saveCopyStep } from "./copies.steps.ts";
 import { workingCopyProblems } from "./copies.attach.ts";
@@ -82,7 +85,7 @@ function countOf(ctx: Context, key: string): number | undefined {
 
 function labelOf(ctx: Context): string | null {
   const raw = ctx.payload.label;
-  return typeof raw === "string" && raw.trim() !== "" ? raw.trim() : null;
+  return typeof raw === "string" && raw !== "" ? raw : null;
 }
 
 function formerAuthorOf(ctx: Context): string | null {
@@ -177,7 +180,7 @@ export default defineModule({
   configSchema,
 
   async setup(config, deps): Promise<Instance> {
-    const revisions = await createRevisionsDefault(config, { db: deps.get(PERSISTENCE), logger: deps.logger });
+    const revisions = await createRevisionsDefault(config, { db: maskedPersistence(deps.get(PERSISTENCE)), logger: deps.logger });
     const content = deps.find(CONTENT);
     return { ...revisions, config, defaultLocale: content?.model().defaultLocale ?? NO_LOCALE, logger: deps.logger, ...(content === undefined ? {} : { content }) };
   },
@@ -188,7 +191,7 @@ export default defineModule({
       remove: { step: "revisions.remove", after: false, consequence: "a delete through it leaves the document's revisions behind", purpose: "to delete them with the document", instead: ["content.trash"] },
       removeTranslation: { step: "revisions.removeTranslation", after: false, consequence: "the translation's revisions stay behind", purpose: "to delete them with the translation", instead: ["content.trashTranslation"] },
     });
-    for (const warning of [...missing, ...purgesWithoutRevisionRemoval(kestrel.describe())]) kestrel.warn?.(warning);
+    for (const warning of [...missing, ...purgesWithoutRevisionRemoval(kestrel.describe()), ...unmergedCorrections(kestrel.describe(), "revisions/default")]) kestrel.warn?.(warning);
     const bypasses = workingCopyProblems(kestrel.describe(), revisions.config.workingCopies);
     if (bypasses.length > 0) throw new Error(bypasses.join("\n"));
   },
@@ -254,11 +257,12 @@ export default defineModule({
       return ok({ ...ctx, result: { ...previous, restore: ctx.restoreReport } });
     },
 
-    label: stepFactory(inModel(revisions, "label", (collection: string) => async (ctx: Context) => {
+    label: stepFactory(inModel(revisions, "label", (collection: string) => async (sent: Context) => {
+      const ctx = correctSentTexts(sent);
       if (!ctx.params.id || !ctx.params.revisionId) return ctx.fail("VALIDATION", "missing id or revisionId");
       const labelled = await revisions.label(collection, ctx.params.id, ctx.params.revisionId, labelOf(ctx));
       if (isErr(labelled)) return ctx.fail(labelled.error);
-      return ok({ ...ctx, result: labelled.value });
+      return ok({ ...ctx, result: withCorrections(ctx, labelled.value) });
     })),
 
     reassignAuthor: async (ctx: Context) => {
@@ -311,10 +315,10 @@ export default defineModule({
       effect: "write" as const,
       summary: `Store the payload as the working copy of the ${parseStepArgument(arg).target} document in the locale of the run; the document stays as it is. A stale expectedUpdatedAt, the copy's own or the document's when none exists, answers 409 with the current copy. With rebaseOnto, the copy's base moves to the document as it is, once the caller merged against that state`,
       reads: ["params.id", "payload", "identity?"],
-      writes: ["result"],
+      writes: ["result", "payload?", NOTES_CORRECTIONS],
       input: { type: "object", additionalProperties: true },
       query: SAVE_QUERY,
-      output: COPY_SCHEMA,
+      output: correctedOutput(COPY_SCHEMA),
       errors: { 400: "missing id or expectedUpdatedAt, or a copy over maxSnapshotBytes (details.reason \"tooLarge\")", 404: "no such document", 409: "stale (details.reason \"stale\")" },
       atomicSafe: true,
     }),
@@ -433,9 +437,9 @@ export default defineModule({
       effect: "write" as const,
       summary: `Name a ${collection} revision, or clear its name with null; a labelled revision is never pruned`,
       reads: ["params.id", "params.revisionId"],
-      writes: ["result"],
+      writes: ["result", "payload?", NOTES_CORRECTIONS],
       input: LABEL_SCHEMA,
-      output: SUMMARY_SCHEMA,
+      output: correctedOutput(SUMMARY_SCHEMA),
       errors: { 400: "missing id or revisionId", 404: "no such revision" },
       atomicSafe: true,
     }),

@@ -3,6 +3,7 @@ import type { Identity } from "@michaelthielemann/kestrel-contracts/authn";
 import { AUTHZ, type AuthzError } from "@michaelthielemann/kestrel-contracts/authz";
 import { CONTENT } from "@michaelthielemann/kestrel-contracts/content";
 import { PERSISTENCE } from "@michaelthielemann/kestrel-contracts/persistence2";
+import { maskedPersistence } from "@michaelthielemann/kestrel-contracts/helpers/persistence.masked";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import { first, stepFactory, type Context } from "@michaelthielemann/kestrel/context";
 import { defineModule } from "@michaelthielemann/kestrel/defineModule";
@@ -69,7 +70,7 @@ export default defineModule({
     const verb = config.reportVerb;
     if (verb !== undefined && authz === undefined) throw new Error("links/default: reportVerb needs a module that provides authz@1");
     const content = deps.get(CONTENT);
-    const links = await createLinksDefault(config, content, deps.get(PERSISTENCE));
+    const links = await createLinksDefault(config, content, maskedPersistence(deps.get(PERSISTENCE)));
     if (verb === undefined || authz === undefined) return links;
     return Object.assign(links, { reportAccess: (identity: Identity, type: string) => authz.can(identity, `${type}.${verb}`), reportTypes: () => Object.keys(content.model().types) });
   },

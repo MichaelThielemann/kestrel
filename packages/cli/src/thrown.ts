@@ -20,6 +20,11 @@ export function describeThrown(what: string, thrown: unknown): Described {
 }
 
 /** The lines a command prints for {@link Described}: the message, and below it the fix as `hint: …`. */
+export function linesOf(described: Described): string[] {
+  return [described.message, ...(described.hint === undefined ? [] : [`hint: ${described.hint}`])];
+}
+
+/** {@link linesOf} as one text, each line ended. */
 export function describedLines(described: Described): string {
-  return `${described.message}\n${described.hint === undefined ? "" : `hint: ${described.hint}\n`}`;
+  return linesOf(described).map((line) => `${line}\n`).join("");
 }

@@ -1,6 +1,7 @@
 import type { Writable } from "node:stream";
 import { setTimeout as sleep } from "node:timers/promises";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
+import { writeLines } from "../output.ts";
 import { TransferError, type TransferClient } from "./client.ts";
 
 /** How the commands report: progress lines go to `progress`, and `pollMs` spaces the reads of a running job. */
@@ -27,7 +28,7 @@ export async function waitFor(client: TransferClient, id: string, phases: readon
     const job = await client.call("transfer.job", { params: { id } });
     const line = progressLine(job);
     if (line !== shown) {
-      reporter.progress.write(`${line}\n`);
+      writeLines(reporter.progress, [line]);
       shown = line;
     }
     if (phases.includes(String(job.phase))) return job;

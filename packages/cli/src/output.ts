@@ -1,4 +1,14 @@
+import type { Writable } from "node:stream";
+import { printable } from "@michaelthielemann/kestrel/logger";
 import { describedLines, describeThrown } from "./thrown.ts";
+
+/**
+ * Writes each of `lines` as one line. A character in it that would end the line or start a terminal command is written
+ * as an escape such as `\u001b`, so a line may hold a value that came from a server.
+ */
+export function writeLines(to: Writable, lines: readonly string[]): void {
+  to.write(lines.map((line) => `${printable(line)}\n`).join(""));
+}
 
 /**
  * Keeps this process running when a write to stdout or stderr fails; what could not be written is lost. A pipe whose

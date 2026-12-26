@@ -258,7 +258,7 @@ describe("examples/minimal: pipelines whose steps correct a name or an address",
     const kestrel = await bootWith();
     const manifest = kestrel.describe();
     const correcting = manifest.pipelines.filter(({ steps }) => steps.some(({ description }) => description.writes.includes(NOTES_CORRECTIONS))).map(({ name }) => name);
-    expect(correcting.sort()).toEqual(["createMediaFolder", "createUser", "renameMediaFolder", "setRedirects", "updateMedia", "updateUser", "uploadMedia"]);
+    expect(correcting.sort()).toEqual(["createMediaFolder", "createNews", "createPage", "createUser", "labelPageRevision", "renameMediaFolder", "restorePageRevision", "setRedirects", "setSettings", "updateMedia", "updateNews", "updatePage", "updateUser", "uploadMedia"]);
     expect(unmergedCorrections(manifest)).toEqual([]);
     expect(found(kestrel)).toEqual([]);
   });

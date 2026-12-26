@@ -19,7 +19,7 @@ import { SEARCHED_TEXT_FIELDS } from "./searchTexts.ts";
 import { storage } from "./storage.ts";
 import { createFolder, renameFolder, sentFolder } from "./folders.steps.ts";
 import { removeItem } from "./removal.steps.ts";
-import { expectTexts, importTexts, localeOf, updateItem } from "./texts.steps.ts";
+import { expectTexts, importTexts, localeOf, sentTexts, updateItem } from "./texts.steps.ts";
 import { areasOf, type BlobArea } from "./blobAreas.ts";
 import { createMediaDefault, MEDIA_KINDS, publishedFileOf, SORTABLE, type ListOptions, type Media, type MediaItem, type MediaKind, type MetadataStatus, type SortField, type TrashListOptions } from "./impl.ts";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
@@ -259,7 +259,8 @@ export default defineModule({
   },
 
   steps: (media) => ({
-    upload: async (ctx: Context): Promise<StepResult> => {
+    upload: async (sent: Context): Promise<StepResult> => {
+      const ctx = sentTexts(sent);
       if (ctx.files.length === 0) return ctx.fail("VALIDATION", "no file uploaded (multipart field expected)");
       const { noted, folder = "" } = sentFolder(ctx, "folder");
       if (ctx.files.length === 1) {
@@ -288,7 +289,8 @@ export default defineModule({
       const result = items.length === 0 ? uploaded : withCorrections(noted, uploaded);
       return ids.length === 0 ? noted.done(result) : ok({ ...noted, result });
     },
-    uploadWithId: async (ctx: Context): Promise<StepResult> => {
+    uploadWithId: async (sent: Context): Promise<StepResult> => {
+      const ctx = sentTexts(sent);
       if (!ctx.params.id) return ctx.fail("VALIDATION", "missing id");
       const [file, ...more] = ctx.files;
       if (file === undefined || more.length > 0) return ctx.fail("VALIDATION", "media.uploadWithId takes exactly one file");
@@ -298,14 +300,15 @@ export default defineModule({
       const item = withCorrections(noted, media.toPublicItem(uploaded.value.item));
       return uploaded.value.created ? ok({ ...noted, result: item }) : noted.done(item);
     },
-    replace: async (ctx: Context): Promise<StepResult> => {
+    replace: async (sent: Context): Promise<StepResult> => {
+      const ctx = sentTexts(sent);
       if (!ctx.params.id) return ctx.fail("VALIDATION", "missing id");
       const [file, ...more] = ctx.files;
       if (file === undefined || more.length > 0) return ctx.fail("VALIDATION", "media.replace takes exactly one file");
       const replaced = await media.replace(ctx.params.id, file, ctx.payload.provenance, media.sanitizesSvg(ctx.runId));
       if (isErr(replaced)) return ctx.fail(replaced.error);
       if (replaced.value === null) return ctx.fail("NOT_FOUND", `media/${ctx.params.id} not found`);
-      const item = media.toPublicItem(replaced.value.item);
+      const item = withCorrections(ctx, media.toPublicItem(replaced.value.item));
       return replaced.value.replaced ? ok({ ...ctx, result: item }) : ctx.done(item);
     },
     planImport: async (ctx: Context): Promise<StepResult> => {
@@ -477,7 +480,7 @@ export default defineModule({
       effect: "write",
       summary: "Upload one or more files (multipart field `file`, repeatable). A single file returns the item; multiple files return per-file results. Idempotent: same folder, same filename and same bytes return the item that is already there, and the step then ends the pipeline itself (200), so no following step – notably events.emit:media.uploaded – runs for an upload that stored nothing",
       reads: ["files"],
-      writes: ["result", NOTES_CORRECTIONS],
+      writes: ["result", "payload?", NOTES_CORRECTIONS],
       multipart: true,
       input: { type: "object", properties: { folder: { type: "string" }, provenance: { type: "string", description: "origin (human|ai|mixed|unknown) or JSON of the provenance object, applied to every file; omitted means unknown" } }, additionalProperties: false },
       output: UPLOAD_RESULT_SCHEMA,
@@ -488,7 +491,7 @@ export default defineModule({
       effect: "write",
       summary: "Upload one file as the item params.id, which must be a lower-case UUID; otherwise media.upload with one file, except that maxPixels is not checked. The same id with the same folder, name and bytes is the item already there, and the step then ends the pipeline itself (200)",
       reads: ["params.id", "files"],
-      writes: ["result", NOTES_CORRECTIONS],
+      writes: ["result", "payload?", NOTES_CORRECTIONS],
       multipart: true,
       input: { type: "object", properties: { folder: { type: "string" }, provenance: { type: "string", description: "origin (human|ai|mixed|unknown) or JSON of the provenance object; omitted means unknown" } }, additionalProperties: false },
       output: WRITTEN_ITEM_SCHEMA,
@@ -499,11 +502,11 @@ export default defineModule({
       effect: "write",
       summary: "Replace the bytes of the item params.id with the one uploaded file (multipart field `file`): the id, public URL, name, folder and texts stay, size, checksum, dimensions and updatedAt follow the new file, the public copy is written again and the earlier bytes are gone for good. The new file must be published as the same type as the stored one. The same bytes again change nothing, and the step then ends the pipeline itself (200), so no following step – notably events.emit:media.replaced – runs. Refused with 409 unless replaceOriginals is set; with it media.serve answers originals with no-cache and an ETag. The variants of an image are not touched: a following events.emit:media.replaced reaches images.refresh",
       reads: ["params.id", "files"],
-      writes: ["result"],
+      writes: ["result", "payload?", NOTES_CORRECTIONS],
       multipart: true,
       input: { type: "object", properties: { provenance: { type: "string", description: "origin (human|ai|mixed|unknown) or JSON of the provenance object describing the new file; omitted means unknown" } }, additionalProperties: false },
-      output: MEDIA_ITEM_SCHEMA,
-      terminalOutput: MEDIA_ITEM_SCHEMA,
+      output: WRITTEN_ITEM_SCHEMA,
+      terminalOutput: WRITTEN_ITEM_SCHEMA,
       errors: { 400: "not exactly one file, an invalid provenance, or an image with more pixels than maxPixels (`details.reason` `too-many-pixels`)", 404: "not found or not ready", 409: "replaceOriginals is off (`details.reason` `replace-disabled`), the item is being replaced by another request (`details.reason` `replace-in-progress`), or the item changed while it was replaced (`details.reason` `stale`)", 413: "file exceeds maxBytes", 415: "type not allowed, an image whose metadata cannot be removed while stripImageMetadata is on and unstrippableImages is \"reject\", or a file that is not published as the type of the stored one (`details.reason` `type-mismatch`, `details.expected` the type)" },
     },
     planImport: {
@@ -541,14 +544,14 @@ export default defineModule({
       effect: "write",
       summary: "Rename, move, set provenance or texts (alt/title/description per locale) with their origin; a text changed without an origin loses the stored one; the file's key and path never change. With expectedUpdatedAt, an item changed since it was read answers 409 and stays as it is; without it the change is laid over what is stored by then",
       reads: ["params.id"],
-      writes: ["result", NOTES_CORRECTIONS],
+      writes: ["result", "payload?", NOTES_CORRECTIONS],
       input: { type: "object", properties: { filename: { type: "string" }, folder: { type: "string" }, provenance: PROVENANCE, ...TEXTS_INPUT }, additionalProperties: false },
       query: { locale: { type: "string" }, expectedUpdatedAt: { type: "integer", minimum: 0, description: "updatedAt of the item as last read; a different stored value answers 409" } },
       output: WRITTEN_ITEM_SCHEMA,
       errors: { 400: `invalid name, folder, expectedUpdatedAt, ${TEXTS_REFUSED}`, 404: "not found", 409: "the folder already has a file with that name (`details.reason` `name-taken`, `details.field: \"location\"`); or expectedUpdatedAt is stale (`details.reason` `stale`, `details.updatedAt`)" },
     },
     expectTexts: { effect: "read", summary: "Refuse a request that changes alt, title or description without expectedUpdatedAt, the updatedAt of the item as read, which a following media.update compares; a request that changes no text needs none. Place it before media.update in a pipeline served over HTTP", reads: ["payload"], writes: [], query: { expectedUpdatedAt: { type: "integer", minimum: 0, description: "updatedAt of the item as last read, required for a change of alt, title or description; a different stored value answers 409" } }, errors: { 400: "a text without expectedUpdatedAt" } },
-    importTexts: { effect: "write", summary: "Write the texts a transfer file holds for the item params.id in one locale, with their origins, only where the item has none; a text the item holds otherwise stays and is named in the job's report (text-kept). When it writes none, the step ends the pipeline itself (200) with an empty answer, so no following step – notably events.emit:media.updated – runs", reads: ["params.id", "transferJob?"], writes: ["result"], input: { type: "object", properties: TEXTS_INPUT, additionalProperties: false }, query: { locale: { type: "string" } }, output: MEDIA_ITEM_SCHEMA, terminalOutput: { type: "object", properties: {}, required: [], additionalProperties: false }, errors: { 400: `unknown locale, ${TEXTS_REFUSED}`, 404: "not found" } },
+    importTexts: { effect: "write", summary: "Write the texts a transfer file holds for the item params.id in one locale, with their origins, only where the item has none; a text the item holds otherwise stays and is named in the job's report (text-kept). When it writes none, the step ends the pipeline itself (200) with an empty answer, so no following step – notably events.emit:media.updated – runs", reads: ["params.id", "transferJob?"], writes: ["result", "payload?", NOTES_CORRECTIONS], input: { type: "object", properties: TEXTS_INPUT, additionalProperties: false }, query: { locale: { type: "string" } }, output: WRITTEN_ITEM_SCHEMA, terminalOutput: { type: "object", properties: {}, required: [], additionalProperties: false }, errors: { 400: `unknown locale, ${TEXTS_REFUSED}`, 404: "not found" } },
     remove: { effect: "write", summary: "Delete file and metadata: end the item's readiness, then remove copy, blob and row, then a final sweep", reads: ["params.id"], writes: ["result"], output: { type: "object", properties: { ok: { type: "boolean" } }, required: ["ok"] }, errors: { 400: "missing id" } },
     removeTrashed: { effect: "write", summary: "Delete one trashed item for good, as media.remove does, and finish a delete that stopped halfway; an item that is not in the trash, such as one restored meanwhile, is refused and stays as it is, and one that is gone counts as deleted", reads: ["params.id"], writes: ["result"], output: { type: "object", properties: { ok: { type: "boolean" } }, required: ["ok"] }, errors: { 400: "missing id", 409: "the item is not in the trash (`details.reason` `not-trashed`)" } },
     reconcile: { effect: "write", summary: "Compare the blobs under the media prefix with the media_items rows; with `delete` also removes blobs that no row points at (rows are never deleted, nor the 5.x-layout blobs listed in legacyKeys); when the blobstore refuses to remove one, it goes on with the others and then fails with the keys it could not remove in `details.keys` and the number of files it did not try in `details.untried`", reads: [], writes: ["result"], input: { type: "object", properties: { delete: { type: "boolean" } }, additionalProperties: false }, output: RECONCILE_SCHEMA },

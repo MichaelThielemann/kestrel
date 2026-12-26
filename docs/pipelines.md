@@ -179,9 +179,16 @@ or `write-without-link-index`.
 
 Names and addresses are what kestrel finds something by, and a space or a control character in one is invisible. The
 steps that write a user name, a role name, a redirect or a folder name correct such a value first and judge the corrected
-one after that, and the answer of the write names every correction in `_corrected`. What an editor writes as text is
-stored as sent. What is corrected is in the README of each module; the form of the member is in
-[api.md](api.md#corrected-values).
+one after that, and the answer of the write names every correction in `_corrected`. What is corrected is in the README of
+each module; the form of the member is in [api.md](api.md#corrected-values).
+
+What an editor writes as text is stored as sent, white space and control characters included. Two characters are the
+exception, because no text column and no browser holds them: U+0000 and a surrogate without its partner. The steps that
+store such a text remove them and name them in `_corrected`, in a text field and inside a JSON field alike. A step of your
+own does the same with `correctSentTexts(ctx)` of `helpers/corrections.texts`, which returns the context with the body
+corrected and the corrections noted. A value that nobody typed, such as a path or the text of an error, is not corrected:
+give the store to such code as `maskedPersistence(db)` of `helpers/persistence.masked`, which writes the two as `\u0000`. Without either,
+`persistence-sqlite` refuses the write with the reason `text-not-storable`.
 
 A step that corrects notes it in the context, and the step whose `result` is the answer adds it. Both use
 `@michaelthielemann/kestrel-contracts/helpers/corrections`:
@@ -198,13 +205,16 @@ return ok({ ...ctx, result: withCorrections(ctx, stored) });
 
 The first declares `NOTES_CORRECTIONS` in its `writes`, the second passes its `output` through `correctedOutput()`. Pass
 the context the value was sent in: during an import `noteCorrections` also writes the value of the file and the stored one
-into the report of the job, as a note with the reason `corrected`. A value longer than 1024 characters stands in neither.
+into the report of the job, as a note with the reason `corrected` and the members of the correction. A value longer than
+1024 characters stands in neither.
 The answer names the first 50 corrections in the order of the body and counts all of them. The report names the same 50 for
-an entry, and when there are more, a last note with the reason `corrected-more` gives the number of all. So a step notes
+an entry, and when there are more, a last note with the reason `corrected-more` gives the number of all in `total` and
+the number of each change in `counts`. So a step notes
 every correction, those of one field in the order the field holds them, and leaves the limit to `noteCorrections`.
 
 `redirects.validate` notes, and `content.create`, `content.createWithId`, `content.set` and `content.update` add what the
-steps before them noted. The steps of `authn-multi` and `media-default` do both. A pipeline of your own that corrects and
+steps before them noted. The steps of `authn-multi`, `media-default` and `revisions-default` do both, and so do the
+`content.*` steps for the texts they store. A pipeline of your own that corrects and
 does not say so gets a boot warning, a `module-warning` that names the pipeline and the step: `corrections-not-answered`
 when no step adds the corrections or a later one replaces the answer, and `corrections-cut` when `authz.fields` at the end
 leaves `_corrected` out for a role. Grant `_corrected` where a write ends with `authz.fields`. The modules look after
@@ -1265,9 +1275,14 @@ event inside the atomic group with `events-queue` has no such gap.
 - Pipelines import nothing from `modules/`. Only step names as strings.
 - Zero trust: every input is validated on the backend (type, shape, allowlist, otherwise
   400). HTML-capable fields additionally get allowlist sanitizing (`validate.sanitize`,
-  `validate.sanitizeHtml`, `sanitize.svg`); plain-text fields are only validated — length,
-  no control characters — and escaped on output, since sanitizing would corrupt legitimate
+  `validate.sanitizeHtml`, `sanitize.svg`); plain-text fields are only validated by their length
+  and escaped on output, since sanitizing would corrupt legitimate
   text like `5 < 6`. The frontend also escapes; the backend never relies on that alone.
+- A control character in a text is stored as typed, other than U+0000 and a surrogate without its partner. In HTML, JSON,
+  `sitemap.xml` and `llms.txt` the escape of the output takes care of it, and a response header with a line break is refused.
+  The log, `kestrel transfer` and the reports of `kestrel upgrade` print it as `\u001b`, because a terminal acts on it and a
+  line break would start a line of its own. A step of your own that writes a stored text to such a place uses
+  `printable()` of `@michaelthielemann/kestrel/logger`.
 - A name or an address is refused, or stored as sent, or corrected and named in the answer. See
   [Correcting a Value and Saying So](#correcting-a-value-and-saying-so). Other values can change without a
   mention, such as HTML and SVG in sanitizing and the letters of a file name that are replaced.

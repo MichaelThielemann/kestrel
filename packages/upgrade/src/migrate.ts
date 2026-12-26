@@ -9,6 +9,7 @@ import { errorText, hintLine, isRecord } from "./guards.ts";
 import { importInstalled } from "./installed.ts";
 import type { UpgradePlugin } from "./plugin.ts";
 import { CONSISTENT_COPY_HINT, quickCheck } from "./quickCheck.ts";
+import { printableLines } from "./report.ts";
 import { projectStorages, type ProjectStorages } from "./storages.ts";
 import { toolVersion } from "./versions.ts";
 
@@ -292,5 +293,5 @@ export function renderMigrate(report: MigrateReport): string {
     }
   }
   if (!report.applied) lines.push("planned only (--plan): no row or blob was converted");
-  return lines.join("\n");
+  return printableLines(lines.join("\n"));
 }

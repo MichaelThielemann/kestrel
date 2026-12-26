@@ -14,13 +14,16 @@ describe("transfer/default media entries", () => {
     expect(mediaEntrySchema.safeParse(entryWith({ de: { alt: "Garten", title: "Beet", textOrigin: { alt: ORIGIN, title: { ...ORIGIN, kind: "mixed" } } } })).success).toBe(true);
   });
 
+  it("accept a tool and a model as they were typed, over several lines and with control characters", () => {
+    expect(mediaEntrySchema.safeParse(entryWith({ de: { alt: "Garten", textOrigin: { alt: { ...ORIGIN, tool: "two\nlines", model: "\tM \u0007" } } } })).success).toBe(true);
+  });
+
   it("refuse an origin of the wrong shape or without its text", () => {
     const refused: unknown[] = [
       { alt: "Garten", textOrigin: { alt: { ...ORIGIN, kind: "human" } } },
       { alt: "Garten", textOrigin: { alt: { ...ORIGIN, model: "" } } },
       { alt: "Garten", textOrigin: { alt: { ...ORIGIN, tool: "  " } } },
       { alt: "Garten", textOrigin: { alt: { ...ORIGIN, tool: "x".repeat(201) } } },
-      { alt: "Garten", textOrigin: { alt: { ...ORIGIN, model: "two\nlines" } } },
       { alt: "Garten", textOrigin: { alt: { ...ORIGIN, at: 1 } } },
       { alt: "Garten", textOrigin: { alt: null } },
       { alt: "Garten", textOrigin: { caption: ORIGIN } },

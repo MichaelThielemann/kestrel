@@ -253,6 +253,20 @@ describe("revisions/default module steps", () => {
     expect(invalid.code).toBe("VALIDATION");
   });
 
+  it("keeps the name of a version as it was typed, and says which characters no text column holds", async () => {
+    const instance = await boot();
+    await run(["test.seed", "revisions.record:pages"], {}, instance);
+    const [only] = page((await run(["revisions.list:pages"], { params: { id: "p1" } }, instance)).result).items;
+    const label = async (name: string) => (await run(["revisions.label:pages"], { params: { id: "p1", revisionId: only?.id ?? "" }, body: { label: name } }, instance)).result;
+    expect(await label("  Launch\t\u0007 ")).toMatchObject({ label: "  Launch\t\u0007 " });
+    expect(await label("  ")).toMatchObject({ label: "  " });
+    const corrected = await label(" La\u0000unch\ud800");
+    expect(corrected).toMatchObject({ label: " Launch", _corrected: { corrections: [{ path: "/label", changes: ["control-characters"], removed: ["U+0000", "U+D800"], written: " Launch" }] } });
+    const [stored] = page((await run(["revisions.list:pages"], { params: { id: "p1" } }, instance)).result).items;
+    expect(stored?.label).toBe(" Launch");
+    expect(summary(await label("")).label).toBeNull();
+  });
+
   it("prune reports what it inspected and removed", async () => {
     const instance = await boot({ keep: 1 });
     for (let i = 0; i < 3; i += 1) await run(["test.seed", "revisions.record:pages"], {}, instance);

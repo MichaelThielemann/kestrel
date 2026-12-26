@@ -147,7 +147,7 @@ describe("media/default texts of an imported file", () => {
   it("answers nothing for an unknown item and refuses a text it would not store", async () => {
     const { media, id } = await seeded();
     expect(expectOk(await media.importTexts("missing", { alt: "A lake" }, "en"))).toBeNull();
-    expectErr(await media.importTexts(id, { alt: "a\u0000b" }, "en"), "VALIDATION");
+    expectErr(await media.importTexts(id, { alt: "a".repeat(2001) }, "en"), "VALIDATION");
   });
 });
 

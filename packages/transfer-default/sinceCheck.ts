@@ -9,6 +9,7 @@ import type { RouteKind } from "./derive.ts";
 import { comparedWith } from "./rejudge.ts";
 import { ENTRIES, JOBS, NOTHING_STORED, type EntryRow, type JobRow } from "./store.ts";
 
+const CORRECTED = "corrected";
 const CHANGED_SINCE = "changed-since-check";
 const NOT_NOTED = "version-not-noted";
 
@@ -29,7 +30,7 @@ function renamed(value: unknown, ids: ReadonlyMap<string, string>): unknown {
 }
 
 function writtenBefore(row: EntryRow, data: Record<string, unknown>, ids: Readonly<Record<string, string>>): Record<string, unknown> {
-  const kept = new Map((row.notes ?? []).flatMap(({ field, locale, written }) => (field !== undefined && written !== undefined && (locale ?? row.locale) === row.locale ? [[field, written] as const] : [])));
+  const kept = new Map((row.notes ?? []).flatMap(({ reason, field, locale, written }) => (reason !== CORRECTED && field !== undefined && written !== undefined && (locale ?? row.locale) === row.locale ? [[field, written] as const] : [])));
   const written = Object.entries(data).flatMap(([field, value]) => {
     if (row.defer?.includes(field) === true) return [];
     const refs = (row.check?.refs ?? []).filter((ref) => ref.field === field);

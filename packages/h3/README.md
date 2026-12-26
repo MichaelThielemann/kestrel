@@ -44,7 +44,7 @@ matched, no `pipeline`:
 | Status | `reason` |
 |---|---|
 | 400 | `invalid path: dot segment` (no `pipeline`; `path` is the raw path) |
-| 400 | `invalid body: malformed JSON`, `invalid body: body must be a JSON object`, `invalid multipart body: <cause>` |
+| 400 | `invalid body: malformed JSON`, `invalid body: body must be a JSON object`, `invalid body: <part> is not UTF-8: no character begins at byte <n>; send it encoded as UTF-8`, `invalid multipart body: <cause>` |
 | 400 | `invalid body: malformed HTTP framing`: the HTTP parser rejected the request's framing while the body was read |
 | 400 | `body not received: connection closed`, with `declaredBytes`: the client closed the connection before the body was complete |
 | 400 | `body not read: <cause>`: reading the body failed for another reason; the answer says only that it could not be read |

@@ -151,6 +151,13 @@ describe("links/default module steps", () => {
     expect(res.status).toBe(200);
   });
 
+  it("indexes and rebuilds an entry stored with a U+0000 and an unpaired surrogate in its texts and in a member name", async () => {
+    const { instance, content } = await boot();
+    const page = expectOk(await content.create("pages", { title: "A\u0000", body: { "te\u0000xt\ud800": "see https://example.com/x\u0000y\ud800z" } }));
+    expect((await run(["test.seed", "links.extract:pages"], {}, instance, seed({ id: page.id }))).status).toBe(200);
+    expect((await run(["links.rebuild"], {}, instance)).status).toBe(200);
+  });
+
   it("rejects a non-string type query with 400 VALIDATION from the query schema", async () => {
     const { instance } = await boot();
     const res = await run(["links.report"], { query: { type: 5 } }, instance);

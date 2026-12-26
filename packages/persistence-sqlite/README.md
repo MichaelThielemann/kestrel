@@ -83,6 +83,16 @@ reports the *extended* result code in `errcode` (a primary-key collision is 1555
 masks it with `0xff` to get the primary code: 5 `SQLITE_BUSY`, 6 `SQLITE_LOCKED`, 19
 `SQLITE_CONSTRAINT`.
 
+**Texts a column cannot hold.** SQLite ends a text at U+0000 when it reads it, and stores U+FFFD for a surrogate without
+its partner. A write that carries either one in the `id` or in a field declared as `string` is therefore refused before
+the first row is written, with `Err(TRANSIENT)`, `retryable: false` and
+`details: { reason: "text-not-storable", collection, field, character, position }`; the character is named as `U+0000`. The
+module that writes removes the character with `withoutUnstorableCharacters()` or makes it visible with
+`maskUnstorableCharacters()`, both in `helpers/text-characters` of the contracts package. Every other control character is
+stored and read as it was written. A `json` field holds these two as well and is not checked. `persistence.createOne` and
+`persistence.updateOne` remove them from the body and name them in `_corrected` (see
+[api.md](../../docs/api.md#corrected-values)).
+
 **Statement cache.** Each connection keeps up to 256 prepared statements, keyed by their SQL text, and
 drops the least recently used one beyond that. A statement's text depends on the collection, the filter's
 fields and operators (an `eq` or `ne` against `null` and an empty `in` list each have their own form), the
@@ -238,10 +248,10 @@ Not included: migrations beyond adding columns, savepoints or nested groups, ful
 |---|---|---|---|---|---|---|---|---|
 | `persistence.checkpoint` | Fold the write-ahead log into the main database file | – | – | – | – | – | – | no |
 | `persistence.snapshot:<arg>` | Write a transactionally consistent copy of the database to <arg> | – | `result` | – | { file: string, … } | – | – | no |
-| `persistence.createOne:<arg>` | Create one <arg> document from the payload | – | `result` | object | object | 409 a document with that id or a unique value already exists | – | no |
+| `persistence.createOne:<arg>` | Create one <arg> document from the payload | – | `result`, `payload?`, `corrections?` | object | { _corrected?: object, … } | 409 a document with that id or a unique value already exists | – | no |
 | `persistence.findOne:<arg>` | Read the <arg> document named by params.id | `params.id` | `result` | – | object | 404 no such document | – | no |
 | `persistence.findMany:<arg>` | List every <arg> document | – | `result` | – | { items: object[], total: number, … } | – | – | no |
-| `persistence.updateOne:<arg>` | Patch the <arg> document named by params.id from the payload | `params.id` | `result` | object | object | 400 missing id; 404 no such document; 409 a unique value already exists | – | no |
+| `persistence.updateOne:<arg>` | Patch the <arg> document named by params.id from the payload | `params.id` | `result`, `payload?`, `corrections?` | object | { _corrected?: object, … } | 400 missing id; 404 no such document; 409 a unique value already exists | – | no |
 | `persistence.deleteOne:<arg>` | Delete the <arg> document named by params.id | `params.id` | `result` | – | { ok: true, … } | 400 missing id | – | no |
 
 <!-- kestrel-docs:end -->

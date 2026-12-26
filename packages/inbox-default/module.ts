@@ -1,6 +1,7 @@
 import { z } from "zod";
 import "@michaelthielemann/kestrel-contracts/authn";
 import { PERSISTENCE } from "@michaelthielemann/kestrel-contracts/persistence2";
+import { maskedPersistence } from "@michaelthielemann/kestrel-contracts/helpers/persistence.masked";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 import { parseStepArgument } from "@michaelthielemann/kestrel-contracts/helpers/step-argument";
 import { first, stepFactory, type Context } from "@michaelthielemann/kestrel/context";
@@ -134,7 +135,7 @@ export default defineModule({
   configSchema,
 
   async setup(config, deps): Promise<Instance> {
-    const inbox = await createInbox(config, { db: deps.get(PERSISTENCE) });
+    const inbox = await createInbox(config, { db: maskedPersistence(deps.get(PERSISTENCE)) });
     return { ...inbox, config };
   },
 

@@ -58,6 +58,30 @@ describe("media/default upload step", () => {
     for (const field of ["key", "checksum", "status", "location"]) expect(field in item).toBe(false);
   });
 
+  it("stores the texts and the origin of a medium as typed, and says which characters no text column holds", async () => {
+    const { steps } = await make({ replaceOriginals: true });
+    const typed = "A\u0007 line\nand a tab\t";
+    const origin = { kind: "ai", tool: `${typed}\u0000`, model: "M\ud800" };
+    const corrections = (...paths: Array<[string, string]>) => ({ corrections: paths.map(([path, written]): unknown => expect.objectContaining({ path, written, changes: ["control-characters"] })), total: paths.length });
+
+    const uploaded = expectOk(await steps.upload(fakeCtx([file("a.png")], { provenance: JSON.stringify({ origin: "ai", tool: `${typed}\u0000`, model: typed }) })));
+    expect(uploaded.result).toMatchObject({ provenance: { origin: "ai", tool: typed, model: typed }, _corrected: corrections(["/provenance/tool", typed]) });
+    const { id } = boundaryCast<{ id: string }>(uploaded.result, "host");
+
+    const plain = expectOk(await steps.update(fakeCtx([], { alt: typed, textOrigin: { alt: { ...origin, tool: typed, model: typed } } }, { id })));
+    expect(plain.result).toMatchObject({ alt: typed, textOrigin: { alt: { kind: "ai", tool: typed, model: typed } } });
+    expect(plain.result).not.toHaveProperty("_corrected");
+
+    const changed = expectOk(await steps.update(fakeCtx([], { title: `\u0000${typed}`, textOrigin: { title: origin } }, { id })));
+    expect(changed.result).toMatchObject({ title: typed, textOrigin: { title: { kind: "ai", tool: typed, model: "M" } }, _corrected: corrections(["/title", typed], ["/textOrigin/title/tool", typed], ["/textOrigin/title/model", "M"]) });
+
+    const imported = expectOk(await steps.importTexts(fakeCtx([], { description: `${typed}\ud800` }, { id })));
+    expect(imported.result).toMatchObject({ description: typed, _corrected: corrections(["/description", typed]) });
+
+    const replaced = expectOk(await steps.replace(fakeCtx([file("a.png", new Uint8Array([2]))], { provenance: '{"origin":"mixed","tool":"a\\u0000b"}' }, { id })));
+    expect(replaced.result).toMatchObject({ provenance: { origin: "mixed", tool: "ab" }, _corrected: corrections(["/provenance/tool", "ab"]) });
+  });
+
   it("maps a duplicate filename with other bytes to CONFLICT naming location", async () => {
     const { steps } = await make();
     expectOk(await steps.upload(fakeCtx([file("a.png")])));

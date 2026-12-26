@@ -38,7 +38,8 @@ file (and any `-wal`/`-shm` siblings), verifies the copy with `PRAGMA quick_chec
 through the project's own installed `persistence-sqlite`, so the storage layout stays that module's
 knowledge. Besides `PRAGMA quick_check`, the tool itself only reads the table list from
 `sqlite_master`, the columns of a table through `PRAGMA table_info` and, for `data/json-body-limit`, the `id` and the
-stored size of every column of each row of a content collection (one `SELECT` with `length`), for `data/slug-length`, the `id` and the length of each slug above the bound and, for `data/undelivered-outputs`, the count of the `delivery-static` status rows outside the delivered types and locales (one grouped `SELECT`), all read-only. Its `data/storage-shape` check runs the detection
+stored size of every column of each row of a content collection (one `SELECT` with `length`), for `data/slug-length`, the `id` and the length of each slug above the bound, for `data/unstorable-characters`, the `id` and
+the value of each text that holds U+0000, U+FFFD or one of the two escapes in JSON (one `SELECT` per column) and, for `data/undelivered-outputs`, the count of the `delivery-static` status rows outside the delivered types and locales (one grouped `SELECT`), all read-only. Its `data/storage-shape` check runs the detection
 step of the storage migrations that module packages such as `media-default`, `images-default` and `authn-multi` export under `./storage`.
 `migrate` converts a copy of the database and of the filesystem blob store in place: it runs those
 storage migrations through the project's own `persistence-sqlite` and `blobstore-filesystem`

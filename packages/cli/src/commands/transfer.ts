@@ -3,12 +3,13 @@ import { createInterface } from "node:readline/promises";
 import { resolve } from "node:path";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 import { parseStrict, type StrictArgs } from "../args.ts";
+import { writeLines } from "../output.ts";
 import { secretReader } from "../password.ts";
 import { parsePathOption, resolveOperations, TransferClient, TransferError, type Operation, type TransferKind, type TransferStep } from "../transfer/client.ts";
 import { runExport } from "../transfer/export.ts";
 import { noteLines, outcomeLine, runImport, type ConfirmLoss, type ImportChoice } from "../transfer/import.ts";
 import type { Reporter } from "../transfer/jobs.ts";
-import { describedLines, describeThrown } from "../thrown.ts";
+import { describeThrown, linesOf } from "../thrown.ts";
 import { COMMAND_USAGE } from "../usage.ts";
 
 const FLAGS = {
@@ -85,10 +86,10 @@ async function askYes(question: string): Promise<boolean> {
 
 function confirmer(args: StrictArgs): ConfirmLoss {
   return async (lines) => {
-    process.stderr.write(`${lines.join("\n")}\n`);
+    writeLines(process.stderr, lines);
     if (args.booleans.has("yes")) return true;
     if (await askYes("Replace them?")) return true;
-    if (process.stdin.isTTY !== true) process.stderr.write("run the command again with --yes to replace them\n");
+    if (process.stdin.isTTY !== true) writeLines(process.stderr, ["run the command again with --yes to replace them"]);
     return false;
   };
 }
@@ -147,8 +148,8 @@ async function exportCommand(args: StrictArgs, reporter: Reporter): Promise<numb
   const given = out === undefined ? undefined : await allowWrite(args, resolve(out));
   const target = async (id: string): Promise<string> => given ?? allowWrite(args, resolve(`kestrel-export-${id}.zip`));
   const result = await signedIn(args, "export", EXPORT_STEPS, (client) => runExport(client, choice, target, reporter));
-  if (args.booleans.has("json")) process.stdout.write(`${JSON.stringify({ file: result.file, size: result.size, sha256: result.sha256, counts: result.job.counts ?? null })}\n`);
-  else process.stdout.write(`wrote ${result.file} (${result.size} bytes, sha256 ${result.sha256})\n`);
+  if (args.booleans.has("json")) writeLines(process.stdout, [JSON.stringify({ file: result.file, size: result.size, sha256: result.sha256, counts: result.job.counts ?? null })]);
+  else writeLines(process.stdout, [`wrote ${result.file} (${result.size} bytes, sha256 ${result.sha256})`]);
   return 0;
 }
 
@@ -169,19 +170,20 @@ async function importCommand(args: StrictArgs, file: string | undefined, reporte
   const failed = result.report.filter((line) => isRecord(line) && line.outcome === "failed").length;
   const reportFile = args.strings.get("report");
   if (reportFile !== undefined) writeFileSync(resolve(reportFile), `${JSON.stringify(result.report, null, 2)}\n`);
-  if (args.booleans.has("json")) process.stdout.write(`${JSON.stringify({ job: result.job.id, summary: result.job.summary ?? null, report: result.report })}\n`);
-  else process.stdout.write([outcomeLine(result.report), ...noteLines(result.report), ""].join("\n"));
+  if (args.booleans.has("json")) writeLines(process.stdout, [JSON.stringify({ job: result.job.id, summary: result.job.summary ?? null, report: result.report })]);
+  else writeLines(process.stdout, [outcomeLine(result.report), ...noteLines(result.report)]);
   return failed > 0 ? 1 : 0;
+}
+
+function refuse(message: string): number {
+  writeLines(process.stderr, [`kestrel transfer: ${message}`, "", ...(COMMAND_USAGE.transfer ?? "").split("\n")]);
+  return 2;
 }
 
 /** `kestrel transfer export|import`: an HTTP client of a running server's transfer operations, signed in as an existing account. */
 export async function run(argv: readonly string[]): Promise<number> {
   const parsed = parseStrict(argv, FLAGS, 2);
-  const usage = COMMAND_USAGE.transfer ?? "";
-  if (!parsed.ok) {
-    process.stderr.write(`kestrel transfer: ${parsed.error}\n\n${usage}\n`);
-    return 2;
-  }
+  if (!parsed.ok) return refuse(parsed.error);
   const { args } = parsed;
   const [sub, file] = args.positionals;
   try {
@@ -190,15 +192,9 @@ export async function run(argv: readonly string[]): Promise<number> {
     if (sub === "import") return await importCommand(args, file, reporter);
     throw new UsageError(sub === undefined ? "name export or import" : `unknown subcommand "${sub}"`);
   } catch (error) {
-    if (error instanceof UsageError) {
-      process.stderr.write(`kestrel transfer: ${error.message}\n\n${usage}\n`);
-      return 2;
-    }
-    if (error instanceof TransferError) {
-      process.stderr.write(`kestrel transfer: ${describedLines(error)}`);
-      return 1;
-    }
-    process.stderr.write(`kestrel transfer: ${describedLines(describeThrown(`the ${sub ?? "command"}`, error))}`);
+    if (error instanceof UsageError) return refuse(error.message);
+    const [message = "", ...hint] = linesOf(error instanceof TransferError ? error : describeThrown(`the ${sub ?? "command"}`, error));
+    writeLines(process.stderr, [`kestrel transfer: ${message}`, ...hint]);
     return 1;
   }
 }

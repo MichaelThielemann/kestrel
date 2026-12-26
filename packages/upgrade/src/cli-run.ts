@@ -18,7 +18,7 @@ import { mergeUnsetEnv, startEnvRecording, type UnsetEnvRead } from "./envReads.
 import { loadBackendProject, loadIssuesAsFindings, unsetEnvFinding, type LoadIssue, type LoadResult } from "./project.ts";
 import type { AskFix, LoadedProject, MediaWiring, Rule, RuleContext, RunUpgradeCliOptions, SourceRuleContext, SwitchEditsResult, UpgradePlugin } from "./plugin.ts";
 import { detectPlugin, mergeRules, mergeSandboxEntries } from "./pluginRules.ts";
-import { everyLineReported, renderHuman, summarize, whereOf, type Edit, type Finding, type Severity, type UpgradeReport } from "./report.ts";
+import { everyLineReported, renderHuman, renderJson, summarize, whereOf, type Edit, type Finding, type Severity, type UpgradeReport } from "./report.ts";
 import { DEFAULT_RULES, readFileOrUndefined } from "./rules.ts";
 import { fromWarningFinding, isFromVersion, type RuleRange } from "./ruleSince.ts";
 import { ENGINE_MAJOR, hookFailedFinding, KESTREL_RANGE, packageJsonPath, ruleCheckFailedFinding, upgradingDocs, verifyEditsWith, type VerifyEditsResult } from "./ruleHelpers.ts";
@@ -610,7 +610,7 @@ async function buildReport(root: string, entry: string | undefined, options: Bui
 }
 
 function printReport(report: UpgradeReport, args: ParsedArgs, stdout: (line: string) => void): void {
-  if (boolFlag(args, "json")) stdout(JSON.stringify(report, null, 2));
+  if (boolFlag(args, "json")) stdout(renderJson(report));
   else stdout(renderHuman(report));
 }
 
@@ -1023,7 +1023,7 @@ async function runData(args: ParsedArgs, stdout: (line: string) => void, stderr:
     return result.exitCode;
   }
   if (result.report) {
-    if (boolFlag(args, "json")) stdout(JSON.stringify(result.report, null, 2));
+    if (boolFlag(args, "json")) stdout(renderJson(result.report));
     else stdout(renderHuman(result.report));
     const out = stringFlag(args, "out");
     if (out !== undefined) writeFileSync(resolve(out), JSON.stringify(result.report, null, 2));
@@ -1060,7 +1060,7 @@ async function runMigrate(args: ParsedArgs, stdout: (line: string) => void, stde
   if (result.report !== undefined) {
     if (boolFlag(args, "json")) {
       for (const note of result.report.notes) stderr(`note: ${note}`);
-      stdout(JSON.stringify(result.report, null, 2));
+      stdout(renderJson(result.report));
     } else stdout(renderMigrate(result.report));
   }
   return result.exitCode;

@@ -9,7 +9,7 @@ import { logWarn, silentLogger, type Logger } from "@michaelthielemann/kestrel/l
 import { err, failure, isErr, ok, type Result } from "@michaelthielemann/kestrel-contracts/errors";
 import { createDirectorySync } from "@michaelthielemann/kestrel-contracts/helpers/directory";
 import { createDatabaseFile, discardFile, recreatePrivateFile } from "@michaelthielemann/kestrel-contracts/helpers/private-file";
-import { checkedIndexes, checkedRetiredFields, fieldDefinition } from "@michaelthielemann/kestrel-contracts/helpers/persistence";
+import { checkedIndexes, checkedRetiredFields, fieldDefinition, unstorableText } from "@michaelthielemann/kestrel-contracts/helpers/persistence";
 import { STORAGE_REASONS, type StorageReason } from "@michaelthielemann/kestrel-contracts/helpers/storage-reason";
 import type { CollectionOptions, Document, FieldDefinition, FieldType, Filter, FindManyOptions, NewDocument, Page, PageWithoutTotal, Persistence, PersistenceError, Schema } from "@michaelthielemann/kestrel-contracts/persistence2";
 import { beginGroup, commitGroup, commitOwn, groupTimedOut, groupUnusable, rollback, ROLLBACK_LEFT_UNUSABLE, rollbackData, runReporting, waitedTooLong, type FaultReporter } from "./failures.ts";
@@ -205,6 +205,11 @@ export function createPersistenceSqlite(config: Config, deps: PersistenceSqliteD
     return def.type;
   };
 
+  const writing = <T>(collection: string, documents: readonly Row[], write: () => Result<T, PersistenceError>): Promise<Result<T, PersistenceError>> =>
+    routed(collection, () => {
+      const refused = unstorableText("persistence/sqlite", collection, schemaOf(collection), documents);
+      return refused === null ? write() : err(refused);
+    });
   const encode = (type: FieldType | "id", value: unknown): SqlValue => {
     if (value === null || value === undefined) return null;
     switch (type) {
@@ -496,7 +501,7 @@ export function createPersistenceSqlite(config: Config, deps: PersistenceSqliteD
     },
 
     async createOne<T extends Document>(collection: string, data: NewDocument<T>): Promise<Result<T, PersistenceError>> {
-      return routed(collection, () => {
+      return writing(collection, [data], () => {
         const created = insert(collection, data);
         if (isErr(created)) return created;
         return ok(boundaryCast<T>(created.value, "host"));
@@ -504,7 +509,7 @@ export function createPersistenceSqlite(config: Config, deps: PersistenceSqliteD
     },
 
     async createMany<T extends Document>(collection: string, data: NewDocument<T>[]): Promise<Result<T[], PersistenceError>> {
-      return routed(collection, () => {
+      return writing(collection, data, () => {
         if (als.getStore()?.state === "open") return insertAll<T>(collection, data);
         const begun = run(() => db.exec("BEGIN IMMEDIATE"));
         if (isErr(begun)) return begun;
@@ -545,7 +550,7 @@ export function createPersistenceSqlite(config: Config, deps: PersistenceSqliteD
     },
 
     async updateOne<T extends Document>(collection: string, id: string, patch: Partial<Omit<T, "id">>): Promise<Result<T, PersistenceError>> {
-      return routed(collection, () => {
+      return writing(collection, [patch], () => {
         const set = setClause(collection, patch);
         if (set.sql !== "") {
           const updated = run(() => prepare(`UPDATE ${quote(collection, "collection")} SET ${set.sql} WHERE "id" = ?`).run(...set.params, id));
@@ -559,7 +564,7 @@ export function createPersistenceSqlite(config: Config, deps: PersistenceSqliteD
     },
 
     async updateMany(collection, filter, patch) {
-      return routed(collection, () => {
+      return writing(collection, [patch], () => {
         const set = setClause(collection, patch);
         if (set.sql === "") return ok(0);
         const w = where(collection, filter);

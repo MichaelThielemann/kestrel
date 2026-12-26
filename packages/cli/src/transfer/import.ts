@@ -1,5 +1,6 @@
 import { open } from "node:fs/promises";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
+import { writeLines } from "../output.ts";
 import { TransferError, type TransferClient } from "./client.ts";
 import { digestOf, readPart } from "./files.ts";
 import { idOf, JobEnded, waitFor, type Reporter } from "./jobs.ts";
@@ -46,7 +47,7 @@ async function upload(client: TransferClient, file: string, partBytes: number, r
   const received = typeof job.received === "number" ? job.received : 0;
   const done = typeof job.parts === "number" ? job.parts : 0;
   const parts = done + Math.ceil((size - received) / partBytes);
-  if (received > 0) reporter.progress.write(`the server has ${received} of ${size} bytes of this file from an earlier upload; the upload goes on from there\n`);
+  if (received > 0) writeLines(reporter.progress, [`the server has ${received} of ${size} bytes of this file from an earlier upload; the upload goes on from there`]);
   const handle = await open(file, "r");
   try {
     for (let part = done; part < parts; part++) {
@@ -54,7 +55,7 @@ async function upload(client: TransferClient, file: string, partBytes: number, r
       form.set("part", String(part));
       form.set("file", new Blob([await readPart(handle, received + (part - done) * partBytes, partBytes)], { type: "application/octet-stream" }), `part-${part}`);
       await client.call("transfer.uploadPart", { params: { id }, form });
-      reporter.progress.write(`uploaded part ${part + 1}/${parts}\n`);
+      writeLines(reporter.progress, [`uploaded part ${part + 1}/${parts}`]);
     }
   } finally {
     await handle.close();
@@ -152,7 +153,7 @@ export async function runImport(client: TransferClient, file: string, choice: Im
   await client.call("transfer.check", { params: { id }, json: { mode: choice.mode, ...(choice.omitHiddenBlocks ? { omitHiddenBlocks: true } : {}) } });
   const checked = await waitFor(client, id, ["checked"], reporter);
   const out = reporter.progress;
-  out.write(["check:", ...overview(checked.summary), ""].join("\n"));
+  writeLines(out, ["check:", ...overview(checked.summary)]);
   const { replaced, hidden } = overwriteCounts(checked, choice);
   const incomplete = incompleteCounts(checked, choice);
   const broken = brokenCounts(checked, choice);
@@ -172,10 +173,10 @@ export async function runImport(client: TransferClient, file: string, choice: Im
     if (incomplete.skipped > 0) notices.push(counted(incomplete.skipped, "entry is left out because it would put an empty required field into live content.", "entries are left out because they would put an empty required field into live content."));
     if (incomplete.offline > 0) notices.push(`${counted(incomplete.offline, "entry is", "entries are")} imported offline because of an empty required field.`);
   }
-  out.write(`${notices.join("\n")}\n`);
+  writeLines(out, notices);
   if (choice.includeBroken && !refused) {
     const lines = brokenLines(await readReport(client, id), choice);
-    if (lines.length > 0) out.write([counted(lines.length, "entry is imported although it points at something neither the file nor the site holds:", "entries are imported although they point at something neither the file nor the site holds:"), ...lines, ""].join("\n"));
+    if (lines.length > 0) writeLines(out, [counted(lines.length, "entry is imported although it points at something neither the file nor the site holds:", "entries are imported although they point at something neither the file nor the site holds:"), ...lines]);
   }
   if (replaced > 0) {
     const risk = [
@@ -188,7 +189,7 @@ export async function runImport(client: TransferClient, file: string, choice: Im
   }
   await client.call("transfer.confirm", { params: { id }, json: { conflictMode: choice.conflictMode, ...(choice.includeBroken ? { includeBroken: true } : {}), ...(choice.removeHiddenBlocks ? { removeHiddenBlocks: true } : {}) } }).catch(adding((error) => (error.uncertain ? `it is not known whether the import ${id} began` : `the import ${id} did not begin, and nothing was imported`)));
   const job = await waitFor(client, id, ["finished"], reporter).catch(adding((error) => (error instanceof JobEnded ? "what it imported until then stays" : `the import ${id} had begun, and the end of this command does not stop it; whether it still runs is not known, and what it imported stays`)));
-  out.write(["import:", ...overview(job.summary), ""].join("\n"));
+  writeLines(out, ["import:", ...overview(job.summary)]);
   return { job, report: await readReport(client, id).catch(adding(() => `the import ${id} is finished, only its report is missing`)) };
 }
 

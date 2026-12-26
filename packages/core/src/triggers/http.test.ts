@@ -997,4 +997,17 @@ describe("bodyRefusal", () => {
     expect(error).toMatch(/^invalid body: .*JSON/);
     expect(reason).toBe("invalid body: malformed JSON");
   });
+
+  it("refuses bytes that are not UTF-8 with the place they begin at, and takes every character that is", async () => {
+    const parsed = (contentType: string, body: Buffer) => parseRequestBody(contentType, body).catch((error: unknown) => bodyRefusal(error, request()).reason);
+    const form = (part: Buffer, name = "title") => Buffer.concat([Buffer.from('--x\r\ncontent-disposition: form-data; name="'), Buffer.from(name, "latin1"), Buffer.from('"\r\n\r\n'), part, Buffer.from("\r\n--x--\r\n")]);
+    const multipart = "multipart/form-data; boundary=x";
+    expect(await parsed("application/json", Buffer.from('{"title":"Käse"}', "latin1"))).toBe("invalid body: the body is not UTF-8: no character begins at byte 11; send it encoded as UTF-8");
+    expect(await parsed(multipart, form(Buffer.from("ab\u00e4c", "latin1")))).toBe('invalid body: the field "title" is not UTF-8: no character begins at byte 2; send it encoded as UTF-8');
+    expect(await parsed(multipart, form(Buffer.from([0xe2, 0x82])))).toBe('invalid body: the field "title" is not UTF-8: no character begins at byte 0; send it encoded as UTF-8');
+    expect(await parsed(multipart, form(Buffer.from("x"), "K\u00e4se"))).toBe("invalid body: the header of a part is not UTF-8: no character begins at byte 39; send it encoded as UTF-8");
+    const text = "\ufeffK\u00e4se \ufffd \u{1f9c0}\u0000\ufffe";
+    expect(await parsed("application/json", Buffer.from(JSON.stringify({ text })))).toMatchObject({ payload: { text } });
+    expect(await parsed(multipart, form(Buffer.from(text)))).toMatchObject({ payload: { title: text } });
+  });
 });

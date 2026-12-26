@@ -79,6 +79,17 @@ describe("workflow/default conditions", () => {
     expectErr(await workflow.run({ target: { collection: "articles", documentId: article.id, locale: "de" }, transition: "reject", actor: BOB }), "VALIDATION");
   });
 
+  it("keeps a comment as it was typed, and takes one of white space alone for none where a comment is required", async () => {
+    const { content, workflow } = await harness(WORKFLOW_TEST_MODEL, SUITE_CONFIG, Date.now);
+    const commented = async (comment: string) => {
+      const article = expectOk(await content.create("articles", { title: "Spring", status: "review" }, { locale: "de" }));
+      return workflow.run({ target: { collection: "articles", documentId: article.id, locale: "de" }, transition: "reject", actor: BOB, comment });
+    };
+    expect(expectOk(await commented("  Two lines\n\tand a bell \u0007 \n")).entry.comment).toBe("  Two lines\n\tand a bell \u0007 \n");
+    expect(expectOk(await commented("Fix\u0000 it \ud800")).entry.comment).toBe("Fix it ");
+    for (const blank of ["", " \n\t", "\u00a0", "\u0000"]) expect(expectErr(await commented(blank), "VALIDATION").details).toMatchObject({ reason: "comment" });
+  });
+
   it("anonymises a deleted account in history and schedules", async () => {
     let clock = 1_000;
     const { content, workflow } = await harness(WORKFLOW_TEST_MODEL, SUITE_CONFIG, () => clock);

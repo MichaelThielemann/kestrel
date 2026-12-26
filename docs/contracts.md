@@ -142,6 +142,10 @@ it retires; no provider configuration does.
 `createMany`/`updateOne`/`updateMany` answer `CONFLICT`, only `updateOne` answers `NOT_FOUND`, every method can return
 `TRANSIENT` (e.g. `SQLITE_BUSY`). An unknown collection, an unknown field, `id` inside the
 schema, a non-string for a string column all stay `throw` — wiring errors, not a `Result`.
+A provider that cannot hold a value the contract allows, and would give it back changed, refuses the write before it
+stores anything: `TRANSIENT` with `retryable: false` and `details: { reason: "text-not-storable", collection, field,
+character, position }`. In `persistence-sqlite` that is a text with U+0000 or with a surrogate without its partner in a
+`string` field; the contract test accepts a provider that returns both unchanged as well.
 
 Deliberately not included: transactions, joins, `upsert`, a free-form query language. Whatever
 only one technology can do is not a neutral contract. More capability = its own contract (e.g.
@@ -419,8 +423,8 @@ Not every file under `packages/contracts/src/` is a contract plus its test. The 
 - **`links.ts`** declares the frozen `content@1` underpinning (`INTERNAL_REF`, `InternalRef`,
   `LinkTarget`) at the package's top level; **`helpers/links.ts`**'s `collectInternalRefs` is its
   runtime counterpart and may change independently. **`helpers/persistence.owned`,
-  `helpers/mediaType`, `helpers/storage-reason`, `helpers/directory`, `helpers/entry-failure`, `helpers/completeness`, `helpers/value-rules`, `helpers/field-bounds`, `helpers/identifiers`, `helpers/corrections`, `helpers/text-characters`, `helpers/blocks`, `helpers/content-schema`, `helpers/guards`, `helpers/content-locale`, `helpers/step-argument`, `helpers/json-schema`, `helpers/html-allowlist`, `helpers/session-headers`, `helpers/instance-lock`, `helpers/process-lock`, `helpers/local-start`, `helpers/restore-sidecar`, `helpers/database-file`, `helpers/prepared-restore`, `helpers/private-file`,
-  `helpers/recipient`, `helpers/deleteRefusals`, `helpers/events.recovery`, `helpers/fixed-word`, `helpers/live-when`, `helpers/migrations`, `helpers/shape-migrations`, `helpers/paging`, `helpers/password`, `helpers/persistence`, `helpers/renderer`, `helpers/session`, `helpers/transfer` and `helpers/user-names`**, documented in
+  `helpers/mediaType`, `helpers/storage-reason`, `helpers/directory`, `helpers/entry-failure`, `helpers/completeness`, `helpers/value-rules`, `helpers/field-bounds`, `helpers/identifiers`, `helpers/corrections`, `helpers/corrections.texts`, `helpers/text-characters`, `helpers/blocks`, `helpers/content-schema`, `helpers/guards`, `helpers/content-locale`, `helpers/step-argument`, `helpers/json-schema`, `helpers/html-allowlist`, `helpers/session-headers`, `helpers/instance-lock`, `helpers/process-lock`, `helpers/local-start`, `helpers/restore-sidecar`, `helpers/database-file`, `helpers/prepared-restore`, `helpers/private-file`,
+  `helpers/recipient`, `helpers/deleteRefusals`, `helpers/events.recovery`, `helpers/fixed-word`, `helpers/live-when`, `helpers/migrations`, `helpers/shape-migrations`, `helpers/paging`, `helpers/password`, `helpers/persistence`, `helpers/persistence.masked`, `helpers/renderer`, `helpers/session`, `helpers/transfer` and `helpers/user-names`**, documented in
   `packages/contracts/README.md`, are helpers shared by modules — not contracts either.
 - **The core of a module that works through stored jobs**, each entry in a run of its own (`transfer-default`,
   `bulk-default`):

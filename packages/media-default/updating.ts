@@ -1,5 +1,6 @@
 import type { Document } from "@michaelthielemann/kestrel-contracts/persistence2";
 import { err, failure, isErr, ok, type KestrelError, type Result } from "@michaelthielemann/kestrel-contracts/errors";
+import { storableTexts } from "@michaelthielemann/kestrel-contracts/helpers/corrections.texts";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import type { Runtime } from "./runtime.ts";
@@ -86,9 +87,10 @@ export function createUpdating(rt: Runtime) {
     return err(failure("TRANSIENT", `media/default: ${id} was not changed, because other calls changed it during each of ${UPDATE_ATTEMPTS} attempts`));
   };
 
-  const update: Media["update"] = (id, patch, locale, options = {}) => change(id, locale, () => patch, options.expectedUpdatedAt);
+  const update: Media["update"] = (id, patch, locale, options = {}) => change(id, locale, () => storableTexts(patch), options.expectedUpdatedAt);
 
-  const importTexts: Media["importTexts"] = async (id, texts, locale) => {
+  const importTexts: Media["importTexts"] = async (id, sent, locale) => {
+    const texts = storableTexts(sent);
     let written: TextField[] = [];
     let kept: TextField[] = [];
     let same: TextField[] = [];

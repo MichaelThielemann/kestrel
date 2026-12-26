@@ -2,9 +2,11 @@ import { isError, memberOf, stringMember } from "./causes.ts";
 import { errorData, limited, membersOf, stackOf, textOf, thrownName, UNREADABLE } from "./errorData.ts";
 import { isKestrelError } from "./errors.ts";
 import { errorCodeOf } from "./errorCode.ts";
+import { printable } from "./printable.ts";
 
 export { errorData, thrownName, type ErrorData } from "./errorData.ts";
 export { errorCodeOf } from "./errorCode.ts";
+export { printable } from "./printable.ts";
 
 export interface StepLog {
   runId: string;
@@ -50,7 +52,7 @@ const KEY_LIMIT = 200;
 const VALUE_LENGTH = 6;
 const NOTE_LENGTH = 30;
 const CUT = "[cut]";
-const UNESCAPED = /^[\x20\x21\x23-\x5b\x5d-\ud7ff\ue000-\uffff]*$/;
+const UNESCAPED = /^[\x20\x21\x23-\x5b\x5d-\x7e\xa0-\u2027\u202a-\ud7ff\ue000-\uffff]*$/;
 const ID_KEYS = ["runId", "parentRunId", "requestId", "pipeline", "step", "trigger", "module"] as const;
 const FIRST_KEYS = [...ID_KEYS, "code", "reason", "hint", "error", "id", "event", "cause", "stack"] as const;
 
@@ -101,7 +103,7 @@ function readMember(holder: object, key: string | number): unknown {
 }
 
 function printedLength(text: string): number {
-  return UNESCAPED.test(text) ? text.length + 2 : JSON.stringify(text).length;
+  return UNESCAPED.test(text) ? text.length + 2 : printable(JSON.stringify(text)).length;
 }
 
 function plainText(text: string, line: LineState, limit = line.left): string {
@@ -215,7 +217,7 @@ function lineOf(level: string, message: unknown, data: unknown): string {
 function write(to: "log" | "warn" | "error", line: string): void {
   if (process.stdout.listenerCount("error") === 0) process.stdout.on("error", () => {});
   if (process.stderr.listenerCount("error") === 0) process.stderr.on("error", () => {});
-  console[to](line);
+  console[to](printable(line));
 }
 
 /**
@@ -228,7 +230,8 @@ function write(to: "log" | "warn" | "error", line: string): void {
  * a member that cannot be read as `unreadable value`. A line holds about 64 000 characters: a longer text says how many
  * are missing, and `[cut]` stands where members were left out, with their number in an object. The ids of the run and
  * the keys of {@link ErrorData} in the data come out of that length first, wherever they stand. Data under `time`, `level` or `message` stands under `data.time`,
- * `data.level` or `data.message`, so it never replaces what the line itself says.
+ * `data.level` or `data.message`, so it never replaces what the line itself says. The line is {@link printable}, so no
+ * text in it ends the line or starts a terminal command.
  *
  * A line that cannot be written, because the reader of the pipe has gone or the volume is full, is lost and raises no
  * error: with the first line, stdout and stderr each get an `error` listener unless they have one.
