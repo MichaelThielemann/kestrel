@@ -26,7 +26,7 @@ export function isTextField(type: FieldType): boolean {
   return type === "text" || type === "richtext";
 }
 
-/** The localized fields that make a translation: the required ones, or all of them where none is required. */
+/** The localized fields that make a translation as long as it was never stored as one: the required ones, or all of them where none is required. */
 export function decisiveFields(fields: Readonly<Record<string, FieldType | FieldDefinition>>): string[] {
   const localized = Object.entries(fields).map(([name, declared]) => ({ ...contentFieldDefinition(declared), name })).filter((field) => field.localized === true);
   const required = localized.filter((field) => field.required === true);
@@ -36,16 +36,15 @@ export function decisiveFields(fields: Readonly<Record<string, FieldType | Field
 /**
  * The text fields whose empty text is kept as `""` in `locale` instead of becoming `null`, because `null` says something
  * else there: in another locale than `defaultLocale` that the field has no translation, which shows the default
- * locale's text, so all localized texts; in the default locale itself, for the {@link decisiveFields}, that the document
- * does not exist in it; and in every locale, for the fields `conditions` names, that the document no longer meets a
- * declared condition or meets one it did not. `conditions` are those `emptyTextConditions` of `helpers/empty-text-conditions`
- * finds for the type.
+ * locale's text, so all localized texts; and in every locale, for the fields `conditions` names, that the document no
+ * longer meets a declared condition or meets one it did not. `conditions` are those `emptyTextConditions` of
+ * `helpers/empty-text-conditions` finds for the type.
  */
 export function keptEmptyTexts(fields: Readonly<Record<string, FieldType | FieldDefinition>>, locale: string | undefined, defaultLocale: string | undefined, conditions: { has(field: string): boolean } = new Set<string>()): string[] {
-  const decisive = new Set(locale === undefined || locale === defaultLocale ? decisiveFields(fields) : Object.keys(fields));
+  const isFurther = locale !== undefined && locale !== defaultLocale;
   return Object.keys(fields).filter((name) => {
     const { type, localized } = contentFieldDefinition(fields[name] ?? "json");
-    return isTextField(type) && (conditions.has(name) || (localized === true && decisive.has(name)));
+    return isTextField(type) && (conditions.has(name) || (localized === true && isFurther));
   });
 }
 
@@ -63,7 +62,7 @@ export function documentSchema(model: ContentModel, type: string, options: { sit
   for (const [name, raw] of Object.entries(model.types[type]?.fields ?? {})) properties[name] = fieldSchema(raw, true);
   if (model.locales) {
     properties._locales = { type: "object", additionalProperties: { type: "string" }, description: "origin locale per field, only with fallback" };
-    properties._translations = { type: "object", additionalProperties: { type: "boolean" }, description: "per locale: required localized fields present" };
+    properties._translations = { type: "object", additionalProperties: { type: "boolean" }, description: "per locale: whether the language has a version of its own: its required fields hold a value, a required text may be empty once the language was stored" };
     if (options.siteFields) {
       properties._locale = { type: "string", description: "effective locale of a site-resolved document" };
       properties._links = { type: "object", additionalProperties: { type: "object", properties: { path: { type: "string" }, locale: { type: "string" }, broken: { type: "boolean" } }, required: [] }, description: "internal references by target id after site.resolveLinks" };

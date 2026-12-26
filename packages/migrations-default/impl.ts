@@ -1,5 +1,6 @@
 import type { Completeness } from "@michaelthielemann/kestrel-contracts/completeness";
 import type { Content, ContentDocument, ContentError } from "@michaelthielemann/kestrel-contracts/content";
+import type { ContentLocales } from "@michaelthielemann/kestrel-contracts/content-locales";
 import { customFailure, err, failure, isErr, ok, type Result } from "@michaelthielemann/kestrel-contracts/errors";
 import type { Events } from "@michaelthielemann/kestrel-contracts/events";
 import { contentFieldDefinition } from "@michaelthielemann/kestrel-contracts/helpers/content-schema";
@@ -111,13 +112,15 @@ function hasOwnData(doc: ContentDocument, localizedFields: string[]): boolean {
   return localizedFields.some((field) => doc[field] !== null && doc[field] !== undefined);
 }
 
-async function localesFor(content: Content, collection: string, docId: string, modelLocales: string[], localizedFields: string[]): Promise<Result<(string | undefined)[], MigrationsError>> {
+async function localesFor({ content, contentLocales }: { content: Content; contentLocales?: ContentLocales }, collection: string, docId: string, modelLocales: string[], localizedFields: string[]): Promise<Result<(string | undefined)[], MigrationsError>> {
   if (modelLocales.length === 0 || localizedFields.length === 0) return ok([undefined]);
+  const stored = contentLocales === undefined ? ok([]) : await contentLocales.storedLocales(collection, docId);
+  if (isErr(stored)) return err(fromContent(stored.error));
   const withData: string[] = [];
   for (const locale of modelLocales) {
     const current = await content.get(collection, docId, { locale });
     if (isErr(current)) return err(fromContent(current.error));
-    if (current.value !== null && hasOwnData(current.value, localizedFields)) withData.push(locale);
+    if (current.value !== null && (stored.value?.includes(locale) === true || hasOwnData(current.value, localizedFields))) withData.push(locale);
   }
   return ok(withData.length > 0 ? withData : [undefined]);
 }
@@ -146,9 +149,9 @@ function failedOn(migration: Migration, docId: string, locale: string | undefine
 
 export async function createMigrations(
   config: Config,
-  deps: { content: Content; db: Persistence; events: Events; completeness?: Completeness; validate?: Validate; logger: Logger; now?: () => number },
+  deps: { content: Content; contentLocales?: ContentLocales; db: Persistence; events: Events; completeness?: Completeness; validate?: Validate; logger: Logger; now?: () => number },
 ): Promise<MigrationsDefault> {
-  const { content, db, events, completeness, validate, logger } = deps;
+  const { content, contentLocales, db, events, completeness, validate, logger } = deps;
   const now = deps.now ?? Date.now;
 
   const seen = new Set<string>();
@@ -195,7 +198,7 @@ export async function createMigrations(
       for (const doc of items) {
         let docChanged = false;
         const carried: Record<string, unknown> = {};
-        const locales = await localesFor(content, migration.collection, doc.id, modelLocales, localizedFields);
+        const locales = await localesFor(deps, migration.collection, doc.id, modelLocales, localizedFields);
         if (isErr(locales)) return locales;
         for (const locale of locales.value) {
           const stored = await content.get(migration.collection, doc.id, locale === undefined ? {} : { locale });
@@ -237,7 +240,8 @@ export async function createMigrations(
             }
           }
           if (!dry) {
-            const updated = await content.update(migration.collection, doc.id, patch, locale === undefined ? {} : { locale });
+            const options = locale === undefined ? {} : { locale };
+            const updated = contentLocales === undefined ? await content.update(migration.collection, doc.id, patch, options) : await contentLocales.amend(migration.collection, doc.id, patch, options);
             if (isErr(updated)) {
               if (updated.error.code === "TRANSIENT") return err(fromContent(updated.error));
               return failedOn(migration, doc.id, locale, updated.error.message);

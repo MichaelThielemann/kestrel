@@ -76,9 +76,9 @@ describe("the empty texts of a stored database", () => {
     const { db, ids } = await databaseWith(1);
     await settled(db);
     expect(await rowsOf(db, "pages")).toEqual([
-      expect.objectContaining({ ...OLD_PAGE, id: ids[0], teaser__de: null, note: null, body__de: [{ heading: null, id: "" }], body__en: [{ heading: null }] }),
+      expect.objectContaining({ ...OLD_PAGE, id: ids[0], title__de: null, _changed__de: 0, teaser__de: null, note: null, body__de: [{ heading: null, id: "" }], body__en: [{ heading: null }] }),
     ]);
-    expect(await rowsOf(db, "banners")).toEqual([expect.objectContaining({ line__de: "", line__en: "", internal: null, updatedAt: 2 })]);
+    expect(await rowsOf(db, "banners")).toEqual([expect.objectContaining({ line__de: null, _changed__de: 0, line__en: "", internal: null, updatedAt: 2 })]);
   });
 
   it("leave every entry in the languages it had, also in a type without a required localized field", async () => {
@@ -112,7 +112,7 @@ describe("the empty texts of a stored database", () => {
     const lines: string[] = [];
     await settled(db, { logger: { ...silentLogger, info: (line) => void lines.push(line) } });
     expect((await rowsOf(db, "pages")).filter((row) => row.teaser__de !== null || row.note !== null || JSON.stringify([row.body__de, row.body__en]).includes('"heading":""'))).toEqual([]);
-    expect(lines).toEqual(["content/default: empty texts are stored as null now: 901 in text fields, and those inside the JSON fields of 450 entries"]);
+    expect(lines).toEqual(["content/default: empty texts are stored as null now: 1352 in text fields, and those inside the JSON fields of 450 entries"]);
 
     await settled(db, { logger: { ...silentLogger, info: (line) => void lines.push(line) } });
     expect(lines).toHaveLength(1);
@@ -122,7 +122,7 @@ describe("the empty texts of a stored database", () => {
     const { db } = await databaseWith(3);
     const before = await rowsOf(db, "pages");
     const report = expectOk(await runShapeMigrations({ storages: [storage({ model: MODEL, completeness, emptyTexts: emptyTextsOf(MODEL, completeness) })], db, apply: false, blobWrites: false }));
-    expect(report.modules[0]?.migrations[0]?.plan).toEqual({ counts: { texts: 7, entriesWithJson: 3 }, notes: [] });
+    expect(report.modules[0]?.migrations[0]?.plan).toEqual({ counts: { texts: 11, entriesWithJson: 3 }, notes: [] });
     expect(await rowsOf(db, "pages")).toEqual(before);
   });
 });
@@ -247,7 +247,7 @@ describe("a start after the texts that stay have changed", () => {
     await settled(failing);
     expect((await rowsOf(db, "pages")).filter(({ note }) => note === null)).toHaveLength(1);
     await settled(db, { logger });
-    expect((await rowsOf(db, "pages")).map(({ note, title__de, updatedAt }) => [note, title__de, updatedAt])).toEqual([[null, "", 2], [null, "", 2], [null, "", 2]]);
+    expect((await rowsOf(db, "pages")).map(({ note, title__de, updatedAt }) => [note, title__de, updatedAt])).toEqual([[null, null, 2], [null, null, 2], [null, null, 2]]);
     expect([warned, lines]).toEqual([[], ["content/default: empty texts are stored as null now: 2 in text fields, and those inside the JSON fields of 0 entries"]]);
 
     const read: string[] = [];
@@ -286,21 +286,22 @@ describe("a start after the texts that stay have changed", () => {
   });
 
   it("leaves the texts of the language that became the default one, and finds the one that no longer is until a start went through", async () => {
-    const { db } = await databaseWith(1);
+    const { db, ids } = await databaseWith(1);
     await settled(db);
     const model = await withModel(db, (changed) => (changed.defaultLocale = "en"));
     const { logger, warned } = warnings();
-    const finding = {
-      message: 'content/default: "pages.teaser" in the language "de" holds null where a text was emptied or never entered while "de" was the default language; since "en" is, null there shows the text of "en" with a fallback',
+    const findingOf = (field: string) => ({
+      message: `content/default: "${field}" in the language "de" holds null where a text was emptied or never entered while "de" was the default language; since "en" is, null there shows the text of "en" with a fallback`,
       hint: '1 entry holds null there, those without a text ever entered included: set defaultLocale to "de" again, which changes no stored text, or save the emptied texts again, since an empty one is stored as "" from now on',
       check: "empty-text-default-language-changed",
       stopsDeploy: true,
-    };
+    });
+    const found = ["pages.title", "pages.teaser", "banners.line"].map(findingOf);
     const checked = await createSettling({ model, db, completeness, emptyTexts: emptyTextsOf(model, completeness, true), logger });
-    expect(checked.findings).toEqual([finding]);
+    expect(checked.findings).toEqual(found);
     expectOk(await db.createOne("pages", { ...OLD_PAGE, teaser__de: null }));
-    expect(await settled(db, { model, logger })).toEqual([{ ...finding, hint: finding.hint.replace("1 entry holds", "2 entries hold") }]);
-    expect((await rowsOf(db, "pages"))[0]).toMatchObject({ title__de: "", title__en: "", teaser__de: null, teaser__en: "" });
+    expect(await settled(db, { model, logger })).toEqual(found.map((finding) => (finding.message.includes("pages.teaser") ? { ...finding, hint: finding.hint.replace("1 entry holds", "2 entries hold") } : finding)));
+    expect((await rowsOf(db, "pages")).find(({ id }) => id === ids[0])).toMatchObject({ title__de: null, title__en: "", teaser__de: null, teaser__en: "" });
     expect(await settled(db, { model, logger })).toEqual([]);
     expect(warned).toEqual([]);
   });
@@ -350,7 +351,7 @@ describe("a start after the texts that stay have changed", () => {
     await settled(db);
     await settled(db, { model: await withModel(db, (changed) => Object.assign(changed, { defaultLocale: "en", locales: ["en"] })) });
     const model = await withModel(db, (changed) => (changed.defaultLocale = "en"));
-    expect(await settled(db, { model })).toMatchObject([{ check: "empty-text-default-language-changed", message: expect.stringContaining('"pages.teaser" in the language "de" holds null') as unknown, hint: expect.stringMatching(/^1 entry holds null/) as unknown }]);
+    expect(await settled(db, { model })).toMatchObject(["pages.title", "pages.teaser", "banners.line"].map((field) => ({ check: "empty-text-default-language-changed", message: expect.stringContaining(`"${field}" in the language "de" holds null`) as unknown, hint: expect.stringMatching(/^1 entry holds null/) as unknown })));
   });
 
   it("leave an entry in the default language after another field was required for a while", async () => {
@@ -380,18 +381,23 @@ describe("a start after the texts that stay have changed", () => {
     await settling.end();
   });
 
-  it("finds a field that decides from now on whether an entry exists in the default language", async () => {
+  it("finds a field that decides from now on whether an entry exists in the default language, and counts the entries without a record of the language alone", async () => {
     const { db } = await databaseWith(1);
+    const { id } = expectOk(await db.createOne("pages", { ...OLD_PAGE, title__de: "Preise" }));
     await settled(db);
     const model = await withModel(db, ({ types }) => void (types.pages!.fields.teaser = { type: "text", localized: true, required: true }));
     expect(await settled(db, { model })).toEqual([
       {
-        message: 'content/default: "pages.teaser" in the language "de" holds null where a text was emptied or never entered, and the field decides since a change of the model whether an entry exists in the default language, which null says it does not',
-        hint: "1 entry holds null there, those without a text ever entered included: enter a text in them, or undo the change that makes the field decide: it is required now, or no other localized field of the type is any more",
+        message: 'content/default: "pages.teaser" in the language "de" holds null where a text was emptied or never entered, and since a change of the model the field decides whether an entry not saved in that language since 7.0 exists in it, which null says it does not',
+        hint: '1 such entry holds null there, those that never existed in the language included: save the others in "de" again, with a text or without one, or undo the change that makes the field decide: it is required now, or no other localized field of the type is any more',
         check: "empty-text-decides-existence",
         stopsDeploy: true,
       },
     ]);
+    const languages = async () => (await rowsOf(db, "pages")).map((row) => [row.id === id, translatedLocales(model.types.pages!, row, ["de"]).de]);
+    expect((await languages()).sort()).toEqual([[false, true], [true, false]]);
+    expectOk(await (await createContentDefault(model, db)).update("pages", id, { teaser: "" }));
+    expect((await languages()).sort()).toEqual([[false, true], [true, true]]);
   });
 
   it("converts the texts inside a JSON field once a provider knows it", async () => {

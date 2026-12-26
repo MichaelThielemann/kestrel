@@ -467,6 +467,15 @@ describe("restoring a translation somebody took out of a stored document", () =>
     expect(await trash(site)).toMatchObject([{ id: entry.id }]);
   });
 
+  it("leaves a language alone that somebody stored without a text meanwhile", async () => {
+    const site = await bootSite();
+    const { note, entry } = await withoutGerman(site);
+    await site.answered("updateNote", "owner", { params: { id: note.id }, body: { title: null, locale: "de" } });
+    const { id } = await site.start("startRestoreNotes", "owner", [{ id: entry.id, translationOf: note.id }], { query: { confirmed: "true" } });
+    expect((await site.until("owner", id, "finished")).failures.items).toMatchObject([{ id: entry.id, code: "CONFLICT", details: { reason: "translation-exists", documentId: note.id, locale: "de" } }]);
+    expect(await titles(site, note.id)).toEqual(["First", null, "Premier"]);
+  });
+
   it("compares the version it is sent, as the single action does", async () => {
     const site = await bootSite();
     const { note, entry } = await withoutGerman(site);

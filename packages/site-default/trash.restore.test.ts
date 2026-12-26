@@ -153,8 +153,11 @@ describe("site/default routed: an entry that comes back from the trash", () => {
     expect(back).toMatchObject({ status: "draft", title: "Seite", _incomplete: { gaps: [{ locale: "de", paths: ["/slug"], total: 1 }], total: 1 } });
   });
 
-  it("brings a translation with a state of its own back offline without the texts the route needs since the delete", async () => {
-    const fields: Fields = { slug: OWN_SLUG, status: { ...OWN_STATE, required: false }, ...OPTIONAL };
+  it.each<[string, Fields, string, Patch]>([
+    ["offline without the texts the route needs since the delete", { ...REQUIRED, summary: { type: "text", required: true, localized: true } }, "draft", { _incomplete: { gaps: [{ locale: "en", paths: ["/summary"], total: 1 }] } }],
+    ["live where none of its texts is required", OPTIONAL, "published", { summary: null }],
+  ])("brings a translation with a state of its own back %s", async (_, texts, status, rest) => {
+    const fields: Fields = { slug: OWN_SLUG, status: { ...OWN_STATE, required: false }, ...texts };
     await start(fields, { requireTranslatedFields: false });
     const id = await page({ de: { slug: "seite", title: "Seite", summary: "Kurz" }, en: { slug: "page", title: "Page" } });
     await done(publish(id));
@@ -165,7 +168,7 @@ describe("site/default routed: an entry that comes back from the trash", () => {
     await done(restore("restorePage", entry.id));
 
     const back = await done(restore("restoreTranslation", entry.translations[0]?.id ?? ""));
-    expect(back).toMatchObject({ status: "draft", title: "Page", _incomplete: { gaps: [{ locale: "en", paths: ["/summary"], total: 1 }] } });
+    expect(back).toMatchObject({ status, title: "Page", ...rest });
     expect(await read(id)).toMatchObject({ status: "published" });
   });
 

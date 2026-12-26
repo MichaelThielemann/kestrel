@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { createContentDefault } from "@michaelthielemann/kestrel-content-default/impl";
 import { CONTENT, type Content } from "@michaelthielemann/kestrel-contracts/content";
+import { CONTENT_LOCALES } from "@michaelthielemann/kestrel-contracts/content-locales";
 import { EVENTS, type Events } from "@michaelthielemann/kestrel-contracts/events";
 import { MIGRATIONS_TEST_MODEL } from "@michaelthielemann/kestrel-contracts/migrations.contract.test";
 import type { Migration } from "@michaelthielemann/kestrel-contracts/migrations";
@@ -61,6 +62,7 @@ async function boot(migrations: Migration[], options: BootOptions = {}) {
   const events = fakeEvents();
   const providers = new Map<string, unknown>([
     [CONTENT.name, content],
+    ...(options.content === undefined ? ([[CONTENT_LOCALES.name, content]] as [string, unknown][]) : []),
     [PERSISTENCE.name, db],
     [EVENTS.name, events],
     ...(options.validate === undefined ? [] : ([[VALIDATE.name, options.validate]] as [string, unknown][])),
@@ -121,6 +123,15 @@ describe("migrations/default configSchema", () => {
 });
 
 describe("migrations/default boot modes", () => {
+  it.each([["does not count the write as a save of a language", undefined, false], ["writes through content@1 where nothing else is provided", true, true]])("%s", async (_, alone, present) => {
+    const db = createFakePersistence();
+    const content = await createContentDefault(MIGRATIONS_TEST_MODEL, db);
+    const { id } = expectOk(await db.createOne("pages", { slug__de: "start", title__de: "Start", status__de: "draft", slug__en: "home", status__en: "draft", body__en: "[]", createdAt: 1, updatedAt: 2 }));
+    const migrations: Migration[] = [{ id: "m1", collection: "pages", up: ({ locale }) => (locale === "en" ? { body: [{ type: "text" }] } : null) }];
+    await boot(migrations, { mode: "apply", db, ...(alone === true ? { content } : {}) });
+    expect(expectOk(await content.get("pages", id, { locale: "en" }))).toMatchObject({ body: [{ type: "text" }], _translations: { de: true, en: present } });
+  });
+
   it('mode "check" rejects setup() with the list of pending migrations', async () => {
     const migrations: Migration[] = [
       { id: "m1", collection: "pages", up: () => null },

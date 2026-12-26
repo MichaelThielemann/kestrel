@@ -72,17 +72,17 @@ async function wire(config: Record<string, unknown> = { workingCopies: ["pages"]
 
 const record = (value: unknown): Record<string, unknown> => boundaryCast<Record<string, unknown>>(value, "json");
 
-async function seed(wired: Wired, fields: Record<string, unknown> = { title: "Live", status: "published" }): Promise<{ id: string; updatedAt: number }> {
-  const created = await wired.run(["content.create:pages", "revisions.record:pages"], { body: { ...fields, locale: "de" }, payload: { ...fields, locale: "de" } });
+async function seed(wired: Wired, fields: Record<string, unknown> = { title: "Live", status: "published" }, locale = "de"): Promise<{ id: string; updatedAt: number }> {
+  const created = await wired.run(["content.create:pages", "revisions.record:pages"], { body: { ...fields, locale }, payload: { ...fields, locale } });
   expect(created.status).toBe(200);
   const document = record(created.result);
   return { id: String(document.id), updatedAt: Number(document.updatedAt) };
 }
 
-const save = (wired: Wired, as: string, id: string, expectedUpdatedAt: number, fields: Record<string, unknown>, steps = "revisions.saveCopy:pages"): Promise<RunResult> =>
-  wired.run(["test.as", steps], { params: { id, as }, query: { locale: "de", expectedUpdatedAt }, body: fields, payload: { locale: "de", expectedUpdatedAt, ...fields } });
+const save = (wired: Wired, as: string, id: string, expectedUpdatedAt: number, fields: Record<string, unknown>, steps = "revisions.saveCopy:pages", locale = "de"): Promise<RunResult> =>
+  wired.run(["test.as", steps], { params: { id, as }, query: { locale, expectedUpdatedAt }, body: fields, payload: { locale, expectedUpdatedAt, ...fields } });
 
-const read = (wired: Wired, as: string, id: string): Promise<RunResult> => wired.run(["test.as", "revisions.readCopy:pages"], { params: { id, as }, query: { locale: "de" } });
+const read = (wired: Wired, as: string, id: string, locale = "de"): Promise<RunResult> => wired.run(["test.as", "revisions.readCopy:pages"], { params: { id, as }, query: { locale } });
 
 describe("revisions/default working copies: fields a run must leave as they are", () => {
   const kept = (wired: Wired, steps: Array<string | { atomic: string[] }>, id: string, query: Record<string, unknown>, body: Record<string, unknown> = {}) =>
@@ -137,20 +137,23 @@ describe("revisions/default working copies: fields a run must leave as they are"
     expect(record((await read(wired, "alice", id)).result).snapshot).toEqual({ title: "Merged", status: "in the copy", state: "in the document" });
   });
 
-  it("count an empty text of an older release as null, but where null says that there is no translation", async () => {
+  it.each([
+    ["de", "in the document", []],
+    ["en", null, [expect.stringMatching(/"fields":\["state"\]/)]],
+  ])("count an empty text of an older release as null, but where null says that there is no translation, in %s", async (locale, state, warned) => {
     const lines: string[] = [];
     const types: ContentModel["types"] = { pages: { kind: "multi", fields: { ...model.types.pages?.fields, note: { type: "text" } } } };
     const wired = await wire({ workingCopies: ["pages"] }, createFakePersistence(), types, { ...silentLogger, warn: (message, data) => lines.push(`${message} ${JSON.stringify(data)}`) });
-    const { id, updatedAt } = await seed(wired, { title: "Live", status: "published", state: "", note: null });
+    const { id, updatedAt } = await seed(wired, { title: "Live", status: "published", state: "", note: null }, locale);
     const { items: [entry] } = expectOk(await wired.db.findMany(ENTRIES, {}));
     expect(entry?.snapshot).toMatchObject({ note: null });
-    expectOk(await wired.db.updateOne(ENTRIES, entry?.id ?? "", { snapshot: { ...record(entry?.snapshot), note: "" } }));
-    const copy = await save(wired, "alice", id, updatedAt, { title: "Draft", status: "published", state: null, note: null });
-    const rebaseOnto = await change(wired, id, { state: "in the document", note: "in the document" });
-    const rebased = await kept(wired, ["revisions.saveCopy:pages"], id, { expectedUpdatedAt: Number(record(copy.result).updatedAt), rebaseOnto }, { title: "Merged" });
+    expectOk(await wired.db.updateOne(ENTRIES, entry?.id ?? "", { snapshot: { ...record(entry?.snapshot), state: "", note: "" } }));
+    const copy = await save(wired, "alice", id, updatedAt, { title: "Draft", status: "published", state: null, note: null }, undefined, locale);
+    const rebaseOnto = await change(wired, id, { locale, state: "in the document", note: "in the document" });
+    const rebased = await kept(wired, ["revisions.saveCopy:pages"], id, { locale, expectedUpdatedAt: Number(record(copy.result).updatedAt), rebaseOnto }, { title: "Merged" });
     expect(rebased.status).toBe(200);
-    expect(record((await read(wired, "alice", id)).result).snapshot).toEqual({ title: "Merged", status: "published", state: null, note: "in the document" });
-    expect(lines).toEqual([expect.stringMatching(/"fields":\["state"\]/)]);
+    expect(record((await read(wired, "alice", id, locale)).result).snapshot).toEqual({ title: "Merged", status: "published", state, note: "in the document" });
+    expect(lines).toEqual(warned);
   });
 
   it("stay as the copy has them where the revision it began from cannot be read, and the log names them", async () => {

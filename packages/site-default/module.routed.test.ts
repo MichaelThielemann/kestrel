@@ -136,13 +136,12 @@ describe("site/default routed: a save by a caller that does not see the slug", (
   const said = (answer: { error?: string; details?: unknown }) => `${answer.error ?? ""} ${JSON.stringify(answer.details ?? {})}`;
 
   it.each([
-    ["a required text", pagesWith({ secret: { ...localized, required: true } }), "incomplete"],
-    ["one of several texts, none of them required", { ...MODEL, types: { pages: { kind: "multi", fields: { slug: { type: "slug", localized: true }, title: localized, secret: localized, status: MODEL.types.pages!.fields.status! } } } } satisfies ContentModel, "translationFieldsEmpty"],
-  ])("names no hidden field where a translation lacks %s to go live", async (_name, model, reason) => {
+    ["a required text", pagesWith({ secret: { ...localized, required: true } }), "incomplete", "published", { locale: "en", slug: "team", title: "Team", status: "published" }],
+    ["every text, none of them required", { ...MODEL, types: { pages: { kind: "multi", fields: { slug: { type: "slug" }, title: localized, secret: localized, status: { type: "enum", options: ["draft", "published"] } } } } } satisfies ContentModel, "translationFieldsEmpty", "draft", { status: "published" }],
+  ])("names no hidden field where a translation lacks %s to go live", async (_name, model, reason, state, english) => {
     const { kestrel } = await bootRouted({ model, pipelines: [...WRITES.filter((p) => p.name !== "pathsMoved"), EDIT] });
     const run = async (name: string, body: Record<string, unknown>, params: Record<string, string> = {}) => kestrel.run(name, { trigger: http, payload: body, params });
-    const { id } = boundaryCast<{ id: string }>((await run("createPage", { slug: "team", title: "Team", secret: "Beleg", status: "published" })).result, "json");
-    const english = { locale: "en", slug: "team", title: "Team", status: "published" };
+    const { id } = boundaryCast<{ id: string }>((await run("createPage", { slug: "team", title: "Team", secret: "Beleg", status: state })).result, "json");
     const whole = await run("updatePage", english, { id });
     expect(whole).toMatchObject({ status: 400, details: { reason } });
     expect(said(whole)).toContain("secret");
@@ -180,8 +179,7 @@ describe("site/default routed: a save by a caller that does not see the slug", (
   it.each<[string, string, Record<string, FieldDefinition>, Record<string, unknown>, Record<string, unknown>]>([
     ["has no slug", "ownSlugMissing", { slug: ownSlug, title: localized, status }, {}, { title: "Team" }],
     ["lacks a required text", "incomplete", { slug: ownSlug, title: required, summary: required, status }, {}, { slug: "team", title: "Team" }],
-    ["lacks one of several texts", "translationFieldsEmpty", { slug: ownSlug, title: localized, summary: localized, status }, {}, { slug: "team", title: "Team" }],
-    ["loses its texts under the shared address", "translationIncomplete", { slug: { type: "slug" }, title: localized, status }, { title: "Team" }, { title: null }],
+    ["loses its texts under the shared address", "translationIncomplete", { slug: { type: "slug" }, title: required, status }, { title: "Team" }, { title: null }],
     ["lacks a required text the account may not see", "kept-required", { slug: ownSlug, title: localized, secret: required, status }, {}, { slug: "team", title: "Team" }],
     ["stands below a page without a slug", "parentWithoutSlug", { slug: ownSlug, title: localized, parent, status }, {}, { slug: "team", title: "Team" }],
     ["takes the slug from a page with others below", "publishedBelowLosePath", { slug: ownSlug, title: localized, parent, status }, { slug: "team", title: "Team" }, { slug: null, title: null }],

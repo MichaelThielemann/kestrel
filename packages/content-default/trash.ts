@@ -7,7 +7,7 @@ import { eachPage } from "@michaelthielemann/kestrel-contracts/helpers/paging";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import type { Document, Persistence, Schema, StoredValue } from "@michaelthielemann/kestrel-contracts/persistence2";
 import type { ContentReason } from "./reasons.ts";
-import { BASED_ON, CHANGED, numberOrNull, stampColumn } from "./state.ts";
+import { BASED_ON, CHANGED, hasContent, hasStamp, isStored, numberOrNull, stampColumn, TIME_UNKNOWN } from "./state.ts";
 import { languageOf, placed, type FieldForm, type Places, type PlacedEntry } from "./trash.places.ts";
 
 /** The persistence collection that holds the trashed entries; no content type may take its name. */
@@ -80,7 +80,7 @@ export interface TrashEntry {
   deletedAt: number;
   expiresAt: number;
   deletedBy: TrashActor;
-  /** The translation state the locale had when it was trashed: its change time and the default-locale change time it was based on; `null` where none was recorded. */
+  /** The translation state the locale had when it was trashed: its change time and the default-locale change time it was based on; `null` where none was recorded, 0 for a time that is not known. */
   stamps: { changedAt: number | null; basedOn: number | null };
 }
 
@@ -113,7 +113,7 @@ export interface ContentTrash {
   recordsActor: boolean;
   /** Keeps the stored document `id` of `type`, every locale of it, as entries; the document stays until it is removed. */
   trash(type: string, id: string, by: TrashActor): Promise<Result<TrashRef, ContentError>>;
-  /** Keeps the localized fields of one locale of a stored document as an entry; `null` when the locale holds nothing. */
+  /** Keeps the localized fields of one locale of a stored document as an entry, also when every text of it was emptied; `null` when nothing was stored in the locale. */
   trashTranslation(type: string, id: string, locale: string, by: TrashActor): Promise<Result<TrashRef | null, ContentError>>;
   /** One page of the entries, newest first, translations taken from a stored document included. */
   list(type: string, options?: { limit?: number; offset?: number }): Promise<Result<{ items: TrashItem[]; total: number }, ContentError>>;
@@ -134,11 +134,13 @@ export interface ContentTrash {
   /** The number of entries of `type` that a list shows. */
   count(type: string): Promise<Result<number, ContentError>>;
   /**
-   * Sets the translation stamps of `locale` on the stored document back to the ones an entry kept, without touching its
+   * Sets the translation stamps of the locale of `entry` on the stored document back to the ones it kept, without touching
    * content or `updatedAt`. A write that brings a locale back states it as up to date like any save; this restores what
-   * it stated before, so restoring is not a confirmation. A type without a localized field is left as it is.
+   * it stated before, so restoring is not a confirmation. Where the entry kept no change time although `fields`, the values
+   * that came back, say that the locale was stored, it is set to 0, so that the locale stays when an empty text of it became `null`.
+   * A type without a localized field that is no choice is left as it is.
    */
-  restoreStamps(type: string, documentId: string, locale: string, stamps: { changedAt: number | null; basedOn: number | null }): Promise<Result<void, ContentError>>;
+  restoreStamps(entry: Pick<TrashEntry, "type" | "documentId" | "locale" | "stamps">, fields: Readonly<Record<string, unknown>>): Promise<Result<void, ContentError>>;
   /** Clears the recorded deleter of every entry that names `userId`; answers how many entries it changed. */
   anonymizeActor(userId: string): Promise<Result<number, ContentError>>;
 }
@@ -320,7 +322,7 @@ export async function createContentTrash(model: ContentModel, db: Persistence, n
       if (found.value === null) return err(failure("NOT_FOUND", `${typeName}/${id} not found`));
       const stored = found.value;
       const { shared, byLocale } = split(typeName, stored);
-      const held = locales.filter((locale) => byLocale.has(locale));
+      const held = locales.filter((locale) => byLocale.has(locale) || hasStamp(stored, locale));
       const first = held.includes(defaultLocale ?? "") ? defaultLocale : held[0];
       const own = first ?? (Object.values(typeOf(typeName).fields).some((raw) => definition(raw).localized) ? (defaultLocale ?? locales[0]) : undefined);
       const others = held.filter((locale) => locale !== own);
@@ -346,7 +348,7 @@ export async function createContentTrash(model: ContentModel, db: Persistence, n
       const beside = await undeclaredOf(typeName, id, [locale]);
       if (isErr(beside)) return beside;
       const undeclared = beside.value(locale);
-      if (Object.keys(fields).length === 0 && Object.keys(undeclared).length === 0) return ok(null);
+      if (Object.keys(fields).length === 0 && Object.keys(undeclared).length === 0 && !hasStamp(found.value, locale)) return ok(null);
       const created = await db.createOne<Row>(TRASH_COLLECTION, rowOf(typeName, found.value, "translation", locale, NO_PARENT, { fields, undeclared }, now(), by));
       if (isErr(created)) return created;
       return ok(refOf(created.value));
@@ -467,10 +469,11 @@ export async function createContentTrash(model: ContentModel, db: Persistence, n
       return db.count(TRASH_COLLECTION, { type: typeName, parentEntry: NO_PARENT });
     },
 
-    async restoreStamps(typeName, documentId, locale, stamps) {
-      const tracked = defaultLocale !== undefined && Object.values(typeOf(typeName).fields).some((raw) => definition(raw).localized);
-      if (!tracked || !locales.includes(locale)) return ok(undefined);
-      const patch = { [stampColumn(CHANGED, locale)]: stamps.changedAt, ...(locale === defaultLocale ? {} : { [stampColumn(BASED_ON, locale)]: stamps.basedOn }) };
+    async restoreStamps({ type: typeName, documentId, locale, stamps }, fields) {
+      const type = typeOf(typeName);
+      if (defaultLocale === undefined || !hasContent(type.fields) || locale === null || !locales.includes(locale)) return ok(undefined);
+      const changedAt = stamps.changedAt ?? (isStored(type, Object.fromEntries(Object.entries(fields).map(([name, value]) => [localizedColumn(name, locale), value])), locale) ? TIME_UNKNOWN : null);
+      const patch = { [stampColumn(CHANGED, locale)]: changedAt, ...(locale === defaultLocale ? {} : { [stampColumn(BASED_ON, locale)]: stamps.basedOn }) };
       const updated = await db.updateOne<Document>(typeName, documentId, patch);
       if (isErr(updated)) return updated;
       return ok(undefined);

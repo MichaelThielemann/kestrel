@@ -278,17 +278,14 @@ export function dropTrashStep(content: Instance) {
       const read = await trash.read(entryId);
       if (isErr(read)) return ctx.fail(read.error);
       if (read.value === null || read.value.type !== type) return ctx.fail("NOT_FOUND", `the trash of ${type} has no entry "${entryId}"`);
-      const { locale, documentId, stamps } = read.value;
       const places = await trash.place(read.value);
       if (isErr(places)) return ctx.fail(places.error);
       const refusal = refusedOmissions(ctx, read.value, joinedOmissions(places.value.omissions, ctx.restoreOmissions));
       if (refusal !== undefined) return ctx.fail(refusal);
       const written = await trash.writeBack(read.value, places.value);
       if (isErr(written)) return ctx.fail(written.error);
-      if (locale !== null) {
-        const stated = await trash.restoreStamps(type, documentId, locale, stamps);
-        if (isErr(stated)) return ctx.fail(stated.error);
-      }
+      const stated = await trash.restoreStamps(read.value, places.value.fields);
+      if (isErr(stated)) return ctx.fail(stated.error);
       const dropped = await trash.drop(entryId);
       if (isErr(dropped)) return ctx.fail(dropped.error);
       const left = { ...ctx, detachedTranslations: dropped.value };

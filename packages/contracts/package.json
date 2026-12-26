@@ -19,6 +19,7 @@
     "./blobstore.contract.test": "./src/blobstore.contract.test.ts",
     "./completeness.contract.test": "./src/completeness.contract.test.ts",
     "./content.contract.test": "./src/content.contract.test.ts",
+    "./content-locales.contract.test": "./src/content-locales.contract.test.ts",
     "./events.contract.test": "./src/events.contract.test.ts",
     "./events.steps.contract.test": "./src/events.steps.contract.test.ts",
     "./images.contract.test": "./src/images.contract.test.ts",
@@ -70,6 +71,10 @@
       "./content.contract.test": {
         "types": "./dist/content.contract.test.d.ts",
         "default": "./dist/content.contract.test.js"
+      },
+      "./content-locales.contract.test": {
+        "types": "./dist/content-locales.contract.test.d.ts",
+        "default": "./dist/content-locales.contract.test.js"
       },
       "./events.contract.test": {
         "types": "./dist/events.contract.test.d.ts",

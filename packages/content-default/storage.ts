@@ -4,7 +4,7 @@ import type { ContentModel } from "@michaelthielemann/kestrel-contracts/content"
 import { err, failure, isErr, ok, type Result } from "@michaelthielemann/kestrel-contracts/errors";
 import { createBesideWork, createPacer, eachRowPage, type Pace } from "@michaelthielemann/kestrel-contracts/helpers/background-work";
 import { localizedColumn } from "@michaelthielemann/kestrel-contracts/helpers/content-locale";
-import { contentFieldDefinition, isTextField } from "@michaelthielemann/kestrel-contracts/helpers/content-schema";
+import { contentFieldDefinition, decisiveFields, isTextField } from "@michaelthielemann/kestrel-contracts/helpers/content-schema";
 import type { ConditionFields } from "@michaelthielemann/kestrel-contracts/helpers/empty-text-conditions";
 import { guardStorage, refusalOf, runShapeMigrations, type Detection, type ModuleStorage, type ShapeMigration, type ShapeMigrationError } from "@michaelthielemann/kestrel-contracts/helpers/shape-migrations";
 import type { Document, Persistence } from "@michaelthielemann/kestrel-contracts/persistence2";
@@ -12,6 +12,7 @@ import { KestrelBootError } from "@michaelthielemann/kestrel/errors";
 import type { Logger } from "@michaelthielemann/kestrel/logger";
 import { findingsOfGrown, isOfModel, planForms, readForms, warnOfGrown, writeForms, type FormPlan, type Grown, type GrownFinding, type Place, type PlannedType } from "./emptyTextForms.ts";
 import type { EmptyTexts } from "./emptyTexts.ts";
+import { keptStamps } from "./state.ts";
 
 /** The module name the storage version row is kept under. */
 export const MODULE = "content/default";
@@ -53,12 +54,14 @@ interface Walked {
   read?: (type: string, row: Document) => void;
 }
 
-function placesOf({ locales = [], types }: ContentModel, type: string): Place[] {
-  return Object.entries(types[type]?.fields ?? {}).flatMap(([field, raw]) => {
+function placesOf({ locales = [], defaultLocale, types }: ContentModel, type: string): Place[] {
+  const fields = types[type]?.fields ?? {};
+  const decisive = new Set(decisiveFields(fields));
+  return Object.entries(fields).flatMap(([field, raw]) => {
     const { type: kind, localized } = contentFieldDefinition(raw);
     const json = kind === "json";
     if (!json && !isTextField(kind)) return [];
-    return (localized === true ? locales : [undefined]).map((locale) => ({ field, locale, column: locale === undefined ? field : localizedColumn(field, locale), json }));
+    return (localized === true ? locales : [undefined]).map((locale) => ({ field, locale, column: locale === undefined ? field : localizedColumn(field, locale), json, decides: !json && locale !== undefined && locale === defaultLocale && decisive.has(field) }));
   });
 }
 
@@ -86,7 +89,8 @@ function walkOf({ model, completeness, emptyTexts, pace = createPacer, stopped =
       if (json) change.json = true;
       else change.texts += 1;
     }
-    return change.json || change.texts > 0 ? change : null;
+    if (!change.json && change.texts === 0) return null;
+    return { ...change, patch: { ...change.patch, ...keptStamps(model.types[type] ?? { fields: {} }, row, change.patch, model.locales ?? []) } };
   };
 
   const eachChange = async (db: Persistence, visit: Visit): Promise<Result<void, ShapeMigrationError>> => {
@@ -165,7 +169,7 @@ export function storage(conversion: Conversion): ModuleStorage {
     introducedIn: "7.0.0",
     kind: "auto",
     blobWrites: false,
-    summary: "stores an empty text as null, in the text fields and inside the JSON fields with a schema; updatedAt, versions and trash stay as they are",
+    summary: "stores an empty text as null, in the text fields and inside the JSON fields with a schema, and records the languages that keep existing without it; updatedAt, versions and trash stay as they are",
 
     async detect({ db }): Promise<Result<Detection, ShapeMigrationError>> {
       const found: Detection = { pending: 0, sample: [] };

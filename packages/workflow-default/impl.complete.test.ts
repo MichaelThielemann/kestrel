@@ -179,8 +179,15 @@ describe("workflow/default: a state all languages share", () => {
   it("goes live with a language that has no translation", async () => {
     const { content, workflow } = await harness({ notes: "default" });
     const doc = expectOk(await content.create("notes", { ...FULL, status: "draft" }, { locale: "de" }));
-    expectOk(await content.update("notes", doc.id, { body: [{ text: "x" }] }, { locale: "en" }));
     expectOk(await workflow.run({ target: { collection: "notes", documentId: doc.id, locale: "de" }, transition: "publish", actor: BOB }));
+  });
+
+  it("does not go live with a language that was begun without its required text", async () => {
+    const { content, workflow } = await harness({ notes: "default" });
+    const doc = expectOk(await content.create("notes", { ...FULL, status: "draft" }, { locale: "de" }));
+    expectOk(await content.update("notes", doc.id, { body: [{ text: "x" }] }, { locale: "en" }));
+    const refused = expectErr(await workflow.run({ target: { collection: "notes", documentId: doc.id, locale: "de" }, transition: "publish", actor: BOB }), "CONFLICT");
+    expect(refused.details).toMatchObject({ code: "incomplete", details: { gaps: [{ locale: "en", paths: ["/title"], total: 1 }] } });
   });
 });
 

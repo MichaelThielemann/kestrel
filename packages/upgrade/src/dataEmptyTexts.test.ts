@@ -58,8 +58,14 @@ describe("data/empty-texts", () => {
     expect(byKind()).toEqual({
       "pages:converted": 'empty texts of "pages" that 7.0 stores as null after its first start: "teaser" in "de" 1, "code" 2',
       "pages:other-languages": 'texts of "pages" that another language has not, while the default language has them: "teaser" in "en" 1 empty and 1 without a value',
-      "pages:default-language": 'empty texts of "pages" that decide whether an entry exists in the default language: "title" in "de" 1',
+      "pages:default-language": 'empty texts of "pages" that 7.0 stores as null after its first start, and without which 6.x answers that the entry does not exist in the default language: "title" in "de" 1',
     });
+  });
+
+  it("says that the way back to 6.x needs the backup where a text of the default language becomes null without which 6.x does not find the entry", () => {
+    store("pages", [{ id: "p1", title__de: "", title__en: "Prices" }]);
+    const [found] = emptyTextFindings(file, MODEL, { configs: new Map() }, dir);
+    expect(found?.suggestion).toContain("so go back to 6.x only with the backup taken before the first start");
   });
 
   it("counts every localized text as deciding in a type without a required localized field", () => {

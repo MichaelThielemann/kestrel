@@ -19,7 +19,7 @@ export const SITE_REASONS = {
   ownSlugMissing: "the document has no slug in the locale to publish",
   translationIncomplete: "a translated field the locale needs is empty",
   incomplete: "a locale would go live with empty required translated fields; `gaps` names them",
-  translationFieldsEmpty: "a locale would go live with empty translated fields, none of them required; the message names them",
+  translationFieldsEmpty: "a locale nothing was saved in would go live with empty translated fields, none of them required; the message names them",
   notMountable: "the collection cannot be mounted",
   mountNotAPageId: "the mount assignment is no page id",
   mountTargetMissing: "the page a collection is assigned to does not exist",

@@ -16,6 +16,7 @@
     "validate@1",
     "completeness@1",
     "content@1",
+    "content-locales@1",
     "site@1",
     "revisions@1",
     "migrations@1",
@@ -1970,7 +1971,8 @@
       "use": "@michaelthielemann/kestrel-content-default",
       "version": "6.1.0",
       "provides": [
-        "content@1"
+        "content@1",
+        "content-locales@1"
       ],
       "requires": [
         "persistence@2"
@@ -3405,6 +3407,7 @@
         "events@1"
       ],
       "optional": [
+        "content-locales@1",
         "completeness@1",
         "validate@1",
         "revisions@1"
@@ -17856,7 +17859,7 @@
               "additionalProperties": {
                 "type": "boolean"
               },
-              "description": "per locale: required localized fields present"
+              "description": "per locale: whether the language has a version of its own: its required fields hold a value, a required text may be empty once the language was stored"
             },
             "_corrected": {
               "type": "object",
@@ -18034,7 +18037,7 @@
               "additionalProperties": {
                 "type": "boolean"
               },
-              "description": "per locale: required localized fields present"
+              "description": "per locale: whether the language has a version of its own: its required fields hold a value, a required text may be empty once the language was stored"
             },
             "_corrected": {
               "type": "object",
@@ -18263,7 +18266,7 @@
               "additionalProperties": {
                 "type": "boolean"
               },
-              "description": "per locale: required localized fields present"
+              "description": "per locale: whether the language has a version of its own: its required fields hold a value, a required text may be empty once the language was stored"
             },
             "_corrected": {
               "type": "object",
@@ -18429,7 +18432,7 @@
               "additionalProperties": {
                 "type": "boolean"
               },
-              "description": "per locale: required localized fields present"
+              "description": "per locale: whether the language has a version of its own: its required fields hold a value, a required text may be empty once the language was stored"
             }
           },
           "required": [
@@ -18507,7 +18510,7 @@
                     "additionalProperties": {
                       "type": "boolean"
                     },
-                    "description": "per locale: required localized fields present"
+                    "description": "per locale: whether the language has a version of its own: its required fields hold a value, a required text may be empty once the language was stored"
                   }
                 },
                 "required": [
@@ -18603,7 +18606,7 @@
               "additionalProperties": {
                 "type": "boolean"
               },
-              "description": "per locale: required localized fields present"
+              "description": "per locale: whether the language has a version of its own: its required fields hold a value, a required text may be empty once the language was stored"
             },
             "_corrected": {
               "type": "object",
@@ -18865,7 +18868,7 @@
       "factory": true,
       "description": {
         "effect": "read",
-        "summary": "Where each locale of a <arg> stands against the default locale: translated, when its content last changed, the default-locale state it was saved on, and whether it is stale",
+        "summary": "Where each locale of a <arg> stands against the default locale: whether the document has it, whether anything was stored in it, when its content last changed, the default-locale state it was saved on, and whether it is stale",
         "reads": [
           "params.id"
         ],
@@ -18887,7 +18890,7 @@
                 "number",
                 "null"
               ],
-              "description": "when the localized content of the default locale last changed; null if never recorded"
+              "description": "when the localized content of the default locale last changed; null if that is not known"
             },
             "locales": {
               "type": "object",
@@ -18895,20 +18898,26 @@
                 "type": "object",
                 "properties": {
                   "translated": {
-                    "type": "boolean"
+                    "type": "boolean",
+                    "description": "the document has this locale, as _translations says"
+                  },
+                  "stored": {
+                    "type": "boolean",
+                    "description": "something was stored in this locale: it is translated, or it was begun and lacks a required field that is no text, such as its address"
                   },
                   "changedAt": {
                     "type": [
                       "number",
                       "null"
-                    ]
+                    ],
+                    "description": "when the localized content of this locale last changed; null if that is not known"
                   },
                   "basedOn": {
                     "type": [
                       "number",
                       "null"
                     ],
-                    "description": "the sourceChangedAt this locale was saved or confirmed on"
+                    "description": "the sourceChangedAt this locale was saved or confirmed on; null if that is not known"
                   },
                   "stale": {
                     "type": "boolean",
@@ -18917,6 +18926,7 @@
                 },
                 "required": [
                   "translated",
+                  "stored",
                   "changedAt",
                   "basedOn",
                   "stale"
@@ -18971,7 +18981,7 @@
                   "number",
                   "null"
                 ],
-                "description": "when the localized content of the default locale last changed; null if never recorded"
+                "description": "when the localized content of the default locale last changed; null if that is not known"
               },
               "locales": {
                 "type": "object",
@@ -18979,20 +18989,26 @@
                   "type": "object",
                   "properties": {
                     "translated": {
-                      "type": "boolean"
+                      "type": "boolean",
+                      "description": "the document has this locale, as _translations says"
+                    },
+                    "stored": {
+                      "type": "boolean",
+                      "description": "something was stored in this locale: it is translated, or it was begun and lacks a required field that is no text, such as its address"
                     },
                     "changedAt": {
                       "type": [
                         "number",
                         "null"
-                      ]
+                      ],
+                      "description": "when the localized content of this locale last changed; null if that is not known"
                     },
                     "basedOn": {
                       "type": [
                         "number",
                         "null"
                       ],
-                      "description": "the sourceChangedAt this locale was saved or confirmed on"
+                      "description": "the sourceChangedAt this locale was saved or confirmed on; null if that is not known"
                     },
                     "stale": {
                       "type": "boolean",
@@ -19001,6 +19017,7 @@
                   },
                   "required": [
                     "translated",
+                    "stored",
                     "changedAt",
                     "basedOn",
                     "stale"
@@ -19051,7 +19068,7 @@
                 "number",
                 "null"
               ],
-              "description": "when the localized content of the default locale last changed; null if never recorded"
+              "description": "when the localized content of the default locale last changed; null if that is not known"
             },
             "locales": {
               "type": "object",
@@ -19059,20 +19076,26 @@
                 "type": "object",
                 "properties": {
                   "translated": {
-                    "type": "boolean"
+                    "type": "boolean",
+                    "description": "the document has this locale, as _translations says"
+                  },
+                  "stored": {
+                    "type": "boolean",
+                    "description": "something was stored in this locale: it is translated, or it was begun and lacks a required field that is no text, such as its address"
                   },
                   "changedAt": {
                     "type": [
                       "number",
                       "null"
-                    ]
+                    ],
+                    "description": "when the localized content of this locale last changed; null if that is not known"
                   },
                   "basedOn": {
                     "type": [
                       "number",
                       "null"
                     ],
-                    "description": "the sourceChangedAt this locale was saved or confirmed on"
+                    "description": "the sourceChangedAt this locale was saved or confirmed on; null if that is not known"
                   },
                   "stale": {
                     "type": "boolean",
@@ -19081,6 +19104,7 @@
                 },
                 "required": [
                   "translated",
+                  "stored",
                   "changedAt",
                   "basedOn",
                   "stale"
@@ -20181,7 +20205,7 @@
               "additionalProperties": {
                 "type": "boolean"
               },
-              "description": "per locale: required localized fields present"
+              "description": "per locale: whether the language has a version of its own: its required fields hold a value, a required text may be empty once the language was stored"
             }
           },
           "required": [
@@ -20235,7 +20259,7 @@
               "additionalProperties": {
                 "type": "boolean"
               },
-              "description": "per locale: required localized fields present"
+              "description": "per locale: whether the language has a version of its own: its required fields hold a value, a required text may be empty once the language was stored"
             },
             "_locale": {
               "type": "string",
@@ -30461,7 +30485,7 @@
                   "additionalProperties": {
                     "type": "boolean"
                   },
-                  "description": "per locale: required localized fields present"
+                  "description": "per locale: whether the language has a version of its own: its required fields hold a value, a required text may be empty once the language was stored"
                 },
                 "_corrected": {
                   "type": "object",
@@ -31080,7 +31104,7 @@
                   "additionalProperties": {
                     "type": "boolean"
                   },
-                  "description": "per locale: required localized fields present"
+                  "description": "per locale: whether the language has a version of its own: its required fields hold a value, a required text may be empty once the language was stored"
                 },
                 "_corrected": {
                   "type": "object",
@@ -32870,7 +32894,7 @@
                   "additionalProperties": {
                     "type": "boolean"
                   },
-                  "description": "per locale: required localized fields present"
+                  "description": "per locale: whether the language has a version of its own: its required fields hold a value, a required text may be empty once the language was stored"
                 }
               },
               "required": [
@@ -33521,7 +33545,7 @@
                   "additionalProperties": {
                     "type": "boolean"
                   },
-                  "description": "per locale: required localized fields present"
+                  "description": "per locale: whether the language has a version of its own: its required fields hold a value, a required text may be empty once the language was stored"
                 }
               },
               "required": [
@@ -36353,7 +36377,7 @@
                   "additionalProperties": {
                     "type": "boolean"
                   },
-                  "description": "per locale: required localized fields present"
+                  "description": "per locale: whether the language has a version of its own: its required fields hold a value, a required text may be empty once the language was stored"
                 }
               },
               "required": []
@@ -36482,7 +36506,7 @@
                   "additionalProperties": {
                     "type": "boolean"
                   },
-                  "description": "per locale: required localized fields present"
+                  "description": "per locale: whether the language has a version of its own: its required fields hold a value, a required text may be empty once the language was stored"
                 }
               },
               "required": []
@@ -39218,7 +39242,7 @@
                         "additionalProperties": {
                           "type": "boolean"
                         },
-                        "description": "per locale: required localized fields present"
+                        "description": "per locale: whether the language has a version of its own: its required fields hold a value, a required text may be empty once the language was stored"
                       }
                     },
                     "required": [
@@ -41192,7 +41216,7 @@
                         "additionalProperties": {
                           "type": "boolean"
                         },
-                        "description": "per locale: required localized fields present"
+                        "description": "per locale: whether the language has a version of its own: its required fields hold a value, a required text may be empty once the language was stored"
                       }
                     },
                     "required": [
@@ -41397,7 +41421,7 @@
                         "additionalProperties": {
                           "type": "boolean"
                         },
-                        "description": "per locale: required localized fields present"
+                        "description": "per locale: whether the language has a version of its own: its required fields hold a value, a required text may be empty once the language was stored"
                       }
                     },
                     "required": [
@@ -46950,7 +46974,7 @@
                   "additionalProperties": {
                     "type": "boolean"
                   },
-                  "description": "per locale: required localized fields present"
+                  "description": "per locale: whether the language has a version of its own: its required fields hold a value, a required text may be empty once the language was stored"
                 }
               },
               "required": [
@@ -47139,7 +47163,7 @@
                   "additionalProperties": {
                     "type": "boolean"
                   },
-                  "description": "per locale: required localized fields present"
+                  "description": "per locale: whether the language has a version of its own: its required fields hold a value, a required text may be empty once the language was stored"
                 }
               },
               "required": [
@@ -47319,7 +47343,7 @@
                   "additionalProperties": {
                     "type": "boolean"
                   },
-                  "description": "per locale: required localized fields present"
+                  "description": "per locale: whether the language has a version of its own: its required fields hold a value, a required text may be empty once the language was stored"
                 }
               },
               "required": [
@@ -50723,7 +50747,7 @@
                   "additionalProperties": {
                     "type": "boolean"
                   },
-                  "description": "per locale: required localized fields present"
+                  "description": "per locale: whether the language has a version of its own: its required fields hold a value, a required text may be empty once the language was stored"
                 },
                 "_locale": {
                   "type": "string",
@@ -51672,7 +51696,7 @@
                   "additionalProperties": {
                     "type": "boolean"
                   },
-                  "description": "per locale: required localized fields present"
+                  "description": "per locale: whether the language has a version of its own: its required fields hold a value, a required text may be empty once the language was stored"
                 },
                 "_corrected": {
                   "type": "object",
@@ -55612,7 +55636,7 @@
                   "additionalProperties": {
                     "type": "boolean"
                   },
-                  "description": "per locale: required localized fields present"
+                  "description": "per locale: whether the language has a version of its own: its required fields hold a value, a required text may be empty once the language was stored"
                 },
                 "_corrected": {
                   "type": "object",
@@ -56088,7 +56112,7 @@
                   "additionalProperties": {
                     "type": "boolean"
                   },
-                  "description": "per locale: required localized fields present"
+                  "description": "per locale: whether the language has a version of its own: its required fields hold a value, a required text may be empty once the language was stored"
                 },
                 "_corrected": {
                   "type": "object",
@@ -59641,7 +59665,7 @@
                   "additionalProperties": {
                     "type": "boolean"
                   },
-                  "description": "per locale: required localized fields present"
+                  "description": "per locale: whether the language has a version of its own: its required fields hold a value, a required text may be empty once the language was stored"
                 },
                 "_corrected": {
                   "type": "object",
@@ -60285,7 +60309,7 @@
                   "additionalProperties": {
                     "type": "boolean"
                   },
-                  "description": "per locale: required localized fields present"
+                  "description": "per locale: whether the language has a version of its own: its required fields hold a value, a required text may be empty once the language was stored"
                 },
                 "_corrected": {
                   "type": "object",

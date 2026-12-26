@@ -2,6 +2,7 @@ import type { RunEndEvent } from "@michaelthielemann/kestrel";
 import type { KestrelError } from "@michaelthielemann/kestrel/errors";
 import { isErr, ok, type Result } from "@michaelthielemann/kestrel/result";
 import type { Content } from "@michaelthielemann/kestrel-contracts/content";
+import type { ContentLocales } from "@michaelthielemann/kestrel-contracts/content-locales";
 import { deepEqual, isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 import type { Persistence } from "@michaelthielemann/kestrel-contracts/persistence2";
 import type { DeclaredEntry } from "./declaredData.ts";
@@ -56,7 +57,7 @@ export interface Since {
  * was noted and the document otherwise holds what the import wrote, with the new `ids` of its references. A check run, an
  * entry that creates its document and one outside the content get nothing.
  */
-export async function sinceCheck({ db, content }: { db: Persistence; content?: Content }, row: EntryRow, kind: RouteKind, { document, inFile }: Pick<DeclaredEntry, "document" | "inFile">, data: Record<string, unknown>, ids: Readonly<Record<string, string>>): Promise<Result<Since, KestrelError>> {
+export async function sinceCheck({ db, content, contentLocales }: { db: Persistence; content?: Content; contentLocales?: ContentLocales }, row: EntryRow, kind: RouteKind, { document, inFile }: Pick<DeclaredEntry, "document" | "inFile">, data: Record<string, unknown>, ids: Readonly<Record<string, string>>): Promise<Result<Since, KestrelError>> {
   if (content === undefined || row.pass === "check" || row.area !== "content" || row.collection === null || kind === "create" || document === undefined) return ok({});
   const single = kind === "set";
   const fresh = await db.findOne<EntryRow>(ENTRIES, { id: row.id });
@@ -67,8 +68,12 @@ export async function sinceCheck({ db, content }: { db: Persistence; content?: C
   if (document === null) return ok(!single ? {} : isNoted ? { query: { expectedUpdatedAt: NOTHING_STORED } } : { ends });
   if (storedAt !== null && document.updatedAt <= storedAt) return ok({ query: { expectedUpdatedAt: storedAt } });
   const accepted: Since = { query: { expectedUpdatedAt: document.updatedAt }, held: { storedAt: document.updatedAt } };
-  if (row.pass === "relink") return ok(storedAt === null && comparedWith(content, row.collection, row.locale, writtenBefore(row, data, ids), document) === "unchanged" ? accepted : { ends });
-  const status = comparedWith(content, row.collection, row.locale, data, document);
+  const relinks = row.pass === "relink";
+  if (relinks && storedAt !== null) return ok({ ends });
+  const compared = await comparedWith({ content, contentLocales }, row.collection, row.locale, relinks ? writtenBefore(row, data, ids) : data, document);
+  if (isErr(compared)) return compared;
+  const status = compared.value;
+  if (relinks) return ok(status === "unchanged" ? accepted : { ends });
   if (status === "unchanged") return ok({ ends: { state: "settled", outcome: "unchanged", reason: null, failure: null } });
   return ok(status === "changed" || single || !isNoted ? { ends } : accepted);
 }

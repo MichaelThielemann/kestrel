@@ -12,6 +12,7 @@ import { parseStepArgument } from "@michaelthielemann/kestrel-contracts/helpers/
 import { KestrelBootError, type KestrelError } from "@michaelthielemann/kestrel/errors";
 import { err, ok, type Result } from "@michaelthielemann/kestrel/result";
 import type { ContentDefault, StoredDocument } from "./impl.ts";
+import { isTranslated, namesContent } from "./state.ts";
 
 /** What judging needs of the module's instance. */
 export type JudgingInstance = ContentDefault & { completeness?: Completeness };
@@ -157,13 +158,18 @@ export function createJudge(content: JudgingInstance, { type, status, address }:
   const names = Object.keys(fields);
   const shared = new Set(names.filter((name) => contentFieldDefinition(fields[name] ?? "text").localized !== true));
   const decisive = decisiveFields(fields);
+  const required = decisive.filter((name) => contentFieldDefinition(fields[name] ?? "text").required === true);
   const perLocale = status?.perLocale === true;
   const { completeness } = content;
   const needed = Object.fromEntries(names.map((name) => [name, { ...contentFieldDefinition(fields[name] ?? "text"), required: true }]));
 
   const isLive: Judge["isLive"] = (document) => document !== null && (status === undefined || document[status.field] === status.live);
 
-  const standingLive = ({ saved, stored, given, keeps = false, elsewhere = [], follows = false }: Save): JudgedDocument[] => {
+  const holdsAfter = (locale: string | undefined, document: Readonly<Record<string, unknown>>, { saved, stored }: Save, sent: Save["given"]): boolean =>
+    locale !== undefined && isTranslated(fields, (name) => document[name], stored?.isStored(locale) === true || (locale === saved && namesContent(fields, sent)));
+
+  const standingLive = (save: Save, sent: Save["given"]): JudgedDocument[] => {
+    const { saved, stored, given, keeps = false, elsewhere = [], follows = false } = save;
     const before = stored?.(saved) ?? null;
     const replaces = (single && !keeps) || before === null;
     const patch = new Map(names.flatMap((name) => {
@@ -175,11 +181,10 @@ export function createJudge(content: JudgingInstance, { type, status, address }:
     const after = { ...before, ...Object.fromEntries(patch) };
 
     const inUse = (locale: string) => locale === model.defaultLocale || before?._translations?.[locale] === true;
-    const translates = decisive.length > 0 && decisive.every((name) => (after[name] ?? null) !== null);
     const goesLive = status !== undefined && !perLocale && isLive(after) && !isLive(before);
 
     const judged: JudgedDocument[] = [];
-    if (isLive(after) && (before === null || perLocale || saved === undefined || inUse(saved) || translates)) judged.push({ ...(saved === undefined ? {} : { locale: saved }), document: after, ...(follows ? { only: names.filter((name) => !shared.has(name) || Object.hasOwn(given, name)) } : {}) });
+    if (isLive(after) && (before === null || perLocale || saved === undefined || inUse(saved) || holdsAfter(saved, after, save, sent))) judged.push({ ...(saved === undefined ? {} : { locale: saved }), document: after, ...(follows ? { only: names.filter((name) => !shared.has(name) || Object.hasOwn(given, name)) } : {}) });
     if (decisive.length === 0 || (!goesLive && changed.length === 0) || (!perLocale && !isLive(after))) return judged;
     for (const locale of model.locales ?? []) {
       if (locale === saved || (!perLocale && !inUse(locale)) || (goesLive && elsewhere.includes(locale))) continue;
@@ -190,7 +195,8 @@ export function createJudge(content: JudgingInstance, { type, status, address }:
     return judged;
   };
 
-  const unserved = (slug: string, { saved, stored, given }: Save, found: Incomplete | null): JudgedDocument[] => {
+  const unserved = (slug: string, save: Save, sent: Save["given"], found: Incomplete | null): JudgedDocument[] => {
+    const { saved, stored, given } = save;
     const patch = names.flatMap((name) => (given[name] === undefined ? [] : [[name, given[name]] as const]));
     const named = new Set(found?.gaps.map((gap) => gap.locale));
     return (model.locales ?? [undefined]).flatMap((locale) => {
@@ -199,7 +205,7 @@ export function createJudge(content: JudgingInstance, { type, status, address }:
       if (named.has(locale) || !isLive(document)) return [];
       const main = locale === model.defaultLocale;
       const translated = names.some((name) => !shared.has(name) && !isEmptyMember(document, name));
-      const texts = main || (locale !== saved && isLive(before)) ? [] : decisive.filter((name) => (document[name] ?? null) === null);
+      const texts = main || (locale !== saved && isLive(before)) ? [] : (holdsAfter(locale, document, save, sent) ? required : decisive).filter((name) => (document[name] ?? null) === null);
       const only = !isEmptyMember(document, slug) ? texts : locale === saved && (main || translated) ? [slug] : [];
       return only.length === 0 ? [] : [{ ...(locale === undefined ? {} : { locale }), document, only }];
     });
@@ -217,10 +223,10 @@ export function createJudge(content: JudgingInstance, { type, status, address }:
     judge(sent) {
       const { keptFields } = sent;
       const save = { ...sent, given: { ...heldFields(keptFields, names, sent.stored?.(sent.saved) ?? null, sent.given), ...sent.given } };
-      const judged = standingLive(save);
+      const judged = standingLive(save, sent.given);
       const kept = [save.saved, model.defaultLocale, ...judged.flatMap((document) => (document.only === undefined ? [] : [document.locale]))];
       const found = partedGaps(keptFields, { type, fields, ...(completeness === undefined ? {} : { completeness }) }, judged);
-      const lacking = partedGaps(keptFields, { type, fields: needed }, address === undefined ? [] : unserved(address, save, found.all));
+      const lacking = partedGaps(keptFields, { type, fields: needed }, address === undefined ? [] : unserved(address, save, sent.given, found.all));
       return {
         incomplete: joined(found.all, lacking.all),
         shown: joined(found.shown, lacking.shown),

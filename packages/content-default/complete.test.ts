@@ -336,11 +336,12 @@ describe("content.complete: more than one language", () => {
     expect((await save(content, "notes", id, { owner: "" }, "en")).details).toEqual({ reason: "incomplete", locale: "en", gaps: [{ locale: "en", paths: ["/owner"], total: 1 }, { locale: "de", paths: ["/owner"], total: 1 }], total: 2 });
   });
 
-  it("judges a translation that a save would empty, and none that is only begun", async () => {
+  it("judges a translation that a save would empty or begin, and none that was never stored", async () => {
     const content = await boot();
     const id = await seed(content, "notes", { title: "Notiz", owner: "a" }, { en: { title: "Note" } });
     expect((await save(content, "notes", id, { title: null }, "en")).details).toMatchObject({ locale: "en", gaps: [{ paths: ["/title"] }] });
-    expect((await save(content, "notes", id, { summary: "Bientôt" }, "fr")).status).toBe(200);
+    expect((await save(content, "notes", id, { summary: "Bientôt" }, "fr")).details).toMatchObject({ locale: "fr", gaps: [{ locale: "fr", paths: ["/title"] }] });
+    expect((await save(content, "notes", id, { title: "Notizen" })).status).toBe(200);
   });
 });
 

@@ -3,6 +3,7 @@ import { isErr, ok, type Result } from "@michaelthielemann/kestrel/result";
 import { createPacer, type Pace } from "@michaelthielemann/kestrel-contracts/helpers/background-work";
 import type { Completeness, UndeclaredLoss } from "@michaelthielemann/kestrel-contracts/completeness";
 import type { Content, ContentDocument } from "@michaelthielemann/kestrel-contracts/content";
+import type { ContentLocales } from "@michaelthielemann/kestrel-contracts/content-locales";
 import { isEmptyValue } from "@michaelthielemann/kestrel-contracts/helpers/completeness";
 import { contentFieldDefinition } from "@michaelthielemann/kestrel-contracts/helpers/content-schema";
 import { causedOutsideEntry } from "@michaelthielemann/kestrel-contracts/helpers/entry-failure";
@@ -18,16 +19,22 @@ type Verdict = Pick<EntryCheck, "status" | "existingId" | "matches" | "reason" |
 
 /**
  * What importing `data` into the stored `document`, read in `locale`, means for its texts: `unchanged` when it holds the
- * same values, `new` when it holds nothing in this language and no field all languages share would change, else `changed`.
+ * same values and `data` would not store the language first, `new` when it holds nothing in this language and no field all
+ * languages share would change, else `changed`. Without `contentLocales` nothing tells whether the language was stored, and
+ * the same values are `unchanged`.
  */
-export function comparedWith(content: Pick<Content, "model" | "validate">, collection: string, locale: string | null, data: Record<string, unknown>, document: ContentDocument): "new" | "unchanged" | "changed" {
+export async function comparedWith({ content, contentLocales }: { content: Pick<Content, "model" | "validate">; contentLocales?: ContentLocales | undefined }, collection: string, locale: string | null, data: Record<string, unknown>, document: ContentDocument): Promise<Result<"new" | "unchanged" | "changed", KestrelError>> {
   const valid = content.validate(collection, data, "update", locale === null ? {} : { locale });
   const given = valid.ok ? valid.data : data;
   const differing = Object.keys(given).filter((field) => !deepEqual(given[field] ?? null, document[field] ?? null));
-  if (differing.length === 0) return "unchanged";
-  const localized = Object.entries(content.model().types[collection]?.fields ?? {}).flatMap(([field, raw]) => (contentFieldDefinition(raw).localized === true ? [field] : []));
+  const definitions = Object.entries(content.model().types[collection]?.fields ?? {}).map(([field, raw]) => ({ field, ...contentFieldDefinition(raw) }));
+  const localized = definitions.flatMap(({ field, localized }) => (localized === true ? [field] : []));
   const empty = localized.every((field) => isEmptyValue(document[field]));
-  return empty && differing.every((field) => localized.includes(field)) ? "new" : "changed";
+  if (differing.length > 0) return ok(empty && differing.every((field) => localized.includes(field)) ? "new" : "changed");
+  const mayStoreFirst = empty && locale !== null && document._translations?.[locale] === false && definitions.some(({ field, type, localized }) => localized === true && type !== "enum" && Object.hasOwn(given, field));
+  if (!mayStoreFirst || contentLocales === undefined) return ok("unchanged");
+  const stored = await contentLocales.storedLocales(collection, document.id);
+  return isErr(stored) ? stored : ok(stored.value?.includes(locale) === true ? "unchanged" : "new");
 }
 
 function rejudged({ path, refs, incomplete, undeclaredInFile }: EntryCheck, verdict: Verdict, existingId?: string, inFile: UndeclaredLoss | null = undeclaredInFile ?? null): EntryCheck {
@@ -49,7 +56,7 @@ function rejudged({ path, refs, incomplete, undeclaredInFile }: EntryCheck, verd
  * unique value or the path belongs to yet another document, else `changed`. Where the first entry matches several
  * documents, the other languages are a `conflict` with the same ones. The new verdicts are stored with the entries.
  */
-export async function judgedRows(db: Persistence, { content, completeness }: { content?: Content; completeness?: Completeness }, job: JobRow, now: () => number, pace: Pace = createPacer()): Promise<Result<CompactRow[], KestrelError>> {
+export async function judgedRows(db: Persistence, { content, contentLocales, completeness }: { content?: Content; contentLocales?: ContentLocales; completeness?: Completeness }, job: JobRow, now: () => number, pace: Pace = createPacer()): Promise<Result<CompactRow[], KestrelError>> {
   const read = await compactRows(db, job, false, pace);
   if (isErr(read) || content === undefined) return read;
   const firsts = primaries(read.value);
@@ -69,7 +76,9 @@ export async function judgedRows(db: Persistence, { content, completeness }: { c
     if (isErr(entry)) return entry;
     if (entry.value === null) return ok(null);
     const { data, inFile } = declaredData(completeness, collection, incomingData(job, entry.value), stored.value);
-    const status = comparedWith(content, collection, locale, data, stored.value);
+    const compared = await comparedWith({ content, contentLocales }, collection, locale, data, stored.value);
+    if (isErr(compared)) return compared;
+    const status = compared.value;
     const loss = status === "changed" ? undeclaredLoss(completeness, collection, stored.value, data) : null;
     const verdict: Verdict = status === "changed" ? { status, existingId, reason: "differs", ...(loss === null ? {} : { undeclared: loss }) } : status === "unchanged" ? { status, existingId } : { status };
     return ok({ check: rejudged(check, verdict, existingId, inFile ?? null), storedAt });

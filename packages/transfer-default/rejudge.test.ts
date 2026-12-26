@@ -4,6 +4,7 @@ import { failure, type KestrelError } from "@michaelthielemann/kestrel/errors";
 import { err, ok } from "@michaelthielemann/kestrel/result";
 import type { Completeness } from "@michaelthielemann/kestrel-contracts/completeness";
 import type { Content } from "@michaelthielemann/kestrel-contracts/content";
+import type { ContentLocales } from "@michaelthielemann/kestrel-contracts/content-locales";
 import type { ImportPathCheck } from "@michaelthielemann/kestrel-contracts/transferContext";
 import type { Persistence } from "@michaelthielemann/kestrel-contracts/persistence2";
 import { createFakeCompleteness } from "@michaelthielemann/kestrel-contracts/testing/fakeCompleteness";
@@ -23,7 +24,7 @@ const reading = (stored: Stored): Content =>
 
 const job = (omitHiddenBlockFields: Record<string, string[]> | null = null) => boundaryCast<JobRow>({ id: "job", manifest: null, omitHiddenBlockFields }, "host");
 
-async function judge(first: EntryCheck, second: EntryCheck, content: Content, data: Record<string, unknown> = { title: "New" }, of = job(), completeness?: Completeness) {
+async function judge(first: EntryCheck, second: EntryCheck, content: Content, data: Record<string, unknown> = { title: "New" }, of = job(), completeness?: Completeness, contentLocales?: ContentLocales) {
   const row = (n: number, locale: string, check: EntryCheck) => ({ id: String(n), n, area: "content", collection: "pages", locale, sourceId: "file", outcome: null, data, check });
   const rows = boundaryCast<EntryRow[]>([row(0, "de", first), row(1, "en", second)], "host");
   const written: unknown[] = [];
@@ -35,7 +36,7 @@ async function judge(first: EntryCheck, second: EntryCheck, content: Content, da
       return ok(null);
     },
   }, "host");
-  return { judged: await judgedRows(db, { content, ...(completeness === undefined ? {} : { completeness }) }, of, () => 1), written };
+  return { judged: await judgedRows(db, { content, ...(contentLocales === undefined ? {} : { contentLocales }), ...(completeness === undefined ? {} : { completeness }) }, of, () => 1), written };
 }
 
 const FIRST: EntryCheck = { status: "changed", existingId: "stored", reason: "differs" };
@@ -120,6 +121,27 @@ describe("judgedRows", () => {
     const { judged, written } = await judge(FIRST, { status: "new" }, reading(outage));
     expect(expectErr(judged, "TRANSIENT")).toBe(outage);
     expect(written).toEqual([]);
+  });
+
+  it.each([
+    ["new where nothing was saved in it", ["de"], { status: "new" }],
+    ["unchanged where it was begun and has no text and no address", ["de", "en"], { status: "unchanged", existingId: "stored" }],
+  ])("calls a language that brings nothing but empty texts %s", async (_, stored, check) => {
+    const contentLocales = { storedLocales: async () => ok(stored), amend: () => Promise.reject(new Error("not asked for")) };
+    const { judged } = await judge(FIRST, { status: "changed", reason: "differs" }, reading({ ...OLD, title: null, _translations: { de: true, en: false } }), { title: null }, job(), undefined, contentLocales);
+    expect(expectOk(judged)[1]?.check).toEqual(check);
+  });
+
+  it.each([
+    ["no text, and the document neither", { title: null }, { title: null }, { status: "unchanged", existingId: "stored" }],
+    ["a text, and the document none", { title: null }, { title: "New" }, { status: "new" }],
+    ["another text than the document", { title: "Old" }, { title: "New" }, FIRST],
+    ["no text where the document has one", { title: "Old" }, { title: null }, FIRST],
+  ])("goes by the texts alone where the provider answers content@1 only: the file has %s", async (_, stored, data, check) => {
+    for (const en of [false, true]) {
+      const { judged } = await judge(FIRST, { status: "changed", reason: "differs" }, reading({ ...OLD, ...stored, _translations: { de: true, en } }), data);
+      expect(expectOk(judged)[1]?.check, String(en)).toEqual(check);
+    }
   });
 
   it.each([

@@ -73,6 +73,7 @@ function countsOf(table: Table, model: DataContentModel, fields: Record<string, 
   const counts: Counts = { converted: [], altTexts: [], otherLanguages: [], defaultLanguage: [], conditions: [], fixes: new Set() };
   const locales = model.locales ?? [];
   const defaultLocale = model.defaultLocale ?? locales[0];
+  const deciding = new Set(decisiveFields(fields));
   const has = (column: string): boolean => IDENTIFIER.test(column) && table.columns.has(column);
 
   for (const [field, { type, localized }] of Object.entries(fields)) {
@@ -92,19 +93,17 @@ function countsOf(table: Table, model: DataContentModel, fields: Record<string, 
         const reading = conditions?.get(field) ?? [];
         const found = count(table, empty);
         if (found === 0) continue;
-        if (reading.length === 0) counts.converted.push(`${named} ${found}`);
+        if (reading.length === 0 && deciding.has(field) && locale !== undefined) counts.defaultLanguage.push(`${named} ${found}`);
+        else if (reading.length === 0) counts.converted.push(`${named} ${found}`);
         else counts.conditions.push(`${named} ${found} (${reading.map(({ place }) => place).join("; ")})`);
         for (const { fix } of reading) counts.fixes.add(fix);
-      } else if (locale === defaultLocale) {
-        const kept = count(table, empty);
-        if (kept > 0) counts.defaultLanguage.push(`${named} ${kept}`);
       } else {
         const source = localizedColumn(field, defaultLocale ?? "");
-        const deciding = decisiveFields(fields).map((name) => localizedColumn(name, locale ?? ""));
+        const columns = [...deciding].map((name) => localizedColumn(name, locale ?? ""));
         if (!has(source)) continue;
         const filled = `"${source}" IS NOT NULL AND "${source}" <> ''`;
         const nothing = count(table, `${empty} AND ${filled}`);
-        const inherited = deciding.every(has) ? count(table, [`"${column}" IS NULL`, filled, ...deciding.map((name) => `"${name}" IS NOT NULL`)].join(" AND ")) : 0;
+        const inherited = columns.every(has) ? count(table, [`"${column}" IS NULL`, filled, ...columns.map((name) => `"${name}" IS NOT NULL`)].join(" AND ")) : 0;
         if (nothing + inherited > 0) counts.otherLanguages.push(`${named} ${nothing} empty and ${inherited} without a value`);
       }
     }
@@ -121,16 +120,16 @@ function findingsOf(table: string, { converted, altTexts, otherLanguages, defaul
     ...(converted.length === 0 ? [] : [finding(table, "converted", `empty texts of "${table}" that 7.0 stores as null after its first start: ${converted.join(", ")}`, "nothing has to be done for the data; code of your own that reads such a text takes null, for example with text ?? ''; not counted, since they stay: all empty texts of a JSON value whose schema refuses null in one of these places by a rule beside the type, such as not or then, and those a condition inside the schema tells from null, such as if")]),
     ...(altTexts.length === 0 ? [] : [finding(table, "alt", `empty alternative texts (alt) inside JSON fields of "${table}" that become null: ${altTexts.join(", ")}`, "an empty alternative text marks a decorative image and null says that none was entered; where your component takes null for a missing text and shows another one, such as the text of the file, mark the decorative images in another way")]),
     ...(otherLanguages.length === 0 ? [] : [finding(table, "other-languages", `texts of "${table}" that another language has not, while the default language has them: ${otherLanguages.join(", ")}`, "nothing changes: in another language than the default one, a localized text that was emptied stays an empty text and shows nothing, and one without a value shows the text of the default language")]),
-    ...(defaultLanguage.length === 0 ? [] : [finding(table, "default-language", `empty texts of "${table}" that decide whether an entry exists in the default language: ${defaultLanguage.join(", ")}`, "nothing changes: they stay empty texts, so the entry still counts as present in the default language; enter the text where one is missing")]),
+    ...(defaultLanguage.length === 0 ? [] : [finding(table, "default-language", `empty texts of "${table}" that 7.0 stores as null after its first start, and without which 6.x answers that the entry does not exist in the default language: ${defaultLanguage.join(", ")}`, "nothing has to be done for the data: 7.0 records beside the null that the language was stored, so each entry keeps its language and its address; 6.x does not read that record and answers such an entry with a redirect or as not found, so go back to 6.x only with the backup taken before the first start; enter the text where one is missing, and have code of your own that reads it take null")]),
     ...(conditions.length === 0 ? [] : [finding(table, "conditions", `empty texts of "${table}" that stay, because a condition answers an empty text differently from null, or may: ${conditions.join(", ")}`, `nothing changes: they stay empty texts, so the condition holds for the same entries as before; to have them stored as null as well, ${[...fixes].join("; ")}, and the next start stores them so`)]),
   ];
 }
 
 /**
  * `data/empty-texts`: the stored empty texts and what 7.0 makes of them, counted per collection, field and language: the
- * ones its first start stores as `null`, the alternative texts among them, and the ones that stay, in another language
- * than the default one, in the texts that decide whether an entry exists in the default language, and in the fields a
- * declared condition reads. The config of `validate-jsonschema` knows the texts inside JSON fields.
+ * ones its first start stores as `null`, apart from them the alternative texts and the texts without which 6.x does not
+ * find an entry in the default language, and the ones that stay, in another language than the default one and in the
+ * fields a declared condition reads. The config of `validate-jsonschema` knows the texts inside JSON fields.
  */
 export function emptyTextFindings(file: string, model: DataContentModel | undefined, { configs, steps = [] }: Pick<ModuleConfigs, "configs" | "steps">, root: string): Finding[] {
   if (model === undefined) return [];

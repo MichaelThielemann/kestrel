@@ -6,7 +6,7 @@ const AI = ["tool", "model"];
 const PROVENANCE = AI.flatMap((member) => [`media/default media.update $.provenance.${member}`, ...["upload", "uploadWithId", "replace"].map((step) => `media/default media.${step} $.provenance as JSON.${member}`)]);
 const MEDIA_TEXTS = ["update", "importTexts"].flatMap((step) => ["alt", "title", "description"].map((text) => `media/default media.${step} $.${text}`));
 const VERSION = "revisions/default revisions.label:pages $.label";
-const CONTENT_TEXTS = ["content/default content.create:news $.body", "content/default content.update:news $.body", "content/default content.set:settings $.description"];
+const CONTENT_TEXTS = [...["create", "update"].flatMap((verb) => ["pages $.title", "news $.title", "news $.body"].map((field) => `content/default content.${verb}:${field}`)), "content/default content.set:settings $.description"];
 const PUBLISH = "workflow/default workflow.apply:news?transition=publish $.comment";
 const UNPUBLISH = "workflow/default workflow.apply:news?transition=unpublish $.comment";
 const NAVIGATION = "validate/jsonschema validate.check:settings.navigation";
@@ -43,7 +43,7 @@ export const KNOWN_STORED_DIFFERENCES: readonly KnownDifference[] = [
   },
   {
     fields: ["content/default content.set:settings $.title", `${NAVIGATION} $[].label`],
-    probes: ["null", "empty"],
+    probes: ["null"],
     outcome: "refused",
     reason: "The settings have no draft, so what they require must be there with every save, and the JSON Schema of the example sets a minimum length for the label. A page and a news entry are drafts here: an empty title is found when they go live.",
   },

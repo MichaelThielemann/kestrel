@@ -89,10 +89,10 @@ describe("an empty text that is still stored as it was sent", () => {
     expect(expectOk(await content.get("pages", page.id, { locale: "en", fallback: true }))).toMatchObject({ title: "", teaser: "", intro: "" });
   });
 
-  it("is each text that decides whether the default language is there", async () => {
+  it("is no text of the default language, which is there without one once it was stored", async () => {
     const content = await contentOf();
-    expect(expectOk(await content.create("pages", { ...PAGE, title: "", teaser: "" }))).toMatchObject({ title: "", teaser: null, _translations: { de: true, en: false } });
-    expect(expectOk(await content.create("banners", { line: "", text: "", internal: "" }))).toMatchObject({ line: "", text: "", internal: null, _translations: { de: true, en: false } });
+    expect(expectOk(await content.create("pages", { ...PAGE, title: "", teaser: "" }))).toMatchObject({ title: null, teaser: null, _translations: { de: true, en: false } });
+    expect(expectOk(await content.create("banners", { line: "", text: "", internal: "" }))).toMatchObject({ line: null, text: null, internal: null, _translations: { de: true, en: false } });
   });
 });
 

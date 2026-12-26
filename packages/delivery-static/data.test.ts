@@ -351,6 +351,17 @@ describe("what a data file holds", () => {
       expect(h.items("team")).toHaveLength(1);
     });
 
+    it("keeps an entry in every locale it exists in, with null for a required text that was emptied", async () => {
+      const h = await harness({ collections: { team: { ...team, itemsPerFile } } });
+      const id = await h.member({ name: "Anna", role: "Leitung" });
+      expectOk(await h.content.update("team", id, { role: "Lead", status: "published" }, { locale: "en" }));
+      for (const [locale, role] of [["de", null], ["en", ""]] as const) {
+        expectOk(await h.content.update("team", id, { role: "" }, { locale }));
+        expectOk(await h.delivery.exportData());
+        expect(h.items("team", locale)).toEqual([{ id, name: "Anna", role }]);
+      }
+    });
+
     it("holds no field nobody named, also none added to the model later", async () => {
       const h = await open();
       await h.member({ name: "Mit Notiz", note: SECRET, tags: [SECRET], bio: `<p>${SECRET}</p>` });

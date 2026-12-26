@@ -86,10 +86,10 @@ describe("a condition that keeps an empty text", () => {
     ]);
   });
 
-  it("is one finding for all fields of a condition that is not shown whole, and none for a text that stays without it", async () => {
+  it("is one finding for all fields of a condition that is not shown whole, and one for a text the default language needs", async () => {
     const cut = Object.fromEntries(Array.from({ length: 21 }, (_, n) => [`field${n}`, "a"]));
-    expect((await findings(cut)).map(({ message }) => message)).toEqual([expect.stringContaining('an empty text in "pages.teaser" in the language "de", "pages.section", "pages.note" stays ""')]);
-    expect(await findings({ title: ne })).toEqual([]);
+    expect((await findings(cut)).map(({ message }) => message)).toEqual([expect.stringContaining('an empty text in "pages.title" in the language "de", "pages.teaser" in the language "de", "pages.section", "pages.note" stays ""')]);
+    expect((await findings({ title: ne })).map(({ message }) => message)).toEqual([expect.stringContaining('an empty text in "pages.title" in the language "de" stays ""')]);
   });
 
   it("gives the text free once it is stated so that both get the same answer: the next start stores null", async () => {

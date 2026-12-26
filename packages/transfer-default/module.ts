@@ -1,6 +1,7 @@
 import "@michaelthielemann/kestrel-contracts/authn";
 import { BLOBSTORE } from "@michaelthielemann/kestrel-contracts/blobstore";
 import { COMPLETENESS } from "@michaelthielemann/kestrel-contracts/completeness";
+import { CONTENT_LOCALES } from "@michaelthielemann/kestrel-contracts/content-locales";
 import { CONTENT } from "@michaelthielemann/kestrel-contracts/content";
 import { EVENTS } from "@michaelthielemann/kestrel-contracts/events";
 import { MEDIA } from "@michaelthielemann/kestrel-contracts/media";
@@ -143,13 +144,14 @@ export default defineModule({
   name: "transfer/default",
   provides: [],
   requires: [PERSISTENCE, BLOBSTORE, EVENTS],
-  optional: [CONTENT, MEDIA, COMPLETENESS],
+  optional: [CONTENT, CONTENT_LOCALES, MEDIA, COMPLETENESS],
   configSchema,
   emits: ["transfer.finished", "transfer.failed"],
   emitsFromConfig: (config) => [...config.routes.flatMap((route) => [scheduledEvent(route.pipeline), scheduledEvent(checkPipelineOf(route.pipeline))]), ...config.exports.map((route) => scheduledEvent(route.pipeline))],
 
   async setup(config, deps): Promise<TransferDefault> {
     const content = deps.find(CONTENT);
+    const contentLocales = deps.find(CONTENT_LOCALES);
     const media = deps.find(MEDIA);
     const completeness = deps.find(COMPLETENESS);
     for (const route of config.exports) {
@@ -160,7 +162,7 @@ export default defineModule({
       }
       if (route.area === "media" && media === undefined) throw new Error(`transfer/default: the export pipeline ${route.pipeline} reads media, and no media@1 provider loads their files`);
     }
-    return createTransferDefault(config, { db: maskedPersistence(deps.get(PERSISTENCE)), blobs: deps.get(BLOBSTORE), events: deps.get(EVENTS), logger: deps.logger, ...(content === undefined ? {} : { content }), ...(media === undefined ? {} : { media }), ...(completeness === undefined ? {} : { completeness }) });
+    return createTransferDefault(config, { db: maskedPersistence(deps.get(PERSISTENCE)), blobs: deps.get(BLOBSTORE), events: deps.get(EVENTS), logger: deps.logger, ...(content === undefined ? {} : { content }), ...(contentLocales === undefined ? {} : { contentLocales }), ...(media === undefined ? {} : { media }), ...(completeness === undefined ? {} : { completeness }) });
   },
 
   attach(transfer, kestrel) {

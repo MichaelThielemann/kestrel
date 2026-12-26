@@ -12,10 +12,10 @@ published itself stays unserved and is never replaced by another locale's conten
 `?fallback=true` an empty field of a served locale other than the slug is filled from the default
 locale only when the default locale's own values pass the filter too; with no such default the field
 stays empty. `_translations` lists only the locales that pass the filter themselves, and among them only
-those whose required localized fields are all their own: a locale published with its own slug but without
-its own title is served, with the title of the default locale (`_locales.title` names it), and reports
-`_translations[locale]: false`. Whether a path is served is the answer of `site.resolve`, never
-`_translations`; a model that must not publish such a locale sets `completeWhen` in `content-default`,
+those the document exists in, where a required text may be empty: a locale published with its own slug in which no
+title was ever entered is served, with the title of the default locale (`_locales.title` names it), and reports
+`_translations[locale]: true`. Whether a path is served is the answer of `site.resolve`, never
+`_translations`, and neither says that a text is missing; a model that must not publish such a locale sets `completeWhen` in `content-default`,
 which refuses the save, or keeps `requireTranslatedFields` on the route of a routed site (the default, see below). Every `site@1`
 implementation must follow this rule; the shared contract suite
 (`@michaelthielemann/kestrel-contracts/site.contract.test`) tests it.
@@ -184,14 +184,13 @@ locale (`params.locale`, else `payload.locale`, else the default locale) passing
 translation there but no slug of its own: a translation cannot be published without its own slug. A
 locale the save did not write is not checked, so a translation stored that way before keeps no path
 and does not block edits of the other locales. With the route option `requireTranslatedFields` (default `true`) it likewise rejects, with `VALIDATION` on the slug
-field, a save that leaves a locale other than the default locale passing `liveWhen` with a slug of its own while
-`_translations` reports the locale as incomplete, which means a required localized field such as the
-title is still empty there: the public page of such a locale answers 404 while the document counts as
-published for delivery and the API, so the render fails for good. `details.fields` holds one field error on the slug field
+field, a save that leaves a locale other than the default locale passing `liveWhen` with a slug of its own while a required
+localized field, such as the title, is empty there, or while nothing was ever saved in it: the page would be public with the
+texts of another language or without a title. `details.fields` holds one field error on the slug field
 for every locale concerned, with its `locale` and a message of its own. Beside it, the refusal carries
 `details.reason` `incomplete` with `locale`, `gaps` and `total` in the shape of the `content.complete` refusal (`Incomplete` of
-`kestrel-contracts/helpers/completeness`): for every locale concerned, the required localized fields that are `null`, and a `hint`. Where
-only optional localized fields are empty, `details.reason` is `translationFieldsEmpty` instead, without `gaps`, and the message names them.
+`kestrel-contracts/helpers/completeness`): for every locale concerned, the required localized fields that are empty, and a `hint`. In a
+type that requires no localized field, a locale that was saved is asked for none; for one that never was, `details.reason` is `translationFieldsEmpty`, without `gaps`, and the message names its empty fields.
 A locale that was live and has no localized field left counts as a removed translation, whether `content.removeTranslation` or a
 save emptied it: `details.reason` and the field error are `translationIncomplete`, there are no `gaps`, and the `hint` is to keep or
 fill in the texts, since with address and state shared the document cannot be live without them unless the route sets
@@ -442,7 +441,7 @@ storage reason in `details.reason`, which is none of these.
 | `ownSlugMissing` | the document has no slug in the locale to publish |
 | `translationIncomplete` | a translated field the locale needs is empty |
 | `incomplete` | a locale would go live with empty required translated fields; `gaps` names them |
-| `translationFieldsEmpty` | a locale would go live with empty translated fields, none of them required; the message names them |
+| `translationFieldsEmpty` | a locale nothing was saved in would go live with empty translated fields, none of them required; the message names them |
 | `notMountable` | the collection cannot be mounted |
 | `mountNotAPageId` | the mount assignment is no page id |
 | `mountTargetMissing` | the page a collection is assigned to does not exist |

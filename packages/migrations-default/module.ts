@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { COMPLETENESS } from "@michaelthielemann/kestrel-contracts/completeness";
 import { CONTENT, type Content } from "@michaelthielemann/kestrel-contracts/content";
+import { CONTENT_LOCALES } from "@michaelthielemann/kestrel-contracts/content-locales";
 import { EVENTS } from "@michaelthielemann/kestrel-contracts/events";
 import { isKept, withoutKept } from "@michaelthielemann/kestrel-contracts/helpers/kept-fields";
 import { MIGRATIONS, type Migration, type PendingMigration } from "@michaelthielemann/kestrel-contracts/migrations";
@@ -61,7 +62,7 @@ export default defineModule({
   name: "migrations/default",
   provides: [MIGRATIONS],
   requires: [CONTENT, PERSISTENCE, EVENTS],
-  optional: [COMPLETENESS, VALIDATE, REVISIONS],
+  optional: [CONTENT_LOCALES, COMPLETENESS, VALIDATE, REVISIONS],
   configSchema,
   emits: ["migrations.applied"],
 
@@ -70,8 +71,10 @@ export default defineModule({
     const revisions = deps.find(REVISIONS);
     const completeness = deps.find(COMPLETENESS);
     const content = deps.get(CONTENT);
+    const contentLocales = deps.find(CONTENT_LOCALES);
     const instance = await createMigrations(config, {
       content,
+      ...(contentLocales === undefined ? {} : { contentLocales }),
       db: deps.get(PERSISTENCE),
       events: deps.get(EVENTS),
       logger: deps.logger,

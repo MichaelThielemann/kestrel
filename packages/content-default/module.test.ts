@@ -321,6 +321,16 @@ describe("content/default: a fixed filter together with fallback=true is refused
     expect(() => run(["content.list:pages?status=published&fallback=true"], {}, instance)).toThrow(/fallback/);
   });
 
+  it("declares no step that amends a document or names its stored languages, and no write step takes an argument for it", async () => {
+    const { instance } = await boot();
+    const steps = module.steps!(instance);
+    expect(Object.keys(steps).filter((name) => /amend|storedLocales/i.test(name))).toEqual([]);
+    expect(Object.keys(module.describe!(instance)).filter((name) => /amend|storedLocales/i.test(name))).toEqual([]);
+    for (const step of ["content.create:notes", "content.update:notes", "content.set:settings"]) {
+      for (const argument of ["amend=true", "amends=true"]) expect(() => run([`${step}?${argument}`], {}, instance), `${step}?${argument}`).toThrow(/amend/);
+    }
+  });
+
   it("refuses with a typed boot error of this module", async () => {
     const { instance } = await bootPublish();
     const steps = module.steps!(instance);

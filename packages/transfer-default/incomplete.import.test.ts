@@ -72,7 +72,7 @@ const TYPES = {
   events: { kind: "multi" as const, fields: { title, status: { ...status, localized: true } }, completeWhen: { field: "status", equals: "published" } },
   links: { kind: "multi" as const, fields: { title: { type: "text" as const, required: true }, post: { type: "ref" as const, to: "posts", required: true } } },
   notes: { kind: "multi" as const, fields: { title, rank: { type: "number" as const, required: true } } },
-  guides: { kind: "multi" as const, fields: { title, slug: { type: "slug" as const, localized: true }, status } },
+  guides: { kind: "multi" as const, fields: { title, slug: { type: "slug" as const, localized: true }, code: { type: "text" as const, unique: true }, status } },
 };
 
 const upper = (name: string): string => `${name.charAt(0).toUpperCase()}${name.slice(1)}`;
@@ -197,7 +197,7 @@ interface File {
   settings?: Locales;
 }
 
-const FILE_FIELDS: Record<string, Record<string, string>> = { guides: { title: "text", slug: "slug", status: "enum" }, posts: { title: "text", slug: "slug", status: "enum" }, notes: { title: "text", rank: "number" }, links: { title: "text", post: "ref" }, stories: { title: "text", status: "enum", body: "json" }, essays: { title: "text", status: "enum", body: "json" } };
+const FILE_FIELDS: Record<string, Record<string, string>> = { guides: { title: "text", slug: "slug", code: "text", status: "enum" }, posts: { title: "text", slug: "slug", status: "enum" }, notes: { title: "text", rank: "number" }, links: { title: "text", post: "ref" }, stories: { title: "text", status: "enum", body: "json" }, essays: { title: "text", status: "enum", body: "json" } };
 
 function transferFile({ settings, order = ["de", "en"], ...collections }: File): Uint8Array {
   const multi = Object.entries(collections).map(([name, documents]) => [name, Object.entries(documents).map(([id, locales]) => ({ id, locales }))] as const);
@@ -310,7 +310,7 @@ describe("transfer/default importing entries with empty required fields", () => 
     expect(outcomes(entries)).toEqual(["created", "updated", "created", "skipped: incomplete"]);
     expect(entries[0]?.notes).toEqual([{ reason: "incomplete", document: ONE, locale: "de", field: "status", value: "published", written: "draft" }]);
     expect(entries.slice(1).flatMap((entry) => entry.notes)).toEqual([]);
-    expect(await job.stored("pages", ONE)).toMatchObject({ status: "draft", title: "" });
+    expect(await job.stored("pages", ONE)).toMatchObject({ status: "draft", title: null });
     expect(await job.stored("pages", ONE, "en")).toMatchObject({ status: "published" });
     expect(await job.stored("pages", TWO)).toMatchObject({ status: "published" });
     expect(await job.stored("settings")).toBeNull();
@@ -359,7 +359,7 @@ describe("transfer/default importing entries with empty required fields", () => 
     const job = await Job.checked(kestrel, { news: { [ONE]: { de: GAP } } });
     expect(await job.counts()).toEqual({ skipped: 0, skippedOverwrite: 0, offline: 0, offlineOverwrite: 1 });
     expect(outcomes(await job.confirm("overwrite"))).toEqual(["updated"]);
-    expect(await job.stored("news", ONE)).toMatchObject({ status: "draft", title: "" });
+    expect(await job.stored("news", ONE)).toMatchObject({ status: "draft", title: null });
   });
 
   it.each([
@@ -535,15 +535,26 @@ describe("transfer/default completing a stored draft whose languages share the s
 });
 
 describe("transfer/default importing over a stored draft whose translation has a path and no title", () => {
-  it("fails the entry the site refuses, so that no language goes live with the stored text and a retry runs it again", async () => {
+  it("takes both languages live in one write with the imported texts, since the state is written with the last entry", async () => {
     const kestrel = await boot();
     await (await Job.checked(kestrel, { guides: { [ONE]: { de: { title: "Alt", slug: "alt", status: "draft" }, en: { slug: "about", status: "draft" } } } })).confirm();
     const job = await Job.checked(kestrel, { guides: { [ONE]: { de: { title: "Neu", slug: "alt", status: "published" }, en: { title: "About", slug: "about", status: "published" } } } });
-    const entries = await job.confirm("overwrite");
-    expect(outcomes(entries)).toEqual(["failed: differs", "skipped: parent-not-imported"]);
-    expect(entries[0]?.failure).toMatchObject({ reason: "incomplete" });
-    expect(await job.stored("guides", ONE)).toMatchObject({ title: "Alt", status: "draft" });
-    expect(outcomes(await job.retry())).toEqual(["failed: differs", "skipped: parent-not-imported"]);
+    expect(outcomes(await job.confirm("overwrite"))).toEqual(["updated", "updated"]);
+    expect(await job.stored("guides", ONE)).toMatchObject({ title: "Neu", status: "published", _translations: { de: true, en: true } });
+    expect(await job.stored("guides", ONE, "en")).toMatchObject({ title: "About", status: "published" });
+  });
+});
+
+describe("transfer/default importing again over a language that has no address and no text", () => {
+  it("leaves it alone, also where the document is found by a unique value", async () => {
+    const guides = { ...TYPES.guides, fields: { ...TYPES.guides.fields, slug: { type: "slug", required: true, localized: true } } };
+    const kestrel = await boot({ types: { ...TYPES, guides } });
+    const file = (id: string) => ({ guides: { [id]: { de: { title: "Alt", slug: "alt", code: "a", status: "draft" }, en: { title: "", slug: null, status: "draft" } } } });
+    expect(outcomes(await (await Job.checked(kestrel, file(ONE))).confirm())).toEqual(["created", "updated"]);
+    for (const id of [ONE, TWO]) {
+      const again = await Job.checked(kestrel, file(id));
+      expect((await again.report()).map(({ check }) => check), id).toEqual(["unchanged", "unchanged"]);
+    }
   });
 });
 

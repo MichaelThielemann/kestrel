@@ -1,8 +1,11 @@
 # migrations/default
 `migrations@1` on top of `content@1`: every pending migration (`{ id, collection, up }` in config)
-runs exactly once, in config order, against every document of its collection and every stored
-locale of that document, validated against the current model and — when a `validate@1` provider is
-registered — against the consumer's JSON schemas. A migration is recorded in the ledger
+runs exactly once, in config order, against every document of its collection and every locale of
+that document that holds a value or was saved, also one whose texts are all empty, validated against the current model and — when a `validate@1` provider is
+registered — against the consumer's JSON schemas. With a
+`content-locales@1` provider such as `content-default` a migration is no save of a locale: one that 6.x only began, without
+its title, is as absent afterwards as before. With a provider of `content@1` alone a migration writes with
+`content.update`, so it counts as a save of each locale it changes. A migration is recorded in the ledger
 (`content_migrations`) only after it succeeds; a failing migration leaves the documents it already
 rewrote as they are (no transactions across documents) and names the migration, the document and
 the locale in its error. The next run applies that migration again to every document, so `up` must
@@ -115,7 +118,7 @@ discovery of migration modules, a CLI — all a consumer concern.
 
 <!-- kestrel-docs:start -->
 ## Generated from the manifest
-`@michaelthielemann/kestrel-migrations-default` – module `migrations/default`: provides `migrations@1`; requires `content@1`, `persistence@2`, `events@1`; optional `completeness@1`, `validate@1`, `revisions@1`.
+`@michaelthielemann/kestrel-migrations-default` – module `migrations/default`: provides `migrations@1`; requires `content@1`, `persistence@2`, `events@1`; optional `content-locales@1`, `completeness@1`, `validate@1`, `revisions@1`.
 
 | Config | Type | Required | Default |
 |---|---|---|---|

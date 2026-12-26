@@ -132,11 +132,11 @@ describe("examples/minimal: the first start on a database of 6.x with empty text
 
   it("stores them as null in one go, and leaves the ones that mean something else", () => {
     const [page] = rowsOf(dataDir, "pages").filter((row) => row.id === live);
-    expect(page).toMatchObject({ title__de: "", title__en: "", seo__de: '{"title":""}', body__en: JSON.stringify(NULL_BODY) });
+    expect(page).toMatchObject({ title__de: null, _changed__de: expect.any(Number) as unknown, title__en: "", seo__de: '{"title":""}', body__en: JSON.stringify(NULL_BODY) });
     expect(rowsOf(dataDir, "pages").find((row) => row.id === draft)?.body__de).toBe(JSON.stringify(NULL_BODY));
     expect(rowsOf(dataDir, "news")).toMatchObject([{ body__de: null, body__en: "" }]);
-    expect(rowsOf(dataDir, "settings")).toMatchObject([{ title__de: "", description__de: null }]);
-    expect(site?.lines.filter((line) => line.includes("empty texts"))).toEqual(["content/default: empty texts are stored as null now: 2 in text fields, and those inside the JSON fields of 2 entries"]);
+    expect(rowsOf(dataDir, "settings")).toMatchObject([{ title__de: null, description__de: null }]);
+    expect(site?.lines.filter((line) => line.includes("empty texts"))).toEqual(["content/default: empty texts are stored as null now: 4 in text fields, and those inside the JSON fields of 2 entries"]);
   });
 
   it("keeps every entry translated as it was, so each published page is still delivered", async () => {

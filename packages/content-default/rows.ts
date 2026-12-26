@@ -6,7 +6,19 @@ import type { Document, Filter } from "@michaelthielemann/kestrel-contracts/pers
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import type { EmptyTexts } from "./emptyTexts.ts";
 import { SYSTEM_FIELDS } from "./modelRules.ts";
-import { stampsOf, translatedLocales } from "./state.ts";
+import { isStored, keptStamps, namesContent, stampsOf, translatedLocales } from "./state.ts";
+
+/** A write as {@link Rows.stampPatch} judges it. */
+export interface Written {
+  /** The fields the caller sent. */
+  fields: Record<string, unknown>;
+  /** The columns the write sets. */
+  columns: Record<string, unknown>;
+  /** Every localized field the document holds after a write that replaces it; without them the other fields stay as they are. */
+  whole?: Record<string, unknown>;
+  /** The write counts as no save of the locale: one nothing was stored in stays without a time of change. */
+  amends?: boolean | undefined;
+}
 
 /** How the documents of a model stand in the rows of the store: a column per field, and one per locale of a localized field. */
 export interface Rows {
@@ -17,8 +29,12 @@ export interface Rows {
   isTracked: (typeName: string) => boolean;
   toRow: (typeName: string, fields: Record<string, unknown>, locale: string | undefined) => Record<string, unknown>;
   translationsOf: (typeName: string, row: Document) => Record<string, boolean>;
-  /** The columns that record a change of `fields` in `locale`; none when nothing translated differs from `existing`. */
-  stampPatch: (typeName: string, existing: Document | null, fields: Record<string, unknown>, locale: string | undefined, at: number, replace: boolean) => Record<string, unknown>;
+  /** Whether something was stored in `locale` of `row`; never for a type without a localized field. */
+  isStored: (typeName: string, row: Document, locale: string | undefined) => boolean;
+  /** Whether a write of `fields` is the first to store content in `locale` of `row`, whatever their values. */
+  isFirst: (typeName: string, row: Document | null, fields: Record<string, unknown>, locale: string | undefined) => boolean;
+  /** The columns that record when the content of `locale` changed: a time for a write that changes it or stores it first, and what `keptStamps` finds for one that does neither. */
+  stampPatch: (typeName: string, existing: Document | null, written: Written, locale: string | undefined, at: number) => Record<string, unknown>;
   fromRow: (typeName: string, row: Document, locale: string | undefined, fallback?: boolean) => ContentDocument;
   toFilter: (typeName: string, filter: Filter, locale: string | undefined) => Filter;
 }
@@ -48,11 +64,16 @@ export function createRows(model: ContentModel, emptyTexts: EmptyTexts): Rows {
 
   const translationsOf = (typeName: string, row: Document): Record<string, boolean> => translatedLocales(typeOf(typeName), row, locales);
 
-  const stampPatch = (typeName: string, existing: Document | null, fields: Record<string, unknown>, locale: string | undefined, at: number, replace: boolean): Record<string, unknown> => {
+  const isStoredIn: Rows["isStored"] = (typeName, row, locale) => locale !== undefined && isStored(typeOf(typeName), row, locale);
+  const isFirst: Rows["isFirst"] = (typeName, row, fields, locale) => namesContent(typeOf(typeName).fields, fields) && (row === null || !isStoredIn(typeName, row, locale));
+
+  const stampPatch: Rows["stampPatch"] = (typeName, existing, { fields, columns, whole, amends }, locale, at) => {
     if (locale === undefined || defaultLocale === undefined || !isTracked(typeName)) return {};
-    const changed = localizedFieldsOf(typeName).some(([field, def]) => def.type !== "enum" && (replace || Object.hasOwn(fields, field)) && !deepEqual(fields[field] ?? null, emptyTexts.stored(typeName, field, existing?.[column(field, def, locale)], locale) ?? null));
-    if (!changed) return {};
-    return stampsOf(existing, locale, defaultLocale, at);
+    if (amends === true && existing !== null && !isStoredIn(typeName, existing, locale)) return {};
+    const values = whole ?? fields;
+    const changed = localizedFieldsOf(typeName).some(([field, def]) => def.type !== "enum" && (whole !== undefined || Object.hasOwn(fields, field)) && !deepEqual(values[field] ?? null, emptyTexts.stored(typeName, field, existing?.[column(field, def, locale)], locale) ?? null));
+    if (changed || isFirst(typeName, existing, fields, locale)) return stampsOf(existing, locale, defaultLocale, at);
+    return existing === null ? {} : keptStamps(typeOf(typeName), existing, columns, locales);
   };
 
   const fromRow = (typeName: string, row: Document, locale: string | undefined, fallback = false): ContentDocument => {
@@ -95,5 +116,5 @@ export function createRows(model: ContentModel, emptyTexts: EmptyTexts): Rows {
     return out;
   };
 
-  return { typeOf, column, isTracked, toRow, translationsOf, stampPatch, fromRow, toFilter };
+  return { typeOf, column, isTracked, toRow, translationsOf, isStored: isStoredIn, isFirst, stampPatch, fromRow, toFilter };
 }

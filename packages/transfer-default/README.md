@@ -69,8 +69,9 @@ same. The latter holds for users too, whose store it cannot ask, so more than on
 After five rounds without that it fails with the reason `kept-changing`, makes no file, and the fix is to export again when
 less is being changed. The file therefore holds every entry the read pipelines show that was there at the start and at the end
 of the read, in every chosen language; one that is created or deleted meanwhile is in it whole or not at all.
-A document is in the file with every language that holds a text or a state of its own, complete or not, and with the
-default language when no language is complete, so a draft with cleared required fields is not lost.
+A document is in the file with every language it exists in, also with every text emptied, with every other language that
+holds a text or a state of its own, and with the default language when it exists in none, so a draft with cleared fields is
+not lost.
 When every read is done the rows are packed into a ZIP archive in the transfer format, every entry checked against the
 schema the import reads it with, compressed while it is written into blobs of `exportPartBytes`. `transfer.exportPart`
 answers one part as binary to the user who started the export, and no one else, since the archive holds what that
@@ -217,7 +218,9 @@ The refusal by `completeWhen` shows only in the report of the import where the s
 the file has it, decides which stored document it is; the other languages are written to the same one and are judged against
 it, also where only the first one names the unique value it was found by. Such a language is `unchanged` or `changed` like any
 other entry, and `new` only when the stored document holds nothing in it and the entry would change no field that all
-languages share. That holds for every language, the first one included, whether the document is found by the entry's id or by
+languages share; one that was saved with nothing but empty texts is `unchanged` when the entry brings no text either.
+With a provider of `content@1` alone nothing tells what was saved, and an entry without a text is `unchanged` in every language
+the document holds nothing in. That holds for every language, the first one included, whether the document is found by the entry's id or by
 a unique value. `conflictMode: "skip"` thus never replaces a stored text and fills a language that is empty, also one that
 somebody emptied on purpose: the check reports it as `new` with the `targetId` of the document. An entry of a single is never
 `new` over a stored one, since its save replaces all fields.
@@ -423,7 +426,7 @@ hash, secret, session or token, and an import never writes one.
 
 <!-- kestrel-docs:start -->
 ## Generated from the manifest
-`@michaelthielemann/kestrel-transfer-default` – module `transfer/default`: provides no contract; requires `persistence@2`, `blobstore@1`, `events@1`; optional `content@1`, `media@1`, `completeness@1`.
+`@michaelthielemann/kestrel-transfer-default` – module `transfer/default`: provides no contract; requires `persistence@2`, `blobstore@1`, `events@1`; optional `content@1`, `content-locales@1`, `media@1`, `completeness@1`.
 
 | Config | Type | Required | Default |
 |---|---|---|---|

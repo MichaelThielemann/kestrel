@@ -304,7 +304,7 @@ export function createExporter(config: TransferConfig, deps: ExporterDeps, info:
     const localized = Object.entries(type?.fields ?? {}).filter(([, definition]) => typeof definition === "object" && definition.localized === true);
     const complete = isRecord(item._translations) ? item._translations : {};
     const filledIn = isRecord(item._locales) && complete[locale] === false;
-    if (localized.length === 0 || (!filledIn && localized.some(([field]) => item[field] !== null && item[field] !== undefined))) return true;
+    if (localized.length === 0 || complete[locale] === true || (!filledIn && localized.some(([field]) => item[field] !== null && item[field] !== undefined))) return true;
     return locale === model?.defaultLocale && localized.every(([field]) => item[field] === null) && !Object.values(complete).includes(true);
   };
 

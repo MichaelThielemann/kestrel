@@ -647,12 +647,10 @@ type `text` or `richtext`, and for a text inside a JSON field where the schema o
 space, an empty paragraph such as `<p></p>`, an empty list, a slug and a choice stay as they were sent, and so does a JSON
 field without a schema.
 
-Three kinds of texts stay `""` as in 6.x, because `null` says something else there:
+Two kinds of texts stay `""` as in 6.x, because `null` says something else there:
 
 - in a further language, one other than the default language, every localized field: an emptied text stays `""` there and
   shows nothing, as in 6.x; to show the default language's text, enter it, or send `null`, which follows that text;
-- in the default language, the localized fields that decide whether a document exists in it: the required ones, or all of
-  them in a type that requires none;
 - a field that a condition of the project reads and answers differently for `""` than for `null`. `{ ne: "intern" }`
   holds for `""` and never for `null`, so a page with an empty `section` would otherwise go offline with
   `liveWhen: { section: { ne: "intern" } }`. `""` as the value and `in` with `""` in the list are such conditions as well;
@@ -660,7 +658,8 @@ Three kinds of texts stay `""` as in 6.x, because `null` says something else the
   `publishedValue`, or a fixed value in a step argument, as in `content.list:pages?section=`.
 
 The first start of 7.0 converts the stored texts once. **Take a backup of the database before it**, since this is the
-only way back to the state before. The conversion begins once every check of the start has passed, so a start that is
+only way back to 6.x. Every document keeps its languages: where the title of the default language was empty, the same
+write that stores `null` records that the language was saved. The conversion begins once every check of the start has passed, so a start that is
 refused changes nothing, and it goes on while the server answers: every read shows `null` from the first request, and
 a save wins over what the conversion read. Only a filter for `null` misses the texts it has not reached yet. 50,000
 documents of 16 KB, half of them with empty texts, take ten to forty seconds, depending on the schemas and on what else
@@ -669,7 +668,8 @@ the machine does, and a request waits 30 ms longer at most as a rule meanwhile.
 `updatedAt` stays, so no open form gets a conflict; no version is added and nothing is published again. Versions, the
 trash and working copies are not rewritten: an empty text in them becomes `null` when it is written back. A conversion
 that is cut off is continued by the next start, one that fails is tried again and logs why. Later starts convert only a
-field whose empty texts nothing but a condition kept until then, and a JSON field that gets its first schema. A line in the
+field whose empty texts nothing but a condition kept until then, and a JSON field that gets its first schema, not one whose
+schema changes. A line in the
 log says when it is done. `kestrel upgrade data --db <copy>` counts the texts beforehand as
 [`data/empty-texts`](#data-empty-texts). What to change in a project:
 
@@ -690,10 +690,11 @@ log says when it is done. `kestrel upgrade data --db <copy>` counts the texts be
   and `kestrel update prepare` asks before a release with the change goes live. Save the texts that are to stay empty again
   after the update: they are stored as `""` from then on. In the language that becomes the default one, the emptied texts
   stay `""` until a write sends them again, so with `defaultLocale` set back every page shows what it showed before.
-- **Another required field.** The localized fields that are required, or all of them where none is, decide whether an entry
-  exists in the default language. When a change of the model makes a field decide, an entry that holds `null` there no longer
-  exists in it. `kestrel check --db <copy>` names the field with the number of entries (`empty-text-decides-existence`), and
-  `kestrel update prepare` asks. A field that no longer decides keeps its `""` until a write sends it again.
+- **Another required field.** For an entry that 7.0 never saved in the default language, the localized fields that are
+  required, or all of them where none is, decide whether it exists there. When a change of the model makes a field decide,
+  such an entry that holds `null` in it no longer exists in that language. `kestrel check --db <copy>` names the field with
+  the number of entries (`empty-text-decides-existence`), and `kestrel update prepare` asks. Save these entries once in the
+  default language before the change, with a text in the field or without one.
 - **A `unique` field** takes any number of documents without a text, where a second empty one was refused.
 - **An alternative text** that an editor empties in a block arrives as `null`. In HTML, `alt=""` marks a decorative image.
   Where a component of yours shows the text of the file for `null`, the image now has that text. To keep it decorative, give the
@@ -707,14 +708,38 @@ log says when it is done. `kestrel upgrade data --db <copy>` counts the texts be
   a document is created and with `rejectNullRequired: true`. A required text that is left out of a new document is still
   refused, and an empty one still keeps a document from going live.
 
-**Going back to 6.x** is best done with that backup. 6.1.0 also starts on the converted database and reads `null` where
-`""` was, and every document keeps its languages. Its saves are stricter, though: they refuse a block with `null` in a
-text that the schemas of that release declare as `"string"` alone, and with `rejectNullRequired: true` a `null` in a
-required field without languages. Enter a text there, or an empty one. What 6.x then stores as `""` stays after the next
-update, because the conversion counts as done. To have it run again at the next start of 7.0, delete its record from the
-stopped database: `DELETE FROM kestrel_storage_versions WHERE module = 'content/default'`. A JSON field that gets its
-first schema later is converted by the next start on its own; one whose schema changes is not. `kestrel update rollback`
-counts the converted documents among those the release changed.
+**Going back to 6.x** takes that backup. Do not start 6.x on the converted database: where an entry holds `null` instead
+of an empty title in the default language, 6.x does not know the record beside it and takes the entry for missing in that
+language, so a published page answers with a redirect or `404`. A language that is removed under 6.x would also be back
+after the next update. `kestrel update rollback` and the automatic rollback of `kestrel update deploy` are not affected: they
+bring back the state of the cutover and never run 6.x on the converted database. `kestrel update rollback` counts the
+converted documents among those the release changed.
+
+### When a document exists in a language
+
+In 6.x `_translations` said whether every required localized field held something other than `null`, and an emptied title,
+stored as `""`, was enough. Emptied texts are `null` now, so 7.0 records when a language was saved. A language is `true`
+once it was saved and its required fields that are no texts, such as the slug, hold a value; a required text may be empty.
+In a type that requires no localized field, a saved language is always there. Whatever an editor saved, translated, emptied
+or removed in 6.x answers as before, with the same addresses. New is:
+
+- **A language that was only begun** through the API, with a teaser and without its title, was `false`. It counts as present
+  from the next save in it on, unless its slug or its state is still missing. What 6.x stored that way stays `false` until
+  somebody saves it; a content migration that changes it is no save. An import is one: a language begun in 6.x and never saved since is `false` in the site it is
+  exported from and `true` in an empty database it is imported into.
+- **Such a language is judged**, like any other, when the document goes live or stands live: fill in what is missing, or
+  delete the translation.
+- **`content.removeTranslation`** removes a language that was begun, where it answered `404`, also one from 6.x that has its
+  title and waits for its slug. The last language that is present stays refused, whatever else was begun.
+- **`completeWhen`** refuses to take a document live whose title was emptied in the default language, with `title missing`;
+  6.x took the empty text for a title. A document that stands live that way stays live and takes every other change: refused
+  is only a save that empties a required field or brings the document into the state.
+- **A data file of `delivery-static`** still holds an entry whose required text was emptied. In the default language the
+  text is `null` there, where it was `""`.
+- **Code that reads `_translations` to learn whether a title is there** reads the title. What is missing in a language is
+  what `content.complete` answers.
+- **Code that calls `translatedLocales()` on rows of its own** declares the number column `stampColumn(CHANGED, locale)` of
+  each language as well. All three are in `@michaelthielemann/kestrel-content-default/impl`.
 
 ### Publishing a translation that has a slug and no title
 
@@ -722,7 +747,8 @@ counts the converted documents among those the release changed.
 the default locale live with its own slug while a required localized field, the title among them, is empty is `400`
 on the slug field. This also hits a save in the default locale when the status is shared by all locales and another
 locale holds only a slug. Fill the field, remove the slug in that locale, or set `requireTranslatedFields: false` on
-the route to keep the 6.x behaviour. Rows stored in that state before stay as they are.
+the route to keep the 6.x behaviour. Rows stored in that state before stay as they are. In a type that requires no
+localized field, a language that was saved goes live with any of its texts empty; one that never was is refused.
 
 ### Restoring published documents from the trash
 
@@ -2777,7 +2803,9 @@ start](#an-emptied-text-is-stored-as-null) changes and what it leaves:
 - The texts a further language lacks although the default language has them: the empty ones, which show nothing, and those
   without a value in a document that exists in that language, which show the default language's text. Neither changes, now or
   later.
-- The empty texts that decide whether a document exists in the default language. They stay `""`.
+- The empty texts of the default language without which 6.x does not find a document there, such as an emptied title. They
+  become `null` as well, and in 7.0 the document keeps the language and its address. Where this info has a number, 6.x can
+  no longer run on the converted database, so take the backup before the update.
 - The empty texts in a field that a condition reads and answers differently for `""` than for `null`, with the condition
   and its place, such as `routes.pages.liveWhen.section of site-default: {"ne":"intern"}`. They stay `""` as long as the
   condition is stated that way; the suggestion says how to state it so that they become `null`.

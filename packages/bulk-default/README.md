@@ -114,7 +114,7 @@ translation the document left in the trash. Both together are one entry of the j
 own; without one the translations stay in the trash as entries of their own.
 
 Every translation is written onto the document as it is by then, whose version `content@1` tells, so a change in another
-language does not hold it up. What somebody wrote in its own language meanwhile is never overwritten: `bulk.expectUntranslated`
+language does not hold it up. What somebody saved in its own language meanwhile, be it with empty texts, is never overwritten: `bulk.expectUntranslated`
 refuses it with `409` and the reason `translation-exists`, also with `confirmed: "true"`, and the translation stays in the
 trash. A client that sends `updatedAt` beside `translationOf` has that version of the document compared instead, and a change
 since then is refused with the reason `stale`, as for the single action. Several translations of one document may name the same

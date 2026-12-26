@@ -4,11 +4,10 @@ import { contentFieldDefinition, isTextField, keptEmptyTexts } from "@michaelthi
 import type { ConditionFields, DeclaredCondition } from "@michaelthielemann/kestrel-contracts/helpers/empty-text-conditions";
 
 /**
- * Why the empty text of a field stays `""`: `language`, a localized text in another language than the default one;
- * `existence`, one that decides whether the document exists in the default language; and where neither holds, the declared
- * conditions that tell it from `null`.
+ * Why the empty text of a field stays `""`: `language`, a localized text in another language than the default one; and
+ * where that does not hold, the declared conditions that tell it from `null`.
  */
-export type KeptFor = readonly DeclaredCondition[] | "language" | "existence";
+export type KeptFor = readonly DeclaredCondition[] | "language";
 
 /** Whether the stored values of a field are being converted. */
 export type Converting = (type: string, field: string, locale: string | undefined) => boolean;
@@ -62,8 +61,7 @@ export function emptyTextsOf(model: ContentModel, completeness: Completeness | u
     stored,
     keptFor(type, field, locale) {
       if (!isKept(type, field, locale)) return null;
-      if (!keptEmptyTexts(model.types[type]?.fields ?? {}, locale, model.defaultLocale).includes(field)) return conditions?.get(type)?.get(field) ?? null;
-      return locale === undefined || locale === model.defaultLocale ? "existence" : "language";
+      return keptEmptyTexts(model.types[type]?.fields ?? {}, locale, model.defaultLocale).includes(field) ? "language" : (conditions?.get(type)?.get(field) ?? null);
     },
     shown: (type, field, value, locale) => (isConverting?.(type, field, locale) === true ? stored(type, field, value, locale) : value),
     decide(found) {

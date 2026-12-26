@@ -12,13 +12,14 @@ localized, and when a model with a localized field has two codes that give the s
 `de-CH` and `de-ch`, since a column name ignores case). The locale comes from `params.locale` or `payload.locale`. Reads are strict:
 a missing translation is `null`; `fallback: true` (step argument `?fallback=true`) fills it from
 the default locale and reports the origin per field in `_locales`; `_translations` says per locale
-whether the required localized fields are present. When `defaultLocale` changes, a text that was emptied in the former
+whether the document exists in it: its required localized fields hold a value, and a required text may be empty once the
+locale was saved (see **Languages of a document**). When `defaultLocale` changes, a text that was emptied in the former
 default language shows the text of the new one there, which the boot finding `empty-text-default-language-changed` names.
 `completeWhen: { field: "status", equals: "published" }` on a type refuses to set that value for
-a locale whose required localized fields are missing (`VALIDATION` naming them). Without it, a locale can
-take that value with required localized fields still empty, since an update checks only the fields it
-writes; a fallback read then fills them from the default locale while `_translations` reports the locale
-as `false`.
+a locale whose required localized fields hold `null` (`VALIDATION` naming them), so also one whose title was emptied in the
+default language. In a locale that stands in the state already, only a save that empties a required field is refused, so a
+page that is live with an empty title since 6.x takes every other change, also from a content migration. Without it, a locale can take that value with required localized fields still empty, since an update
+checks only the fields it writes; a fallback read then fills the ones that were never entered from the default locale.
 `required` means two things. On every write a value must be present: not missing and not `null` when a document is created
 or set, while an update that leaves a field out keeps its value. Two writes take less: the way back from the
 trash (`origin=trash`, see **Trash**) brings back what was stored, also without a required value, and the import of a
@@ -40,12 +41,11 @@ a text be `null`. Without a provider the texts inside JSON fields stay as they w
 and `""` as the whole value of a JSON field. A `null` in a text is therefore no missing value: every write takes it
 where it takes `""`, also for a required text, on create and with `rejectNullRequired: true`. A required text that is
 left out of a create or a `set` is still refused, and `content.complete` still refuses an empty one in live content.
-Three kinds of texts keep `""`, because `null` says something else there (`keptEmptyTexts` of `helpers/content-schema`).
+Two kinds of texts keep `""`, because `null` says something else there (`keptEmptyTexts` of `helpers/content-schema`).
 In a further language, one other than the default language, an emptied localized text stays `""` and shows nothing,
 whatever type it belongs to; `null` there shows the default language's text with a fallback, so a caller who wants that
-text sends `null`. In the default language the localized texts that decide `_translations` stay, the required ones or all
-of them in a type that requires none. And in every language those of a field that a declared condition reads and answers
-differently for `""` than for `null`, such as `{ ne: "intern" }`: a `liveWhen` in any module config, a `statusField` with
+text sends `null`. And in every language those of a field that a declared condition reads and answers differently for `""`
+than for `null`, such as `{ ne: "intern" }`: a `liveWhen` in any module config, a `statusField` with
 its `publishedValue`, or a fixed value in a step argument (`helpers/empty-text-conditions`). A filter in code is not seen.
 What the manifest cuts off of an option that can hold a condition counts as one, for all text fields of the types it no
 longer shows. The boot finding `empty-text-condition` names each such condition with its fields and how to state it so
@@ -55,17 +55,19 @@ beside the running server and once per database (the storage migration `content-
 `content/default` in `kestrel_storage_versions`). It begins after every check of the boot, so neither a refused boot nor
 `checkBoot()` converts anything. Until it is done, reads answer `null` for what is still stored as `""`, and a save, also
 one of another process, wins over what the conversion read. A failed attempt is logged with its cause and repeated after 5
-s, then after longer pauses up to 5 min. It changes no `updatedAt`, raises no event and logs one line; versions, the trash
+s, then after longer pauses up to 5 min. Where a text becomes `null` that 6.x found the language by, the same write records
+that the language was saved, with the time 0 (see **Languages of a document**), so every entry keeps its languages. It
+changes no `updatedAt`, raises no event and logs one line; versions, the trash
 and working copies stay as they are until they are written back. A conversion that is cut off goes on at the next start.
 The migration needs the content model and the schemas of the project, so the module runs it itself and the package has no
 `./storage` export for `kestrel upgrade migrate`. `kestrel upgrade data` counts the texts beforehand (`data/empty-texts`).
-How each column holds its empty texts stands in `emptyTexts` of the collection `content_model`: `"null"`; `"condition"`,
-as `""` for a declared condition alone; `"content"`, as `""` because `null` says something else in a further language or
-about the existence of the entry; `"left"`, as `null` from now on, while the `""` kept for `"content"` before stays. A
+How each column holds its empty texts stands in `emptyTexts` of the collection `content_model`: `"null"`; `"decides"`, as
+`null` in a text of the default language that decides whether an entry exists there as long as nothing was saved in it;
+`"condition"`, as `""` for a declared condition alone; `"content"`, as `""` because `null` says something else in a further
+language; `"left"`, as `null` from now on, while the `""` kept for `"content"` before stays. A
 later start converts a column in two cases only: no condition keeps its empty texts any more and nothing else ever did, or
-nothing is recorded about it yet, as for a JSON field that got its first schema. A text kept for its language or for the
-existence of the entry stays `""` when the language becomes the default one or the field no longer decides, until a write
-sends the field again. So once such a change of the model is taken back, these texts show what they showed before. The
+nothing is recorded about it yet, as for a JSON field that got its first schema. A text kept for its language stays `""`
+when the language becomes the default one, until a write sends the field again. So once such a change of the model is taken back, these texts show what they showed before. The
 other way round nothing is written, since a `null` does not tell an emptied text from one that was never entered; when at
 least one entry holds it, the start says so with the field, the cause, the fix and the number of entries:
 `empty-text-default-language-changed` and `empty-text-decides-existence` are boot findings, both marked `stopsDeploy`, and
@@ -266,9 +268,10 @@ missing.
   value. So a draft save cannot empty the category of a page that is live in another language, and a category that was
   empty before does not stop the save of a draft.
 - **One state for all languages**, or none: when the save takes the document live, the default language and every
-  language with a translation are judged, and the answer names each with gaps. When it is live already, the saved
-  language and the shared fields the save changes are. A translation that is only begun is not judged; one that is
-  complete cannot be emptied, use `content.removeTranslation` to give it up.
+  language the document exists in are judged, and the answer names each with gaps. When it is live already, the saved
+  language and the shared fields the save changes are. So a save of a live entry can neither empty a required field of a
+  translation nor begin one without it; use `content.removeTranslation` to give a translation up. A language nothing was
+  saved in is not judged.
 - **Back from the trash**: `&origin=trash`, after `content.loadTrash` and before the write. It refuses nothing, since an
   entry that cannot come back ends in the purge. A document, or a translation with a state of its own, that would stand
   live with a gap comes back in the state `initial`. Where there is no such state, it comes back as it was, also a
@@ -319,12 +322,12 @@ past the pipelines, and it looks only whether the localized required fields are 
 With `locales`, a type with a localized field records two stamps per locale in system columns of its own
 (`_changed__<locale>`, `_basedOn__<locale>`), outside the document `content@1` reads: when the localized content of
 the locale last changed, and, for a locale other than the default locale, the change time the default locale had
-when the translation was last saved. A write counts as a change only when it alters a localized field; a status
-change, a field that is not localized and a save of equal values leave the stamps alone. A translation is *stale*
-when it has its required localized fields and the default locale changed after it was saved. A localized `enum`
-field, such as a per-locale status, is a state and does not count as content. A document stored before the stamps
+when the translation was last saved. A write counts as a change only when it alters a localized field or is the first to send
+one in this locale, be it empty; a status change, a field that is not localized and a save of equal values leave the stamps
+alone. A translation is *stale* when the document exists in it and the default locale changed after it was saved. A localized
+`enum` field, such as a per-locale status, is a state and does not count as content. A document stored before the stamps
 existed has none and is never stale until its default locale changes; a translation that was already out of date at
-the upgrade shows as current, and a write by an older version after a downgrade records no stamps.
+the upgrade shows as current. The stamp 0 stands for a time that is not known, which the answers give as `null`.
 
 | Step | reads | writes | codes |
 |---|---|---|---|
@@ -332,8 +335,11 @@ the upgrade shows as current, and a write by an older version after a downgrade 
 | `content.translationStates:<t>` | `ids` (comma-separated, at most 200) | `result` | VALIDATION |
 | `content.markTranslationCurrent:<t>` | `params.id` (multi types only), `locale` | `result` | VALIDATION, NOT_FOUND, CONFLICT (stale) |
 
-`translationState` answers `{ id, source, sourceChangedAt, locales: { <locale>: { translated, changedAt, basedOn,
-stale } } }`; `translationStates` answers that list for the ids that exist, in the order given.
+`translationState` answers `{ id, source, sourceChangedAt, locales: { <locale>: { translated, stored, changedAt, basedOn,
+stale } } }`; `translationStates` answers that list for the ids that exist, in the order given. `translated` is the same
+answer as `_translations`. `stored` is `true` as well for a locale that was begun and still lacks a required field that is
+no text, such as its address, also in 6.x with its required texts: `content.removeTranslation` removes every locale that is `stored`, and answers `NOT_FOUND`
+for the others. `sourceChangedAt`, `changedAt` and `basedOn` are `null` where the time is not known.
 `markTranslationCurrent` states that one translation matches the default locale as it is now: it moves the stamp only,
 leaves the content and the document's `updatedAt` alone, answers the new state, and checks `?expectedUpdatedAt=` when it
 is given; with the `=required` argument a run without it is refused. It stores no document and declares
@@ -342,12 +348,33 @@ field, such as a per-locale status, does not count as content: workflow transiti
 and it is a heuristic, so a type whose enum carries translated wording is not marked stale by a change of it. Boot refuses these steps for a type without a localized field. The same operations are on the instance as
 `translations` (`TranslationStates` in `@michaelthielemann/kestrel-content-default/impl`).
 
-Which locales a stored row has, the rule behind `_translations`, is `translatedLocales(type, row, locales)` in the
-same entry, for code that reads rows from persistence itself: a locale counts when every required localized field, or
-every localized field where none is required, holds something other than `null`; an empty text counts.
+**Languages of a document.** `_translations` is `true` for a locale when one of these holds, and it says nothing about what
+is missing:
+
+- Every required localized field, or every localized field where none is required, holds something other than `null`.
+- Something was saved in the locale, so that it has a change stamp, and each required localized field that is no text or
+  rich text holds something other than `null`. A required text may then be empty, and in a type that requires no localized
+  field every one of them.
+
+So a language stays when its last text is emptied, one first saved with nothing but empty texts is there from then on, and
+only `content.removeTranslation` takes one away. A save of nothing but a localized `enum` saves no language, and in a type
+whose localized fields are all choices the first rule alone counts. A language that 6.x only began, without a required text,
+stays `false` until it is saved again. `translatedLocales(type, row, locales)` in the same entry is this rule for code that
+reads rows from persistence itself. A module that has a document's id asks `content-locales@1` instead, see
+below. Code that reads rows declares the number column `stampColumn(CHANGED, locale)` of each locale
+beside the fields; without it a language whose required text was emptied counts as missing.
+
+**Which languages were saved, for other modules.** The instance is also a `content-locales@1` provider (`@michaelthielemann/kestrel-contracts/content-locales`), for a module
+that has to know what was saved and not only what exists. `storedLocales(type, id)` names the locales that are `stored` in
+the translation state. `amend(type, id, patch, { locale })` is `update` for a change nobody makes in an editor: a locale
+nothing was saved in gets no change stamp, so one that 6.x only began stays `false` in `_translations`, and one becomes
+`true` only when its values say so. In a locale that was `stored` already a changed text sets the change stamp as `update`
+does, so a migration that changes a text of the default locale makes the translations stale. `migrations-default` changes documents with it, and `transfer-default` asks which
+languages an entry was saved in.
 
 **What removing a translation would refuse.** `content.removeTranslation` answers `CONFLICT` with
-`details.reason: "lastTranslation"` for the last translation of a document. `content.translationRefusals:<t>?deletedBy=<pipeline>`
+`details.reason: "lastTranslation"` for the last translation of a document, also beside locales that were only begun, since
+the document would be left without a language. Where every locale was only begun, it refuses the last of them. `content.translationRefusals:<t>?deletedBy=<pipeline>`
 says so beforehand. It runs in the pipeline that answers referrers, after that step: with `?locale=`, for a
 translation the document has, and when `<pipeline>` runs `content.removeTranslation:<t>`, it starts
 `result.translation` as `{ locale, refusals }`, with `{ reason: "lastTranslation", step, type, id, locale }` or an
@@ -439,7 +466,8 @@ A choice that comes back as another one, such as a workflow state the site no lo
 writes the initial one, stands in `_replaced: [{ locale, path, value, written }]` of the answer.
 A restored locale is not confirmed as up to date: `content.dropTrash` puts back the change stamps the locale held when it
 was trashed, so a translation that was out of date is out of date again, and the default locale's change time is the one
-it had before.
+it had before. A locale whose every text was emptied goes into the trash and comes back like any other. One that 6.x stored
+and 7.0 never saved comes back with the time 0, so that it exists again although its empty texts are `null`.
 `content.selectTrash:<type>` (body `ids`, up to 200; the translation entries of each deleted document come along),
 `content.selectAllTrash:<type>` and `content.selectExpiredTrash:<type>` put the entries in `result.entries`, and
 `content.purgeTrash:<type>` deletes them for good. `revisions.removeTrashed:<type>` between selection and purge drops
@@ -479,7 +507,7 @@ rewriting (see site-default), versioning.
 
 <!-- kestrel-docs:start -->
 ## Generated from the manifest
-`@michaelthielemann/kestrel-content-default` – module `content/default`: provides `content@1`; requires `persistence@2`; optional `completeness@1`.
+`@michaelthielemann/kestrel-content-default` – module `content/default`: provides `content@1`, `content-locales@1`; requires `persistence@2`; optional `completeness@1`.
 
 | Config | Type | Required | Default |
 |---|---|---|---|
@@ -510,7 +538,7 @@ rewriting (see site-default), versioning.
 | `content.update:<arg>` | Update a <arg> | `params.id` | `result`, `payload?`, `corrections?` | { locale?: "de" \| "en" } ?locale: "de" \| "en", expectedUpdatedAt: integer, dropUndeclared: integer | { id: string, createdAt: number, updatedAt: number, _locales?: object, _translations?: object, _corrected?: object, _droppedUndeclared?: integer, … } | 400 validation failed; or, by `details.reason`, the request sends a field its caller must not change (`kept-field`, named in `details.fields`), a required one of these is empty (`kept-required`) or refused (`kept-invalid`), or the write would delete content in one that the site no longer declares (`kept-undeclared`); 404 not found; 409 expectedUpdatedAt is stale (details.reason "stale", details.updatedAt); or the write would delete parts of the stored document that the site no longer declares, which `dropUndeclared` with that number allows (`details.reason` `undeclared`, with `places`, `total` and, for the blocks that visitors then see, `unhidden`) | – | yes |
 | `content.remove:<arg>` | Delete a <arg> | `params.id` | `result` | – | { ok: boolean, … } | 400 missing id | – | yes |
 | `content.describeModel` | The content model: locales, default locale and every type with its fields | – | `result` | – | { locales?: string[], defaultLocale?: string, types: object, … } | – | – | yes |
-| `content.translationState:<arg>` | Where each locale of a <arg> stands against the default locale: translated, when its content last changed, the default-locale state it was saved on, and whether it is stale | `params.id` | `result` | – | { id: string, source: string, sourceChangedAt: number \| null, locales: object, … } | 404 not found | – | yes |
+| `content.translationState:<arg>` | Where each locale of a <arg> stands against the default locale: whether the document has it, whether anything was stored in it, when its content last changed, the default-locale state it was saved on, and whether it is stale | `params.id` | `result` | – | { id: string, source: string, sourceChangedAt: number \| null, locales: object, … } | 404 not found | – | yes |
 | `content.translationStates:<arg>` | The translation state of each of up to 200 <arg> ids; an id that does not exist is left out | – | `result` | ?ids: string | object[] | 400 missing ids or more than 200 ids | – | yes |
 | `content.markTranslationCurrent:<arg>` | State that one translation of a <arg> (locale from the route or ?locale=) is up to date with the default locale; the content and the document's updatedAt stay as they are. Answers the new state. A stored updatedAt other than expectedUpdatedAt answers 409 | `params.id` | `result` | ?locale: "de" \| "en", expectedUpdatedAt: integer | { id: string, source: string, sourceChangedAt: number \| null, locales: object, … } | 400 unknown locale, the default locale, or missing id; 404 document or translation not found; 409 the stored updatedAt differs from expectedUpdatedAt | – | yes |
 | `content.trash:<arg>` | Keep the stored <arg> document of params.id, every locale of it, in the trash; the document stays until a step removes it | `params.id`, `identity?` | – | – | – | 400 missing id; 404 not found | – | yes |

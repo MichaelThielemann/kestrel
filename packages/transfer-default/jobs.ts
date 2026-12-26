@@ -7,6 +7,7 @@ import { err, isErr, ok, type Result } from "@michaelthielemann/kestrel/result";
 import { createPacer, runPaced } from "@michaelthielemann/kestrel-contracts/helpers/background-work";
 import type { Blobstore } from "@michaelthielemann/kestrel-contracts/blobstore";
 import type { Content } from "@michaelthielemann/kestrel-contracts/content";
+import type { ContentLocales } from "@michaelthielemann/kestrel-contracts/content-locales";
 import type { Events } from "@michaelthielemann/kestrel-contracts/events";
 import type { MediaFiles } from "@michaelthielemann/kestrel-contracts/media";
 import { failureLine } from "@michaelthielemann/kestrel-contracts/helpers/jobs.advancing";
@@ -38,6 +39,7 @@ export interface SchedulerDeps {
   blobs: Blobstore;
   events: Events;
   content?: Content;
+  contentLocales?: ContentLocales;
   completeness?: Completeness;
   media?: MediaFiles;
   logger?: Logger;

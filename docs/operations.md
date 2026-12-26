@@ -129,7 +129,9 @@ the major that wrote the backup (from the versions its manifest records) with th
 deploy run of the update journal left running, or, without one, the one the target reports. A backup of another
 major stops the restore with exit 1 unless the answer `other-major` accepts it, which `--yes` never gives. To go
 back to the release before an upgrade, run `kestrel update rollback`, which brings back the cutover state together
-with the previous release. When neither the journal nor the target
+with the previous release. A 6.x release started by hand on a database that 7.0 converted takes entries for missing in the
+default language (see [upgrading.md](upgrading.md#an-emptied-text-is-stored-as-null)); without `kestrel update`, place the
+backup from before the update first. When neither the journal nor the target
 tells the running major, or the backup names none, the restore warns and goes on. It also compares the secret
 variables of the app with the fingerprints the backup recorded; a differing key the host names in
 `storedDataSecretEnvNames` stops the restore unless the answer `secrets-changed` accepts it, which `--yes` never gives. `kestrel status`, `backup create`, `backup prune` and `restore` load the project's host plugin for that list and for the places of the files. `backup create` exits 2 when the plugin is refused or fails, and names one that is outdated (built for another kestrel) and goes on. The others go on in each of these cases with the prefixes of `kestrel.environments.json` and name the reason; `restore --backup` then asks `secrets-changed` for every differing key, because it cannot tell which one the stored data depends on. `backup list` and `backup verify` load no host plugin. A cutover backup records the

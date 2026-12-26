@@ -1,4 +1,4 @@
-import { incompleteHint, incompleteIn, type JudgedDocument } from "@michaelthielemann/kestrel-contracts/helpers/completeness";
+import { incompleteHint, incompleteIn, isEmptyMember, type JudgedDocument } from "@michaelthielemann/kestrel-contracts/helpers/completeness";
 import type { ContentDocument } from "@michaelthielemann/kestrel-contracts/content";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 import { isKept, partedGaps } from "@michaelthielemann/kestrel-contracts/helpers/kept-fields";
@@ -19,17 +19,20 @@ export interface UntitledRefusal {
 type Untitled = JudgedDocument & { locale: string; only: string[] };
 
 /**
- * The refusal for those of `locales` whose translation misses a field it needs; `null` when none does. A locale that
- * `wasLive` and has no translated field left counts as a removed translation, whichever write emptied it. With
+ * The refusal for those of `locales` the document does not have, or in which a required translated field is empty; `null`
+ * when there is none. A type that requires no translated field needs none filled in a locale the document has. A locale
+ * that `wasLive` and has no translated field left counts as a removed translation, whichever write emptied it. With
  * `unstated` the words do not say that the document is or would be live.
  */
 export async function untitledRefusal(judged: Parameters<typeof incompleteIn>[0], locales: readonly string[], read: (locale: string) => Promise<ContentDocument | null>, defaultLocale: string, wasLive: (locale: string) => boolean, slugField: string, kept?: KeptFields, unstated = false): Promise<UntitledRefusal | null> {
+  const localized = Object.entries(judged.fields).flatMap(([name, field]) => (isRecord(field) && field.localized === true ? [{ name, required: field.required === true }] : []));
   const untitled: Untitled[] = [];
   for (const locale of locales) {
     const document = await read(locale);
-    if (document?._translations?.[locale] !== false) continue;
-    const only = Object.entries(judged.fields).flatMap(([name, field]) => (isRecord(field) && field.localized === true && (document[name] ?? null) === null ? [name] : []));
-    untitled.push({ locale, document, only });
+    if (document === null) continue;
+    const empty = localized.filter(({ name }) => isEmptyMember(document, name));
+    if (document._translations?.[locale] !== false && !empty.some(({ required }) => required)) continue;
+    untitled.push({ locale, document, only: empty.map(({ name }) => name) });
   }
   if (untitled.length === 0) return null;
   const hiddenAmong = (names: readonly string[]): string[] => [...new Set(names)].filter((name) => isKept(kept, name));
@@ -42,8 +45,7 @@ export async function untitledRefusal(judged: Parameters<typeof incompleteIn>[0]
   const emptyOf = (entries: Untitled[]): string => entries.map((entry) => `${entry.only.join(", ")} (${entry.locale})`).join("; ");
   const worded = (words: (entries: Untitled[]) => string): Pick<UntitledRefusal, "message" | "locales"> => ({ message: words(untitled), locales: untitled.map((entry) => ({ locale: entry.locale, message: words([entry]) })) });
 
-  const localized = Object.values(judged.fields).filter((field) => isRecord(field) && field.localized === true).length;
-  if (untitled.every((entry) => entry.only.length === localized && wasLive(entry.locale))) {
+  if (untitled.every((entry) => entry.only.length === localized.length && wasLive(entry.locale))) {
     const reason: SiteReason = "translationIncomplete";
     const under = (one: boolean): string => (unstated ? (one ? "shares the address" : "share the address") : `${one ? "is" : "are"} live under the shared address`);
     const gone = worded((entries) => `${localesOf(entries)} ${under(entries.length === 1)} and ${entries.length === 1 ? "needs its" : "need their"} translated texts; empty: ${emptyOf(entries)}`);

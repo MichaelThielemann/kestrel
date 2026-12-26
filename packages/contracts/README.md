@@ -1,6 +1,6 @@
 # @michaelthielemann/kestrel-contracts
 The standard contracts: `persistence@2`, `authn@1`, `accounts@1`, `authz@1`, `rights@1`, `blobstore@1`, `events@1`, `content@1`,
-`site@1`, `renderer@2`, `validate@1`, `completeness@1`, `revisions@1`, `migrations@1`, `insights@2`, `media@1`,
+`content-locales@1`, `site@1`, `renderer@2`, `validate@1`, `completeness@1`, `revisions@1`, `migrations@1`, `insights@2`, `media@1`,
 `media-view@1`, `images@1`, `workflow@1`.
 Each contract is one file plus one `*.contract.test.ts` suite every implementation must pass,
 imported as `@michaelthielemann/kestrel-contracts/<name>.contract.test`. The package's own unit tests
@@ -320,8 +320,8 @@ an account that is gone, deactivated or without a permission),
 `MAX_SCRYPT_MEMORY`),
 `helpers/content-schema` (`documentSchema`, `fieldSchema`, `contentFieldDefinition` — a content field given as `"text"` or as
 `{ type, … }` in its object form, `SLUG_MAX_LENGTH` — the most characters of a `slug` value, `isTextField`, `decisiveFields` — the localized fields that
-decide whether a document exists in a language, `keptEmptyTexts` — the texts whose empty value is kept instead of becoming
-`null`, with the fields a condition reads as the fourth argument), `helpers/user-names` (`canonicalName`, `foldName`, `foldedNameClashes`,
+decide whether a document exists in a language as long as nothing was saved in it, `keptEmptyTexts` — the texts whose empty value is kept instead of becoming
+`null`, those of a language other than the default one and those of the fields a condition reads, the fourth argument), `helpers/user-names` (`canonicalName`, `foldName`, `foldedNameClashes`,
 `storedNames` — an account name trimmed and in Unicode NFC, the same also in lower case, the groups of accounts whose
 names fold alike, and the names an account of a configured name can be stored under), `helpers/guards` (`isRecord` — a plain object, never an array or `null` — and
 `deepEqual`, structural equality of JSON-like values only: a `Date` or `Map` compares as a plain record; its third argument

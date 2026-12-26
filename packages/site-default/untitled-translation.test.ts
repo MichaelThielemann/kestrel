@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { ContentModel } from "@michaelthielemann/kestrel-contracts/content";
+import type { Persistence } from "@michaelthielemann/kestrel-contracts/persistence2";
 import { expectErr, expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
 import { routedSite } from "./__fixtures__/routed.ts";
 import { routeWith } from "./routes.ts";
@@ -45,6 +46,10 @@ const OPTIONAL_TITLE: ContentModel = {
   types: { pages: { kind: "multi", fields: { ...MODEL.types.pages!.fields, title: { type: "text", localized: true } } } },
 };
 
+async function begunBefore7(db: Persistence, id: string, ...locales: string[]): Promise<void> {
+  expectOk(await db.updateOne("pages", id, Object.fromEntries(locales.map((locale) => [`_changed__${locale}`, null]))));
+}
+
 const routes = { pages: routeWith({ home: "home", liveWhen: { status: "published" } }) };
 const lenientRoutes = { pages: routeWith({ home: "home", liveWhen: { status: "published" }, requireTranslatedFields: false }) };
 
@@ -73,10 +78,11 @@ describe("site/default routed paths with requireTranslatedFields (the default): 
     expect(error.hint).toMatch(/^fill the fields named under gaps.*remove the slug/);
   });
 
-  it("gives its own reason where only optional translated fields are empty, and names them without calling them gaps", async () => {
-    const { content } = await routedSite({ model: ALL_OPTIONAL, routes });
+  it("gives its own reason where only optional translated fields of a locale that was never stored are empty, and names them without calling them gaps", async () => {
+    const { content, db } = await routedSite({ model: ALL_OPTIONAL, routes });
     const page = expectOk(await content.create("pages", { slug: "seite", title: "Seite", summary: "Kurz", status: "draft" }, { locale: "de" }));
     expectOk(await content.update("pages", page.id, { slug: "page" }, { locale: "en" }));
+    await begunBefore7(db, page.id, "en");
     const error = expectErr(await content.update("pages", page.id, { status: "published" }, { locale: "de" }), "VALIDATION");
     expect(error.details).toEqual({
       fields: [{ field: "slug", message: expect.stringContaining("title, summary") as unknown, reason: "translationIncomplete", locale: "en" }],
@@ -86,11 +92,12 @@ describe("site/default routed paths with requireTranslatedFields (the default): 
     expect(error.hint).toContain("remove the slug");
   });
 
-  it("gives a field error to every locale whose optional translated fields are empty", async () => {
-    const { content } = await routedSite({ model: { ...ALL_OPTIONAL, locales: ["de", "en", "fr"] }, routes });
+  it("gives a field error to every locale that was never stored and whose optional translated fields are empty", async () => {
+    const { content, db } = await routedSite({ model: { ...ALL_OPTIONAL, locales: ["de", "en", "fr"] }, routes });
     const page = expectOk(await content.create("pages", { slug: "seite", title: "Seite", summary: "Kurz", status: "draft" }, { locale: "de" }));
     expectOk(await content.update("pages", page.id, { slug: "page" }, { locale: "en" }));
     expectOk(await content.update("pages", page.id, { slug: "page", title: "Titre" }, { locale: "fr" }));
+    await begunBefore7(db, page.id, "en", "fr");
     const error = expectErr(await content.update("pages", page.id, { status: "published" }, { locale: "de" }), "VALIDATION");
     expect(error.message).toContain("empty: title, summary (en); summary (fr)");
     expect(error.details).toEqual({
@@ -100,6 +107,26 @@ describe("site/default routed paths with requireTranslatedFields (the default): 
       ],
       reason: "translationFieldsEmpty",
     });
+  });
+
+  it("asks a stored translation for no optional text, neither for one nor for all of them", async () => {
+    for (const texts of [{ title: "Page" }, { title: "" }, { title: null, summary: null }]) {
+      const { content, paths } = await routedSite({ model: ALL_OPTIONAL, routes });
+      const page = expectOk(await content.create("pages", { slug: "seite", title: "Seite", summary: "Kurz", status: "draft" }, { locale: "de" }));
+      expectOk(await content.update("pages", page.id, { slug: "page", ...texts }, { locale: "en" }));
+      expect(expectOk(await content.update("pages", page.id, { status: "published" }, { locale: "de" }))._translations).toEqual({ de: true, en: true });
+      expect(paths.pathsOf("pages", page.id, "reachable")).toEqual({ de: "/seite", en: "/en/page" });
+    }
+  });
+
+  it("refuses the save of a live translation with an empty required text, and lets the other language save", async () => {
+    const lenient = await routedSite({ model: MODEL, routes: lenientRoutes });
+    const page = expectOk(await lenient.content.create("pages", { slug: "seite", title: "Seite", status: "published" }, { locale: "de" }));
+    expectOk(await lenient.content.update("pages", page.id, { slug: "page", title: "", status: "published" }, { locale: "en" }));
+    const { content } = await routedSite({ model: MODEL, routes, db: lenient.db });
+    const error = expectErr(await content.update("pages", page.id, { slug: "page-2" }, { locale: "en" }), "VALIDATION");
+    expect(error.details).toMatchObject({ reason: "incomplete", gaps: [{ locale: "en", paths: ["/title"], total: 1 }] });
+    expect(expectOk(await content.update("pages", page.id, { title: "Seite 2" }, { locale: "de" }))._translations).toEqual({ de: true, en: true });
   });
 
   it("names every empty required translated field of every locale that would go live without it, and no optional one", async () => {
@@ -181,12 +208,12 @@ describe("site/default routed paths with requireTranslatedFields (the default): 
 });
 
 describe("site/default routed paths with requireTranslatedFields: false", () => {
-  it("saves a live translation with its own slug and no title, serves it with the default title and reports it incomplete", async () => {
+  it("saves a live translation with its own slug and no title, serves it with the default title and reports it as a translation", async () => {
     const { site, content } = await routedSite({ model: MODEL, routes: lenientRoutes });
     const page = expectOk(await content.create("pages", { slug: "seite", title: "Seite", status: "published" }, { locale: "de" }));
     expectOk(await content.update("pages", page.id, { slug: "page", status: "published" }, { locale: "en" }));
     const served = expectOk(await site.resolve("pages", "en/page", { rules: { home: "home", fallback: true, filter: { status: "published" } } }));
-    expect(served).toMatchObject({ id: page.id, title: "Seite", _translations: { de: true, en: false } });
+    expect(served).toMatchObject({ id: page.id, title: "Seite", _translations: { de: true, en: true } });
   });
 
   it("does not read the translated fields of a locale on save", async () => {

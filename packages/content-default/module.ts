@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { CONTENT, type ContentModel, type FieldDefinition, type FieldType } from "@michaelthielemann/kestrel-contracts/content";
+import { CONTENT_LOCALES } from "@michaelthielemann/kestrel-contracts/content-locales";
 import { conditionsOfManifest, emptyTextConditions } from "@michaelthielemann/kestrel-contracts/helpers/empty-text-conditions";
 import { narrowListTranslations, publishedLocale } from "@michaelthielemann/kestrel-contracts/helpers/content-locale";
 import { correctedOutput, NOTES_CORRECTIONS, unmergedCorrections } from "@michaelthielemann/kestrel-contracts/helpers/corrections";
@@ -292,7 +293,7 @@ function describeContent(content: ContentInstance) {
     translationRefusals: (arg: string) => ({ effect: "read" as const, summary: `With ?locale=, start result.translation: what ${parseStepArgument(arg).raw.deletedBy ?? "the pipeline ?deletedBy names"} refuses the removal of that ${typeOf(arg)} translation for`, reads: ["params.id?", "payload.locale?", "result?"], writes: [STARTS_TRANSLATION], query: { locale: { type: "string" } }, extendsOutput: { type: "object", properties: { translation: TRANSLATION_REFUSALS_SCHEMA }, required: [] }, errors: { 400: "unknown locale" }, atomicSafe: true }),
     translationState: (arg: string) => ({
       effect: "read" as const,
-      summary: `Where each locale of a ${typeOf(arg)} stands against the default locale: translated, when its content last changed, the default-locale state it was saved on, and whether it is stale`,
+      summary: `Where each locale of a ${typeOf(arg)} stands against the default locale: whether the document has it, whether anything was stored in it, when its content last changed, the default-locale state it was saved on, and whether it is stale`,
       reads: model.types[typeOf(arg)]?.kind === "single" ? [] : ["params.id"],
       writes: ["result"],
       output: STATE_SCHEMA,
@@ -382,7 +383,7 @@ function writtenSchema(raw: FieldType | FieldDefinition, nullable: boolean): Jso
 
 export default defineModule({
   name: "content/default",
-  provides: [CONTENT],
+  provides: [CONTENT, CONTENT_LOCALES],
   requires: [PERSISTENCE],
   optional: [COMPLETENESS],
   instanceState: CONTENT_INSTANCE_STATE,

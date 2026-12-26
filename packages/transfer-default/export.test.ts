@@ -437,7 +437,7 @@ describe("transfer/default export", () => {
     expect(await run(source, "readReport", { headers, params: { id } })).toMatchObject({ total: 25 });
   });
 
-  it("carries a draft whose required texts were cleared, in every language that still holds something, and the references to it", async () => {
+  it("carries a draft whose required texts were cleared, in every language it has, and the references to it", async () => {
     const source = await boot();
     const admin = await user(source, "admin", ["admin"]);
     const { pages } = await seed(source, admin);
@@ -449,16 +449,16 @@ describe("transfer/default export", () => {
     const entries = lines(unzipSync(file), "content/pages.jsonl");
     expect(entries.map((entry) => entry.id).sort()).toEqual(Object.values(pages).sort());
     expect(entries.find((entry) => entry.id === pages.team)?.locales).toEqual({ de: { title: null, parent: pages.home, related: null } });
-    expect(entries.find((entry) => entry.id === pages.home)?.locales).toEqual({ en: { title: "Home", parent: null, related: pages.team } });
+    expect(entries.find((entry) => entry.id === pages.home)?.locales).toEqual({ de: { title: null, parent: null, related: pages.team }, en: { title: "Home", parent: null, related: pages.team } });
 
     const target = await boot();
     const owner = { "x-user-id": await user(target, "owner", ["admin"]) };
     const report = await migrate(target, owner, file);
-    expect(report.map((entry) => entry.outcome).sort()).toEqual(["created", "created", "created"]);
+    expect(report.map((entry) => entry.outcome).sort()).toEqual(["created", "created", "created", "updated"]);
     const page = async (pageId: string, locale = "de") => record(expectOk(await target.contracts.get(CONTENT).get("pages", pageId, { locale })));
     expect(await page(pages.team)).toMatchObject({ title: null, parent: pages.home });
     expect(await page(pages.contact)).toMatchObject({ title: "Kontakt", parent: pages.team });
-    expect(await page(pages.home, "en")).toMatchObject({ title: "Home", related: pages.team });
+    expect(await page(pages.home, "en")).toMatchObject({ title: "Home", related: pages.team, _translations: { de: true, en: true } });
   });
 
   it("takes no text of the default language for a translation where the read fills empty fields with it", async () => {

@@ -13,6 +13,7 @@ import authzModule from "@michaelthielemann/kestrel-authz-roles";
 import contentModule from "@michaelthielemann/kestrel-content-default";
 import { BLOBSTORE } from "@michaelthielemann/kestrel-contracts/blobstore";
 import { CONTENT } from "@michaelthielemann/kestrel-contracts/content";
+import { PERSISTENCE } from "@michaelthielemann/kestrel-contracts/persistence2";
 import { createFakeBlobstore } from "@michaelthielemann/kestrel-contracts/testing/fakeBlobstore";
 import { expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
 import eventsDirect from "@michaelthielemann/kestrel-events-direct";
@@ -211,6 +212,34 @@ describe("transfer/default replacing filled fields with an export that has them 
 
     expect(report.map(({ collection, check, outcome }) => [collection, check, outcome])).toEqual(expect.arrayContaining([["pages", "changed", "updated"], ["settings", "changed", "updated"]]));
     expect(await read(target)).toEqual(await read(source));
-    expect(await read(target)).toEqual({ settings: ["", null, null], pages: [[null, null]] });
+    expect(await read(target)).toEqual({ settings: [null, null, null], pages: [[null, null]] });
+  });
+});
+
+describe("transfer/default with languages whose texts were emptied", () => {
+  const ROWS = {
+    "every german text empty": { title__de: null, teaser__de: null, title__en: "Prices", _changed__de: 5, _changed__en: 6 },
+    "german stored by 6.x with an empty title": { title__de: null, teaser__de: "Ab 5", title__en: "Prices", _changed__de: 0 },
+    "every english text empty": { title__de: "Preise", title__en: "", teaser__en: "", _changed__de: 5, _changed__en: 6 },
+    "english emptied with null": { title__de: "Preise", title__en: null, teaser__en: null, _changed__de: 5, _changed__en: 6 },
+    "english never stored": { title__de: "Preise", _changed__de: 5 },
+    "english begun in 6.x and never saved since": { title__de: "Preise", teaser__en: "From 5" },
+  };
+  const EXPECTED = Object.fromEntries(Object.keys(ROWS).map((name) => [name, { de: true, en: !/never/.test(name) }]));
+  const languages = async ({ kestrel }: Target): Promise<Record<string, unknown>> => {
+    const { items } = expectOk(await kestrel.contracts.get(CONTENT).list("pages", {}, { locale: "de" }));
+    return Object.fromEntries(items.map(({ code, _translations }) => [String(code), _translations]));
+  };
+
+  it("brings every language an entry has into an empty database, and has the one that was only begun in 6.x there as well, since the import saves it", async () => {
+    const source = await boot();
+    const db = source.kestrel.contracts.get(PERSISTENCE);
+    for (const [code, row] of Object.entries(ROWS)) expectOk(await db.createOne("pages", { ...row, code, createdAt: 1, updatedAt: 2 }));
+    expect(await languages(source)).toEqual(EXPECTED);
+    const target = await boot();
+    const file = await exported(source);
+    expect((await imported(target, file)).map(({ failure }) => failure)).not.toContainEqual(expect.anything());
+    expect(await languages(target)).toEqual({ ...EXPECTED, "english begun in 6.x and never saved since": { de: true, en: true } });
+    expect(new Set((await imported(target, file)).map(({ check }) => check))).toEqual(new Set(["unchanged"]));
   });
 });

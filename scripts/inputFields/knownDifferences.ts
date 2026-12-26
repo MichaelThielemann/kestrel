@@ -38,12 +38,12 @@ export const KNOWN_DIFFERENCES: readonly KnownDifference[] = [
   {
     fields: [
       ...["text", "richtext"].flatMap((type) => [...createEvery(type, `${type}_optional`), ...updateEvery(type, `${type}_optional`)]),
-      ...["create", "update"].flatMap((verb) => at(`content/default content.${verb}:news`, "$.body")),
-      ...at("content/default content.set:settings", "$.description"),
+      ...["create", "update"].flatMap((verb) => [...at(`content/default content.${verb}:pages`, "$.title"), ...at(`content/default content.${verb}:news`, "$.title", "$.body")]),
+      ...at("content/default content.set:settings", "$.title", "$.description"),
     ],
     probes: ["empty"],
     outcome: "changed: to null",
-    reason: "The content model stores an empty text as `null`, and the answer shows that without a word about it. The title of a page, of a news entry and of the settings stays an empty text, since `null` there says that the document does not exist in the language. The other fields are judged here by their declaration alone; the steps that store such a text store `null` as well.",
+    reason: "The content model stores an empty text as `null`, and the answer shows that without a word about it. The other fields are judged here by their declaration alone; the steps that store such a text store `null` as well.",
   },
   {
     fields: updateEvery("slug", "date", "json"),

@@ -670,8 +670,9 @@ in a pipeline with a trigger that stores or removes an entry or one of its trans
 `content@1` module, such as `content.update:<type>`, and `workflow.apply:<type>` and `workflow.applyScheduled:<type>`. After
 each, the pipeline runs `delivery.markDependents:<type>` or raises an event that triggers a pipeline with it.
 
-**What is in it.** An entry is in the file of a locale while it is public there and its required localized fields are
-filled there. Its id is always written; status, times and anything about who edited it never are.
+**What is in it.** An entry is in the file of a locale while it is public there and exists there, as `_translations` says, so a
+required text that was emptied is `null` in it. With `fallback` it is in the file as well while the default language fills the
+required localized fields the locale lacks. Its id is always written; status, times and anything about who edited it never are.
 
 | Field | In the file |
 |---|---|

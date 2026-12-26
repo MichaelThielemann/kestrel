@@ -1,12 +1,13 @@
 import type { ContentModel } from "@michaelthielemann/kestrel-contracts/content";
 import { isErr, ok, type Result } from "@michaelthielemann/kestrel-contracts/errors";
-import { contentFieldDefinition, keptEmptyTexts } from "@michaelthielemann/kestrel-contracts/helpers/content-schema";
+import { contentFieldDefinition } from "@michaelthielemann/kestrel-contracts/helpers/content-schema";
 import type { ConditionFields } from "@michaelthielemann/kestrel-contracts/helpers/empty-text-conditions";
 import { deepEqual, isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 import type { Persistence, PersistenceError } from "@michaelthielemann/kestrel-contracts/persistence2";
 import { logWarn, type Logger } from "@michaelthielemann/kestrel/logger";
 import type { EmptyTexts, KeptFor } from "./emptyTexts.ts";
 import { MODEL_COLLECTION, MODEL_FORMAT } from "./model.ts";
+import { CHANGED, stampColumn } from "./state.ts";
 
 /** One column of a content type that can hold an empty text. */
 export interface Place {
@@ -14,6 +15,8 @@ export interface Place {
   locale: string | undefined;
   column: string;
   json: boolean;
+  /** Whether it is a text of the default language that decides, as long as nothing was saved in it, whether the entry exists there. */
+  decides: boolean;
 }
 
 /** The columns of a content type that a start looks at, and those of its JSON fields without a known schema. */
@@ -23,8 +26,8 @@ export interface PlannedType {
   unread: readonly string[];
 }
 
-type Form = "null" | "condition" | "content" | "left";
-const FORMS: readonly unknown[] = ["null", "condition", "content", "left"] satisfies Form[];
+type Form = "null" | "decides" | "condition" | "content" | "left";
+const FORMS: readonly unknown[] = ["null", "decides", "condition", "content", "left"] satisfies Form[];
 
 interface Row {
   id: string;
@@ -33,19 +36,20 @@ interface Row {
 }
 
 /**
- * The form in which each column holds its empty texts, as `content_model` records it per type: `null`, or `""` in the others.
- * `condition` keeps them for a declared condition alone; `content` keeps them because `null` says something else in the
- * language or about the existence of the entry; `left` stores `null` at a write and leaves those that `content` kept.
+ * The form in which each column holds its empty texts, as `content_model` records it per type: `null` in `null` and in
+ * `decides`, that of a {@link Place} that `decides`, and `""` in the others. `condition` keeps them for a declared condition
+ * alone; `content` keeps them because `null` says something else in the language; `left` stores `null` at a write and
+ * leaves those that `content` kept.
  */
 export interface Forms {
   rows: readonly Row[];
 }
 
-/** A column that stored its empty texts as `null` and keeps them as `""` from now on. */
+/** A column that stored its empty texts as `null` and keeps them as `""` from now on, or whose `null` decides from now on whether an entry exists in the default language. */
 export interface Grown {
   type: string;
   place: Place;
-  keptFor: KeptFor;
+  keptFor: KeptFor | "existence";
 }
 
 /** What a start has to do about the recorded {@link Forms}. */
@@ -61,15 +65,13 @@ export interface FormPlan {
 
 /**
  * One boot finding per declared condition that keeps the empty texts of a field as `""`, with the fields, the reason and how
- * to state the condition so that they become `null`; of a localized field only the texts of the default language can. A field whose empty text decides whether an entry exists is none.
+ * to state the condition so that they become `null`; of a localized field only the texts of the default language can.
  */
 export function conditionFindings({ types, defaultLocale }: ContentModel, conditions: ConditionFields): Array<{ check: string; message: string; hint: string }> {
   const found = new Map<string, { fields: string[]; fix: string }>();
   const named = (type: string, field: string): string => `"${type}.${field}"${contentFieldDefinition(types[type]?.fields[field] ?? "text").localized === true ? ` in the language "${defaultLocale ?? ""}"` : ""}`;
   for (const [type, fields] of conditions) {
-    const kept = new Set(keptEmptyTexts(types[type]?.fields ?? {}, defaultLocale, defaultLocale));
     for (const [field, declared] of fields) {
-      if (kept.has(field)) continue;
       for (const { place, fix } of declared) found.set(place, { fix, fields: [...(found.get(place)?.fields ?? []), named(type, field)] });
     }
   }
@@ -82,9 +84,11 @@ export function conditionFindings({ types, defaultLocale }: ContentModel, condit
 
 const isForm = (value: unknown): value is Form => FORMS.includes(value);
 
-function formAfter(was: Form | undefined, keptFor: KeptFor | null): Form {
+const isNull = (form: Form | undefined): boolean => form === "null" || form === "decides";
+
+function formAfter(was: Form | undefined, keptFor: KeptFor | null, decides: boolean): Form {
   const hasKept = was === "content" || was === "left";
-  if (keptFor === null) return hasKept ? "left" : "null";
+  if (keptFor === null) return hasKept ? "left" : decides ? "decides" : "null";
   return hasKept || typeof keptFor === "string" ? "content" : "condition";
 }
 
@@ -127,11 +131,12 @@ export function planForms({ rows }: Forms, types: readonly PlannedType[], emptyT
     for (const place of places) {
       const keptFor = emptyTexts.keptFor(type, place.field, place.locale);
       const was = Object.hasOwn(row.forms, place.column) ? row.forms[place.column] : undefined;
-      const form = formAfter(was, keptFor);
+      const form = formAfter(was, keptFor, place.decides);
       forms[place.column] = form;
-      if (form === "null" && was !== "null") convert.add(type);
+      if (isNull(form) && !isNull(was)) convert.add(type);
       if (form === "left") left.add(keyOf(type, place.field, place.locale));
-      if (keptFor !== null && (was === "null" || was === "left")) grown.push({ type, place, keptFor });
+      if (keptFor !== null && (isNull(was) || was === "left")) grown.push({ type, place, keptFor });
+      if (form === "decides" && was === "null") grown.push({ type, place, keptFor: "existence" });
     }
     if (!deepEqual(row.forms, forms)) next.push({ ...row, forms });
   }
@@ -160,8 +165,8 @@ function finding({ defaultLocale = "" }: ContentModel, { type, place: { field, l
   if (keptFor === "existence") {
     return {
       check: "empty-text-decides-existence",
-      message: `${where}, and the field decides since a change of the model whether an entry exists in the default language, which null says it does not`,
-      hint: `${holding}: enter a text in them, or undo the change that makes the field decide: it is required now, or no other localized field of the type is any more`,
+      message: `${where}, and since a change of the model the field decides whether an entry not saved in that language since 7.0 exists in it, which null says it does not`,
+      hint: `${entries} such ${entries === 1 ? "entry holds" : "entries hold"} null there, those that never existed in the language included: save the others in "${locale ?? ""}" again, with a text or without one, or undo the change that makes the field decide: it is required now, or no other localized field of the type is any more`,
       stopsDeploy: true,
     };
   }
@@ -179,7 +184,8 @@ export const isOfModel = ({ keptFor }: Grown): boolean => typeof keptFor === "st
 export async function findingsOfGrown(db: Persistence, model: ContentModel, grown: readonly Grown[]): Promise<Result<GrownFinding[], PersistenceError>> {
   const findings: GrownFinding[] = [];
   for (const one of grown) {
-    const entries = await db.count(one.type, { [one.place.column]: null });
+    const { column, locale } = one.place;
+    const entries = await db.count(one.type, { [column]: null, ...(one.keptFor === "existence" && locale !== undefined ? { [stampColumn(CHANGED, locale)]: null } : {}) });
     if (isErr(entries)) return entries;
     if (entries.value > 0) findings.push(finding(model, one, entries.value));
   }

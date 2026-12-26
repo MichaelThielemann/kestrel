@@ -122,7 +122,7 @@ export function createDataItems(deps: DataItemsDeps): ReadItems {
         deps.leftOut({ type: plan.type, id: doc.id, ...at(source ?? "") }, lost, theirs.updatedAt);
         continue;
       }
-      if (plan.required.some((name) => isEmpty(read(name)))) continue;
+      if (doc._translations?.[locale] !== true && plan.required.some((name) => isEmpty(read(name)))) continue;
       entries.push({ id: doc.id, values: Object.fromEntries(wanted.map((name) => [name, read(name)])), filled, path });
     }
     return ok(entries);

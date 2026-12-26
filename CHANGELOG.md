@@ -638,18 +638,32 @@ section and later are checked against the rule reference.
   JSON field where its schema lets a text be `null`. The answer of a write shows it. The first start converts the stored texts
   once, beside the running server, and changes no `updatedAt`; take a backup before it. `""` stays where `null` means
   something else. In a further language, one other than the default language, an emptied localized text stays `""` and shows
-  nothing, as in 6.x; to show the default language's text again, send `null`. In the default language the texts that decide
-  whether a document exists in it stay, and so does a field whose `""` a declared condition tells from `null`, such as
-  `liveWhen: { section: { ne: "intern" } }`; `kestrel check` names it (`empty-text-condition`). White space, `[]` and a JSON
+  nothing, as in 6.x; to show the default language's text again, send `null`. A field whose `""` a declared condition tells
+  from `null` stays as well, such as `liveWhen: { section: { ne: "intern" } }`; `kestrel check` names it (`empty-text-condition`). White space, `[]` and a JSON
   field without a schema stay as well. Code that reads a text takes `text ?? ""`. A filter for `""` becomes one for `null`,
   and one with `ne` in code of your own no longer finds these documents: declare it as `liveWhen` or name the values with
   `in`. A `unique` field takes several documents without a text. A component that passes on an emptied text as `alt` sets `""`
   itself where the image is decorative. When `defaultLocale` changes later, a text emptied in the former default language
   shows the text of the new one; `kestrel check --db` and `kestrel update prepare` name it
   (`empty-text-default-language-changed`). A schema of your own declares `["string", "null"]` where an emptied text is to
-  become `null`. See `docs/upgrading.md` § An emptied text is stored as `null`, also for the way back to 6.x.
+  become `null`. **The way back to 6.x takes the backup**: on the converted database 6.x takes an entry whose title in the
+  default language was empty for missing there. `kestrel update rollback` brings back the state of the cutover and is not
+  affected. See `docs/upgrading.md` § An emptied text is stored as `null`.
 
   Upgrade rule: `data/empty-texts`
+- `content-default`: **`_translations` says that a document exists in a language, not that its required texts are filled.**
+  A language is there once it was saved and its required localized fields that are no texts hold a value; in a type that
+  requires no localized field, once it was saved. So a language stays when its last text is emptied, and one first saved
+  with nothing but empty texts is there. The entries of 6.x answer as before, except for a language that was only begun
+  through the API, without its required text: it counts as present from the next save in it on, also when an import is that
+  save, and is judged when the document goes live. A content migration is no such save. `content.removeTranslation` removes a
+  begun language, where it answered `404`. `completeWhen` refuses to take a document live also where a required text of the
+  default language was emptied; one that stands live that way takes every other change, and is refused only what empties a
+  required field. Code that reads
+  `_translations` to learn whether a title is there reads the title, and code that calls `translatedLocales()` on rows of
+  its own declares the column `stampColumn(CHANGED, locale)`. See `docs/upgrading.md` § When a document exists in a language.
+
+  Upgrade rule: none, by hand
 - `content-default`, `transfer-default`, `migrations-default`: `null` in a required `text` or `richtext` field is accepted
   wherever `""` is, on create, update and `set`, in an import and in a content migration, also with
   `rejectNullRequired: true`, where it answered `400`. A required text that is left out is refused as before, and an
@@ -1493,8 +1507,13 @@ section and later are checked against the rule reference.
   fails with `MIGRATION_FAILED`, in the dry run too: a new gap in what is live, and any gap in what the migration takes
   live. Drafts and migrations that take a document offline pass. Without it nothing changes, and `false` has the same
   effect for one collection: it says that the collection was left out on purpose.
+- `contracts`: `content-locales@1` (`@michaelthielemann/kestrel-contracts/content-locales`), which languages of a document
+  something was saved in (`storedLocales`), and an `update` that counts as no save of a language (`amend`).
+  `content-default` provides it; `migrations-default` and `transfer-default` use it where it is there. The shared suite is
+  `@michaelthielemann/kestrel-contracts/content-locales.contract.test`.
 - `content-default`: `translatedLocales(type, row, locales)` in the `./impl` entry says which locales a stored row
-  has, the rule behind `_translations`, for code that reads rows from persistence itself.
+  has, the rule behind `_translations`, for code that reads rows from persistence itself, and `stampColumn(CHANGED, locale)`
+  names the column it needs of each locale beside the fields.
 - `media-default`: each entry of `failed` of `media.purge` has a `reason`, `delete-failed` or `not-tried`, and
   `PURGE_FAILURE_REASONS` lists the two. `TRASH_SKIP_REASONS` lists the reasons of a skipped id, and the type
   `TrashSkipReason` follows it.
@@ -1945,6 +1964,8 @@ section and later are checked against the rule reference.
   `content.markTranslationCurrent` read where each locale stands, whether a translation is stale because the default
   locale changed after it, and confirm a translation as current without touching content or `updatedAt`; the last
   checks `expectedUpdatedAt` when it is given and requires it with `content.markTranslationCurrent:<t>?expectedUpdatedAt=required`.
+  `stored` of a locale says that something was saved in it, also where it lacks its address and the document does not exist
+  there yet. A time that is not known is `null`.
   A change of a localized `enum` field, such as a per-locale status, does not count. Upgrading: a document stored
   before the update has no stamps and shows its translations as current until its default locale changes, so one
   that was already out of date at the upgrade is not marked; a write made by an older version after a downgrade
@@ -2816,8 +2837,8 @@ section and later are checked against the rule reference.
 - `site-default`: the refusal of a translation that would go live with its own slug while a required translated field is
   empty (`translationIncomplete`) named neither the field nor, for a caller that reads `details.reason`, a cause. It now
   carries `details.reason` `incomplete` with `locale`, `gaps` and `total`, as the refusal of `content.complete` does, for
-  every locale concerned, and a `hint`. Where only optional translated fields are empty, the reason is
-  `translationFieldsEmpty` and the message names them. The message names every locale concerned, and `details.fields`
+  every locale concerned, and a `hint`. In a type that requires no translated field, only a locale nothing was saved in is
+  refused; the reason is `translationFieldsEmpty` and the message names its empty fields. The message names every locale concerned, and `details.fields`
   holds one entry for each of them, with its `locale` and a message of its own. A language that was live and has no
   translated field left, after removing its translation or emptying every field, has the reason `translationIncomplete`
   and no `gaps`; the `hint` is to keep or fill in the texts. Removing the slug is offered only where the slug field is

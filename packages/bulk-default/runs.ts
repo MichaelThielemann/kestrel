@@ -336,7 +336,7 @@ export function createRuns(config: BulkConfig, { db, events, logger, now, conten
       return recorded.value === 1 ? ok(undefined) : entryLost("bulk.recordWrite");
     },
 
-    /** Refuses the run when the document `documentId` holds content in `locale`, or without one in the default language: a job writes each language of a document once, so somebody else wrote it. */
+    /** Refuses the run when the document `documentId` holds content in `locale`, or without one in the default language, or has that language with every text emptied: a job writes each language of a document once, so somebody else wrote it. */
     async expectUntranslated(runId: string, documentId: string, locale: string | undefined): Promise<Result<void, KestrelError>> {
       if (content === undefined) return err(failure("INTERNAL", "bulk.expectUntranslated: no content@1 provider tells what the document holds; the boot refuses such a route"));
       const held = await entries.heldBy(runId);
@@ -349,7 +349,7 @@ export function createRuns(config: BulkConfig, { db, events, logger, now, conten
       const stored = await content.get(collection, documentId, locale === undefined ? {} : { locale });
       if (isErr(stored)) return stored;
       const { types, defaultLocale = "" } = content.model();
-      const written = Object.entries(types[collection]?.fields ?? {}).some(([field, raw]) => contentFieldDefinition(raw).localized === true && (stored.value?.[field] ?? null) !== null);
+      const written = stored.value?._translations?.[locale ?? defaultLocale] === true || Object.entries(types[collection]?.fields ?? {}).some(([field, raw]) => contentFieldDefinition(raw).localized === true && (stored.value?.[field] ?? null) !== null);
       return written ? err(translationExists(documentId, locale ?? defaultLocale)) : ok(undefined);
     },
 

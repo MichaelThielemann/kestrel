@@ -208,8 +208,8 @@ without Nuxt: [`../examples/h3`](../examples/h3).
   a row whose schema lets the text be `null`; white space alone and `[]` stay. `null` is accepted wherever `""` is, so a
   client can send back what it read. In a further language, one other than the default language, an emptied localized text
   stays `""` and shows nothing; to show the default language's text there, enter it, or send `null`, which follows that text
-  with a fallback. Two more kinds keep reading as `""`: in the default language the texts `_translations` depends on, such as
-  `title`, and a field whose `""` a declared condition such as `{ ne: "intern" }` tells from `null`. No notice names the change.
+  with a fallback. One more kind keeps reading as `""`: a field whose `""` a declared condition such as `{ ne: "intern" }`
+  tells from `null`. No notice names the change.
   After a change of `defaultLocale`, a text that was emptied while its language was the default one is `null` in what is a
   further language now, so it shows the text of the new default language, where 6.x showed nothing; `kestrel check --db` on a
   copy of the data names these fields beforehand.
@@ -505,8 +505,11 @@ the settings, is refused with 400 while a required field is empty, also with `""
 `{ reason: "incomplete", locale, gaps: [{ locale, paths, total }], total }`, `paths` holding JSON Pointers such as
 `/title` or `/body/0/props/heading`, and nothing is written. Drafts are saved with gaps, and a hidden block has none (step
 `content.complete`). Documents always carry `id`, and `createdAt` and
-`updatedAt` for a signed-in caller, and, for models with languages, `_translations: { de: true, en: false }` (a translation is present
-once that language's localized required fields are set). `slug` matches
+`updatedAt` for a signed-in caller, and, for models with languages, `_translations: { de: true, en: false }`, which says in which
+languages the document exists. It exists in one that was saved, as soon as the required fields that are no texts, such as
+`slug`, are set there; a required text, such as `title`, may be empty, also when only an empty one was ever sent. A language
+nobody saved a text in, or that was removed, is `false`. What a language still lacks is what the step `content.complete`
+names, not `_translations`. `slug` matches
 `^[a-z0-9]+(-[a-z0-9]+)*$` and has at most 255 characters. On write, `id`, `createdAt` and `updatedAt` are forbidden (400).
 `PATCH /pages/:id`, `DELETE /pages/:id/translations/:locale`, `PUT /settings` and `PUT /redirects` take
 `?expectedUpdatedAt=<updatedAt as read>`: when the document changed since, the answer is 409 with
@@ -526,10 +529,11 @@ delivered once EN itself is `published`); a language that is not published is ne
 another one. Fields without a translation fall back to the default language (`_locales` names the
 origin per field, e.g. `{ "slug": "de", "title": "en" }`), but only when the default language is
 itself `published`; otherwise the field stays empty. `_translations` reports only the languages
-that are themselves `published` and have their own `slug` and `title`. A language published with its own
-slug but no title of its own (possible only in a model without `completeWhen`) is served with the default
-language's title and `_translations[locale]: false`; a frontend renders what `/site/*path` answers and does
-not turn such a document into a 404.
+that are themselves `published` and in which the document exists. A language published with its own
+slug in which no title was ever entered (possible only in a model without `completeWhen` and with
+`requireTranslatedFields: false`) is served with the default language's title, which `_locales.title` names, and
+`_translations[locale]: true`, while one whose title was emptied shows none. A frontend renders what `/site/*path`
+answers and does not turn such a document into a 404.
 Static delivery (`delivery.publish`) derives its published document the same way, so the export and
 the live API never disagree.
 A page with a `parent` lives below it: `/ueber-uns/team`, `/en/about-us/team`; in a language without
@@ -637,10 +641,11 @@ argument may never combine a fixed filter with `?fallback=true`; boot refuses it
 
 **Deleting a translation.** `DELETE /pages/:id/translations/:locale` empties only that language:
 all localized fields of that language become `null` and `_translations[locale]` becomes `false`;
-non-localized fields are untouched. It answers 400 for an unknown language, 404 if the document or
-translation is missing, and 409 (`… is the last translation – remove the document`) for the last
-remaining translation — even the default language can be deleted as long as another one remains,
-though its URL then answers 404. Afterwards `references.index`, `links.extract` and
+non-localized fields are untouched. A language that was only begun, and has no `slug` yet for example, can be deleted
+as well. It answers 400 for an unknown language, 404 if the document is missing or nothing was saved in the
+language, and 409 (`… is the last translation – remove the document`) for the last
+remaining translation, whatever other language was only begun — even the default language can be
+deleted as long as another one remains, though its URL then answers 404. Afterwards `references.index`, `links.extract` and
 `delivery.publish` (which removes the static file for that language) run, `llms.txt` is rewritten in
 the background, and the event `page.translationRemoved` fires with the language in `params.locale`.
 
@@ -1340,7 +1345,7 @@ The files are paths on the server's disk. Leave them out for a reader who has no
 
 When a consumer renames or nests a field or a block, existing documents still carry the old shape.
 A migration `{ id, collection, up(document, locale) }` from the consumer's `migrations/` folder is
-applied exactly once — per document and per stored language (from `_translations`), the result is
+applied exactly once — per document and per language that holds a value or was saved, the result is
 checked against the model and the JSON Schema, and the ledger entry is written only after success.
 At boot: `mode: "apply"` applies whatever is pending (dev), `"check"` refuses to start and lists
 what's pending (production; a deploy deliberately sets `apply`), `"off"` applies nothing, warns, and

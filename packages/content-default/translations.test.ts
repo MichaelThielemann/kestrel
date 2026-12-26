@@ -69,7 +69,7 @@ describe("translation state", () => {
     expect(found.source).toBe("de");
     expect(found.sourceChangedAt).toBeGreaterThan(0);
     expect(found.locales.de).toMatchObject({ translated: true, stale: false });
-    expect(found.locales.en).toEqual({ translated: false, changedAt: null, basedOn: null, stale: false });
+    expect(found.locales.en).toEqual({ translated: false, stored: false, changedAt: null, basedOn: null, stale: false });
   });
 
   it("marks a translation stale once the default locale's localized content changes after it", async () => {
@@ -143,7 +143,7 @@ describe("translation state", () => {
     const { content, id } = await setup();
     expectOk(await content.update("notes", id, { title: "Hello" }, { locale: "en" }));
     expectOk(await content.removeTranslation("notes", id, "en"));
-    expect((await state(content, id)).locales.en).toEqual({ translated: false, changedAt: null, basedOn: null, stale: false });
+    expect((await state(content, id)).locales.en).toEqual({ translated: false, stored: false, changedAt: null, basedOn: null, stale: false });
   });
 
   it("answers many ids in order and leaves out an unknown id", async () => {

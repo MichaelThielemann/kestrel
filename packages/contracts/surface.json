@@ -54,6 +54,14 @@
       "hash": "b3edd4a12d87b007898ae296a6f0c0aa6d19bfbd22b427fc80d12662b8ca3570",
       "addedIn": "Unreleased"
     },
+    "content-locales.contract.test.ts": {
+      "hash": "c2d583d402ad2642f6da6e4cdb4790298ea4eb125731d4d78d06b58a56bcc05d",
+      "addedIn": "Unreleased"
+    },
+    "content-locales.ts": {
+      "hash": "e3e0cd53e914cead701249ab2c5b0fdd8a0c91aeaba722542cbcb92e8685b35e",
+      "addedIn": "Unreleased"
+    },
     "content.contract.test.ts": {
       "hash": "7ddc55f88bbca44965fab11cf95ae865bf8adacf265628cfbe438170ba093c72",
       "addedIn": "6.0.1"
