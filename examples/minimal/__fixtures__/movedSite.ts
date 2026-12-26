@@ -32,6 +32,8 @@ export interface MovedSiteOptions {
   /** The languages of the pages, the default one first; none by default. */
   locales?: string[];
   modules?: Partial<Record<"persistence" | "blobs" | "delivery" | "site", ModuleDefinition>>;
+  /** After how long a failed re-render is tried again; an hour by default, which no test waits for. */
+  retrySeconds?: number;
   /** Whether other processes work on the same database. */
   shared?: boolean;
   logger?: Logger;
@@ -109,7 +111,7 @@ function failingRenderer(module: ModuleDefinition, failing: ReadonlySet<string>,
 }
 
 /** A site with published pages, their static files and the automatic redirects beside them, stored in `dir`. */
-export async function bootMovedSite({ dir, queued, failing = new Set(), asking = true, onRender = () => {}, delayMs = 50, locales, modules: replaced = {}, logger = silentLogger, shared = false }: MovedSiteOptions): Promise<MovedSite> {
+export async function bootMovedSite({ dir, queued, failing = new Set(), asking = true, onRender = () => {}, delayMs = 50, locales, modules: replaced = {}, logger = silentLogger, shared = false, retrySeconds = 3600 }: MovedSiteOptions): Promise<MovedSite> {
   const localized = locales === undefined ? {} : { localized: true };
   const fields = { slug: { type: "slug", required: true, ...localized }, title: { type: "text", required: true, ...localized }, parent: { type: "ref", to: "pages" }, status: { type: "enum", options: ["draft", "published"], ...localized } };
   const hook: [string, ModuleDefinition, Record<string, unknown>] = queued ? ["queue", eventsQueue, { pollMs: 10, lockTtlSeconds: 1, backoffSeconds: [1], relayPipelines: [], delayMs: { refreshRedirects: delayMs } }] : ["direct", eventsDirect, {}];
@@ -121,7 +123,7 @@ export async function bootMovedSite({ dir, queued, failing = new Set(), asking =
     ["content", contentModule, { ...(locales === undefined ? {} : { locales, defaultLocale: locales[0] }), types: { pages: { kind: "multi", fields }, redirects: { kind: "single", fields: { rules: { type: "json" } } } } }],
     ["site", replaced.site ?? siteModule, { routes: { pages: { parentField: "parent", liveWhen: { status: "published" } } } }],
     ["renderer", failingRenderer(rendererModule, failing, onRender), {}],
-    ["delivery", replaced.delivery ?? deliveryModule, { types: { pages: {} }, precompress: false, sitemap: false, robots: false, dependencies: { render: "background", indexesDelayMs: delayMs, backoffSeconds: [3600] } }],
+    ["delivery", replaced.delivery ?? deliveryModule, { types: { pages: {} }, precompress: false, sitemap: false, robots: false, dependencies: { render: "background", indexesDelayMs: delayMs, backoffSeconds: [retrySeconds] } }],
     ["redirects", redirectsModule, { waitForDelivery: asking }],
   ];
   const kestrel = await boot({

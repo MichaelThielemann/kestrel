@@ -6,9 +6,12 @@ import { afterEach, describe, expect, it } from "vitest";
 import type { ModuleDefinition } from "@michaelthielemann/kestrel";
 import siteModule from "@michaelthielemann/kestrel-site-default";
 import type { Site } from "@michaelthielemann/kestrel-contracts/site";
+import { createPersistenceSqlite } from "@michaelthielemann/kestrel-persistence-sqlite/impl";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
+import { createBuildLock } from "../../packages/site-default/buildLock.ts";
+import { META, META_SCHEMA } from "../../packages/site-default/table.ts";
 import { tempDir } from "../../test-fixtures/tempDir.ts";
-import { bootMovedSite, type MovedSite } from "./__fixtures__/movedSite.ts";
+import { bootMovedSite, staticAnswer, type MovedSite } from "./__fixtures__/movedSite.ts";
 
 const PROCESS = fileURLToPath(new URL("./sharedProcess.fixture.ts", import.meta.url));
 const PAGES = 100;
@@ -92,17 +95,15 @@ describe.each([["direct", false], ["queue", true]] as const)("two processes on o
   });
 });
 
-function interrupted(meanwhile: () => Promise<void>, unaddressed: () => boolean = () => false): ModuleDefinition {
+function interrupted(meanwhile: () => Promise<void>, unaddressed: () => boolean = () => false, due?: () => boolean): ModuleDefinition {
   let pending = true;
+  const isDue = due ?? (() => pending && !(pending = false));
   return {
     ...siteModule,
     async setup(config, deps) {
       const site = boundaryCast<Site>(await siteModule.setup(boundaryCast(config, "host"), deps), "host");
       const resolveLinks: Site["resolveLinks"] = async (type, document, options) => {
-        if (pending) {
-          pending = false;
-          await meanwhile();
-        }
+        if (isDue()) await meanwhile();
         return site.resolveLinks(type, document, options);
       };
       return { ...site, resolveLinks, pathOf: (...args: Parameters<Site["pathOf"]>) => (unaddressed() ? null : site.pathOf(...args)) };
@@ -135,5 +136,47 @@ describe("a render of one process that another one saves into", () => {
     gone = true;
     await publishing.run("updatePage", { id, payload: { title: "again" } });
     expect(file(dir, "/old")).toBe(false);
+  });
+});
+
+describe("a render while another process replaces the stored paths", () => {
+  it("delivers nothing and tries again once the paths are stored", async () => {
+    const dir = tempDir("kestrel-two-processes-");
+    const other = createPersistenceSqlite({ file: join(dir, "site.db") });
+    await other.ensureCollection(META, META_SCHEMA);
+    const rebuild = createBuildLock(other);
+    let replacing = false;
+    let renaming = false;
+    const meanwhile = async () => {
+      await rebuild.acquire(() => {});
+      replacing = true;
+    };
+    let pending = true;
+    const site = await bootMovedSite({
+      dir,
+      queued: false,
+      shared: true,
+      retrySeconds: 1,
+      modules: {
+        site: interrupted(meanwhile, () => false, () => renaming && pending && !(pending = false)),
+      },
+    });
+    running.push(site);
+    const target = await site.create("target");
+    await site.create("linking", { title: `kestrel:pages:${target}` });
+    const linked = () => staticAnswer(dir, "/linking").title;
+    await expect.poll(linked).toBe("/target – Kestrel");
+
+    renaming = true;
+    await site.run("updatePage", { id: target, payload: { slug: "renamed" } });
+    await expect.poll(() => replacing).toBe(true);
+    const refused = await site.attempt("publishAllPages");
+    expect([refused.status, refused.error]).toEqual([503, expect.stringContaining("another process of this database is replacing them")]);
+    await pause(1_500);
+    expect([linked(), file(dir, "/target"), file(dir, "/renamed")]).toEqual(["/target – Kestrel", true, false]);
+
+    await rebuild.release();
+    await expect.poll(() => [linked(), file(dir, "/target"), file(dir, "/renamed")], { timeout: 15_000 }).toEqual(["/renamed – Kestrel", false, true]);
+    other.close();
   });
 });
