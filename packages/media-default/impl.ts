@@ -6,7 +6,9 @@ import { Runtime } from "./runtime.ts";
 import { prepareEnv } from "./setup.ts";
 
 export { MAX_ORIGIN_CHARS, TEXT_ORIGIN_KINDS, type TextOrigin, type TextOriginKind } from "./textOrigin.ts";
-export { suffixedName, safeName, nameFor, publishedFileOf, urlNameOf, canonicalIdOf, publicTreeOf, publicUrlOf } from "./names.ts";
+export { suffixedName } from "./nameLength.ts";
+export { safeName, nameFor } from "./names.ts";
+export { publishedFileOf, urlNameOf, canonicalIdOf, publicTreeOf, publicUrlOf } from "./publicNames.ts";
 
 export { COLLECTION, FOLDERS, LEGACY_KEYS, ITEMS_SCHEMA, LEGACY_KEYS_SCHEMA, STRIPPABLE_TYPES, UNSTRIPPABLE_TYPES, TEXT_FIELDS, SORTABLE, MEDIA_KINDS } from "./constants.ts";
 export { MEDIA_REASONS, PURGE_FAILURE_REASONS, TRASH_SKIP_REASONS, type MediaReason } from "./reasons.ts";

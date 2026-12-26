@@ -11,8 +11,8 @@ import { isReady, keyFor, metadataStateOf, nextUpdatedAt, parseProvenance, safeF
 import { imageSize } from "./imageSize.ts";
 import { namedFolder } from "./limits.ts";
 import { stripImageMetadata } from "./stripMetadata.ts";
-import { nameFor, safeName } from "./names.ts";
-import { isShortened, uploadedFile } from "./uploadedNames.ts";
+import { correctUploadName, nameFor, safeName } from "./names.ts";
+import { isShortened } from "./uploadedNames.ts";
 
 export function createUploads(rt: Runtime) {
   const { config, blobs, db, logger, now, fallbackLocale } = rt.env;
@@ -81,7 +81,7 @@ export function createUploads(rt: Runtime) {
     const data = stripping && stripped.kind === "stripped" ? stripped.data : file.data;
     const checksum = createHash("sha256").update(data).digest("hex");
     const sent = data === file.data ? checksum : createHash("sha256").update(file.data).digest("hex");
-    const shortened = isShortened(uploadedFile(file.filename, 0, { filename: name, contentType, svgSanitized: sanitized }));
+    const shortened = isShortened(correctUploadName(file.filename, contentType, sanitized));
     return ok({ file, contentType, essence, folder: folderPath.value, name, shortened, location: keyFor(folderPath.value, name), stripped, stripping, sanitized, data, checksum, sent });
   };
 

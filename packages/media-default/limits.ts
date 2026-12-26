@@ -1,19 +1,19 @@
 import { err, failure, isErr, ok, type Result } from "@michaelthielemann/kestrel-contracts/errors";
 import { textLength } from "@michaelthielemann/kestrel-contracts/helpers/field-bounds";
-import { fileNameOf, isLongerThan, LENGTH_LIMITS, tooLong } from "@michaelthielemann/kestrel-contracts/helpers/length-limits";
-import { withoutControlCharacters } from "@michaelthielemann/kestrel-contracts/helpers/text-characters";
+import { isLongerThan, LENGTH_LIMITS, tooLong } from "@michaelthielemann/kestrel-contracts/helpers/length-limits";
 import { FOLDERS } from "./constants.ts";
 import { folderPath, safeFolder } from "./helpers.ts";
+import { judgeFileName } from "./names.ts";
 import type { MediaReason } from "./reasons.ts";
 import type { Runtime } from "./runtime.ts";
 import type { MediaError } from "./types.ts";
 
 const FOLDER_LIMIT = LENGTH_LIMITS.mediaFolder;
 
-/** Refuses to rename an item to a file name over its limit, judged without the folders before it and without its control characters; the name the item has, `held`, passes. */
+/** Refuses to rename an item that has the name `held` to a file name over its limit, as {@link judgeFileName} judges it. */
 export function checkFilename(filename: string, held: string): Result<void, MediaError> {
-  const name = withoutControlCharacters(fileNameOf(filename));
-  return name !== held && isLongerThan(name, LENGTH_LIMITS.fileName) ? err(tooLong("media/default", "filename", name, LENGTH_LIMITS.fileName)) : ok();
+  const judged = judgeFileName(filename, held);
+  return judged.tooLong ? err(tooLong("media/default", "filename", judged.counted, LENGTH_LIMITS.fileName)) : ok();
 }
 
 /** The folder a write names as `field` of its body, as `safeFolder` reads it. A new one has to keep to the limit of a folder; one that exists is taken at any length. */

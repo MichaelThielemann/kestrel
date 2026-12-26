@@ -11,6 +11,7 @@
   "exports": {
     ".": "./module.ts",
     "./impl": "./impl.ts",
+    "./names": "./names.ts",
     "./storage": "./storage.ts",
     "./transliterate": "./transliterate.ts"
   },
@@ -23,6 +24,10 @@
       "./impl": {
         "types": "./dist/impl.d.ts",
         "default": "./dist/impl.js"
+      },
+      "./names": {
+        "types": "./dist/names.d.ts",
+        "default": "./dist/names.js"
       },
       "./storage": {
         "types": "./dist/storage.d.ts",

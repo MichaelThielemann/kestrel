@@ -877,6 +877,9 @@ section and later are checked against the rule reference.
   names every one of them at once, where it named the first. It still fails and leaves no file. `failure.message` holds the
   first 20 at most, each with its first three fields and their causes, and the report of the failed job, which was empty,
   all of them with `failure.fields`. The log line has the fix, and `kestrel transfer export` prints each entry with its cause and the fix.
+- `media-default`: the subpath `@michaelthielemann/kestrel-media-default/names` exports `correctFileName(name)`, the name a
+  rename stores for `name` with what that changes, `judgeFileName(name, held)`, the rule by which it refuses a long one,
+  and `correctUploadName`, `safeName` and `nameFor`. It is the code the module runs and loads in a browser.
 - `media-default`: a refusal with `details.reason` `name-taken` has the stored name in `details.filename`, and
   `details.shortened: true` when it lacks a part of the name that was sent, as for two files whose names differ only
   behind the place where they are cut.

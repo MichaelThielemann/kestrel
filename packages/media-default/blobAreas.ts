@@ -1,4 +1,4 @@
-import { publicTreeOf } from "./names.ts";
+import { publicTreeOf } from "./publicNames.ts";
 import type { Config } from "./types.ts";
 
 /** A part of the blob store the module writes, by the prefix of its keys, and what the files there are to a backup. */

@@ -9,7 +9,7 @@ import type { Runtime } from "./runtime.ts";
 import type { Media, MediaError, MediaItem, MetadataStatus, StripStoredOutcome } from "./types.ts";
 import { COLLECTION, LEGACY_KEYS, PUBLIC_COPY_HINT, READY, SCAN_PAGE, STRIP_STORED_PAGE, STRIPPABLE_TYPES, UNSTRIPPABLE_TYPES } from "./constants.ts";
 import { exportTargetPath, isReady } from "./helpers.ts";
-import { canonicalIdOf, publicTreeOf, publishedFileOf } from "./names.ts";
+import { canonicalIdOf, publicTreeOf, publishedFileOf } from "./publicNames.ts";
 
 export function createMaintenance(rt: Runtime) {
   const { config, blobs, db, logger, now, fallbackLocale, writes } = rt.env;

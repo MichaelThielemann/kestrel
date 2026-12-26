@@ -6,7 +6,7 @@ import type { Runtime } from "./runtime.ts";
 import type { MediaError, MediaItem, PreparedUpload } from "./types.ts";
 import { COLLECTION, FOLDERS, REMOVING, SVG } from "./constants.ts";
 import { isReady } from "./helpers.ts";
-import { copyKeyOf, publishedFileOf, urlNameOf } from "./names.ts";
+import { copyKeyOf, publishedFileOf, urlNameOf } from "./publicNames.ts";
 import type { MediaReason } from "./reasons.ts";
 
 export function createLocations(rt: Runtime) {

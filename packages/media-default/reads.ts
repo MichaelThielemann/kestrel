@@ -9,7 +9,7 @@ import type { Media, MediaItem } from "./types.ts";
 import { AVAILABLE, COLLECTION, IDS_CHUNK, MAX_SCAN_LIMIT, MEDIA_READ_TYPE, READY, SCAN_PAGE } from "./constants.ts";
 import { countableByStore, isReady, matchesMediaKind, mediaFileOf, safeFolder, sortItems, transientOnly } from "./helpers.ts";
 import { searchMatches } from "./searchTexts.ts";
-import { publicUrlOf, publishedFileOf } from "./names.ts";
+import { publicUrlOf, publishedFileOf } from "./publicNames.ts";
 
 function kindOf(origin: TextOrigin | null): MediaTextOrigin | null {
   return origin === null ? null : { kind: origin.kind };

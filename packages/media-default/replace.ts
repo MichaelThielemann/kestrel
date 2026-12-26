@@ -7,7 +7,7 @@ import type { Media, MediaItem } from "./types.ts";
 import { metadataStateOf, nextUpdatedAt, parseProvenance, unstrippableMessage } from "./helpers.ts";
 import { PIXELS_HINT } from "./constants.ts";
 import { imageSize } from "./imageSize.ts";
-import { publishedFileOf, urlNameOf } from "./names.ts";
+import { publishedFileOf, urlNameOf } from "./publicNames.ts";
 
 export function createReplace(rt: Runtime) {
   const { config, blobs, logger, now, fallbackLocale } = rt.env;

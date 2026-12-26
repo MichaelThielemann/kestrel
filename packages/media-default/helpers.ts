@@ -9,7 +9,8 @@ import { err, failure, type KestrelError, ok, type Result } from "@michaelthiele
 import type { MediaError, MediaItem, MediaKind, MetadataState, Origin, Provenance, SortField } from "./types.ts";
 import { AVAILABLE, MAX_TEXT_CHARS, METADATA_FORMATS, NAMING_STEPS, ORIGINS, READY, REMOVING, SANITIZE_STEP, STORE_HINT, STRIPPABLE_TYPES, TRASHED, UPLOAD_STEPS } from "./constants.ts";
 import type { StripResult } from "./stripMetadata.ts";
-import { publishedFileOf, safeName } from "./names.ts";
+import { safeName } from "./names.ts";
+import { publishedFileOf } from "./publicNames.ts";
 
 /** Whether an item's content type belongs to `kind`, `image`/`video` matching that top-level type, `other` matching neither. */
 export function matchesMediaKind(contentType: string, kind: MediaKind): boolean {

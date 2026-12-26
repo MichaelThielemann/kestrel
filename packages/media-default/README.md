@@ -783,6 +783,16 @@ in `media_legacy_keys`: they are reported apart from `blobsWithoutRow` and never
 by `media.reconcileDelete`, so a backup taken before the conversion still finds every original it
 names.
 
+## File names in a browser
+
+`@michaelthielemann/kestrel-media-default/names` loads in a browser: it needs no module and no global of Node.
+`correctFileName(name)` answers `{ value, changes, removed? }`, the name `media.update` stores for `name` and what that
+changes, as `_corrected` names it after the rename, so a form can show the stored name before it is saved.
+`judgeFileName(name, held)` is the rule by which the step refuses a long name: `{ counted, tooLong }`, with the part of
+`name` that counts towards the limit; `held`, the name the file has, is never too long. `correctUploadName(name,
+contentType, svgSanitized)` answers what an upload stores, whose name follows the media type as well, and `safeName` and
+`nameFor` give the names alone.
+
 ## Storage migrations
 
 `@michaelthielemann/kestrel-media-default/storage` exports `storage(config, deps)`, the module's storage

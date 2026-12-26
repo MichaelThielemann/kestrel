@@ -5,7 +5,8 @@ import type { Runtime } from "./runtime.ts";
 import type { MediaError, MediaItem } from "./types.ts";
 import { COLLECTION, LIVE, MAX_SUFFIX, PUBLIC_COPY_HINT, READY, REMOVING, TRASHED, UPDATE_ATTEMPTS } from "./constants.ts";
 import { isReady, keyFor, nextUpdatedAt } from "./helpers.ts";
-import { publicTreeOf, publishedFileOf, suffixedName } from "./names.ts";
+import { suffixedName } from "./nameLength.ts";
+import { publicTreeOf, publishedFileOf } from "./publicNames.ts";
 
 export function createRemoval(rt: Runtime) {
   const { config, blobs, db, logger, now } = rt.env;

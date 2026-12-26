@@ -9,8 +9,8 @@ import { COLLECTION, LIVE, REMOVING, TEXT_FIELDS, TRASHED, UPDATE_ATTEMPTS } fro
 import { checkPlainText, keyFor, nextUpdatedAt, parseProvenance } from "./helpers.ts";
 import { checkFilename, namedFolder } from "./limits.ts";
 import { nextTextOrigins, parseTextOriginPatch } from "./textOrigin.ts";
-import { safeName } from "./names.ts";
-import { isShortened, renamedFile } from "./uploadedNames.ts";
+import { correctFileName, safeName } from "./names.ts";
+import { isShortened } from "./uploadedNames.ts";
 import type { MediaReason } from "./reasons.ts";
 
 export function createUpdating(rt: Runtime) {
@@ -19,7 +19,7 @@ export function createUpdating(rt: Runtime) {
   const stale = (id: string, updatedAt: number): KestrelError<"CONFLICT"> =>
     failure("CONFLICT", `media/${id} was changed since it was read, so nothing was stored`, { details: { reason: "stale" satisfies MediaReason, updatedAt } });
 
-  const renamedShorter = ({ filename }: ItemPatch, stored: string): boolean => filename !== undefined && isShortened(renamedFile(filename, stored));
+  const renamedShorter = ({ filename }: ItemPatch): boolean => filename !== undefined && isShortened(correctFileName(filename));
 
   const versionOf = (row: Document): number => boundaryCast<number>(row.updatedAt ?? row.createdAt, "host");
 
@@ -62,7 +62,7 @@ export function createUpdating(rt: Runtime) {
     const nextName = boundaryCast<string | undefined>(fields.filename, "host") ?? boundaryCast<string>(existing.filename, "host");
     const nextLocation = keyFor(nextFolder, nextName);
     if (nextLocation === existing.location) return ok(fields);
-    const free = await rt.locations.assertFreeLocation(nextLocation, existing.id, renamedShorter(patch, nextName));
+    const free = await rt.locations.assertFreeLocation(nextLocation, existing.id, renamedShorter(patch));
     if (isErr(free)) return free;
     const folderReady = await rt.locations.ensureFolder(nextFolder);
     if (isErr(folderReady)) return folderReady;
@@ -89,7 +89,7 @@ export function createUpdating(rt: Runtime) {
       const fields = await fieldsOf(existing, patch, key.value);
       if (isErr(fields)) return fields;
       const written = await db.updateMany<Document>(COLLECTION, { id, ...LIVE, updatedAt: { eq: existing.updatedAt ?? null } }, fields.value);
-      if (isErr(written)) return written.error.details?.field === "location" ? err(rt.locations.locationConflict(String(fields.value.location), renamedShorter(patch, String(fields.value.filename)))) : written;
+      if (isErr(written)) return written.error.details?.field === "location" ? err(rt.locations.locationConflict(String(fields.value.location), renamedShorter(patch))) : written;
       if (written.value > 0) return ok(rt.rows.resolveWith({ ...existing, ...fields.value }, key.value));
     }
     return err(failure("TRANSIENT", `media/default: ${id} was not changed, because other calls changed it during each of ${UPDATE_ATTEMPTS} attempts`));

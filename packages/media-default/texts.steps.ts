@@ -6,7 +6,7 @@ import { correctSentTexts } from "@michaelthielemann/kestrel-contracts/helpers/c
 import { TEXT_FIELDS } from "./constants.ts";
 import { sentFolder } from "./folders.steps.ts";
 import { sentProvenance } from "./helpers.ts";
-import { renamedFile } from "./uploadedNames.ts";
+import { correctFileName } from "./names.ts";
 import type { ItemPatch, Media, TextPatch } from "./types.ts";
 
 /** The locale a request names, in its route or its payload. */
@@ -14,7 +14,7 @@ export function localeOf(ctx: Context): string | undefined {
   return ctx.params.locale ?? first(ctx.payload.locale);
 }
 
-/** `ctx` with the texts and the provenance a request sent in the form they are stored in, the corrections noted; the folder and the file name have rules of their own, see {@link sentFolder} and {@link renamedFile}. */
+/** `ctx` with the texts and the provenance a request sent in the form they are stored in, the corrections noted; the folder and the file name have rules of their own, see {@link sentFolder} and {@link correctFileName}. */
 export function sentTexts(ctx: Context): Context {
   const { provenance } = ctx.payload;
   const parsed = sentProvenance(provenance);
@@ -54,7 +54,7 @@ export async function updateItem(media: Pick<Media, "update" | "toPublicItem">, 
   const item = await media.update(ctx.params.id, patch, localeOf(ctx), expected.value);
   if (isErr(item)) return ctx.fail(item.error);
   if (item.value === null) return ctx.fail("NOT_FOUND", `media/${ctx.params.id} not found`);
-  const noted = filename === undefined ? moved : noteCorrections(moved, [{ path: pointerTo("filename"), ...renamedFile(filename, item.value.filename) }]);
+  const noted = filename === undefined ? moved : noteCorrections(moved, [{ path: pointerTo("filename"), ...correctFileName(filename) }]);
   return ok({ ...noted, result: withCorrections(noted, media.toPublicItem(item.value)) });
 }
 

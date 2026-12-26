@@ -1,4 +1,3 @@
-import { extname } from "node:path";
 import { EXTENSION_BY_TYPE, NEUTRAL_EXTENSION } from "@michaelthielemann/kestrel-contracts/helpers/mediaType";
 
 const IMAGES = ["jpeg", "jpe", "jfif", "tiff", "dib", "apng", "jp2", "jxl", "svgz", "psd", "eps", "dng", "cr2", "cr3", "nef", "arw", "orf", "rw2", "raf", "xcf", "cdr", "indd"];
@@ -11,6 +10,6 @@ const KNOWN: ReadonlySet<string> = new Set([...Object.values(EXTENSION_BY_TYPE),
 
 /** The file extension `name` ends in, with its dot, or `""` when what stands behind the last dot is no known extension and so belongs to the name. */
 export function extensionIn(name: string): string {
-  const ending = extname(name);
+  const ending = /[^/](\.[^./]+)\/*$/.exec(name)?.[1] ?? "";
   return KNOWN.has(ending.slice(1).toLowerCase()) ? ending : "";
 }

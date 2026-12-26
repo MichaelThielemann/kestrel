@@ -5,7 +5,7 @@ import type { Runtime } from "./runtime.ts";
 import { NAMING_STEPS, REMOVING, SVG } from "./constants.ts";
 import type { Media } from "./types.ts";
 import { isNamingStep, isUploadStep, unsanitisedUpload } from "./helpers.ts";
-import { isCanonicalKey, publicTreeOf } from "./names.ts";
+import { isCanonicalKey, publicTreeOf } from "./publicNames.ts";
 
 export function createLifecycle(rt: Runtime) {
   const { config, logger, localStart } = rt.env;
