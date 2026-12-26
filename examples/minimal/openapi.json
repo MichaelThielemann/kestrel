@@ -28026,7 +28026,7 @@
             }
           },
           "409": {
-            "description": "the session belongs to another account than the one the request names",
+            "description": "the session belongs to another account than the one the request names; only in a run without a caller, such as one a mailed link started: the password changed meanwhile, so this one was not set",
             "content": {
               "application/json": {
                 "schema": {

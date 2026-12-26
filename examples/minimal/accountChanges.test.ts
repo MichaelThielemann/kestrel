@@ -170,6 +170,18 @@ describe("a password reset with a token of the site", () => {
     expect(await at.login("forgetful", OTHER_PASSWORD)).toBeDefined();
   });
 
+  it("does not replace the password an administrator sets at the same time", async () => {
+    const account = { id: "" };
+    const at = await site({ ...resetting, own: reset(["params.id", "trigger"], (ctx, id) => ({ ...ctx, params: { ...ctx.params, id }, trigger: { kind: "event", name: "password-reset" } }), account) });
+    const owner = await at.login("first");
+    account.id = await at.add(owner, "forgetful", ["manager"]);
+    const [linked, set] = await Promise.all([at.run("reset", { params: { token: TOKEN }, body }), at.run("setPassword", { token: owner, id: account.id, body: { password: "the-one-of-the-owner" } })]);
+    expect(set.status).toBe(200);
+    expect([200, 409]).toContain(linked.status);
+    expect(await at.login("forgetful", OTHER_PASSWORD)).toBeUndefined();
+    expect(await at.login("forgetful", "the-one-of-the-owner")).toBeDefined();
+  });
+
   it("is refused as a request without a sign-in otherwise", async () => {
     const account = { id: "" };
     const at = await site({ ...resetting, own: reset(["params.id"], (ctx, id) => ({ ...ctx, params: { ...ctx.params, id } }), account) });

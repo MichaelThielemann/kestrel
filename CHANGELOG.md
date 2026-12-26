@@ -119,6 +119,24 @@ section and later are checked against the rule reference.
   same effect and nothing said so. Projects that give the permission of a user pipeline to a role without all rights are concerned.
   These steps now refuse an account or a role with a right the caller lacks. With one of these releases, give the permissions of
   the user pipelines only to roles with `*`. See `docs/upgrading.md` § Accounts with more rights.
+- `authn-multi`: a user who changed the password at the moment an administrator set another one could keep the account.
+  `authn.changePassword` wrote its password without looking whether the one it had checked was still stored, so it replaced the
+  one of the administrator. A login with the old password that was on its way opened a session that stayed, also through a
+  deactivation once the account was active again. In 6.0.0 to 6.1.0 the time both take to check and hash a password, a
+  tenth of a second and more, was open for that, before 6.0.0 only where several servers share one database. The password of the
+  administrator now stays: the user is answered as for a wrong current password, or 401 for an account that is deactivated
+  or deleted meanwhile, and such a login is refused and leaves no session. A login that overlaps a change of the roles answers the
+  new ones, so that `mfa.check` asks an account that has just got more rights for its second factor. In a run without a
+  caller, such as a reset with a mailed link that a site built, `authn.setPassword` refuses with 409 `CONFLICT` when the password
+  changed meanwhile. With one of these releases, set the password of an account you want to lock out a second time after a few
+  seconds.
+- `mfa-totp`: `mfa.startSetup` replaced a second factor that was confirmed between its read and its write, and the new secret
+  counted as confirmed. In 6.0.0 to 6.1.0 whoever knew the password could take over the second factor that way, or have their own
+  secret confirmed by the code of the owner. The two requests had to meet within about a millisecond; that is likelier where several
+  servers share one database. `mfa.reset` removed the factor and stored the enrollment code in two steps; a setup between them
+  needed no code, and the reset failed with 409. A setup is now judged again when the factor changes under it, and a reset is
+  one write, so that one that fails, also through `kestrel user reset-mfa`, leaves the factor as it was. With one of these
+  releases, reset the factor of an account whose own codes are suddenly refused.
 
 ### Breaking
 

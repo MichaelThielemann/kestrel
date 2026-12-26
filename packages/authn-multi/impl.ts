@@ -109,7 +109,9 @@ export interface AuthnMulti extends Authn, Omit<AccountGuard, "isAdmin" | "keepL
   getUser(id: string): Promise<Result<PublicUser | null, AuthnMultiError>>;
   updateUser(id: string, patch: UserPatch, check?: WriteCheck): Promise<Result<PublicUser, AuthnMultiError>>;
   deleteUser(id: string): Promise<Result<void, AuthnMultiError>>;
-  setPassword(id: string, password: string, check?: WriteCheck): Promise<Result<void, AuthnMultiError>>;
+  /** Sets the password and ends the sessions, also in place of a password stored while this one is hashed; with `keepNewer` that one stays, and the answer is `CONFLICT`. */
+  setPassword(id: string, password: string, check?: WriteCheck, options?: { keepNewer?: boolean }): Promise<Result<void, AuthnMultiError>>;
+  /** Replaces `current` by `next` and ends every session but the one of `keepToken`. A password somebody else stores meanwhile stays, and `current` is wrong then (`VALIDATION`); an account deactivated or deleted meanwhile answers `UNAUTHENTICATED`. */
   changePassword(id: string, current: string, next: string, keepToken?: string): Promise<Result<void, AuthnMultiError>>;
   setActive(id: string, active: boolean, check?: WriteCheck): Promise<Result<void, AuthnMultiError>>;
   cleanupSessions(): Promise<Result<number, AuthnMultiError>>;
@@ -164,6 +166,10 @@ function checkImported(user: ImportedUser): Result<{ username: string; roles: st
   return isErr(rolesCheck) ? rolesCheck : ok({ username, roles });
 }
 
+function withoutAccount(): Result<never, KestrelError<"UNAUTHENTICATED">> {
+  return err(failure("UNAUTHENTICATED", "authn/multi: the account is deactivated or deleted, so its password was not changed"));
+}
+
 export async function createAuthnMulti(config: Config, db: Persistence, now: () => number = Date.now, authz?: Authz, logger?: Logger, rights?: Rights): Promise<AuthnMulti> {
   const usersReady = await db.ensureCollection(USERS, USERS_SCHEMA);
   if (isErr(usersReady)) throw new Error(`authn/multi: setup failed: ${usersReady.error.message}`);
@@ -213,6 +219,15 @@ export async function createAuthnMulti(config: Config, db: Persistence, now: () 
     if (rehash === undefined) return;
     const stored = await db.updateMany<User>(USERS, { id: user.id, passwordHash: user.passwordHash }, { passwordHash: rehash });
     if (isErr(stored) && logger) logWarn(logger, `authn/multi: could not store the rehashed password of user ${user.id} (${stored.error.code}: ${stored.error.message}); the next successful login tries again`);
+  };
+
+  const stillAccepted = async (password: string, checked: User, rehash: string | undefined): Promise<Result<User | null, AuthnError>> => {
+    const found = await db.findOne<User>(USERS, { id: checked.id });
+    if (isErr(found)) return err(transientOnly(found.error));
+    const user = found.value;
+    if (user === null || !user.active) return ok(null);
+    const known = user.passwordHash === checked.passwordHash || user.passwordHash === rehash;
+    return ok(known || (await checkSignIn(password, user)).matches ? user : null);
   };
 
   const { isAdmin, keepLast, ...judging } = accountGuard(config.adminPermission, db, authz, rights);
@@ -332,7 +347,11 @@ export async function createAuthnMulti(config: Config, db: Persistence, now: () 
       const at = now();
       const created = await db.createOne<SessionRow>(SESSIONS, { id: sessionId(token), userId: user.id, expiresAt: at + config.sessionTtlSeconds * 1000, authTime: at, ...(idleMs === undefined ? {} : { lastSeenAt: at }) });
       if (isErr(created)) return err(transientOnly(created.error));
-      return ok({ token, identity: identityOf(user) });
+      const accepted = await stillAccepted(password, user, checked.rehash);
+      if (isErr(accepted)) return accepted;
+      if (accepted.value !== null) return ok({ token, identity: identityOf(accepted.value) });
+      const dropped = await db.deleteOne(SESSIONS, sessionId(token));
+      return isErr(dropped) ? err(transientOnly(dropped.error)) : ok(null);
     },
     resolve: (token) => resolveSession(token, true),
     resolveWithoutActivity: (token) => resolveSession(token, false),
@@ -411,27 +430,32 @@ export async function createAuthnMulti(config: Config, db: Persistence, now: () 
       if (isErr(deleted)) return deleted;
       return ok();
     },
-    async setPassword(id, password, check) {
+    async setPassword(id, password, check, { keepNewer = false } = {}) {
       const user = await userById(id);
       if (isErr(user)) return user;
       const passwordCheck = checkPassword(config, password);
       if (isErr(passwordCheck)) return passwordCheck;
       const passwordHash = await hashPasswordAsync(password, { format });
-      const updated = await changeAccount(db, id, check, async () => ok({ passwordHash }));
+      const updated = await changeAccount(db, id, check, async ({ passwordHash: stored }) =>
+        keepNewer && stored !== user.value.passwordHash ? err(failure("CONFLICT", `authn/multi: the password of user ${id} changed while the new one was hashed, so it was not set`, { hint: "start the reset again if the account still needs another password" })) : ok({ passwordHash }),
+      );
       if (isErr(updated)) return updated;
       const cleared = await db.deleteMany(SESSIONS, { userId: id });
       if (isErr(cleared)) return cleared;
       return ok();
     },
     async changePassword(id, current, next, keepToken) {
-      const user = await userById(id);
-      if (isErr(user)) return user;
-      const hash = storedHash(user.value);
-      if (hash === undefined || !(await verifyParsedPassword(current, hash))) return err(failure("VALIDATION", "authn/multi: current password is wrong", { details: { field: "current" } }));
-      const passwordCheck = checkPassword(config, next);
-      if (isErr(passwordCheck)) return passwordCheck;
-      const updated = await db.updateOne<User>(USERS, id, { passwordHash: await hashPasswordAsync(next, { format }) });
-      if (isErr(updated)) return updated;
+      let passwordHash: string | undefined;
+      const updated = await changeAccount(db, id, undefined, async (user) => {
+        if (!user.active) return withoutAccount();
+        const hash = storedHash(user);
+        if (hash === undefined || !(await verifyParsedPassword(current, hash))) return err(failure("VALIDATION", "authn/multi: current password is wrong", { details: { field: "current" } }));
+        const passwordCheck = checkPassword(config, next);
+        if (isErr(passwordCheck)) return passwordCheck;
+        passwordHash ??= await hashPasswordAsync(next, { format });
+        return ok({ passwordHash });
+      });
+      if (isErr(updated)) return updated.error.code === "NOT_FOUND" ? withoutAccount() : updated;
       const cleared = await db.deleteMany(SESSIONS, keepToken === undefined ? { userId: id } : { userId: id, id: { ne: sessionId(keepToken) } });
       if (isErr(cleared)) return cleared;
       if (keepToken !== undefined) {

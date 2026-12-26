@@ -259,6 +259,25 @@ export async function createMfaTotp(config: Config, db: Persistence, now: () => 
     return row === null ? ok(undefined) : busy();
   };
 
+  const put = async (userId: string, plan: (row: FactorRow | null) => Promise<Result<Partial<Omit<FactorRow, "id">>, MfaError>>): Promise<Result<void, MfaError>> => {
+    for (let attempt = 0; attempt < MAX_RETRIES; attempt++) {
+      const found = await factorOf(userId);
+      if (isErr(found)) return found;
+      const planned = await plan(found.value);
+      if (isErr(planned)) return planned;
+      if (found.value !== null) {
+        const changed = await change(found.value, planned.value);
+        if (isErr(changed)) return changed;
+        if (changed.value !== undefined) return ok();
+        continue;
+      }
+      const created = await db.createOne<FactorRow>(FACTORS, { ...blankFactor(userId, now()), ...planned.value });
+      if (!isErr(created)) return ok();
+      if (created.error.code !== "CONFLICT") return created;
+    }
+    return err(failure("TRANSIENT", "mfa/totp: the factor kept changing while it was written, so nothing was written", { hint: "send the request again" }));
+  };
+
   const knownMaxFailures = config.knownDeviceMaxFailures ?? config.maxFailures * 5;
   const knownLockMs = (config.knownDeviceLockSeconds ?? MAX_LOCK_SECONDS) * 1000;
   const lockEnd = (row: FactorRow, known: boolean): number => (known ? row.knownLockedUntil : row.lockedUntil) ?? 0;
@@ -367,29 +386,25 @@ export async function createMfaTotp(config: Config, db: Persistence, now: () => 
     },
 
     async startSetup(identity, enrollmentCode) {
-      const found = await factorOf(identity.id);
-      if (isErr(found)) return found;
-      const row = found.value;
-      if (row?.confirmed === true) return err(failure("CONFLICT", "mfa/totp: this account already has a second factor; an administrator can reset it"));
-      const expected = row?.enrollment ?? null;
-      let codeNeeded = expected !== null;
-      if (!codeNeeded && row === null && config.requireEnrollmentCode) {
-        const anyFactor = await db.findOne<FactorRow>(FACTORS, { confirmed: true });
-        if (isErr(anyFactor)) return anyFactor;
-        codeNeeded = anyFactor.value !== null;
-      }
-      if (codeNeeded) {
-        const blank = enrollmentCode === undefined || enrollmentCode.trim() === "";
-        const given = blank ? [] : enrollmentDigests(enrollmentCode);
-        if (expected === null || !given.some((digest) => sameText(digest, expected))) {
-          return err(customFailure("ENROLLMENT_CODE_REQUIRED", ENROLLMENT_CODE_STATUS, "mfa/totp: setting up this account's second factor needs the enrollment code an administrator issued", { details: { enrollmentCodeGiven: !blank } }));
-        }
-      }
       const secret = randomBytes(20);
-      const sealed = seal(key, secret);
-      const stored = row === null
-        ? await db.createOne<FactorRow>(FACTORS, { userId: identity.id, secret: sealed, confirmed: false, lastStep: 0, recovery: [], createdAt: now(), failures: 0, locks: 0, lockedUntil: 0, knownFailures: 0, knownLocks: 0, knownLockedUntil: 0, devices: [], rev: 0, enrollment: null })
-        : await db.updateOne<FactorRow>(FACTORS, row.id, { secret: sealed, lastStep: 0, recovery: [], devices: [], rev: (row.rev ?? 0) + 1 });
+      const stored = await put(identity.id, async (row) => {
+        if (row?.confirmed === true) return err(failure("CONFLICT", "mfa/totp: this account already has a second factor; an administrator can reset it"));
+        const expected = row?.enrollment ?? null;
+        let codeNeeded = expected !== null;
+        if (!codeNeeded && row === null && config.requireEnrollmentCode) {
+          const anyFactor = await db.findOne<FactorRow>(FACTORS, { confirmed: true });
+          if (isErr(anyFactor)) return anyFactor;
+          codeNeeded = anyFactor.value !== null;
+        }
+        if (codeNeeded) {
+          const blank = enrollmentCode === undefined || enrollmentCode.trim() === "";
+          const given = blank ? [] : enrollmentDigests(enrollmentCode);
+          if (expected === null || !given.some((digest) => sameText(digest, expected))) {
+            return err(customFailure("ENROLLMENT_CODE_REQUIRED", ENROLLMENT_CODE_STATUS, "mfa/totp: setting up this account's second factor needs the enrollment code an administrator issued", { details: { enrollmentCodeGiven: !blank } }));
+          }
+        }
+        return ok({ secret: seal(key, secret), lastStep: 0, recovery: [], devices: [] });
+      });
       if (isErr(stored)) return stored;
       const encoded = base32Encode(secret);
       const issuer = encodeURIComponent(config.issuer);
@@ -397,12 +412,9 @@ export async function createMfaTotp(config: Config, db: Persistence, now: () => 
     },
 
     async reset(userId) {
-      const removed = await db.deleteMany(FACTORS, { userId });
-      if (isErr(removed)) return removed;
       const enrollmentCode = recoveryCode();
-      const created = await db.createOne<FactorRow>(FACTORS, { userId, secret: "", confirmed: false, lastStep: 0, recovery: [], createdAt: now(), failures: 0, locks: 0, lockedUntil: 0, knownFailures: 0, knownLocks: 0, knownLockedUntil: 0, devices: [], rev: 0, enrollment: enrollmentDigest(enrollmentCode) });
-      if (isErr(created)) return created;
-      return ok({ enrollmentCode });
+      const stored = await put(userId, async () => ok({ ...blankFactor(userId, now()), enrollment: enrollmentDigest(enrollmentCode) }));
+      return isErr(stored) ? stored : ok({ enrollmentCode });
     },
 
     async forget(userId) {

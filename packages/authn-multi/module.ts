@@ -23,6 +23,7 @@ import { customFailure, type KestrelError } from "@michaelthielemann/kestrel/err
 import { logWarn, type Logger } from "@michaelthielemann/kestrel/logger";
 import { isErr, ok, type Result } from "@michaelthielemann/kestrel/result";
 import { storage } from "./storage.ts";
+import { actsForCaller } from "@michaelthielemann/kestrel-contracts/helpers/account-rights";
 import { answerRead, answerUser, createUser, refusedChange, refusedGift, refusedRoles, str } from "./account-steps.ts";
 import { bootstrapWarning } from "./corrections.ts";
 import { accountFindings, type AccountStanding } from "./findings.ts";
@@ -294,7 +295,7 @@ export default defineModule({
       if (beyond !== undefined) return ctx.fail(beyond);
       const password = str(ctx.payload.password);
       if (!password) return ctx.fail("VALIDATION", "password is required");
-      const result = await authn.setPassword(id, password, check);
+      const result = await authn.setPassword(id, password, check, { keepNewer: !actsForCaller(ctx) });
       if (isErr(result)) return ctx.fail(result.error);
       return ok({ ...ctx, result: { ok: true } });
     },
@@ -506,7 +507,7 @@ export default defineModule({
       writes: ["result"],
       input: { type: "object", properties: { password: { type: "string" } }, required: ["password"], additionalProperties: false },
       output: { type: "object", properties: { ok: { type: "boolean" } }, required: ["ok"] },
-      errors: { 400: "password missing or too short, or the caller's own account", 401: NO_ACCOUNT, 403: BEYOND_ACCOUNT, 404: "user not found" },
+      errors: { 400: "password missing or too short, or the caller's own account", 401: NO_ACCOUNT, 403: BEYOND_ACCOUNT, 404: "user not found", 409: "only in a run without a caller, such as one a mailed link started: the password changed meanwhile, so this one was not set" },
     },
     changePassword: {
       effect: "write",

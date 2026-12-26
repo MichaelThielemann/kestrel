@@ -17322,7 +17322,8 @@
           "400": "password missing or too short, or the caller's own account",
           "401": "the caller has no active account any more",
           "403": "the user has rights the caller does not have (`details.reason` `account-beyond-rights`)",
-          "404": "user not found"
+          "404": "user not found",
+          "409": "only in a run without a caller, such as one a mailed link started: the password changed meanwhile, so this one was not set"
         }
       }
     },
@@ -55398,7 +55399,8 @@
               "400": "password missing or too short, or the caller's own account",
               "401": "the caller has no active account any more",
               "403": "the user has rights the caller does not have (`details.reason` `account-beyond-rights`)",
-              "404": "user not found"
+              "404": "user not found",
+              "409": "only in a run without a caller, such as one a mailed link started: the password changed meanwhile, so this one was not set"
             }
           }
         }

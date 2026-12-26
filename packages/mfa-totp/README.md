@@ -42,7 +42,8 @@ the database gives nothing to compute. Blanks and hyphens in a code are ignored,
 are read as `123456` the way authenticator apps show it, and recovery and enrollment codes are read without
 regard to case. A code is accepted for the current time step and one on either side,
 and never twice: the last accepted step is kept per account, and every change to a factor is conditional on
-the version it read, so two requests with the same code cannot both pass.
+the version it read, so two requests with the same code cannot both pass, and a setup that meets a confirmation or a
+reset on its way is judged again: it replaces no confirmed factor, and after a reset it needs the enrollment code.
 
 **Wrong codes.** After `maxFailures` (default 10) wrong codes in a row the factor is locked for
 `lockSeconds` (default 900); every further lock lasts twice as long, at most a day. While it is locked,

@@ -207,19 +207,21 @@ describe("kestrel user reset-mfa", { timeout: 120_000 }, () => {
     }
   });
 
-  it("says that the factor may be gone when issuing the enrollment code fails", async () => {
+  it("keeps the factor when the enrollment code cannot be stored, and says so", async () => {
     const dir = project("mfa-half", { requireEnrollmentCode: true });
     try {
       await enrolled(dir);
       const db = new DatabaseSync(join(dir, "data", "kestrel.db"));
-      db.exec("create trigger refuse before insert on mfa_factors begin select raise(abort, 'no room'); end");
+      db.exec("create trigger refuse before update on mfa_factors begin select raise(abort, 'no room'); end");
       db.close();
       const result = await reset(dir);
       expect(result.code).toBe(1);
       expect(result.stdout).toBe("");
-      expect(result.stderr).toContain("the second factor may already be removed");
+      expect(result.stderr).toContain("the second factor was not reset");
       expect(result.stderr).toContain("no room");
-      expect(result.stderr).toContain("run the command again");
+      const after = new DatabaseSync(join(dir, "data", "kestrel.db"));
+      expect(after.prepare("select confirmed, enrollment from mfa_factors").all()).toEqual([{ confirmed: 1, enrollment: null }]);
+      after.close();
     } finally {
       removeDir(dir);
     }

@@ -45,6 +45,13 @@ an `identity` a step of the site wrote whose id is no account.
   `rights-not-compared`. Without any authz module every caller of these steps changes every account: put a guard of
   your own in front of them.
 
+**Two changes at the same time.** Checking and hashing a password takes a moment, and the account can change in it, also
+through another server on the same database. A password an administrator sets replaces the stored one whatever it is.
+`changePassword` writes only while the stored password is the one it checked: a password an administrator sets meanwhile
+stays, and the user is answered as for a wrong current password; for an account deactivated or deleted meanwhile the answer
+is 401 `UNAUTHENTICATED`. A login whose password is replaced or whose account is deactivated before it is answered is
+refused like one with a wrong password and leaves no session, and its `identity` has the roles the account has by then.
+
 **A reset with a mailed link.** The module sends no mail and knows no address, so a site builds the reset of a forgotten password with a
 step of its own: it checks and uses up the token of the link, and the shipped steps do the rest. The request has no
 sign-in, so `setPassword` and `activateUser` refuse it for every account with a right of its own. The step that has
@@ -71,6 +78,12 @@ definePipeline({ name: "resetPassword", steps: ["ratelimit.check:login", "reset.
 - Nothing is compared from that step on, so the id must come from the stored token, never from the request. A step that leaves
   `trigger` out of its `writes` fails with 500.
 - Log lines and metrics still name the HTTP request. With an `identity` in the context the rights are compared all the same.
+- A password an administrator sets while the one of the link is being hashed stays, and the run ends with 409 `CONFLICT`. A
+  link nobody has used yet still works after that: withdraw the links of an account when an administrator sets its password.
+- The first sign-in to an account with an older hash stores the same password under a new one (`hashFormat`). Where it meets a
+  reset, the reset ends with the same 409, and the person needs a new link.
+- Set a password only in the pipeline of the request, never in one a queued event starts: `events-queue` repeats a run that
+  failed, and the repeated run overwrites the password an administrator set.
 - `authn.activateUser` in the same pipeline would let a deactivated account in again; put it there only for accounts that wait for their first password.
 
 **The last account that can give a role.** Only an account with all rights of a role gives it. Deactivating, deleting
@@ -319,7 +332,7 @@ username is `CONFLICT` (409), the last admin guard is `LAST_ADMIN` (409).
 | `authn.getUser` | `params.id` | `result` | `NOT_FOUND`, `TRANSIENT` |
 | `authn.updateUser` | `params.id` | `result` | `VALIDATION`, `FORBIDDEN` (beyond the caller's rights), `UNAUTHENTICATED` (no active account any more), `CONFLICT`, `NOT_FOUND`, `LAST_ADMIN`, `LAST_GRANTOR`, `TRANSIENT` |
 | `authn.deleteUser` | `identity`, `params.id`, `payload.reassignTo` | `result` | `VALIDATION` (self, bad target), `FORBIDDEN` (beyond the caller's rights), `UNAUTHENTICATED` (no active account any more), `NOT_FOUND`, `LAST_ADMIN`, `LAST_GRANTOR`, `TRANSIENT` |
-| `authn.setPassword` | `params.id` | `result` | `VALIDATION`, `FORBIDDEN` (beyond the caller's rights), `UNAUTHENTICATED` (no active account any more), `NOT_FOUND`, `TRANSIENT` |
+| `authn.setPassword` | `params.id` | `result` | `VALIDATION`, `FORBIDDEN` (beyond the caller's rights), `UNAUTHENTICATED` (no active account any more), `NOT_FOUND`, `CONFLICT` (a run without a caller, and the password changed meanwhile), `TRANSIENT` |
 | `authn.changePassword` | `identity` | `result` | `VALIDATION`, `UNAUTHENTICATED`, `TRANSIENT` |
 | `authn.deactivateUser` | `params.id` | `result` | `VALIDATION` (self), `FORBIDDEN` (beyond the caller's rights), `UNAUTHENTICATED` (no active account any more), `NOT_FOUND`, `LAST_ADMIN`, `LAST_GRANTOR`, `TRANSIENT` |
 | `authn.activateUser` | `params.id` | `result` | `FORBIDDEN` (beyond the caller's rights), `UNAUTHENTICATED` (no active account any more), `NOT_FOUND`, `TRANSIENT` |
@@ -432,7 +445,7 @@ concerns), an e-mail field.
 | `authn.getUser` | One user, with whether the caller may change it (`_changeable`) | `params.id`, `identity?` | `result` | – | { id: string, username: string, roles: string[], active: boolean, createdAt: number, _changeable: boolean, … } | 404 user not found | beside | no |
 | `authn.updateUser` | Rename a user or set their roles (a role change ends their sessions); a caller needs every right of the user and of the roles it adds | `params.id`, `identity?` | `result`, `corrections?` | { username?: string, roles?: string[] } | { id: string, username: string, roles: string[], active: boolean, createdAt: number, _corrected?: object, … } | 400 neither username nor roles given, an empty one, a field its caller must not change (`details.reason` `kept-field`), or a name of more than 200 characters or a role of more than 200 (`details.reason` `too-long`); 401 the caller has no active account any more; 403 the user has rights the caller does not have (`details.reason` `account-beyond-rights`), or a role grants rights the caller does not have (`details.reason` `role-beyond-rights`, `details.roles` names each); 404 user not found; 409 another user holds the username, trimmed, in NFC and ignoring letter case (`CONFLICT`, `details.field` `username`), the last active admin would lose the admin permission (`LAST_ADMIN`), or afterwards no active user could give some role to an account (`LAST_GRANTOR`, `details.roles`) | beside | yes |
 | `authn.deleteUser` | Delete a user and their sessions for good; `reassignTo` names the active user their authored history moves to, without it the history is anonymised. A caller needs every right of the user | `identity`, `params.id`, `payload.reassignTo` | `result` | { reassignTo?: string \| null } | { ok: boolean, username: string, reassignTo: object \| null, … } | 400 cannot delete yourself, or a `reassignTo` that is the deleted user, inactive or not a user id; 401 the caller has no active account any more; 403 the user has rights the caller does not have (`details.reason` `account-beyond-rights`); 404 user not found, or `reassignTo` names no user; 409 the last active admin cannot be deleted (`LAST_ADMIN`), or afterwards no active user could give some role to an account (`LAST_GRANTOR`, `details.roles`) | beside | yes |
-| `authn.setPassword` | Set another user's password (ends their sessions); one's own password changes only through changePassword. A caller needs every right of the user | `identity?`, `params.id` | `result` | { password: string } | { ok: boolean, … } | 400 password missing or too short, or the caller's own account; 401 the caller has no active account any more; 403 the user has rights the caller does not have (`details.reason` `account-beyond-rights`); 404 user not found | beside | no |
+| `authn.setPassword` | Set another user's password (ends their sessions); one's own password changes only through changePassword. A caller needs every right of the user | `identity?`, `params.id` | `result` | { password: string } | { ok: boolean, … } | 400 password missing or too short, or the caller's own account; 401 the caller has no active account any more; 403 the user has rights the caller does not have (`details.reason` `account-beyond-rights`); 404 user not found; 409 only in a run without a caller, such as one a mailed link started: the password changed meanwhile, so this one was not set | beside | no |
 | `authn.changePassword` | Change own password | `identity`, `token?` | `result` | { currentPassword: string, newPassword: string } | { ok: boolean, … } | 400 wrong current password (`details.field` `current`), missing fields, or new one too short; 401 not authenticated | beside | no |
 | `authn.deactivateUser` | Deactivate a user (ends their sessions); a caller needs every right of the user | `identity?`, `params.id` | `result` | – | { ok: boolean, … } | 400 cannot deactivate yourself; 401 the caller has no active account any more; 403 the user has rights the caller does not have (`details.reason` `account-beyond-rights`); 404 user not found; 409 the last active admin cannot be deactivated (`LAST_ADMIN`), or afterwards no active user could give some role to an account (`LAST_GRANTOR`, `details.roles`) | beside | yes |
 | `authn.activateUser` | Activate a user; a caller needs every right of the user | `params.id`, `identity?` | `result` | – | { ok: boolean, … } | 401 the caller has no active account any more; 403 the user has rights the caller does not have (`details.reason` `account-beyond-rights`); 404 user not found | beside | no |
