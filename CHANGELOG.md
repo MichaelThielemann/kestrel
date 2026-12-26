@@ -49,7 +49,7 @@ section and later are checked against the rule reference.
 - `blobstore-filesystem`, `blobstore-s3`: a permanent error of the storage, such as a full disk, a folder without write
   permission, a refused key or a missing bucket, is answered as `TRANSIENT` with `retryable: false`, so a request gets 503
   with the cause in `details.reason` and without `Retry-After`, where the store threw and the request got 500 `INTERNAL`.
-  The thirteen reasons are listed in `docs/contracts.md` § Storage reasons, and `docs/operations.md` says how interrupted
+  The fourteen reasons are listed in `docs/contracts.md` § Storage reasons, and `docs/operations.md` says how interrupted
   work goes on after the fix. A bug in the provider still throws. Code that calls a store repeats a call only when
   `retryable` is `true`. A `blobstore@1` of your own answers a failed IO call with `storageFailure(what, cause, { call })`
   of `@michaelthielemann/kestrel-contracts/helpers/storage-reason`, or sets `details.reason` and `retryable` itself.
@@ -943,13 +943,16 @@ section and later are checked against the rule reference.
 - `media-default`, `images-default`, `delivery-static`, `redirects-default`, `replication-sqlite`, `backup-blobstore`,
   `transfer-default`: each exports `blobAreas(config)`, which names the parts of the blob store the module writes with a
   role: `originals`, `derived`, `delivery`, `replica` or `transient`.
-- `contracts`: `helpers/storage-reason` names the cause of a storage error in one of thirteen words (`storageReasonOf`,
+- `contracts`: `helpers/storage-reason` names the cause of a storage error in one of fourteen words (`storageReasonOf`,
   `STORAGE_REASONS`), builds the failure a store answers (`storageFailure`), gives the message of an error with its cause
   where Node has no name for it (`storageErrorText`) and says whether a failed write left nothing behind (`wroteNothing`).
   `helpers/entry-failure` runs a loop over entries (`createEntryLoop`, with `countWrites` and `causedOutsideEntry`): it
   goes on past one entry a store refuses and halts when the store refuses the next one too. `helpers/directory` creates
   a folder with the missing ones above it (`createDirectory`, `createDirectorySync`) and names the cause when it cannot.
   `createFakeBlobstore` fails every call after `failWith(cause)` until `recover()`.
+- `delivery-static`: the publish status of an entry and `failures.outputs` of `delivery.readTypeStatus` have
+  `failedPath`, the address a failed render was for, also where `path` is `null` or names the files of an earlier
+  address. A column of `delivery_publish_status` of the same name is added at start-up.
 - `delivery-static`: the outcome of an export in `delivery.readStaleStatus` has `reason`, and an export that stops on an
   unexpected error is recorded as failed, where the last success stayed.
 - `delivery-static`: the publish status of an entry names the cause of `error` in `reason` and that of `staleError` in
@@ -1987,6 +1990,9 @@ section and later are checked against the rule reference.
   build, and after the migrations of the same start. Until now a start whose module order put `references-default`
   first indexed the entries from before the migration, and a process that ended before `references.rebuild` ran kept that index.
   A site with an applied migration builds its index once at the first start with this version.
+- `blobstore-filesystem`, `blobstore-s3`: a key with a name or a path longer than the storage allows, such as the file of a
+  page whose address is too long, holds no file: `get` answers `null` and `remove` succeeds, where both failed up to 6.1.0.
+  A `put` of one fails with the reason `storage-name-too-long`, which names the fix, where the request got 500.
 - `content-default`: a `date` field written over HTTP as an ISO date or date-time is accepted, as documented; the
   declared input of the write steps refused every string with `expected number, got string`. The answer stays
   milliseconds. A step of a project's own behind `content.validate`, `content.planImport` or a write step now sees the

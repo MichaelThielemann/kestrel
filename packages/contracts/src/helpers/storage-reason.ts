@@ -19,6 +19,7 @@ export type StorageReason =
   | "storage-credentials-rejected"
   | "storage-credentials-expired"
   | "storage-full"
+  | "storage-name-too-long"
   | "storage-read-only"
   | "storage-unreachable"
   | "storage-missing"
@@ -35,6 +36,7 @@ export const STORAGE_REASONS: Readonly<Record<StorageReason, StorageReasonInfo>>
   "storage-credentials-rejected": { retryable: false, text: "credentials rejected", hint: "enter a valid access key and check the server's clock" },
   "storage-credentials-expired": { retryable: true, text: "credentials expired", hint: "enter a valid access key, check the server's clock and the rotation of the key" },
   "storage-full": { retryable: false, text: "no space left", hint: "free space or raise the quota" },
+  "storage-name-too-long": { retryable: false, text: "name or path longer than the storage allows", hint: "shorten the address of the page or the name of the file or folder" },
   "storage-read-only": { retryable: false, text: "storage is read-only", hint: "mount the storage writable" },
   "storage-unreachable": { retryable: true, text: "storage unreachable", hint: "check the endpoint and the network" },
   "storage-missing": { retryable: false, text: "bucket or folder missing", hint: "create the bucket or folder, or correct the setting that names it" },
@@ -51,6 +53,7 @@ const BY_CODE: ReadonlyMap<unknown, StorageReason> = new Map<unknown, StorageRea
   ["EPERM", "storage-access-denied"],
   ["ENOSPC", "storage-full"],
   ["EDQUOT", "storage-full"],
+  ["ENAMETOOLONG", "storage-name-too-long"],
   ["EROFS", "storage-read-only"],
   ["ECONNREFUSED", "storage-unreachable"],
   ["ECONNRESET", "storage-unreachable"],
@@ -91,6 +94,7 @@ const BY_NAME: ReadonlyMap<unknown, StorageReason> = new Map<unknown, StorageRea
   ["RequestTimeout", "storage-unreachable"],
   ["NetworkingError", "storage-unreachable"],
   ["AbortError", "storage-unreachable"],
+  ["KeyTooLongError", "storage-name-too-long"],
   ["NoSuchBucket", "storage-missing"],
   ["PermanentRedirect", "storage-misconfigured"],
   ["AuthorizationHeaderMalformed", "storage-misconfigured"],
@@ -214,7 +218,7 @@ export function storageFailure(what: string, cause: unknown, { call, details = {
   });
 }
 
-const NOTHING_WRITTEN: ReadonlySet<StorageReason> = new Set(["storage-access-denied", "storage-credentials-rejected", "storage-read-only", "storage-missing"]);
+const NOTHING_WRITTEN: ReadonlySet<StorageReason> = new Set(["storage-access-denied", "storage-credentials-rejected", "storage-read-only", "storage-missing", "storage-name-too-long"]);
 
 function attemptsOf(link: object): number | "unknown" | undefined {
   const metadata: unknown = Reflect.get(link, "$metadata");

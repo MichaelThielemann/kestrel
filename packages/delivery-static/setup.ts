@@ -55,6 +55,7 @@ export async function prepareEnv(config: Config, deps: DeliveryDeps, now: () => 
       writtenHashes: "json",
       error: "string",
       errorReason: "string",
+      failedPath: "string",
       withheld: "json",
       publishedAt: "number",
       updatedAt: "number",

@@ -63,11 +63,13 @@ export function createCommit(rt: Runtime) {
     const keptSource = target.state === "error" && target.path !== null && (before?.state === "live" || before?.state === "error") ? sourceOf(before) : null;
     const sourceUpdatedAt = target.state === "live" || target.state === "withheld" ? target.sourceUpdatedAt : keptSource;
     const errorReason = target.state === "error" ? target.reason : null;
+    const failedPath = work.failure === null ? null : (work.attempted ?? null);
     const fields: Partial<Omit<StatusRow, "id">> = {
       state: target.state,
       path: target.path,
       error: target.error,
       errorReason,
+      failedPath,
       withheld,
       updatedAt: at,
       sourceUpdatedAt,
@@ -101,6 +103,7 @@ export function createCommit(rt: Runtime) {
         writtenHashes: newHashes,
         error: target.error,
         errorReason,
+        failedPath,
         withheld,
         publishedAt: target.state === "live" ? at : null,
         updatedAt: at,

@@ -47,7 +47,7 @@ export function createFailures(rt: Runtime) {
     const ofMark = marked && stored.staleError !== null;
     const error = ofMark ? stored.staleError : stored.error;
     if (error === null || row.state === "deleted") return null;
-    return { path: row.path, what: "render", error: shortened(error), reason: ofMark ? stored.staleReason : stored.reason, since: (marked ? row.staleAt : null) ?? row.updatedAt, attemptsLeft: marked ? attemptsLeft(row) : 0 };
+    return { path: row.path, ...(stored.failedPath === null ? {} : { failedPath: stored.failedPath }), what: "render", error: shortened(error), reason: ofMark ? stored.staleReason : stored.reason, since: (marked ? row.staleAt : null) ?? row.updatedAt, attemptsLeft: marked ? attemptsLeft(row) : 0 };
   };
 
   const eachFound = async (scope: Filter, visit: (row: StatusRow, found: Found) => void): Promise<Result<void, DeliveryError>> => {

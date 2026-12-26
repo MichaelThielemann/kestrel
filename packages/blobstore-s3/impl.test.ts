@@ -236,3 +236,23 @@ describe("blobstore/s3 upload of a large object", () => {
     expect(turns, `the event loop turned ${turns} times in ${Math.round(ms)} ms`).toBeGreaterThanOrEqual(16);
   });
 });
+
+describe("blobstore/s3: a key longer than S3 allows", () => {
+  const limited = (s3 = fakeS3()): S3Like => ({
+    async send(command) {
+      const key = "Key" in command.input ? command.input.Key : undefined;
+      if (typeof key === "string" && Buffer.byteLength(key) > 1024) throw s3Error("KeyTooLongError", 400);
+      return s3.send(command);
+    },
+  });
+
+  it("refuses the write for good and holds no such file afterwards, with the prefix counted", async () => {
+    const store = createBlobstoreS3({ bucket: "b", prefix: "site/" }, limited());
+    const key = `${"a".repeat(1010)}/index.html`;
+    const refused = expectErr(await store.put(key, new Uint8Array([1])), "TRANSIENT");
+    expect(refused).toMatchObject({ retryable: false, details: { reason: "storage-name-too-long" } });
+    expect(refused.message).not.toContain("aaaa");
+    expect(expectOk(await store.get(key))).toBeNull();
+    expectOk(await store.remove(key));
+  });
+});

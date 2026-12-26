@@ -318,7 +318,7 @@ of a withdrawn page stays online unnoticed.
 
 ## Storage reasons
 
-`helpers/storage-reason` turns an error of the file system, of S3 or of SQLite into one of thirteen words, which stands in
+`helpers/storage-reason` turns an error of the file system, of S3 or of SQLite into one of fourteen words, which stands in
 `details.reason` of the failure and never changes its name. `retryable` is fixed per reason: where it is `false`, the
 same call fails until somebody removes the cause. The hint goes to the log line only.
 
@@ -328,6 +328,7 @@ same call fails until somebody removes the cause. The hint goes to the log line 
 | `storage-credentials-rejected` | no | `InvalidAccessKeyId`, `SignatureDoesNotMatch`, 401 | enter a valid access key and check the server's clock |
 | `storage-credentials-expired` | yes | `ExpiredToken` | enter a valid access key, check the server's clock and the rotation of the key |
 | `storage-full` | no | `ENOSPC`, `EDQUOT`, `SQLITE_FULL`, `QuotaExceeded`, `XMinioAdminBucketQuotaExceeded`, 507 | free space or raise the quota |
+| `storage-name-too-long` | no | `ENAMETOOLONG`, `KeyTooLongError` | shorten the address of the page or the name of the file or folder |
 | `storage-read-only` | no | `EROFS`, `SQLITE_READONLY` | mount the storage writable |
 | `storage-unreachable` | yes | `ECONNREFUSED`, `ENOTFOUND`, a timeout, 502, 504 | check the endpoint and the network |
 | `storage-missing` | no | `ENOENT`, `ENOTDIR`, `NoSuchBucket` | create the bucket or folder, or correct the setting that names it |
@@ -337,6 +338,10 @@ same call fails until somebody removes the cause. The hint goes to the log line 
 | `storage-io-failed` | no | `EIO`, `SQLITE_IOERR`, which SQLite also answers for an exhausted quota or a file size limit | free space or raise the quota; check the disk; run `PRAGMA integrity_check` on a database |
 | `storage-damaged` | no | `SQLITE_CORRUPT`, `SQLITE_NOTADB`, `SQLITE_IOERR_DATA`, `SQLITE_IOERR_CORRUPTFS` | check the disk; run `PRAGMA integrity_check` on a database |
 | `storage-unknown` | no | anything else | – |
+
+No file can be under a name or a key that is longer than the storage allows, so `blobstore@1.get` of one answers `Ok(null)`
+and `remove` answers `Ok` in the two stores; `put` fails with `storage-name-too-long`. A file system takes 255 bytes for one
+name and about 4096 for a whole path, S3 takes 1024 bytes for a whole key with the prefix of the store.
 
 Node has no name for `EDQUOT`: a write over a disk quota ends with the code `UNKNOWN` or `Unknown system error` and the
 number, which is -122 on Linux and -69 on macOS, and its message names no cause. `storageReasonOf` reads the `errno` of
@@ -372,7 +377,8 @@ too, the loop halts, keeps its place at the first, and neither loses an attempt.
 as failed.
 
 A writer that has to clean up after a failed `put` asks `wroteNothing(error)`. Only `storage-access-denied`,
-`storage-credentials-rejected`, `storage-read-only` and `storage-missing` can say for certain that no object was left, and
+`storage-credentials-rejected`, `storage-read-only`, `storage-missing` and `storage-name-too-long` can say for certain
+that no object was left, and
 only when the error shows a single attempt: a client that repeats a call by itself reports the last answer, while an
 attempt before it may have stored the object and lost its answer.
 

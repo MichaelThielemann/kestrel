@@ -64,7 +64,7 @@ events of the request started later.
 ## Work a storage failure interrupted
 
 A full disk, a folder without write permission or a refused S3 key ends a call with 503 `TRANSIENT`, `retryable: false`
-and the cause in `details.reason` ([the thirteen reasons and their fixes](contracts.md#storage-reasons)); the log line of the
+and the cause in `details.reason` ([the fourteen reasons and their fixes](contracts.md#storage-reasons)); the log line of the
 failure names the file or object under `cause` and the fix under `hint`. Remove the cause first. The work that waited then goes on as follows, never item by item:
 
 | Work | While the store refuses | After the fix |

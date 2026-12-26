@@ -4,7 +4,7 @@ import { dirname, join, relative, resolve, sep } from "node:path";
 import type { BlobInfo, Blobstore, BlobstoreError } from "@michaelthielemann/kestrel-contracts/blobstore";
 import { createDirectory } from "@michaelthielemann/kestrel-contracts/helpers/directory";
 import { createPrivateDirectory, shareWithGroup } from "@michaelthielemann/kestrel-contracts/helpers/private-file";
-import { storageFailure } from "@michaelthielemann/kestrel-contracts/helpers/storage-reason";
+import { storageFailure, storageReasonOf } from "@michaelthielemann/kestrel-contracts/helpers/storage-reason";
 import { failure } from "@michaelthielemann/kestrel/errors";
 import { type Err, err, ok } from "@michaelthielemann/kestrel/result";
 
@@ -41,6 +41,8 @@ function failedOrRethrow(action: "write" | "read" | "remove" | "move" | "list", 
   if (!isSystemError(cause)) throw cause;
   return err(storageFailure(`blobstore/filesystem: could not ${action} the ${action === "list" ? "files" : "file"}`, cause, { call: `${action} ${JSON.stringify(key)}` }));
 }
+
+const nameTooLong = (cause: unknown): boolean => isSystemError(cause) && storageReasonOf(cause) === "storage-name-too-long";
 
 const moveSourceMissing = (from: string, cause: unknown): Err<BlobstoreError> =>
   err(failure("NOT_FOUND", "blobstore/filesystem: the file to move was not found", { cause: new Error(`move ${JSON.stringify(from)}`, { cause }) }));
@@ -109,7 +111,7 @@ async function isRealDirectoryChain(root: string, directories: string[]): Promis
       if (!(await lstat(current)).isDirectory()) return false;
     } catch (cause) {
       const code = errno(cause);
-      if (code === "ENOENT" || (code === "ENOTDIR" && index > 0)) return false;
+      if (code === "ENOENT" || code === "ENAMETOOLONG" || (code === "ENOTDIR" && index > 0)) return false;
       throw cause;
     }
   }
@@ -176,7 +178,7 @@ export function createBlobstoreFilesystem(config: Config): Blobstore {
       try {
         return ok(new Uint8Array(await readFile(path)));
       } catch (cause) {
-        if (errno(cause) === "ENOENT") return ok(null);
+        if (errno(cause) === "ENOENT" || nameTooLong(cause)) return ok(null);
         return failedOrRethrow("read", key, cause);
       }
     },
@@ -187,7 +189,7 @@ export function createBlobstoreFilesystem(config: Config): Blobstore {
         await prune(dirname(path));
         return ok();
       } catch (cause) {
-        return failedOrRethrow("remove", key, cause);
+        return nameTooLong(cause) ? ok() : failedOrRethrow("remove", key, cause);
       }
     },
     async move(from, to) {

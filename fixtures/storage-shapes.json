@@ -46,6 +46,7 @@
     { "collection": "delivery_publish_status", "fields": ["sourceUpdatedAt", "sourceRowVersion"], "note": "Nullable columns that only record which version of the document was rendered and at which row version: a row without them reports the document version as unknown, so no stored row needs converting." },
     { "collection": "delivery_publish_status", "fields": ["writtenHashes"], "note": "A nullable column that only records the hashes of the files a render stored: a row without it keeps its files as before, so no stored row needs converting." },
     { "collection": "delivery_publish_status", "fields": ["errorReason", "staleReason"], "note": "Nullable columns that only record the stable reasons of the two error texts: a row without them names no reason, so no stored row needs converting." },
+    { "collection": "delivery_publish_status", "fields": ["failedPath"], "note": "A nullable column that only records the address a failed render was for: a row without it names none, so no stored row needs converting." },
     { "collection": "delivery_publish_status", "fields": ["withheld"], "note": "A nullable column that only records why an address is withheld: a row without it is not withheld, so no stored row needs converting." },
     {
       "collection": "images_jobs",

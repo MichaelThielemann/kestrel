@@ -5,6 +5,7 @@ const OF_THE_STORAGE = {
   "storage-credentials-rejected": STORAGE_REASONS["storage-credentials-rejected"].text,
   "storage-credentials-expired": STORAGE_REASONS["storage-credentials-expired"].text,
   "storage-full": STORAGE_REASONS["storage-full"].text,
+  "storage-name-too-long": STORAGE_REASONS["storage-name-too-long"].text,
   "storage-read-only": STORAGE_REASONS["storage-read-only"].text,
   "storage-unreachable": STORAGE_REASONS["storage-unreachable"].text,
   "storage-missing": STORAGE_REASONS["storage-missing"].text,

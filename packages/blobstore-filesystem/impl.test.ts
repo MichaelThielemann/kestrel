@@ -96,7 +96,8 @@ describe("blobstore/filesystem", () => {
     ["ENOSPC", "storage-full", "no space left"],
     ["EROFS", "storage-read-only", "storage is read-only"],
     ["EIO", "storage-io-failed", "read or write failed; the stored data may be intact"],
-    ["ENAMETOOLONG", "storage-unknown", "cause unknown"],
+    ["ELOOP", "storage-unknown", "cause unknown"],
+    ["ENAMETOOLONG", "storage-name-too-long", "name or path longer than the storage allows"],
   ])("answers %s as a TRANSIENT Err that is not retryable, with the reason %s", async (code, reason, text) => {
     const store = createBlobstoreFilesystem({ root: await fresh() });
     const cause = Object.assign(new Error("boom"), { code });
@@ -511,4 +512,23 @@ describe("blobstore/filesystem list(prefix)", () => {
       }
     },
   );
+});
+
+describe("blobstore/filesystem: a name longer than the file system allows", () => {
+  const long = "a".repeat(300);
+  const keys: Array<[name: string, key: string]> = [
+    ["one part", `pages/${long}/index.html`],
+    ["the whole path", `${Array.from({ length: 20 }, () => "b".repeat(250)).join("/")}/index.html`],
+  ];
+
+  it.each(keys)("refuses the write for good and holds no such file afterwards: %s", async (_name, key) => {
+    const root = await fresh();
+    const store = createBlobstoreFilesystem({ root });
+    const refused = expectErr(await store.put(key, new Uint8Array([1])), "TRANSIENT");
+    expect(refused).toMatchObject({ retryable: false, details: { reason: "storage-name-too-long" } });
+    expect(refused.message).not.toContain(key.slice(0, 40));
+    expect(expectOk(await store.get(key))).toBeNull();
+    expectOk(await store.remove(key));
+    expect(expectOk(await store.list(`${key.slice(0, key.lastIndexOf("/"))}/`))).toEqual([]);
+  });
 });

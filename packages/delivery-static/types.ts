@@ -71,6 +71,8 @@ export interface StatusRow extends Document {
   staleError: string | null;
   /** The {@link DeliveryReason} of `error` and of `staleError`; `null` or absent when it is not known or an earlier release wrote the row. */
   errorReason?: string | null;
+  /** See `PublishStatus.failedPath`; `null` once a render has not failed. */
+  failedPath?: string | null;
   staleReason?: string | null;
   claimedBy: string | null;
   claimedAt: number | null;
@@ -91,6 +93,8 @@ export interface PublishStatus {
   error: string | null;
   /** Why `error` came about; absent without one and when its cause is not known. */
   reason?: DeliveryReason;
+  /** The address the failed render of `error` or `staleError` was for, which differs from `path` where no file or one of an earlier address is served; absent without a failed render and for a render that had no address. */
+  failedPath?: string;
   /** `null` unless `state` is `withheld`. */
   withheld: WithheldStatus | null;
   publishedAt: number | null;
@@ -185,6 +189,8 @@ export interface FailedOutput {
   locale: string;
   /** For `"render"` the address of the output, `null` without a public path; for `"removal"` the address that is still online. */
   path: string | null;
+  /** For `"render"` the address the failed render was for, as `PublishStatus.failedPath`; absent for a `"removal"`. */
+  failedPath?: string;
   what: "render" | "removal";
   /** The error as the publish status has it, with as many of its lines as fit into 1000 characters; a last line `<n> more` counts the others. */
   error: string;
@@ -337,6 +343,8 @@ export interface Work {
   written: Record<string, string>;
   set: SetPlan;
   failure: Failure | null;
+  /** The address a failed render was for; absent without one. */
+  attempted?: string | null;
   /** What was noted before the first upload; absent when nothing was uploaded. */
   upload?: RenderUpload;
   /** `writtenHashes` for the keys this render uploaded. */

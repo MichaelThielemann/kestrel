@@ -304,7 +304,7 @@ filter on, and the `raw` strings; a key given twice keeps its last entry), `help
 `unstartedTranslationAnswers` — the shape of a referrer answer's `refusals` and `translation`, the lookup of which
 steps a delete pipeline runs and the warnings for an answer that is not wired completely),
 `helpers/storage-reason` (`storageReasonOf`, `storageFailure`, `storageErrorText`, `wroteNothing`, `STORAGE_REASONS`,
-`StorageReason` — the cause of a file system, S3 or SQLite error as one of thirteen words, the failure a store answers for
+`StorageReason` — the cause of a file system, S3 or SQLite error as one of fourteen words, the failure a store answers for
 it, its message with the cause where Node has no name for the error, and whether a failed write left nothing behind for
 certain), `helpers/directory` (`createDirectory`, `createDirectorySync` — a folder with every missing one above it, where
 an error names the cause that `mkdir` with `recursive` reports as a missing folder),

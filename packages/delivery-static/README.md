@@ -100,6 +100,10 @@ stored), `staleSince`, `staleFailed` (the re-render or the deletion failed `depe
 `staleError` and `dependencies` (how many dependencies the last render recorded, `null` when they are unknown). `reason`
 says why `error` came about and `staleReason` why `staleError` did, each as one of the [reasons](#reasons); a field is left
 out when its error is `null` or its cause is not known. The two can differ: `staleError` is that of the last attempt.
+`failedPath` is the address the failed render was for. It differs from `path`, which names what is served, when the address
+of the page changed or nothing of it was delivered yet, and is left out without a failed render and for one that had no
+address. A message about an address that is too long (`storage-name-too-long`) names this one. A render that failed with
+it is repeated up to `maxAttempts` times like any other, and the files of an earlier address stay.
 
 A page is offline only when its files are gone. While the blob store has not deleted them, the status says so:
 
@@ -1162,12 +1166,12 @@ and they name no entry and no address.
 
 **The entries behind the numbers** come from `delivery.readTypeStatus:<type>`, one type at a time, so that
 `authz.require:<type>.manage` before it decides who sees them. It answers `{ failures: { total, outputs }, withheld }`,
-both of that type alone. `failures.outputs` holds the 20 newest as `{ type, docId, locale, path, what, error, reason,
-since, attemptsLeft }`, and `total` counts all of them. `what` is `"render"` or `"removal"`; for a `"removal"`, `path` is the
+both of that type alone. `failures.outputs` holds the 20 newest as `{ type, docId, locale, path, failedPath, what, error,
+reason, since, attemptsLeft }`, and `total` counts all of them. `what` is `"render"` or `"removal"`; for a `"removal"`, `path` is the
 address that is still online, and the entry may no longer exist, so that no editor opens it and sees its publish status.
 `error` is the text the publish status shows, since a renderer can name one failed part per line: as many lines as fit
 into 1000 characters, then `<n> more` for the others. `reason` is that of this `error`, one of the [reasons](#reasons), and
-is left out when the cause is not known. `attemptsLeft: 0` means that no attempt is planned, because they
+is left out when the cause is not known. `failedPath` is that of the publish status, and is left out for a `"removal"`. `attemptsLeft: 0` means that no attempt is planned, because they
 are used up or because the failure is not repeated (`no public path`); a `"removal"` is still tried by every recovery
 pass.
 
@@ -1290,6 +1294,7 @@ renderer that throws gives `render-threw`.
 | `storage-credentials-rejected` | credentials rejected |
 | `storage-credentials-expired` | credentials expired |
 | `storage-full` | no space left |
+| `storage-name-too-long` | name or path longer than the storage allows |
 | `storage-read-only` | storage is read-only |
 | `storage-unreachable` | storage unreachable |
 | `storage-missing` | bucket or folder missing |

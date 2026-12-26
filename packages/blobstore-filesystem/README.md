@@ -33,7 +33,9 @@ An error of the file system answers `Err(TRANSIENT)` with the message `blobstore
 <reason>`, the [reason](../../docs/contracts.md#storage-reasons) in `details.reason`, and the key and the original error in
 the `cause` chain, for the log. `retryable` is `true` for `EBUSY`, `EMFILE`, `ENFILE` and `EAGAIN` and `false` for a cause that stays until
 somebody removes it, such as a folder without write permission (`EACCES`), a full disk (`ENOSPC`) or an exhausted quota
-(`EDQUOT`), also when it keeps the folder of a new file from being created. `move` from a missing key answers `NOT_FOUND`.
+(`EDQUOT`), also when it keeps the folder of a new file from being created. A key with a name or a path longer than the file
+system allows fails a `put` with `storage-name-too-long`; `get` answers `Ok(null)` and `remove` `Ok` for it, since no file
+can be there. `move` from a missing key answers `NOT_FOUND`.
 A key that leaves the root and a bug in the module throw.
 Calls that run at the same time do not fail each other: `list` leaves out a file that vanishes while it reads, and `put`
 and `move` create the folder a second time when another call removed it as empty.

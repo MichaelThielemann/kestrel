@@ -76,7 +76,7 @@ describe("blobstoreStandIn", () => {
     expect(isErr(read) && read.error.message).toBe('blobstore stand-in: could not read "media/a.png": cause unknown (EISDIR)');
     const long = "x".repeat(300);
     const moved = await store.move(long, "b");
-    expect(isErr(moved) && moved.error.message).toBe(`blobstore stand-in: could not move "${long}": cause unknown (ENAMETOOLONG)`);
+    expect(isErr(moved) && moved.error.message).toBe(`blobstore stand-in: could not move "${long}": name or path longer than the storage allows (ENAMETOOLONG)`);
   });
 
   it.each(["UNKNOWN", "numbered"] as const)("names an exhausted quota as the system does (%s)", async (kind) => {

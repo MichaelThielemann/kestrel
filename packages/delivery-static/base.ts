@@ -40,7 +40,7 @@ export function createBase(rt: Runtime) {
     const left = pendingOf(row) ?? [];
     const refused = left.filter(({ error }) => error !== undefined).at(-1);
     const withdrawn = isWithdrawn(row);
-    const { error, reason, staleError, staleReason } = errorsOf(row);
+    const { error, reason, staleError, staleReason, failedPath } = errorsOf(row);
     const own = row.state === "deleted" || error === null ? null : { error, reason };
     const shownError = own ?? (refused === undefined ? null : { error: refused.error ?? null, reason: deliveryReasonOf(refused.reason) });
     const stored = refused === undefined ? "live" : "error";
@@ -54,6 +54,7 @@ export function createBase(rt: Runtime) {
       path: withdrawn ? (left.at(-1)?.path ?? null) : row.path,
       error: shownError?.error ?? null,
       ...(shownError === null || shownError.reason === null ? {} : { reason: shownError.reason }),
+      ...(failedPath === null || row.state === "deleted" ? {} : { failedPath }),
       withheld: publicWithheld(row, left),
       publishedAt: row.publishedAt,
       updatedAt: row.updatedAt,

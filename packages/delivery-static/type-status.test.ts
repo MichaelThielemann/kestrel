@@ -117,7 +117,7 @@ describe("the status of a type", () => {
     const moved = { pages: await s.publish("pages", "c"), posts: await s.publish("posts", "d") };
     for (const [type, path, target] of [["pages", "/a", "/c"], ["posts", "/b", "/d"]] as const) {
       expect(await s.of(type)).toEqual({
-        failures: { total: 1, outputs: [{ type, docId: failed[type], locale: "", path: null, what: "render", error: "a block failed", reason: "render-failed", since: expect.any(Number) as unknown, attemptsLeft: 1 }] },
+        failures: { total: 1, outputs: [{ type, docId: failed[type], locale: "", path: null, failedPath: path, what: "render", error: "a block failed", reason: "render-failed", since: expect.any(Number) as unknown, attemptsLeft: 1 }] },
         withheld: { redirected: 1, gone: 0, outputs: [{ type, docId: moved[type], locale: "", path: target, reason: "redirected", target: "/ziel", filesKept: false }] },
       });
       expect(path).not.toBe(target);

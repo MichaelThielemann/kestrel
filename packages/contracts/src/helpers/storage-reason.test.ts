@@ -31,6 +31,8 @@ describe("storageReasonOf", () => {
     ["storage-full", "QuotaExceeded", answer("QuotaExceeded", 403)],
     ["storage-full", "a 507", answer("XMinioStorageFull", 507)],
     ["storage-full", "a bucket at its MinIO quota", answer("XMinioAdminBucketQuotaExceeded", 400)],
+    ["storage-name-too-long", "ENAMETOOLONG", errorWith({ code: "ENAMETOOLONG" })],
+    ["storage-name-too-long", "a key above the limit of S3", answer("KeyTooLongError", 400)],
     ["storage-read-only", "EROFS", errorWith({ code: "EROFS" })],
     ["storage-read-only", "SQLITE_READONLY", errorWith({ code: "ERR_SQLITE_ERROR", errcode: 8 })],
     ["storage-unreachable", "ECONNREFUSED", errorWith({ code: "ECONNREFUSED" })],
@@ -74,8 +76,8 @@ describe("storageReasonOf", () => {
     ["storage-damaged", "SQLITE_CORRUPT_VTAB", errorWith({ code: "ERR_SQLITE_ERROR", errcode: 267 })],
     ["storage-damaged", "SQLITE_NOTADB", errorWith({ code: "ERR_SQLITE_ERROR", errcode: 26 })],
     ["storage-unknown", "an error without a sign", errorWith({})],
-    ["storage-unknown", "an unmapped errno", errorWith({ code: "ENAMETOOLONG" })],
-    ["storage-unknown", "a code without a reason with the number of another error", errorWith({ code: "ENAMETOOLONG", errno: QUOTA_ERRNO })],
+    ["storage-unknown", "an unmapped errno", errorWith({ code: "ELOOP" })],
+    ["storage-unknown", "a code without a reason with the number of another error", errorWith({ code: "ELOOP", errno: QUOTA_ERRNO })],
     ["storage-unknown", "a number the system has no name for", errorWith({ code: "UNKNOWN", errno: -4094 })],
     ["storage-unknown", "a SQLite constraint", errorWith({ code: "ERR_SQLITE_ERROR", errcode: 19 })],
     ["storage-unknown", "something that is no object", "boom"],
@@ -215,7 +217,7 @@ describe("wroteNothing", () => {
   const reasons = boundaryCast<StorageReason[]>(Object.keys(STORAGE_REASONS), "host");
 
   it("holds only for a single attempt that was refused before the first byte", () => {
-    expect(reasons.filter((reason) => wroteNothing(refused(reason, 1))).sort()).toEqual(["storage-access-denied", "storage-credentials-rejected", "storage-missing", "storage-read-only"]);
+    expect(reasons.filter((reason) => wroteNothing(refused(reason, 1))).sort()).toEqual(["storage-access-denied", "storage-credentials-rejected", "storage-missing", "storage-name-too-long", "storage-read-only"]);
   });
 
   it("does not hold when an attempt before the refused one may have written", () => {
@@ -230,7 +232,7 @@ describe("wroteNothing", () => {
     expect(wroteNothing(errorWith({ code: "EACCES", syscall: "connect" }))).toBe(false);
   });
 
-  it.each(["EACCES", "EPERM", "EROFS", "ENOENT"])("holds for %s of a call on a file, which is made once", (code) => {
+  it.each(["EACCES", "EPERM", "EROFS", "ENOENT", "ENAMETOOLONG"])("holds for %s of a call on a file, which is made once", (code) => {
     expect(wroteNothing(storageFailure("store: could not write", errorWith({ code, syscall: "open", path: "/srv/blobs/a.txt" })))).toBe(true);
   });
 

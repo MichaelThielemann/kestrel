@@ -4,7 +4,7 @@ import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import { failure } from "@michaelthielemann/kestrel/errors";
 import { type Err, err, ok, type Result } from "@michaelthielemann/kestrel/result";
 import type { BlobInfo, Blobstore, BlobstoreError } from "@michaelthielemann/kestrel-contracts/blobstore";
-import { storageFailure } from "@michaelthielemann/kestrel-contracts/helpers/storage-reason";
+import { storageFailure, storageReasonOf } from "@michaelthielemann/kestrel-contracts/helpers/storage-reason";
 
 export const DEFAULT_TIMEOUT_MS = 10000;
 export const DEFAULT_MAX_ATTEMPTS = 3;
@@ -109,7 +109,7 @@ export function createBlobstoreS3(config: Config, client: S3Like = createClient(
         const out = boundaryCast<{ Body?: { transformToByteArray(): Promise<Uint8Array> } }>(await client.send(command), "host");
         return ok(out.Body ? await out.Body.transformToByteArray() : null);
       } catch (cause) {
-        if (cause instanceof NoSuchKey || nameAndStatus(cause).name === "NoSuchKey") return ok(null);
+        if (cause instanceof NoSuchKey || nameAndStatus(cause).name === "NoSuchKey" || storageReasonOf(cause) === "storage-name-too-long") return ok(null);
         return failed("could not read the file", `GetObject ${JSON.stringify(fullKey(key))}`, cause);
       }
     },
@@ -119,7 +119,7 @@ export function createBlobstoreS3(config: Config, client: S3Like = createClient(
         await client.send(command);
         return ok();
       } catch (cause) {
-        if (cause instanceof NoSuchKey || nameAndStatus(cause).name === "NoSuchKey") return ok();
+        if (cause instanceof NoSuchKey || nameAndStatus(cause).name === "NoSuchKey" || storageReasonOf(cause) === "storage-name-too-long") return ok();
         return failed("could not remove the file", `DeleteObject ${JSON.stringify(fullKey(key))}`, cause);
       }
     },
