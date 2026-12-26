@@ -378,7 +378,8 @@ preset therefore always passes absolute paths.
 `validate.check` again: an invalid body is rejected before anything is sanitized, and the
 sanitized body is checked against the schema again before saving. Sanitizing runs on strings at
 schema positions with `format: "html"` (the rich-text fields of the block library) — the response
-contains the sanitized HTML.
+contains the sanitized HTML. A pipeline that stores such a field without the step stops the start, unless `rawHtml` of
+`validate-jsonschema` states the field with a reason; its HTML is then stored as it was sent.
 
 Allowed by the sanitizer: text/list/table tags (`p br hr h1–h6 blockquote pre code em strong b i u
 s sub sup small mark ul ol li dl dt dd figure figcaption table thead tbody tfoot tr th td caption

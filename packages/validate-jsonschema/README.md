@@ -59,7 +59,7 @@ through an allowlist (`HTML_ALLOWLIST` in `sanitize.ts`: text/list/table tags, `
 A link `target` other than `_self` (any case) gets `rel="noopener noreferrer"`, `opener` is removed from `rel`,
 `data:` is kept only in `img[src]`, and an `href` or `src` starting with `//` or a backslash pair is dropped. An `id` is kept only when it starts with an
 ASCII letter and holds at most 64 ASCII letters, digits, `-` and `_`, so stored content never takes an id
-starting with `_` or a digit; the element itself stays) – run it before `validate.check`. `validate.sanitizeHtml:<field>` does the same for a
+starting with `_` or a digit; the element itself stays) – run it between two `validate.check`: the first one makes sure of the structure, the second one judges what is stored. `validate.sanitizeHtml:<field>` does the same for a
 whole string field (richtext content fields). `oneOf` unions whose branches carry `properties.type.const` (block libraries) are turned into ajv
 discriminators at load time: only the matching branch is validated, an unknown `type` yields one
 problem. Not included: `$ref` to remote schemas.
@@ -88,6 +88,57 @@ ends after a million steps, which only a schema with very many combinations of b
 `uncleanTexts(schema, value)` of `./impl` lists the texts of a stored value that lose something when they are cleaned. In a
 value that no longer fits the schema, such as one saved before an `enum` was narrowed, it looks in every branch the value may
 have been saved for.
+
+### Fields no pipeline cleans
+
+The mark in a schema cleans nothing by itself, the step does. The boot therefore refuses a pipeline that stores a field with
+`format: "html"` in its schema and runs neither `validate.sanitize:<type>.<field>` nor, for a field that is one text,
+`validate.sanitizeHtml:<field>` before the step that writes. The message names the collection, the field, the pipeline and
+the place where the step belongs:
+
+```ts
+steps: ["authn.requireUser", "authz.require:pages.write",
+        "validate.check:pages.body", "validate.sanitize:pages.body", "validate.check:pages.body",
+        "content.update:pages"]
+```
+
+Where the HTML comes from a system you trust, or a step of your own cleans it, state the field with the reason:
+
+```ts
+{ use: "@michaelthielemann/kestrel-validate-jsonschema",
+  config: { schemas: { "pages.embed": "./schemas/embed.json" }, rawHtml: { "pages.embed": "written by our own form builder only" } } }
+```
+
+`rawHtml` lifts the refusal and nothing else. A pipeline that runs the step keeps cleaning the field, so an import without
+the step and an editor's save with it store different HTML: what was stored raw is cleaned, and the change is in the entry,
+at the next save through a pipeline with the step. A write that stores HTML raw reports nothing about it, so the site cleans or
+escapes the field where it outputs it. The boot and `kestrel check` list every stated field with its reason and the
+pipelines that store it raw (`raw-html`), a warning that ends `kestrel check --fail-on warning` with an error. The boot refuses an empty reason, a field without a schema and one whose schema
+marks no HTML.
+
+The check reads what the steps declare. It reports a pipeline (`html-not-cleaned`) instead of refusing it where that leaves
+the answer open:
+
+- a step before the write declares `payload.<field>` in its `writes`, so it may clean the field;
+- a step behind the cleaning writes the field or the whole `payload` again;
+- the step that stores takes any field, such as `revisions.saveCopy`. The preview of the working copy shows the HTML as
+  it was sent; publishing the copy is a write of its own and is judged as one.
+
+A step of your own that declares only `payload` does not count as cleaning. Declare `payload.<field>`, or state the field. A
+pipeline a cron starts, or an event a Kestrel package raises, is left out as long as no step in it writes `payload`, since
+neither hands over an entry. With `watch: true` a reloaded schema that newly marks a field is judged at the next start.
+
+What the check does not see, because no pipeline writes there:
+
+- **Migrations.** An `up` of `migrations-default` writes through `content@1`, at the start and in `migrations.apply`. The start
+  and the result name each `richtext` field a migration wrote, see its README.
+- **A module of your own that calls `content@1` directly.** Such a module cleans the HTML itself, or its site escapes it.
+- **Bringing back a backup or a replica.** The database comes back as it was, with the HTML it held.
+
+`kestrel upgrade data --db <copy of the database>` lists stored HTML that cleaning would change, however it got there. It
+leaves out the fields in `rawHtml`.
+
+### Keywords of Kestrel
 
 A custom keyword `x-kestrel-…` of the wrong form stops the boot wherever the schema can judge a value. A `$defs` entry that no
 `$ref` names is not looked at. A `pattern` that does not compile and a wrong keyword of JSON Schema itself, such as
@@ -227,6 +278,7 @@ A keyword of the wrong form stops the boot like any invalid schema.
 | `maxDepth` | integer | no | `32` |
 | `maxNodes` | integer | no | `20000` |
 | `watch` | boolean | no | `false` |
+| `rawHtml` | record | no | `{}` |
 
 | Step | Summary | Reads | Writes | Input | Output | Errors | Portable | Atomic-safe |
 |---|---|---|---|---|---|---|---|---|

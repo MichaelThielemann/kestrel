@@ -101,7 +101,7 @@ async function bootExample(variant: Variant, dataDir: string, changed: PipelineD
   };
   const publish = definePipeline({
     name: "transitionPagePublish",
-    steps: ["authn.requireUser", "authz.requireRole", "authz.require:pages.publish", { atomic: [variant.workflow ? "workflow.apply:pages?transition=publish" : "content.update:pages", "site.indexPath:pages"] }, "site.announcePaths"],
+    steps: ["authn.requireUser", "authz.requireRole", "authz.require:pages.publish", "validate.sanitize:pages.body", { atomic: [variant.workflow ? "workflow.apply:pages?transition=publish" : "content.update:pages", "site.indexPath:pages"] }, "site.announcePaths"],
   });
   const replaced = new Map(changed.map((pipeline) => [pipeline.name, pipeline]));
   const shipped = (await loadPipelines(root, "pipelines")).map((pipeline) => {

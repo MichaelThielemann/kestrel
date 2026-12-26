@@ -3278,6 +3278,15 @@
             "watch": {
               "type": "boolean",
               "default": false
+            },
+            "rawHtml": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "string",
+                "pattern": "\\S"
+              },
+              "default": {},
+              "description": "The fields, as <type>.<field>, that may store HTML as it was sent, each with the reason: the boot then starts with a pipeline that does not clean the field, and the output of the HTML is up to the site"
             }
           },
           "required": [
@@ -3332,6 +3341,17 @@
             "value": false,
             "redacted": false,
             "default": false
+          },
+          {
+            "path": "rawHtml",
+            "type": "record",
+            "required": false,
+            "secret": false,
+            "set": false,
+            "status": "default",
+            "value": {},
+            "redacted": false,
+            "default": {}
           }
         ]
       },
