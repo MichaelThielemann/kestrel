@@ -10305,7 +10305,7 @@
             }
           },
           "503": {
-            "description": "the revision could not be written; the store is unavailable; details.reason \"body-budget\": the bodies of other requests use up the memory set aside for uploads (details.pot \"files\") or for JSON and form fields (\"json\"), and nothing has run",
+            "description": "the revision could not be written; the store is unavailable, or the stored paths are being replaced after a change of the configuration (`details.reason` `site-paths-building`); details.reason \"body-budget\": the bodies of other requests use up the memory set aside for uploads (details.pot \"files\") or for JSON and form fields (\"json\"), and nothing has run",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -10970,7 +10970,7 @@
             }
           },
           "503": {
-            "description": "the store is unavailable",
+            "description": "the store is unavailable, or the stored paths are being replaced after a change of the configuration (`details.reason` `site-paths-building`)",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -22545,7 +22545,7 @@
             }
           },
           "503": {
-            "description": "the revision could not be written; the store is unavailable; details.reason \"body-budget\": the bodies of other requests use up the memory set aside for uploads (details.pot \"files\") or for JSON and form fields (\"json\"), and nothing has run",
+            "description": "the revision could not be written; the store is unavailable, or the stored paths are being replaced after a change of the configuration (`details.reason` `site-paths-building`); details.reason \"body-budget\": the bodies of other requests use up the memory set aside for uploads (details.pot \"files\") or for JSON and form fields (\"json\"), and nothing has run",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -22821,7 +22821,7 @@
             }
           },
           "503": {
-            "description": "the reference index is being built after an update, a change of its configuration or a call of `references.rebuild` (`details.reason` `reference-index-building`, with `done` and `total`), or a migration is not applied (`reference-index-migration-pending`, with the ids in `migrations`); the store is unavailable",
+            "description": "the reference index is being built after an update, a change of its configuration or a call of `references.rebuild` (`details.reason` `reference-index-building`, with `done` and `total`), or a migration is not applied (`reference-index-migration-pending`, with the ids in `migrations`); the store is unavailable, or the stored paths are being replaced after a change of the configuration (`details.reason` `site-paths-building`)",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -23340,7 +23340,7 @@
             }
           },
           "503": {
-            "description": "the revision could not be written; the store is unavailable; details.reason \"body-budget\": the bodies of other requests use up the memory set aside for uploads (details.pot \"files\") or for JSON and form fields (\"json\"), and nothing has run",
+            "description": "the revision could not be written; the store is unavailable, or the stored paths are being replaced after a change of the configuration (`details.reason` `site-paths-building`); details.reason \"body-budget\": the bodies of other requests use up the memory set aside for uploads (details.pot \"files\") or for JSON and form fields (\"json\"), and nothing has run",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -23995,7 +23995,7 @@
             }
           },
           "503": {
-            "description": "the store is unavailable",
+            "description": "the store is unavailable, or the stored paths are being replaced after a change of the configuration (`details.reason` `site-paths-building`)",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",

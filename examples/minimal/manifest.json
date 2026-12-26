@@ -18867,7 +18867,7 @@
         "errors": {
           "400": "the path is reserved or starts with a locale code, or the written locale is published without a slug of its own",
           "409": "another document holds the path",
-          "503": "the store is unavailable"
+          "503": "the store is unavailable, or the stored paths are being replaced after a change of the configuration (`details.reason` `site-paths-building`)"
         },
         "atomicSafe": true
       }
@@ -18988,7 +18988,7 @@
           ]
         },
         "errors": {
-          "503": "the store is unavailable"
+          "503": "the store is unavailable, or the stored paths are being replaced after a change of the configuration (`details.reason` `site-paths-building`)"
         }
       }
     },
@@ -19068,7 +19068,7 @@
           ]
         },
         "errors": {
-          "503": "the store is unavailable"
+          "503": "the store is unavailable, or the stored paths are being replaced after a change of the configuration (`details.reason` `site-paths-building`)"
         },
         "atomicSafe": true
       }
@@ -19085,7 +19085,7 @@
         "errors": {
           "400": "an invalid assignment, or a change moving more than maxCascade paths",
           "409": "a moved document's path is taken",
-          "503": "the store is unavailable"
+          "503": "the store is unavailable, or the stored paths are being replaced after a change of the configuration (`details.reason` `site-paths-building`)"
         },
         "atomicSafe": true
       }
@@ -29011,7 +29011,7 @@
             "errors": {
               "400": "the path is reserved or starts with a locale code, or the written locale is published without a slug of its own",
               "409": "another document holds the path",
-              "503": "the store is unavailable"
+              "503": "the store is unavailable, or the stored paths are being replaced after a change of the configuration (`details.reason` `site-paths-building`)"
             },
             "atomicSafe": true
           },
@@ -30909,7 +30909,7 @@
             "errors": {
               "400": "the path is reserved or starts with a locale code, or the written locale is published without a slug of its own",
               "409": "another document holds the path",
-              "503": "the store is unavailable"
+              "503": "the store is unavailable, or the stored paths are being replaced after a change of the configuration (`details.reason` `site-paths-building`)"
             },
             "atomicSafe": true
           },
@@ -31303,7 +31303,7 @@
             "errors": {
               "400": "the path is reserved or starts with a locale code, or the written locale is published without a slug of its own",
               "409": "another document holds the path",
-              "503": "the store is unavailable"
+              "503": "the store is unavailable, or the stored paths are being replaced after a change of the configuration (`details.reason` `site-paths-building`)"
             },
             "atomicSafe": true
           },
@@ -45240,7 +45240,7 @@
               ]
             },
             "errors": {
-              "503": "the store is unavailable"
+              "503": "the store is unavailable, or the stored paths are being replaced after a change of the configuration (`details.reason` `site-paths-building`)"
             }
           }
         },
@@ -45320,7 +45320,7 @@
               ]
             },
             "errors": {
-              "503": "the store is unavailable"
+              "503": "the store is unavailable, or the stored paths are being replaced after a change of the configuration (`details.reason` `site-paths-building`)"
             },
             "atomicSafe": true
           },
@@ -45365,7 +45365,7 @@
               ]
             },
             "errors": {
-              "503": "the store is unavailable"
+              "503": "the store is unavailable, or the stored paths are being replaced after a change of the configuration (`details.reason` `site-paths-building`)"
             }
           }
         },
@@ -45445,7 +45445,7 @@
               ]
             },
             "errors": {
-              "503": "the store is unavailable"
+              "503": "the store is unavailable, or the stored paths are being replaced after a change of the configuration (`details.reason` `site-paths-building`)"
             },
             "atomicSafe": true
           },
@@ -48976,7 +48976,7 @@
             "errors": {
               "400": "the path is reserved or starts with a locale code, or the written locale is published without a slug of its own",
               "409": "another document holds the path",
-              "503": "the store is unavailable"
+              "503": "the store is unavailable, or the stored paths are being replaced after a change of the configuration (`details.reason` `site-paths-building`)"
             },
             "atomicSafe": true
           },
@@ -57135,7 +57135,7 @@
             "errors": {
               "400": "the path is reserved or starts with a locale code, or the written locale is published without a slug of its own",
               "409": "another document holds the path",
-              "503": "the store is unavailable"
+              "503": "the store is unavailable, or the stored paths are being replaced after a change of the configuration (`details.reason` `site-paths-building`)"
             },
             "atomicSafe": true
           },

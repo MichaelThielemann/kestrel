@@ -887,6 +887,33 @@ languages, about 17 KB and five references:
 6.0.0 to 6.1.0 build it during the start and answer nothing until it is complete, so on these releases the
 health check of the platform has to allow for that time.
 
+#### The path index after a change of the routes
+
+Every start of a site with `routes` compares the stored paths with the content, beside the requests after the first second.
+A start that finds nothing to change refuses nothing. After a change of the routes, `prefixPrimary`, `reservedPaths` or a
+`liveWhen` the site goes on with the paths from before the change until all new ones are stored: pages, sitemap, `llms.txt` and redirects
+stay as they are, nothing is rendered at a new path or removed from an old one, and saves and deletes of routed entries are refused with 503,
+`Retry-After: 5` and the `details.reason` `site-paths-building`. The log has a warning when the start did not wait for the end,
+and `site/default: paths rebuilt` once the new paths are in use. The next run of `site.resumePaths`, which a project
+schedules every minute, announces the moves, so the pages are rendered at their new paths and the old ones redirect. `kestrel status`
+names the state as `path index` with its percentage.
+
+The start itself waits, however long it takes, when no complete paths for the configuration are stored: the first start, a new
+language, a new routed type or another slug, parent or home field, or a process that ended while it was storing paths. With
+10,000 entries that took 2 to 7 s and with 50,000 it took 11 to 19 s; let the health check of the platform allow for it. Meanwhile the
+event loop is free, so a host that listens before the boot answers its liveness path.
+
+6.0.0 to 6.1.0 compare and compute the paths during the start and answer nothing meanwhile, measured with the same entries:
+
+| | 2,000 entries | 10,000 entries | 50,000 entries |
+|---|---|---|---|
+| Unchanged routes | 0.2–0.7 s | 1.0–1.6 s | 5.3–6.8 s |
+| Changed routes | 0.6 s | 3.8 s | 55 s |
+| First build | 0.6 s | 3.8 s | 100 s |
+
+`site.planRebuild` and `links.rebuild` give requests their turn as well; the group of `site.applyRebuild` holds the store as
+long as it writes the difference.
+
 ### Rollback
 
 A rollback reads the cutover backup's database, stops the app if it runs, waits for the seal, promotes that database

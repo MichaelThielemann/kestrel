@@ -274,12 +274,40 @@ also sets `importCheck.status` to `conflict` with `reason: "path"` unless it alr
 when it cannot be computed yet: no slug, a page above without a slug, or a page above the store does not hold
 yet (`parentMissing`). The step writes nothing else.
 
-**Rebuilding.** The table is stored in `site_docs`, `site_paths`, `site_runs` and `site_meta`. Setup
-rebuilds it when the routes, the locales, `prefixPrimary`, `reservedPaths` or a routed slug field
-changed, and when any routed document's `updatedAt` differs from the stored one (a write that bypassed
-the index, such as a migration). A write that bypasses the index within the same millisecond as that
-document's last indexed save goes unnoticed until the next rebuild. At run time a rebuild is a
-pipeline:
+**Rebuilding.** The table is stored in `site_docs`, `site_paths`, `site_runs` and `site_meta`. Every start
+compares it with the content, and computes it again when the routes, the locales, `prefixPrimary`, `reservedPaths`
+or a routed slug field changed, and when any routed document's `updatedAt` differs from the stored one (a write that
+bypassed the index, such as a migration, a deleted or a new document, a restored backup). A write that bypasses the
+index within the same millisecond as that document's last indexed save goes unnoticed until the next rebuild.
+
+The start waits up to one second for this work, which then goes on beside the server and gives requests their turn
+about every 10 ms:
+
+- **Nothing changed.** Pages are served and entries are saved from the first request on; the comparison refuses nothing.
+- **The configuration changed**, with the same routed types, slug, parent and home fields and locales. The paths from
+  before the change stay in use, complete as they were, until every new one is stored, and then the new ones are used all at
+  once. Pages, the sitemap, `llms.txt`, the data files and the redirects follow the earlier paths until then, and a publish
+  renders at the earlier path and removes nothing. Only then are the moves announced, by the next `site.resumePaths` or
+  `site.announcePaths`, so the pages are rendered at their new paths and the redirects recorded. Meanwhile a save or a delete of a routed entry and a change of the
+  mounts are refused.
+- **No complete paths for this configuration are stored**: the first start, a new locale, a new routed type or another slug,
+  parent or home field, the first start after an update from 6.x with changed routes, or a process that ended while it was
+  storing paths. The start waits until all are stored, so nothing is served or rendered from half of them.
+
+The refusal is `TRANSIENT` (503, `Retry-After: 5`) with `details: { reason: "site-paths-building", done, total,
+retryAfterSeconds }`, in entries, plus `failed: true` between a failed attempt and the next one. The refused run stores
+nothing. The step holds the write lock of the store at that moment, so it refuses at once and does not wait. While the
+work runs `health()` stays ok and carries a `note` and `progress` with the entries done, and `http.healthPath` and `kestrel
+status` show the percentage as `path index`. A failure within the first second of the start fails the start; a later one is
+logged with its cause and tried again after 5 s, then after twice as long each time up to 5 min.
+
+Several processes on one database take turns: one that stores new paths holds the row `build` of `site_meta`, and
+the others go on with the earlier paths, announce nothing and refuse saves with the same reason, without `done` and `total`. A start waits
+until the paths are complete. When the process that stores them stops halfway, a start or a rebuild of another one takes over after 5 s and
+completes them, with every move of the first attempt. Run processes with the same routes only; two configurations on one database replace
+each other's paths at every start.
+
+At run time a rebuild is a pipeline, whose steps refuse with the same reason while the start is at it:
 
 ```ts
 ["site.planRebuild", { atomic: ["site.applyRebuild"] }, "site.announcePaths"]
@@ -302,10 +330,19 @@ documents that have a slug and no path. A process that brought its table up to d
 reads every row again. Measured on SQLite in memory with the default persistence settings:
 - a whole save run (content write, index, announce) takes about 1 ms, with 1000 rows (200 pages in 5
   locales) and with 10 000;
-- a full rebuild of 1000 rows takes about 15 ms;
 - a cascade of exactly `maxCascade` rows (renaming the mount page of 199 posts, 200 documents in
   5 locales): the atomic group takes about 42 ms and the announce afterwards about 8 ms, well inside
   the 5000 ms `scopeTimeoutMs`. Public requests wait for the duration of such a group.
+
+The work of a start grows with the number of entries. Measured on an AMD Ryzen 9 7950X with an NVMe SSD and Node 22.23,
+entries with two locales of about 17 KB each, on a machine busy with other work (load average 18 to 88 on 32 threads):
+
+| | 2,000 entries | 10,000 entries | 50,000 entries |
+|---|---|---|---|
+| Unchanged routes: longest pause of the server | 30–183 ms | 30–108 ms | 42–138 ms |
+| Changed routes: longest pause | 32–42 ms | 31–68 ms | 41–107 ms |
+| Changed routes: new paths in use after | 0.4–0.6 s | 1.5–8.2 s | 13–37 s |
+| First build: the start waits | 0.6 s | 1.8–7.1 s | 11–19 s |
 
 <!-- kestrel-docs:start -->
 ## Generated from the manifest
@@ -327,14 +364,14 @@ reads every row again. Measured on SQLite in memory with the default persistence
 |---|---|---|---|---|---|---|---|---|
 | `site.resolve:<arg>` | Resolve a site path to a <arg> document (default locale unprefixed) | `params.path` | `result` | – | { id: string, createdAt: number, updatedAt: number, _locales?: object, _translations?: object, _locale?: string, _links?: object, … } | 404 no page at this path | – | no |
 | `site.resolveLinks:<arg>` | Replace internal kestrel:<type>:<id> references in the <arg> document with public paths (_links map added) | `result` | `result` | ?locale: string | { _links?: object, … } | – | – | no |
-| `site.indexPath:<arg>` | Recompute the public paths of the saved <arg> (result.id, else params.id) and of every document whose path depends on it; last step of the write's atomic group | `result.id?`, `params.id?`, `params.locale?`, `payload.locale?` | – | ?locale: string | – | 400 the path is reserved or starts with a locale code, or the written locale is published without a slug of its own; 409 another document holds the path; 503 the store is unavailable | – | yes |
+| `site.indexPath:<arg>` | Recompute the public paths of the saved <arg> (result.id, else params.id) and of every document whose path depends on it; last step of the write's atomic group | `result.id?`, `params.id?`, `params.locale?`, `payload.locale?` | – | ?locale: string | – | 400 the path is reserved or starts with a locale code, or the written locale is published without a slug of its own; 409 another document holds the path; 503 the store is unavailable, or the stored paths are being replaced after a change of the configuration (`details.reason` `site-paths-building`) | – | yes |
 | `site.refusals:<arg>` | Add what site.indexPath of the pipeline ?deletedBy names refuses over, a child page or a mounted collection, to result.refusals of the <arg> referrers; a result without refusals stays without | `params.id?`, `result.referrers`, `result.refusals?` | `result.refusals?` | – | { … } | 503 the store is unavailable | – | yes |
 | `site.translationRefusals:<arg>` | Add to result.translation what site.indexPath of the pipeline ?deletedBy names refuses once that <arg> translation is gone: published pages below without a path, a published default locale without a slug, a published locale without its required translated fields, a refused parent, or a path that cannot be used | `params.id?`, `result.translation?` | `result.translation.refusals?` | – | { … } | 503 the store is unavailable | – | yes |
 | `site.announcePaths` | After the write's atomic group: patches the in-memory path table from the committed rows and raises site.pathsMoved; never fails the run | – | – | – | – | – | – | no |
 | `site.resumePaths` | Announce path changes a run left unannounced (patches the in-memory path table from the committed rows and raises site.pathsMoved) and prune announced ones older than 7 days | – | `result` | – | { announced: integer, pruned: integer, … } | 503 the store is unavailable | – | no |
-| `site.planRebuild` | Recompute every routed document's paths from content@1 outside any group (adds `rebuild` to the result) | – | `result.rebuild` | – | { rebuild: object, … } | 503 the store is unavailable | – | no |
-| `site.applyRebuild` | Write the planned paths inside one atomic group; saves committed since the plan are recomputed there | `result.rebuild` | `result` | – | { indexed: integer, conflicts: object[], … } | 503 the store is unavailable | – | yes |
-| `site.indexMounts` | Validate the stored mount assignment and move every document of each collection whose mount page changed; last step of the settings write's atomic group | – | – | – | – | 400 an invalid assignment, or a change moving more than maxCascade paths; 409 a moved document's path is taken; 503 the store is unavailable | – | yes |
+| `site.planRebuild` | Recompute every routed document's paths from content@1 outside any group (adds `rebuild` to the result) | – | `result.rebuild` | – | { rebuild: object, … } | 503 the store is unavailable, or the stored paths are being replaced after a change of the configuration (`details.reason` `site-paths-building`) | – | no |
+| `site.applyRebuild` | Write the planned paths inside one atomic group; saves committed since the plan are recomputed there | `result.rebuild` | `result` | – | { indexed: integer, conflicts: object[], … } | 503 the store is unavailable, or the stored paths are being replaced after a change of the configuration (`details.reason` `site-paths-building`) | – | yes |
+| `site.indexMounts` | Validate the stored mount assignment and move every document of each collection whose mount page changed; last step of the settings write's atomic group | – | – | – | – | 400 an invalid assignment, or a change moving more than maxCascade paths; 409 a moved document's path is taken; 503 the store is unavailable, or the stored paths are being replaced after a change of the configuration (`details.reason` `site-paths-building`) | – | yes |
 | `site.readTree:<arg>` | Every <arg> with its parent, label, valid paths and live state per locale | – | `result` | – | object[] | 503 the store is unavailable | – | no |
 | `site.route:<arg>` | End the run with { route: { type } } when params.path is reachable and belongs to a routed collection other than <arg>; pass through otherwise | `params.path` | `result?` | – | – (ends: { route: object }) | – | – | no |
 | `site.previewPath:<arg>` | The public path a <arg> would get for payload { id?, locale?, slug, parent? }, whether it is reachable and what keeps the path from being served; writes nothing | – | `result` | { id?: string, locale?: string, slug: string, parent?: string \| null, … } | { path: string, reachable: boolean, reason: string \| null, reasonDetail?: object \| null, conflict: object \| null, shadows: object[], exposesParentSlug: object \| null, … } | 400 slug is missing; 503 the store is unavailable | – | no |
@@ -379,6 +416,7 @@ storage reason in `details.reason`, which is none of these.
 | `mountTaken` | two collections are assigned to one page |
 | `child` | a page to delete has subpages |
 | `mount` | a collection is mounted on the page to delete |
+| `site-paths-building` | the stored paths are being replaced, by this process or another one; `done` and `total` say how far this one is |
 | `unknown` | the failure names no reason of this list |
 
 ## Instance state

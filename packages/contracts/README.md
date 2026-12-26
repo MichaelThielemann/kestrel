@@ -342,6 +342,10 @@ one step argument names),
 `helpers/private-file` (`createPrivateDirectory`, `createPrivateFile`, `recreatePrivateFile`, `shareWithGroup`, `discardFile`,
 `copyPrivateFile`, `databaseFilePath`, `createDatabaseFile` — files and folders created for their owner only, and for the
 group too where the folder around them lets it write),
+`helpers/background-work` (`createPacer`, `runPaced`, `runAtOnce`, `eachEntryPage`, `createEntryTurns`, `dropRowsOfMissing`,
+`createBesideWork`, `progressText`, `RETRY_AFTER_SECONDS`, `Building`, `Pace` — a walk over every entry beside the server: it gives
+requests their turn every 10 ms, reads the entries page by page in `id` order, lets a save win over what it read earlier, goes
+on after a start that waited one second, and is tried again after a failure),
 `helpers/paging` (`eachPage` — visits the rows of a collection page by page in `id` order, with an optional
 first `id` and an early end when the visitor answers `"stop"`; a page's error and the visitor's come back unchanged),
 `helpers/mediaType` (`parseMediaType`, `mediaTypeEssence`, `canonicalMediaType`, `publicFormOf`,

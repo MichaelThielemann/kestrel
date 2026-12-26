@@ -1384,6 +1384,12 @@ attempt. A client shows that the index is being built and how far it is, never t
 is not applied, they answer 503 with `retryable: false`, without `Retry-After` and with
 `details: { reason: "reference-index-migration-pending", migrations: ["<id>"] }`: a client names the migration and does not try again by itself.
 
+After a change of the routes the new paths are computed while the server answers. Until they are complete, every save and
+delete of a routed entry and every change of the mounts answers 503 (`TRANSIENT`) with `Retry-After` and
+`details: { reason: "site-paths-building", done, total, retryAfterSeconds }`, in entries of the content model, plus `failed: true` after a
+failed attempt; `done` and `total` are missing while another process computes them. Nothing of the refused call is stored. A client
+shows that the paths are being computed and how far they are, keeps the input and sends it again.
+
 ### Event queue
 
 The example instance runs `events-direct` for inline delivery, so it wires no queue routes. A

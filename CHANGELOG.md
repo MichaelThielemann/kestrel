@@ -906,6 +906,10 @@ section and later are checked against the rule reference.
 - `references-default`: `References` has `building()`, how far a build of the index is, and `stop()`, which ends a rebuild or a
   scan. The reason `reference-index-building` is exported as `INDEX_BUILDING` from `/impl`, and
   `reference-index-migration-pending` as `INDEX_MIGRATION_PENDING`. `referrersMany(target, ids)` answers for several ids at once.
+- `site-default`: the reason `site-paths-building`, and the state of the path index in `health()` with `progress`. `SitePaths` has
+  `building()`, how far it is, and `end()`, which ends the work.
+- `contracts`: `helpers/background-work`, for a module that walks over every entry while the server answers: the turns of the event
+  loop, pages in the order of the ids, saves that win over the walk, work that goes on after a start and is tried again.
 - `migrations-default`: a start in `mode: "off"` warns with `migration-not-applied` when a migration is pending on a database
   that holds documents. `kestrel check --db` shows the same warning for every migration that database lacks.
 - `core`: `printable()` in `@michaelthielemann/kestrel/logger` writes a control character, U+2028 and U+2029 as an escape
@@ -2068,6 +2072,18 @@ section and later are checked against the rule reference.
   `TRANSIENT` (503, `Retry-After`, `details.reason` `reference-index-building` with `done` and `total`), since half an
   index would let a delete through that a reference forbids. A build that fails after the start is tried again by itself.
   See `docs/upgrading.md` § references-default: the index is built while the server answers.
+- `site-default`: the server answers while a start compares the stored paths with the entries and computes new ones. Up to
+  6.1.0 the process answered nothing meanwhile, not even `http.healthPath`: 1.0 to 1.6 s with 10,000 entries and 5 to 7 s with 50,000 at
+  every start, and 3.8 s and 55 s after a change of the routes. The work now runs in steps of about 10 ms, and the start waits for
+  it one second at most. Until all new paths are stored the earlier ones are in use, so no page is rendered, removed or listed by half of
+  them. See `docs/operations.md` § The path index after a change of the routes.
+- `site-default`: the time to compute the paths grows with the number of entries. It grew with its square, since every page of
+  the entries that pass `liveWhen` counted the whole collection and read past all pages before it: 100 s with 50,000 entries, now 11 to 19 s.
+- `site-default`: a process that ends while it stores the paths of a changed configuration leaves a state the next start recognises and
+  completes, with every move, and a second process that starts meanwhile waits for it. Two starts at the same time store the paths once.
+- `links-default`: `links.rebuild` no longer empties the index first. Up to 6.1.0 the report of broken links was empty and then incomplete until
+  the rebuild was done and lost the result of every check until the next `links.check`, a save at the same moment could leave the links from before
+  it in the index, and the server answered nothing meanwhile, 3.6 s with 10,000 entries.
 - `references-default`: `references.rebuild` runs in the same steps, and from its call until it is complete the steps that
   read the index refuse with the same 503, so a delete never relies on references from before a migration. A process that
   ends in between, at whatever point, builds the index anew at its next start, which refuses them until then, also when that

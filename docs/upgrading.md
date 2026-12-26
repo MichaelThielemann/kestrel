@@ -1334,6 +1334,17 @@ build does its work at its next schedule, and the report of missing targets is e
 `references.scan`. A host with a health route of its own passes the state on with
 `publicProgress(kestrel.health().modules)`. See `docs/operations.md` § The reference index after an update.
 
+### site-default: new paths are computed while the server answers
+
+In 6.x a start compared and computed the paths of every routed entry before the server answered anything. It now goes on
+beside the server after one second. After a change of the routes, `prefixPrimary`, `reservedPaths` or a `liveWhen`, saves and deletes of
+routed entries and changes of the mounts are refused with `TRANSIENT` (503, `details.reason` `site-paths-building`,
+`Retry-After: 5`) until every new path is stored; pages are served at the earlier paths meanwhile. A client of these routes shows that as a wait
+and sends the save again. A start that finds nothing to change refuses nothing. A script that saves right after a boot with changed
+routes waits until `http.healthPath` names no `path index` any more. The first start of this major waits for the new paths when it also changes
+the routes, since 6.x did not record which paths it can go on with. A host that calls `createSitePaths` itself calls
+`end()` of the paths before it closes the store. See `docs/operations.md` § The path index after a change of the routes.
+
 ### references-default: a migration that is not applied refuses deletes
 
 Only `mode: "off"` of `migrations-default` lets a start pass with a migration that is not applied. In 6.x such a site deleted

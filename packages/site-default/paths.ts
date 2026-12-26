@@ -1,20 +1,23 @@
-import { randomUUID } from "node:crypto";
 import type { Content, ContentDocument } from "@michaelthielemann/kestrel-contracts/content";
-import { satisfiesFilter } from "@michaelthielemann/kestrel-contracts/helpers/content-locale";
+import { createPacer, type Building } from "@michaelthielemann/kestrel-contracts/helpers/background-work";
 import { failure, type Result } from "@michaelthielemann/kestrel-contracts/errors";
 import type { Events } from "@michaelthielemann/kestrel-contracts/events";
-import type { Document, Persistence } from "@michaelthielemann/kestrel-contracts/persistence2";
+import type { Persistence } from "@michaelthielemann/kestrel-contracts/persistence2";
 import type { Logger } from "@michaelthielemann/kestrel/logger";
-import { blockedRemoval, blockersIn, type PathBlockers, claimedConcurrently } from "./blockers.ts";
+import { blockedRemoval, blockersIn, type PathBlockers } from "./blockers.ts";
 import { collectionNewlyOnHome, limitHint, treeRefusal } from "./parentRules.ts";
 import { liveWithoutSlug, lostRows, needsTranslation, translationBlockers, type TranslationBlockers } from "./translationRemoval.ts";
 import { untitledRefusal } from "./untitledRefusal.ts";
+import { createBuildLock } from "./buildLock.ts";
+import { createPathRebuild, type RebuildPlan, type RebuildReport } from "./rebuild.ts";
+import { diff, type Diff } from "./runs.ts";
+import { createPathSources } from "./sources.ts";
 import { createPathStock, RUN_RETENTION_MS } from "./stock.ts";
-import { Abort, all, byIds, chunks, guarded, need, type PathsError } from "./store.ts";
-import { defaultLocaleKey, localeKeys, PATHS_MOVED, routesHash, tailOf, type Mounts, type Move, type Route, type RoutesConfig } from "./routes.ts";
+import { Abort, chunks, guarded, need, type PathsError } from "./store.ts";
+import { createPathWriter } from "./writer.ts";
+import { defaultLocaleKey, localeKeys, PATHS_MOVED, tailOf, type Mounts, type Move, type Route, type RoutesConfig } from "./routes.ts";
 import {
   baseOf,
-  derive,
   deriveWithin,
   descendants,
   prefixSource,
@@ -29,18 +32,13 @@ import {
   PATHS,
   pathOfTail,
   reachablePath,
-  rowId,
   RUNS,
   RUN_SCHEMA,
-  sameClaim,
-  sameRow,
   splitKey,
   violation,
   type Base,
-  type ClaimRow,
   type DocRow,
   type Formatter,
-  type MetaRow,
   type PathFieldError,
   type PathRefusal,
   type PathReasonDetail,
@@ -49,6 +47,7 @@ import {
   type RunRow,
 } from "./table.ts";
 
+export type { RebuildPlan, RebuildReport } from "./rebuild.ts";
 export type { PathsError } from "./store.ts";
 
 /** One document a path conflict names: the occupant, and the document of the save that collides with it. */
@@ -59,21 +58,6 @@ export interface PathConflict {
   id: string;
   label: string;
   moving: { type: string; id: string };
-}
-
-/** Everything a rebuild computes outside the write group. */
-export interface RebuildPlan {
-  baseSeq: number;
-  previous: boolean;
-  bases: Base[];
-  docs: DocRow[];
-  claims: ClaimRow[];
-  mounts: Mounts;
-}
-
-export interface RebuildReport {
-  indexed: number;
-  conflicts: RebuildConflict[];
 }
 
 export interface PathPreview {
@@ -125,6 +109,10 @@ export interface SitePaths {
   indexMounts(runId: string): Promise<Result<{ moves: Move[] }, PathsError>>;
   /** Every document of the mount target type with its parent, label and valid paths. */
   tree(type: string): Promise<Result<TreeNode[], PathsError>>;
+  /** How far the paths are that are being computed for changed content or routes, `null` when the served ones are current. */
+  building(): Building | null;
+  /** Ends what runs beside the server; paths that are already being stored are stored to the end. */
+  end(): Promise<void>;
 }
 
 export interface SitePathsDeps {
@@ -134,20 +122,12 @@ export interface SitePathsDeps {
   logger: Logger;
   now?: () => number;
   bootedAt?: number;
+  /** How long a process that replaces the stored paths may stand still before another one does it instead. */
+  leaseMs?: number;
 }
 
 const PAGE = 200;
 const ANNOUNCE_GRACE_MS = 5_000;
-
-function slugValue(value: unknown): string | null {
-  return typeof value === "string" && value !== "" ? value : null;
-}
-
-function parentOf(doc: ContentDocument, route: Route): string | null {
-  if (route.parentField === null) return null;
-  const value = doc[route.parentField];
-  return typeof value === "string" && value !== "" ? value : null;
-}
 
 function label(doc: ContentDocument | null, route: Route, fallback: string): string {
   const value = doc?.[route.labelField];
@@ -163,119 +143,23 @@ export async function createSitePaths(config: RoutesConfig, deps: SitePathsDeps)
   const defaultLocale = defaultLocaleKey(model);
   const format: Formatter = { defaultLocale, locales: model.locales ?? [], config };
   const table = new PathTable();
+  const sources = createPathSources({ config, content, db, locales, defaultLocale });
+  const { routeOf, localeOption, readBases, readMounts, writeMounts, storedMounts, contentMounts } = sources;
+  const writer = createPathWriter({ db, format, now });
   const stock = createPathStock({ db, table, locales, readMounts, now });
   const inFlight = new Set<string>();
-  const routeOf = (type: string): Route => {
-    const route = config.routes[type];
-    if (!route) throw new Error(`site/default: "${type}" is not a routed type`);
-    return route;
-  };
-  const localeOption = (locale: string) => (locale === "" ? {} : { locale });
+  const rebuild = createPathRebuild({ db, content, format, locales, sources, stock, table, writer, lock: createBuildLock(db, deps.leaseMs), logger, now });
 
-  async function replaceRows<T extends Document>(collection: string, removed: readonly string[], created: readonly T[]): Promise<void> {
-    for (const part of chunks(removed)) need(await db.deleteMany(collection, { id: { in: part } }), "persistence@2");
-    for (const part of chunks(created)) {
-      const written = await db.createMany<T>(collection, part);
-      if (!written.ok && written.error.code === "CONFLICT") throw new Abort(claimedConcurrently(format, part, written.error));
-      need(written, "persistence@2");
-    }
+  async function view(): Promise<{ rows: PathRows; mounts: Mounts }> {
+    const rows = await stock.current();
+    return rows === null ? { rows: table, mounts: table.mounts } : { rows, mounts: await readMounts() };
   }
 
-  async function readSeq(): Promise<number> {
-    const row = need(await db.findOne<MetaRow>(META, { id: "seq" }), "persistence@2");
-    return row?.value ?? 0;
-  }
-
-  async function takeSeq(): Promise<number> {
-    const row = need(await db.findOne<MetaRow>(META, { id: "seq" }), "persistence@2");
-    const value = (row?.value ?? 0) + 1;
-    if (row) need(await db.updateOne<MetaRow>(META, "seq", { value }), "persistence@2");
-    else need(await db.createOne<MetaRow>(META, { id: "seq", hash: null, value, ref: null }), "persistence@2");
-    return value;
-  }
-
-  async function writeRun(runId: string | null, touched: readonly string[], moves: readonly Move[], seq: number): Promise<void> {
-    const id = runId ?? randomUUID();
-    const existing = runId === null ? null : need(await db.findOne<RunRow>(RUNS, { id }), "persistence@2");
-    if (!existing) {
-      need(await db.createOne<RunRow>(RUNS, { id, runId, seq, touched: [...touched], moves: [...moves], announced: false, at: now() }), "persistence@2");
-      if (runId === null) await renumberWhenOvertaken(id, seq, moves);
-      return;
-    }
-    const merged = new Map<string, Move>();
-    for (const move of [...existing.moves, ...moves]) {
-      const key = rowId(move.type, move.id, move.locale);
-      const before = merged.get(key);
-      merged.set(key, { ...move, from: before ? before.from : move.from, seq });
-    }
-    const combined = [...merged.values()].filter((m) => m.from !== m.to);
-    need(await db.updateOne<RunRow>(RUNS, id, { seq, touched: [...new Set([...existing.touched, ...touched])], moves: combined, announced: false }), "persistence@2");
-  }
-
-  async function renumberWhenOvertaken(id: string, taken: number, moves: readonly Move[]): Promise<void> {
-    let seq = taken;
-    while (need(await db.findMany<RunRow>(RUNS, { seq: { gte: seq }, id: { ne: id } }, { limit: 1 }), "persistence@2").items.length > 0) {
-      seq = await takeSeq();
-      need(await db.updateOne<RunRow>(RUNS, id, { seq, moves: moves.map((move) => ({ ...move, seq })) }), "persistence@2");
-    }
-  }
-
-  async function readBases(type: string, id: string): Promise<Base[] | null> {
-    const route = routeOf(type);
-    const own = new Map<string, string | null>();
-    let stamp: { createdAt: number; updatedAt: number; parent: string | null } | null = null;
-    for (const locale of locales) {
-      const doc = need(await content.get(type, id, localeOption(locale)), "content@1");
-      if (!doc) return null;
-      stamp = { createdAt: doc.createdAt, updatedAt: doc.updatedAt, parent: parentOf(doc, route) };
-      own.set(locale, slugValue(doc[route.slugField]));
-    }
-    if (!stamp) return null;
-    const bases: Base[] = [];
-    for (const locale of locales) {
-      const live = need(await satisfiesFilter(content, type, id, locale === "" ? undefined : locale, route.liveWhen), "content@1");
-      const ownSlug = own.get(locale) ?? null;
-      bases.push({ type, docId: id, locale, own: ownSlug, slug: ownSlug, live, ...stamp });
-    }
-    return bases;
-  }
-
-  async function readAllBases(): Promise<Base[]> {
-    const bases: Base[] = [];
-    for (const [type, route] of Object.entries(config.routes)) {
-      const own = new Map<string, Map<string, string | null>>();
-      const stamps = new Map<string, { createdAt: number; updatedAt: number; parent: string | null }>();
-      const live = new Map<string, Set<string>>();
-      for (const locale of locales) {
-        const slugs = new Map<string, string | null>();
-        for (let offset = 0; ; offset += PAGE) {
-          const page = need(await content.list(type, {}, { ...localeOption(locale), sort: { id: "asc" }, limit: PAGE, offset }), "content@1");
-          for (const doc of page.items) {
-            slugs.set(doc.id, slugValue(doc[route.slugField]));
-            stamps.set(doc.id, { createdAt: doc.createdAt, updatedAt: doc.updatedAt, parent: parentOf(doc, route) });
-          }
-          if (page.items.length < PAGE) break;
-        }
-        own.set(locale, slugs);
-        const liveIds = new Set<string>();
-        if (Object.keys(route.liveWhen).length === 0) for (const id of slugs.keys()) liveIds.add(id);
-        else {
-          for (let offset = 0; ; offset += PAGE) {
-            const page = need(await content.list(type, route.liveWhen, { ...localeOption(locale), sort: { id: "asc" }, limit: PAGE, offset }), "content@1");
-            for (const doc of page.items) liveIds.add(doc.id);
-            if (page.items.length < PAGE) break;
-          }
-        }
-        live.set(locale, liveIds);
-      }
-      for (const [id, stamp] of stamps) {
-        for (const locale of locales) {
-          const ownSlug = own.get(locale)?.get(id) ?? null;
-          bases.push({ type, docId: id, locale, own: ownSlug, slug: ownSlug, live: live.get(locale)?.has(id) ?? false, ...stamp });
-        }
-      }
-    }
-    return bases;
+  async function currentForSave(): Promise<PathRows> {
+    rebuild.refuseSave();
+    const rows = await stock.current();
+    if (rows === null) throw rebuild.heldElsewhere();
+    return rows;
   }
 
   async function labelOf(type: string, id: string, locale: string): Promise<string> {
@@ -283,91 +167,6 @@ export async function createSitePaths(config: RoutesConfig, deps: SitePathsDeps)
     if (!route) return id;
     const doc = need(await content.get(type, id, { ...localeOption(locale), fallback: true }), "content@1");
     return label(doc, route, id);
-  }
-
-  async function readMounts(): Promise<Mounts> {
-    const out: Mounts = {};
-    for (const [type, route] of Object.entries(config.routes)) {
-      if (!route.mount) continue;
-      out[type] = need(await db.findOne<MetaRow>(META, { id: `mount:${type}` }), "persistence@2")?.ref ?? null;
-    }
-    return out;
-  }
-
-  async function writeMounts(mounts: Mounts): Promise<void> {
-    for (const [type, ref] of Object.entries(mounts)) {
-      const id = `mount:${type}`;
-      const row = need(await db.findOne<MetaRow>(META, { id }), "persistence@2");
-      if (row) {
-        if (row.ref !== ref) need(await db.updateOne<MetaRow>(META, id, { ref }), "persistence@2");
-      } else need(await db.createOne<MetaRow>(META, { id, hash: null, value: null, ref }), "persistence@2");
-    }
-  }
-
-  async function storedMounts(): Promise<Record<string, unknown>> {
-    if (!config.mounts) return {};
-    const doc = need(await content.get(config.mounts.type), "content@1");
-    const value = doc?.[config.mounts.field];
-    return typeof value === "object" && value !== null && !Array.isArray(value) ? Object.fromEntries(Object.entries(value)) : {};
-  }
-
-  function contentMounts(raw: Record<string, unknown>): Mounts {
-    const out: Mounts = {};
-    for (const [type, route] of Object.entries(config.routes)) {
-      if (!route.mount) continue;
-      const value = raw[type];
-      out[type] = typeof value === "string" && value !== "" ? value : null;
-    }
-    return out;
-  }
-
-  interface Diff {
-    changed: Array<{ before: DocRow | null; after: DocRow | null }>;
-    removedClaims: string[];
-    createdClaims: ClaimRow[];
-  }
-
-  function diff(current: readonly DocRow[], currentClaims: readonly ClaimRow[], desired: readonly DocRow[]): Diff {
-    const before = new Map(current.map((r) => [r.id, r]));
-    const after = new Map(desired.map((r) => [r.id, r]));
-    const changed: Diff["changed"] = [];
-    for (const id of new Set([...before.keys(), ...after.keys()])) {
-      const b = before.get(id) ?? null;
-      const a = after.get(id) ?? null;
-      if (b && a && sameRow(b, a)) continue;
-      changed.push({ before: b, after: a });
-    }
-    const had = new Map(currentClaims.map((c) => [c.id, c]));
-    const wanted = new Map(desired.flatMap((r) => {
-      const c = claimOf(r);
-      return c ? [[c.id, c] as const] : [];
-    }));
-    return {
-      changed,
-      removedClaims: [...had.keys()].filter((id) => !wanted.has(id) || !sameClaim(had.get(id)!, wanted.get(id)!)),
-      createdClaims: [...wanted.values()].filter((c) => !had.has(c.id) || !sameClaim(had.get(c.id)!, c)),
-    };
-  }
-
-  async function apply(change: Diff, runId: string | null, recordMoves: boolean): Promise<Move[]> {
-    await replaceRows(PATHS, change.removedClaims, change.createdClaims);
-    await replaceRows(
-      DOCS,
-      change.changed.flatMap((c) => (c.before ? [c.before.id] : [])),
-      change.changed.flatMap((c) => (c.after ? [c.after] : [])),
-    );
-    const seq = await takeSeq();
-    const moves: Move[] = [];
-    const touched = new Set<string>();
-    for (const { before, after } of change.changed) {
-      const ref = (after ?? before)!;
-      touched.add(docKey(ref.type, ref.docId));
-      const from = reachablePath(format, before);
-      const to = reachablePath(format, after);
-      if (recordMoves && from !== to) moves.push({ type: ref.type, id: ref.docId, locale: ref.locale, from, to, seq });
-    }
-    await writeRun(runId, [...touched], moves, seq);
-    return moves;
   }
 
   function fieldError(field: string, message: string, reason: PathRefusal["reason"], values: Omit<PathRefusal, "field" | "message" | "reason"> = {}): Abort {
@@ -449,7 +248,7 @@ export async function createSitePaths(config: RoutesConfig, deps: SitePathsDeps)
       const stall = `this change moves ${cost} paths (documents × locales), more than the limit of ${config.maxCascade}; a larger change blocks every request while it runs`;
       throw fieldError(cascade.field, stall, "cascadeTooLarge", { cost, maxCascade: config.maxCascade });
     }
-    return apply(change, runId, true);
+    return writer.apply(change, runId, true);
   }
 
   async function hasTranslation(type: string, id: string, locale: string): Promise<boolean> {
@@ -486,7 +285,7 @@ export async function createSitePaths(config: RoutesConfig, deps: SitePathsDeps)
   async function index(type: string, id: string, runId: string, written: string): Promise<{ moves: Move[] }> {
     const route = routeOf(type);
     const fresh = await readBases(type, id);
-    const stored = await stock.current();
+    const stored = await currentForSave();
     const mounts = await readMounts();
     const key = docKey(type, id);
     const before = stored.row(type, id, defaultLocale);
@@ -520,7 +319,7 @@ export async function createSitePaths(config: RoutesConfig, deps: SitePathsDeps)
     const settings = config.mounts;
     if (!settings) throw new Error("site/default: site.indexMounts needs \"mounts\" in the site/default config");
     const raw = await storedMounts();
-    const stored = await stock.current();
+    const stored = await currentForSave();
     const problems: PathRefusal[] = [];
     const refuse = (message: string, reason: PathRefusal["reason"], values: Pick<PathRefusal, "collection" | "collections">) => problems.push({ field: settings.field, message, reason, ...values });
     for (const [type, value] of Object.entries(raw)) {
@@ -553,7 +352,7 @@ export async function createSitePaths(config: RoutesConfig, deps: SitePathsDeps)
     if (inFlight.has(row.id)) return false;
     inFlight.add(row.id);
     try {
-      await stock.catchUp();
+      if (!(await stock.catchUp(createPacer()))) return false;
       if (events && row.moves.length > 0) for (const part of chunks(row.moves)) await events.emit(PATHS_MOVED, { moves: part });
       need(await db.updateOne<RunRow>(RUNS, row.id, { announced: true }), "persistence@2");
       return true;
@@ -584,66 +383,6 @@ export async function createSitePaths(config: RoutesConfig, deps: SitePathsDeps)
     }
   }
 
-  async function write(plan: RebuildPlan, runId: string | null): Promise<RebuildReport> {
-    const { rows, conflicts } = derive(format, plan.bases, plan.docs, plan.mounts);
-    await writeMounts(plan.mounts);
-    await apply(diff(plan.docs, plan.claims, rows), runId, plan.previous);
-    const hash = routesHash(config, model);
-    const meta = need(await db.findOne<MetaRow>(META, { id: "routes" }), "persistence@2");
-    if (meta) need(await db.updateOne<MetaRow>(META, "routes", { hash }), "persistence@2");
-    else need(await db.createOne<MetaRow>(META, { id: "routes", hash, value: null, ref: null }), "persistence@2");
-    return { indexed: new Set(rows.map((r) => docKey(r.type, r.docId))).size, conflicts };
-  }
-
-  async function plan(): Promise<RebuildPlan> {
-    const baseSeq = await readSeq();
-    const docs = await all<DocRow>(db, DOCS);
-    const claims = await all<ClaimRow>(db, PATHS);
-    const previous = need(await db.findOne<MetaRow>(META, { id: "routes" }), "persistence@2") !== null;
-    const bases = await readAllBases();
-    const mounts = contentMounts(await storedMounts());
-    return { baseSeq, previous, bases, docs, claims, mounts };
-  }
-
-  async function replan(stale: RebuildPlan): Promise<RebuildPlan> {
-    const runs = need(await db.findMany<RunRow>(RUNS, { seq: { gt: stale.baseSeq } }), "persistence@2").items;
-    const keys = new Set(runs.flatMap((r) => r.touched));
-    if (keys.size === 0) return { ...stale, baseSeq: await readSeq() };
-    const inKeys = (type: string, docId: string) => keys.has(docKey(type, docId));
-    const bases = stale.bases.filter((b) => !inKeys(b.type, b.docId));
-    for (const key of keys) {
-      const { type, id } = splitKey(key);
-      if (!config.routes[type]) continue;
-      bases.push(...((await readBases(type, id)) ?? []));
-    }
-    const docs = [...stale.docs.filter((r) => !inKeys(r.type, r.docId)), ...(await byIds<DocRow>(db, DOCS, [...keys].flatMap((k) => locales.map((l) => `${k}/${l}`))))];
-    const docIds = [...new Set([...keys].map((k) => splitKey(k).id))];
-    const fresh: ClaimRow[] = [];
-    for (const part of chunks(docIds)) fresh.push(...need(await db.findMany<ClaimRow>(PATHS, { docId: { in: part } }), "persistence@2").items);
-    const claims = [...stale.claims.filter((c) => !inKeys(c.type, c.docId)), ...fresh.filter((c) => inKeys(c.type, c.docId))];
-    return { baseSeq: await readSeq(), previous: stale.previous, bases, docs, claims, mounts: contentMounts(await storedMounts()) };
-  }
-
-  async function drifted(): Promise<boolean> {
-    const stored = new Map<string, number>();
-    for (const row of await all<DocRow>(db, DOCS)) stored.set(docKey(row.type, row.docId), row.updatedAt);
-    let seen = 0;
-    for (const type of Object.keys(config.routes)) {
-      for (let offset = 0; ; offset += PAGE) {
-        const page = need(await content.list(type, {}, { sort: { id: "asc" }, limit: PAGE, offset }), "content@1");
-        for (const doc of page.items) {
-          if (stored.get(docKey(type, doc.id)) !== doc.updatedAt) return true;
-          seen++;
-        }
-        if (page.items.length < PAGE) break;
-      }
-    }
-    if (seen !== stored.size) return true;
-    const mounts = contentMounts(await storedMounts());
-    const kept = await readMounts();
-    return Object.keys(mounts).some((t) => mounts[t] !== kept[t]);
-  }
-
   async function start(): Promise<void> {
     for (const [name, schema, indexes] of [
       [DOCS, DOC_SCHEMA, []],
@@ -653,13 +392,7 @@ export async function createSitePaths(config: RoutesConfig, deps: SitePathsDeps)
     ] as const) {
       need(await db.ensureCollection(name, schema, { indexes }), "persistence@2");
     }
-    const meta = need(await db.findOne<MetaRow>(META, { id: "routes" }), "persistence@2");
-    if (meta?.hash !== routesHash(config, model) || (await drifted())) {
-      const report = await write(await plan(), null);
-      if (report.conflicts.length > 0) logger.error("site/default: paths rebuilt with conflicts; each losing document keeps no path until its slug changes", { conflicts: report.conflicts });
-      else logger.info("site/default: paths rebuilt", { indexed: report.indexed });
-    }
-    await stock.load();
+    await rebuild.start();
   }
 
   const booted = await guarded(start);
@@ -681,9 +414,14 @@ export async function createSitePaths(config: RoutesConfig, deps: SitePathsDeps)
       return out;
     },
 
-    translationBlockers: (type, id, locale) => guarded(async () => translationBlockers({ content, format, route: routeOf(type), rows: await stock.current(), mounts: await readMounts(), mountTarget: config.mountTarget, defaultLocale, maxDepth: config.maxDepth }, { type, id, locale })),
+    translationBlockers: (type, id, locale) => guarded(async () => translationBlockers({ content, format, route: routeOf(type), ...(await view()), mountTarget: config.mountTarget, defaultLocale, maxDepth: config.maxDepth }, { type, id, locale })),
 
-    blockersOf: (type, ids) => guarded(async () => blockersIn(type, await all<DocRow>(db, DOCS, { type, parent: { in: [...ids] } }), await readMounts(), config.mountTarget, ids)),
+    blockersOf: (type, ids) =>
+      guarded(async () => {
+        const { rows, mounts } = await view();
+        const below = ids.flatMap((id) => rows.childrenOf(type, id).sort().flatMap((child) => rows.rowsOf(type, child)));
+        return blockersIn(type, below, mounts, config.mountTarget, ids);
+      }),
 
     index: (type, id, runId, locale) => guarded(() => index(type, id, runId, locale !== undefined && locales.includes(locale) ? locale : defaultLocale)),
 
@@ -698,18 +436,15 @@ export async function createSitePaths(config: RoutesConfig, deps: SitePathsDeps)
     resume: () =>
       guarded(async () => {
         const announced = await announceDue(null);
-        await stock.catchUp();
+        await stock.catchUp(createPacer());
         const pruned = need(await db.deleteMany(RUNS, { announced: true, at: { lt: now() - RUN_RETENTION_MS } }), "persistence@2");
         return { announced, pruned };
       }),
 
-    planRebuild: () => guarded(plan),
-
-    applyRebuild: (stale, runId) =>
-      guarded(async () => {
-        const current = (await readSeq()) === stale.baseSeq ? stale : await replan(stale);
-        return write(current, runId);
-      }),
+    planRebuild: () => guarded(() => rebuild.plan()),
+    applyRebuild: (plan, runId) => guarded(() => rebuild.apply(plan, runId)),
+    building: () => rebuild.building(),
+    end: () => rebuild.end(),
 
     preview: (type, input) =>
       guarded(async () => {

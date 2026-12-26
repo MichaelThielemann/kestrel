@@ -297,7 +297,7 @@ describe("site/default path index: memory plus newer runs equals a full read", (
     await expectMemoryAsStored(idle);
   });
 
-  it("a running process learns what another one rebuilt at its start, also when both took the same number", async () => {
+  it("a running process learns what another one rebuilt at its start, and its save during that is refused", async () => {
     const running = await startProcess();
     const seen = await save(running, page(running, { slug: "a" }));
     if (!("runId" in seen)) throw new Error(seen.code);
@@ -312,11 +312,7 @@ describe("site/default path index: memory plus newer runs equals a full read", (
             return async (collection: string, row: RunRow) => {
               if (collection === RUNS && !raced) {
                 raced = true;
-                const taken = expectOk(await running.db.findOne<MetaRow>(META, { id: "seq" }))?.value ?? 0;
-                expectOk(await running.db.updateOne<MetaRow>(META, "seq", { value: taken - 1 }));
-                const between = await save(running, page(running, { slug: "between" }));
-                if (!("runId" in between)) throw new Error(between.code);
-                await running.paths.announce(between.runId);
+                expect(await save(running, page(running, { slug: "between" }))).toEqual({ code: "TRANSIENT" });
               }
               return target.createOne<RunRow>(collection, row);
             };
@@ -328,5 +324,9 @@ describe("site/default path index: memory plus newer runs equals a full read", (
     expect(running.paths.pathsOf("pages", unindexed.id, "reachable").de).toBe("/late");
     const again = await save(running, page(running, { slug: "late" }));
     expect(again).toEqual({ code: "CONFLICT" });
+    const between = await save(running, page(running, { slug: "between" }));
+    if (!("runId" in between)) throw new Error(between.code);
+    await running.paths.announce(between.runId);
+    await expectMemoryAsStored(running);
   });
 });

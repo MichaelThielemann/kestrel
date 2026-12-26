@@ -25,6 +25,7 @@ export const SITE_REASONS = {
   mountTaken: "two collections are assigned to one page",
   child: "a page to delete has subpages",
   mount: "a collection is mounted on the page to delete",
+  "site-paths-building": "the stored paths are being replaced, by this process or another one; `done` and `total` say how far this one is",
   unknown: "the failure names no reason of this list",
 } as const;
 

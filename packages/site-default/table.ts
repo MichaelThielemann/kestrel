@@ -1,3 +1,4 @@
+import { runAtOnce } from "@michaelthielemann/kestrel-contracts/helpers/background-work";
 import type { Document } from "@michaelthielemann/kestrel-contracts/persistence2";
 import { formatPath, reservedMatch, tailOf, type Mounts, type Move, type RoutesConfig } from "./routes.ts";
 import type { SiteReason } from "./reasons.ts";
@@ -80,7 +81,7 @@ export interface PathFieldError {
 }
 
 /** The reason codes of a refused save that is not about a taken, reserved or locale-shadowed path. */
-export type PathRefusalCode = Exclude<SiteReason, "taken" | "reserved" | "locale" | "claimed-concurrently" | "child" | "mount" | "incomplete" | "translationFieldsEmpty" | "unknown">;
+export type PathRefusalCode = Exclude<SiteReason, "taken" | "reserved" | "locale" | "claimed-concurrently" | "child" | "mount" | "incomplete" | "translationFieldsEmpty" | "site-paths-building" | "unknown">;
 
 /**
  * A field error of a save that cannot be indexed for another reason than a path that cannot be claimed: the `reason`
@@ -230,6 +231,24 @@ export function descendants(f: Formatter, rows: PathRows, mounts: Mounts, roots:
   return out;
 }
 
+const PART = 100;
+
+/** Calls `visit` for every item and yields after each hundredth. */
+export function* eachInParts<T>(items: Iterable<T>, visit: (item: T) => void): Generator<void, void, void> {
+  let visited = 0;
+  for (const item of items) {
+    visit(item);
+    visited += 1;
+    if (visited % PART === 0) yield;
+  }
+}
+
+/** The path rows a derivation gives, and the tails more than one document wants or none may take. */
+export interface Derived {
+  rows: DocRow[];
+  conflicts: RebuildConflict[];
+}
+
 interface Known {
   holder(locale: string, tail: string, strength: "s" | "w"): string | undefined;
   settled(id: string): DocRow | undefined;
@@ -242,10 +261,17 @@ interface Known {
  * document its prefix comes from, whatever their publication or their claims' strength. A weak claim only places the
  * rows below it and is never valid itself.
  */
-export function derive(f: Formatter, bases: readonly Base[], current: readonly DocRow[], mounts: Mounts): { rows: DocRow[]; conflicts: RebuildConflict[] } {
+export function derive(f: Formatter, bases: readonly Base[], current: readonly DocRow[], mounts: Mounts): Derived {
+  return runAtOnce(deriveParts(f, bases, current, mounts));
+}
+
+/** What `derive` gives, computed in parts small enough for a server to answer requests between them. */
+export function* deriveParts(f: Formatter, bases: readonly Base[], current: readonly DocRow[], mounts: Mounts): Generator<void, Derived, void> {
   const holders = new Map<string, string>();
-  for (const row of current) if (row.tail !== null) holders.set(`${claimKey(row.locale, row.tail)}\u0000${row.strong ? "s" : "w"}`, row.id);
-  return settle(f, bases, mounts, { holder: (locale, tail, strength) => holders.get(`${claimKey(locale, tail)}\u0000${strength}`), settled: () => undefined });
+  yield* eachInParts(current, (row) => {
+    if (row.tail !== null) holders.set(`${claimKey(row.locale, row.tail)}\u0000${row.strong ? "s" : "w"}`, row.id);
+  });
+  return yield* settle(f, bases, mounts, { holder: (locale, tail, strength) => holders.get(`${claimKey(locale, tail)}\u0000${strength}`), settled: () => undefined });
 }
 
 /**
@@ -253,19 +279,23 @@ export function derive(f: Formatter, bases: readonly Base[], current: readonly D
  * whose base changed and be closed under `descendants`; `bases` are those of its documents that still exist. A
  * document outside it can change only when a tail becomes free that it waits for.
  */
-export function deriveWithin(f: Formatter, bases: readonly Base[], reach: ReadonlySet<string>, stored: PathRows, mounts: Mounts): { rows: DocRow[]; conflicts: RebuildConflict[] } {
-  return settle(f, bases, mounts, {
-    holder(locale, tail, strength) {
-      const { strong, weak } = stored.claim(locale, tail);
-      return (strength === "s" ? strong : weak[0])?.id;
-    },
-    settled: (id) => (reach.has(id.slice(0, id.lastIndexOf("/"))) ? undefined : stored.byId(id)),
-  });
+export function deriveWithin(f: Formatter, bases: readonly Base[], reach: ReadonlySet<string>, stored: PathRows, mounts: Mounts): Derived {
+  return runAtOnce(
+    settle(f, bases, mounts, {
+      holder(locale, tail, strength) {
+        const { strong, weak } = stored.claim(locale, tail);
+        return (strength === "s" ? strong : weak[0])?.id;
+      },
+      settled: (id) => (reach.has(id.slice(0, id.lastIndexOf("/"))) ? undefined : stored.byId(id)),
+    }),
+  );
 }
 
-function settle(f: Formatter, bases: readonly Base[], mounts: Mounts, known: Known): { rows: DocRow[]; conflicts: RebuildConflict[] } {
+function* settle(f: Formatter, bases: readonly Base[], mounts: Mounts, known: Known): Generator<void, Derived, void> {
   const byRow = new Map<string, Base>();
-  for (const base of bases) if (f.config.routes[base.type]) byRow.set(rowId(base.type, base.docId, base.locale), base);
+  yield* eachInParts(bases, (base) => {
+    if (f.config.routes[base.type]) byRow.set(rowId(base.type, base.docId, base.locale), base);
+  });
   const tails = new Map<string, string | null>();
   const visiting = new Set<string>();
   const tailFor = (id: string): string | null => {
@@ -293,23 +323,23 @@ function settle(f: Formatter, bases: readonly Base[], mounts: Mounts, known: Kno
   const rows = new Map<string, DocRow>();
   const groups = new Map<string, { strong: DocRow[]; weak: DocRow[] }>();
   const conflicts: RebuildConflict[] = [];
-  for (const [id, base] of byRow) {
+  yield* eachInParts(byRow, ([id, base]) => {
     const tail = tailFor(id);
     const row: DocRow = { id, type: base.type, docId: base.docId, locale: base.locale, parent: base.parent, own: base.own, tail, strong: tail !== null && base.own !== null, live: base.live, valid: false, createdAt: base.createdAt, updatedAt: base.updatedAt };
     rows.set(id, row);
-    if (tail === null) continue;
+    if (tail === null) return;
     const bad = violation(f, tail, row.locale);
     if (bad) {
       conflicts.push({ path: pathOfTail(f, tail, row.locale), locale: row.locale, winner: null, losers: [{ type: row.type, id: row.docId }], ...bad });
       row.tail = null;
       row.strong = false;
-      continue;
+      return;
     }
     const key = claimKey(row.locale, tail);
     const group = groups.get(key) ?? { strong: [], weak: [] };
     (row.strong ? group.strong : group.weak).push(row);
     groups.set(key, group);
-  }
+  });
   const claims = new Map<string, Claim>();
   const pick = (claimants: DocRow[], strength: "s" | "w"): DocRow | undefined => {
     const first = claimants[0];
@@ -326,14 +356,14 @@ function settle(f: Formatter, bases: readonly Base[], mounts: Mounts, known: Kno
     }
     return winner;
   };
-  for (const [key, group] of groups) {
+  yield* eachInParts(groups, ([key, group]) => {
     const claim: Claim = {};
     const strong = pick(group.strong, "s");
     const weak = pick(group.weak, "w");
     if (strong) claim.strong = strong;
     if (weak) claim.weak = weak;
     claims.set(key, claim);
-  }
+  });
 
   const placement = new Map<string, boolean>();
   const placed = (row: DocRow | undefined): boolean => {
@@ -352,26 +382,38 @@ function settle(f: Formatter, bases: readonly Base[], mounts: Mounts, known: Kno
     const claim = claims.get(claimKey(row.locale, row.tail)) ?? {};
     return row.strong && claim.strong === row && placed(row);
   };
-  for (const row of rows.values()) row.valid = validFor(row);
+  yield* eachInParts(rows.values(), (row) => {
+    row.valid = validFor(row);
+  });
   return { rows: [...rows.values()], conflicts };
 }
 
 /** The in-memory mirror of the committed rows, patched only from committed state. */
 export class PathTable implements PathRows {
   mounts: Mounts = {};
-  private readonly rows = new Map<string, DocRow>();
-  private readonly byDoc = new Map<string, Set<string>>();
-  private readonly byParent = new Map<string, Set<string>>();
-  private readonly pathless = new Set<string>();
-  private readonly claims = new Map<string, { strong: string | null; weak: Set<string> }>();
+  private rows = new Map<string, DocRow>();
+  private byDoc = new Map<string, Set<string>>();
+  private byParent = new Map<string, Set<string>>();
+  private pathless = new Set<string>();
+  private claims = new Map<string, { strong: string | null; weak: Set<string> }>();
 
-  load(rows: readonly DocRow[]): void {
-    this.rows.clear();
-    this.byDoc.clear();
-    this.byParent.clear();
-    this.pathless.clear();
-    this.claims.clear();
-    for (const row of rows) this.add(row);
+  /** Takes over everything `other` holds in one step; `other` is not used any more. */
+  adopt(other: PathTable): void {
+    this.mounts = other.mounts;
+    this.rows = other.rows;
+    this.byDoc = other.byDoc;
+    this.byParent = other.byParent;
+    this.pathless = other.pathless;
+    this.claims = other.claims;
+  }
+
+  add(rows: readonly DocRow[]): void {
+    for (const row of rows) this.set(row);
+  }
+
+  /** Every document held, as `type/id`, with the time its content was changed as the rows know it. */
+  *documentTimes(): Generator<[string, number], void, void> {
+    for (const row of this.rows.values()) yield [docKey(row.type, row.docId), row.updatedAt];
   }
 
   replace(keys: Iterable<string>, rows: readonly DocRow[]): void {
@@ -379,7 +421,7 @@ export class PathTable implements PathRows {
       for (const id of this.byDoc.get(key) ?? []) this.remove(id);
       this.byDoc.delete(key);
     }
-    for (const row of rows) this.add(row);
+    this.add(rows);
   }
 
   byId(id: string): DocRow | undefined {
@@ -421,7 +463,7 @@ export class PathTable implements PathRows {
     return [...found.values()];
   }
 
-  private add(row: DocRow): void {
+  private set(row: DocRow): void {
     this.remove(row.id);
     this.rows.set(row.id, row);
     const parent = docKey(row.type, row.parent ?? "");

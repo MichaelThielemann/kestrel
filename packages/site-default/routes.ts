@@ -122,3 +122,15 @@ export function routesHash(config: RoutesConfig, model: ContentModel): string {
   const input = { routes, locales: model.locales ?? [], defaultLocale: model.defaultLocale ?? null, prefixPrimary: config.prefixPrimary, reservedPaths: config.reservedPaths, mountTarget: config.mountTarget, maxDepth: config.maxDepth, types };
   return createHash("sha256").update(JSON.stringify(input)).digest("hex");
 }
+
+/**
+ * The hash of what the stored paths need in common with a configuration to be served under it until they are computed
+ * again: the routed types with their slug, parent and home, and the locales. The rest of a route only decides which path
+ * an entry gets.
+ */
+export function servingHash(config: RoutesConfig, model: ContentModel): string {
+  const routes = Object.keys(config.routes)
+    .sort()
+    .map((type) => [type, config.routes[type]?.slugField, config.routes[type]?.parentField, config.routes[type]?.home]);
+  return createHash("sha256").update(JSON.stringify([routes, model.locales ?? [], model.defaultLocale ?? null])).digest("hex");
+}

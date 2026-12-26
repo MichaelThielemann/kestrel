@@ -10,7 +10,8 @@ import type { FoundRef } from "@michaelthielemann/kestrel-contracts/transferCont
 import { isGeneratedId } from "@michaelthielemann/kestrel-contracts/helpers/transfer";
 import { mediaTypeMatches } from "@michaelthielemann/kestrel-contracts/helpers/mediaType";
 import { acceptProblems, carriesAccept, isAcceptPattern, schemaRefPositions, walkedProjection, type ValuePath } from "./schema-refs.ts";
-import { createPacer, createRebuild, INDEX, META, type Building, type IndexBasis, type ReadFindings, type Rebuilt, type Reconciled } from "./rebuild.ts";
+import { createPacer, type Building } from "@michaelthielemann/kestrel-contracts/helpers/background-work";
+import { createRebuild, INDEX, META, type IndexBasis, type ReadFindings, type Rebuilt, type Reconciled } from "./rebuild.ts";
 import { fieldWalk, type FieldRef } from "./walk.ts";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 import { contentFieldDefinition } from "@michaelthielemann/kestrel-contracts/helpers/content-schema";
@@ -23,7 +24,8 @@ export const MEDIA_TYPE_NOT_ACCEPTED = "MEDIA_TYPE_NOT_ACCEPTED";
 /** The status of {@link MEDIA_TYPE_NOT_ACCEPTED}. */
 export const MEDIA_TYPE_NOT_ACCEPTED_STATUS = 400;
 
-export { INDEX, INDEX_BUILDING, INDEX_MIGRATION_PENDING, META, type Building } from "./rebuild.ts";
+export { INDEX, INDEX_BUILDING, INDEX_MIGRATION_PENDING, META } from "./rebuild.ts";
+export type { Building } from "@michaelthielemann/kestrel-contracts/helpers/background-work";
 
 /** Part of the extraction hash; changes whenever what the index extracts from a document changes. */
 export const EXTRACTOR_VERSION = 2;

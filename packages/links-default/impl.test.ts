@@ -34,6 +34,7 @@ function fakeContent(): Content {
     },
     async list(_type, filter = {}, options = {}) {
       const all = [...docs.values()].map((r) => resolve(r, options.locale ?? "de")).filter((d) => matchesFilter(d, filter));
+      if (options.sort?.id === "asc") all.sort((a, b) => (a.id < b.id ? -1 : 1));
       const offset = options.offset ?? 0;
       return ok({ items: all.slice(offset, options.limit === undefined ? undefined : offset + options.limit), total: all.length });
     },

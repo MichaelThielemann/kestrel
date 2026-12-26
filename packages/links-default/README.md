@@ -45,6 +45,13 @@ as `skipped` in the `links.check` summary when the reason applies to the URL its
 Every method returns a `Result`: a failure is an `Err(KestrelError)`, never an exception. Only
 wiring bugs throw (unknown type).
 
+`links.rebuild` compares the index with every document while the server answers, and gives requests their turn about every
+10 ms. The index is never empty meanwhile: the rows of a document stay until it is compared, a link that is still in it keeps
+the result of its last check, and what a save writes at the same moment wins. At the end the rows of documents that no longer
+exist are removed. Two calls run one after the other. A call that fails or a process that ends halfway leaves every row
+it did not reach as it was; call the step again. On a busy machine it took about 2 s
+with 2,000 entries, 5 to 8 s with 10,000 and 10 s with 50,000.
+
 | Step | reads | writes | codes |
 |---|---|---|---|
 | `links.extract:<type>` | `result.id` | – | TRANSIENT |

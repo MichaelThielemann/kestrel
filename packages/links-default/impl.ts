@@ -1,5 +1,6 @@
 import type { Content, ContentDocument, FieldDefinition, FieldType } from "@michaelthielemann/kestrel-contracts/content";
 import { err, failure, isErr, ok, type KestrelError, type Result } from "@michaelthielemann/kestrel-contracts/errors";
+import { createEntryTurns, createPacer, dropRowsOfMissing, eachEntryPage } from "@michaelthielemann/kestrel-contracts/helpers/background-work";
 import type { Document, Filter, Persistence } from "@michaelthielemann/kestrel-contracts/persistence2";
 import { isIP } from "node:net";
 import { isPrivateAddress, isPrivateHost, normalizeHostname } from "./address.ts";
@@ -46,6 +47,10 @@ export interface Links {
   unextract(type: string, id: string): Promise<Result<number, LinksError>>;
   check(): Promise<Result<{ urls: number; checked: number; broken: number; skipped: number }, LinksError>>;
   report(type?: string): Promise<Result<LinkEntry[], LinksError>>;
+  /**
+   * Compares the index with every document beside the server. Until a document is compared its earlier rows stay, a link
+   * that is still in it keeps the result of its last check, and what a save writes meanwhile wins.
+   */
   rebuild(): Promise<Result<{ documents: number; entries: number }, LinksError>>;
 }
 
@@ -147,20 +152,74 @@ export async function createLinksDefault(
     return ok({ entries, overflow: null });
   };
 
-  const extract: Links["extract"] = async (type, id) => {
-    knownType(type);
-    const deleted = await db.deleteMany(INDEX, { fromType: type, fromId: id });
-    if (isErr(deleted)) return deleted;
+  const turns = createEntryTurns();
+
+  const rowsOf = async (type: string, id: string): Promise<Result<{ rows: Array<Omit<LinkEntry, "id">>; links: number }, LinksError>> => {
     const found = await entriesOf(type, id);
     if (isErr(found)) return found;
     const { entries, overflow } = found.value;
-    const rows = overflow === null ? entries : [...entries, overflow];
-    if (rows.length > 0) {
-      const created = await db.createMany<LinkEntry>(INDEX, rows);
+    return ok({ rows: overflow === null ? entries : [...entries, overflow], links: entries.length });
+  };
+
+  const extract: Links["extract"] = async (type, id) => {
+    knownType(type);
+    return turns.saving(type, id, async () => {
+      const deleted = await db.deleteMany(INDEX, { fromType: type, fromId: id });
+      if (isErr(deleted)) return deleted;
+      const found = await rowsOf(type, id);
+      if (isErr(found)) return found;
+      const { rows, links } = found.value;
+      if (rows.length > 0) {
+        const created = await db.createMany<LinkEntry>(INDEX, rows);
+        if (isErr(created)) return created;
+      }
+      return ok(links);
+    });
+  };
+
+  const compare = async (type: string, id: string): Promise<Result<number, LinksError>> => {
+    const found = await rowsOf(type, id);
+    if (isErr(found)) return found;
+    const stored = await db.findMany<LinkEntry>(INDEX, { fromType: type, fromId: id });
+    if (isErr(stored)) return stored;
+    const linkOf = ({ url, field, locale, error }: Omit<LinkEntry, "id">): string => JSON.stringify([url, field, locale, error === LINK_LIMIT_ERROR]);
+    const kept = new Map(stored.value.items.map((row) => [linkOf(row), row.id]));
+    const missing = found.value.rows.filter((row) => !kept.has(linkOf(row)));
+    const current = new Set(found.value.rows.flatMap((row) => kept.get(linkOf(row)) ?? []));
+    const gone = stored.value.items.filter((row) => !current.has(row.id)).map((row) => row.id);
+    if (missing.length > 0) {
+      const created = await db.createMany<LinkEntry>(INDEX, missing);
       if (isErr(created)) return created;
     }
-    return ok(entries.length);
+    if (gone.length > 0) {
+      const deleted = await db.deleteMany(INDEX, { id: { in: gone } });
+      if (isErr(deleted)) return deleted;
+    }
+    return ok(found.value.links);
   };
+
+  const rebuildIndex: Links["rebuild"] = async () => {
+    const pace = createPacer();
+    const types = Object.keys(model.types).filter((type) => textFields(type).length > 0);
+    let documents = 0;
+    let entries = 0;
+    for (const type of types) {
+      const walked = await eachEntryPage<LinksError>(content, type, { pace }, async (page) => {
+        for (const { id } of page) {
+          await pace();
+          const count = await turns.walking(type, id, () => compare(type, id));
+          if (isErr(count)) return count;
+          documents += 1;
+          entries += count.value;
+        }
+        return ok();
+      });
+      if (isErr(walked)) return walked;
+    }
+    const dropped = await dropRowsOfMissing({ db, index: INDEX, content, types, pace });
+    return isErr(dropped) ? dropped : ok({ documents, entries });
+  };
+  let lastRebuild: Promise<unknown> = Promise.resolve();
 
   const destination = async (url: string, signal: AbortSignal): Promise<{ addresses?: string[] } | { error: string }> => {
     const reason = checkable(url, config.allowPrivate);
@@ -206,7 +265,7 @@ export async function createLinksDefault(
     extract,
     async unextract(type, id) {
       knownType(type);
-      return db.deleteMany(INDEX, { fromType: type, fromId: id });
+      return turns.saving(type, id, () => db.deleteMany(INDEX, { fromType: type, fromId: id }));
     },
     async check() {
       const started = now();
@@ -253,26 +312,10 @@ export async function createLinksDefault(
       if (isErr(page)) return page;
       return ok(page.value.items.filter((row) => Object.hasOwn(model.types, row.fromType)));
     },
-    async rebuild() {
-      const deleted = await db.deleteMany(INDEX, {});
-      if (isErr(deleted)) return deleted;
-      let documents = 0;
-      let entries = 0;
-      for (const type of Object.keys(model.types)) {
-        if (textFields(type).length === 0) continue;
-        for (let offset = 0; ; offset += PAGE) {
-          const page = await content.list(type, {}, { limit: PAGE, offset });
-          if (isErr(page)) return page;
-          for (const doc of page.value.items) {
-            documents += 1;
-            const count = await extract(type, doc.id);
-            if (isErr(count)) return count;
-            entries += count.value;
-          }
-          if (page.value.items.length < PAGE) break;
-        }
-      }
-      return ok({ documents, entries });
+    rebuild() {
+      const run = lastRebuild.then(rebuildIndex, rebuildIndex);
+      lastRebuild = run;
+      return run;
     },
   };
 }

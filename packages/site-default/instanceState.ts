@@ -3,5 +3,5 @@ export const SITE_INSTANCE_STATE = {
   site_docs: "the path of each document, computed from its slug, its parent and the routes",
   site_paths: "which document holds which path, computed with it",
   site_runs: "the moved paths that wait to be announced, computed with it",
-  site_meta: "the hash of the routes, a counter, and a copy of the mount pages the content names",
+  site_meta: "the hash of the routes, a counter, the lock of a rebuild, and a copy of the mount pages the content names",
 } as const;

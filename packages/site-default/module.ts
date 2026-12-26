@@ -20,6 +20,7 @@ import { PATHS_MOVED, routesConfig, splitTail, type RoutesConfig } from "./route
 import { COLLECTIONS, reachablePath } from "./table.ts";
 import { checkPathWiring, checkRoutedModel, missingPathRefusals, restoresWithoutAddress } from "./wiring.ts";
 import type { TranslationBlockers } from "./translationRemoval.ts";
+import { progressText } from "@michaelthielemann/kestrel-contracts/helpers/background-work";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 import { checkHiddenBlockOrder, hiddenBlockFields, omitHiddenBlocksFromResult } from "./hidden-blocks.ts";
 import type { SiteReason } from "./reasons.ts";
@@ -97,6 +98,7 @@ function translationPathRefusals(type: string, id: string, locale: string, { own
 }
 
 const PATHS_SCHEMA = { type: "object", additionalProperties: { type: ["string", "null"] }, description: "public path per locale; null where the document is not reachable (site.attachPaths without ?reachable: not valid)" };
+const UNAVAILABLE_OR_BUILDING = "the store is unavailable, or the stored paths are being replaced after a change of the configuration (`details.reason` `site-paths-building`)";
 const MOVES_SUMMARY = "patches the in-memory path table from the committed rows and raises site.pathsMoved";
 const CONFLICT_SCHEMA = {
   type: "object",
@@ -164,7 +166,7 @@ function describeSite(site: Instance) {
       reads: ["result.id?", "params.id?", "params.locale?", "payload.locale?"],
       writes: [],
       query: { locale: { type: "string" } },
-      errors: { 400: "the path is reserved or starts with a locale code, or the written locale is published without a slug of its own", 409: "another document holds the path", 503: "the store is unavailable" },
+      errors: { 400: "the path is reserved or starts with a locale code, or the written locale is published without a slug of its own", 409: "another document holds the path", 503: UNAVAILABLE_OR_BUILDING },
       atomicSafe: true,
     }),
     announcePaths: { effect: "write" as const, summary: `After the write's atomic group: ${MOVES_SUMMARY}; never fails the run`, reads: [], writes: [] },
@@ -182,7 +184,7 @@ function describeSite(site: Instance) {
       reads: [],
       writes: ["result.rebuild"],
       extendsOutput: { type: "object", properties: { rebuild: { type: "object" } }, required: ["rebuild"] },
-      errors: { 503: "the store is unavailable" },
+      errors: { 503: UNAVAILABLE_OR_BUILDING },
     },
     applyRebuild: {
       effect: "write" as const,
@@ -197,7 +199,7 @@ function describeSite(site: Instance) {
         },
         required: ["indexed", "conflicts"],
       },
-      errors: { 503: "the store is unavailable" },
+      errors: { 503: UNAVAILABLE_OR_BUILDING },
       atomicSafe: true,
     },
     indexMounts: {
@@ -205,7 +207,7 @@ function describeSite(site: Instance) {
       summary: "Validate the stored mount assignment and move every document of each collection whose mount page changed; last step of the settings write's atomic group",
       reads: [],
       writes: [],
-      errors: { 400: "an invalid assignment, or a change moving more than maxCascade paths", 409: "a moved document's path is taken", 503: "the store is unavailable" },
+      errors: { 400: "an invalid assignment, or a change moving more than maxCascade paths", 409: "a moved document's path is taken", 503: UNAVAILABLE_OR_BUILDING },
       atomicSafe: true,
     },
     readTree: (arg: string) => ({
@@ -298,6 +300,15 @@ export default defineModule({
     const paths = await createSitePaths(routes, { content, db: ownedPersistence(maskedPersistence(db), "site/default", COLLECTIONS), events, logger: deps.logger, ...(deps.bootStartedAt === undefined ? {} : { bootedAt: deps.bootStartedAt }) });
     return createSiteDefault(content, paths);
   },
+
+  health(site) {
+    const building = site.paths?.building() ?? null;
+    if (building === null) return { ok: true };
+    const { failed, ...progress } = building;
+    return { ok: true, note: progressText("the path index", building), progress: { what: "path index", ...progress, ...(failed ? { failed } : {}) } };
+  },
+
+  teardown: (site) => site.paths?.end(),
 
   attach: (site, kestrel) => {
     const manifest = kestrel.describe();

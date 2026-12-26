@@ -61,15 +61,14 @@ async function site() {
 }
 
 describe("site/default: what keeps a page from being removed", () => {
-  it("answers 200 ids with one read of the path rows, naming child pages and mounted collections", async () => {
+  it("answers 200 ids without a read of the path rows, naming child pages and mounted collections", async () => {
     const s = await site();
     const blog = await s.create("pages", { slug: "blog" });
     const child = await s.create("pages", { slug: "child", parent: blog });
     expectOk(await s.mount(blog));
     const reads = vi.spyOn(s.db, "findMany");
     const blockers = expectOk(await s.paths.blockersOf("pages", [blog, child, ...Array.from({ length: 198 }, (_, i) => `id-${i}`)]));
-    expect(reads).toHaveBeenCalledTimes(1);
-    expect(reads.mock.calls[0]?.[1]).toEqual({ type: "pages", parent: { in: [blog, child, ...Array.from({ length: 198 }, (_, i) => `id-${i}`)] } });
+    expect(reads.mock.calls.map(([collection]) => collection)).toEqual(["site_meta", "site_runs"]);
     expect(blockers.size).toBe(200);
     expect(blockers.get(blog)).toEqual({ children: [child], mounted: ["posts"] });
     expect(blockers.get(child)).toEqual({ children: [], mounted: [] });
