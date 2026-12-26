@@ -20695,6 +20695,37 @@
                       "documents"
                     ]
                   }
+                },
+                "uncleaned": {
+                  "type": "array",
+                  "description": "the richtext fields the migrations write, whose HTML is not cleaned",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "migration": {
+                        "type": "string"
+                      },
+                      "collection": {
+                        "type": "string"
+                      },
+                      "field": {
+                        "type": "string"
+                      },
+                      "message": {
+                        "type": "string"
+                      },
+                      "hint": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "migration",
+                      "collection",
+                      "field",
+                      "message",
+                      "hint"
+                    ]
+                  }
                 }
               },
               "required": [
@@ -20728,6 +20759,37 @@
                       "appliedAt",
                       "documents",
                       "durationMs"
+                    ]
+                  }
+                },
+                "uncleaned": {
+                  "type": "array",
+                  "description": "the richtext fields the migrations write, whose HTML is not cleaned",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "migration": {
+                        "type": "string"
+                      },
+                      "collection": {
+                        "type": "string"
+                      },
+                      "field": {
+                        "type": "string"
+                      },
+                      "message": {
+                        "type": "string"
+                      },
+                      "hint": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "migration",
+                      "collection",
+                      "field",
+                      "message",
+                      "hint"
                     ]
                   }
                 }
@@ -27085,6 +27147,37 @@
                           "documents"
                         ]
                       }
+                    },
+                    "uncleaned": {
+                      "type": "array",
+                      "description": "the richtext fields the migrations write, whose HTML is not cleaned",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "migration": {
+                            "type": "string"
+                          },
+                          "collection": {
+                            "type": "string"
+                          },
+                          "field": {
+                            "type": "string"
+                          },
+                          "message": {
+                            "type": "string"
+                          },
+                          "hint": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "migration",
+                          "collection",
+                          "field",
+                          "message",
+                          "hint"
+                        ]
+                      }
                     }
                   },
                   "required": [
@@ -27118,6 +27211,37 @@
                           "appliedAt",
                           "documents",
                           "durationMs"
+                        ]
+                      }
+                    },
+                    "uncleaned": {
+                      "type": "array",
+                      "description": "the richtext fields the migrations write, whose HTML is not cleaned",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "migration": {
+                            "type": "string"
+                          },
+                          "collection": {
+                            "type": "string"
+                          },
+                          "field": {
+                            "type": "string"
+                          },
+                          "message": {
+                            "type": "string"
+                          },
+                          "hint": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "migration",
+                          "collection",
+                          "field",
+                          "message",
+                          "hint"
                         ]
                       }
                     }

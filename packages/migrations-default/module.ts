@@ -9,7 +9,7 @@ import { VALIDATE } from "@michaelthielemann/kestrel-contracts/validate";
 import { stepFactory, type Context } from "@michaelthielemann/kestrel/context";
 import { defineModule } from "@michaelthielemann/kestrel/defineModule";
 import { isErr, ok } from "@michaelthielemann/kestrel/result";
-import { createMigrations, type MigrationsDefault } from "./impl.ts";
+import { createMigrations, type MigrationsDefault, type UncleanedField } from "./impl.ts";
 
 export const configSchema = z
   .object({
@@ -30,8 +30,9 @@ export const configSchema = z
 
 const LEDGER_SCHEMA = { type: "object", properties: { id: { type: "string" }, appliedAt: { type: "number" }, documents: { type: "number" }, durationMs: { type: "number" } }, required: ["id", "appliedAt", "documents", "durationMs"] };
 const PENDING_SCHEMA = { type: "object", properties: { id: { type: "string" }, collection: { type: "string" } }, required: ["id", "collection"] };
-const DRY_SCHEMA = { type: "object", properties: { dry: { const: true }, changes: { type: "array", items: { type: "object", properties: { id: { type: "string" }, documents: { type: "number" } }, required: ["id", "documents"] } } }, required: ["dry", "changes"] };
-const APPLIED_SCHEMA = { type: "object", properties: { applied: { type: "array", items: LEDGER_SCHEMA } }, required: ["applied"] };
+const UNCLEANED_SCHEMA = { type: "array", description: "the richtext fields the migrations write, whose HTML is not cleaned", items: { type: "object", properties: { migration: { type: "string" }, collection: { type: "string" }, field: { type: "string" }, message: { type: "string" }, hint: { type: "string" } }, required: ["migration", "collection", "field", "message", "hint"] } };
+const DRY_SCHEMA = { type: "object", properties: { dry: { const: true }, changes: { type: "array", items: { type: "object", properties: { id: { type: "string" }, documents: { type: "number" } }, required: ["id", "documents"] } }, uncleaned: UNCLEANED_SCHEMA }, required: ["dry", "changes"] };
+const APPLIED_SCHEMA = { type: "object", properties: { applied: { type: "array", items: LEDGER_SCHEMA }, uncleaned: UNCLEANED_SCHEMA }, required: ["applied"] };
 
 /** The provider of `migrations@1`, with what `migrations.upgrade:<collection>` reads besides it. */
 export interface MigrationsInstance extends MigrationsDefault {
@@ -39,6 +40,8 @@ export interface MigrationsInstance extends MigrationsDefault {
   revisions?: Revisions;
   /** The migrations a start in mode `"off"` left unapplied on a database that holds documents. */
   waiting?: readonly PendingMigration[];
+  /** The `richtext` fields the migrations of this start wrote. */
+  uncleaned?: readonly UncleanedField[];
 }
 
 async function waitingFor(instance: MigrationsDefault, content: Content): Promise<PendingMigration[]> {
@@ -74,12 +77,13 @@ export default defineModule({
       ...(completeness === undefined ? {} : { completeness }),
       ...(validate === undefined ? {} : { validate }),
     });
-    await instance.runBoot(config.mode);
+    const uncleaned = await instance.runBoot(config.mode);
     const waiting = config.mode === "off" ? await waitingFor(instance, content) : [];
-    return { ...instance, content, waiting, ...(revisions === undefined ? {} : { revisions }) };
+    return { ...instance, content, waiting, uncleaned, ...(revisions === undefined ? {} : { revisions }) };
   },
 
   attach(m, kestrel) {
+    for (const { message, hint } of m.uncleaned ?? []) kestrel.warn?.({ check: "migrated-html-not-cleaned", message, hint });
     if (m.waiting === undefined || m.waiting.length === 0) return;
     kestrel.warn?.({
       check: "migration-not-applied",

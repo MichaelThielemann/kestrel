@@ -60,6 +60,22 @@ defineMigration({
 });
 ```
 and a rename: `renameBlock(document, "serviced-apartments", "apartments")`.
+HTML a migration writes is stored as `up` returns it: no pipeline runs, so no step cleans it. A plain text that moves into a
+field with HTML is escaped on the way, or a `<` in it starts an element:
+```ts
+const escaped = (text: string): string => text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
+
+defineMigration({
+  id: "notes-teaser-to-intro",
+  collection: "notes",
+  up: ({ document }) => (typeof document.teaser === "string" ? { ...document, teaser: null, intro: `<p>${escaped(document.teaser)}</p>` } : null),
+});
+```
+A migration that writes a text to a `richtext` field is named with the field: as the warning `migrated-html-not-cleaned` of
+the start that applies it, in the result of `migrations.apply`, dry or not, as `uncleaned` (`{ migration, collection, field,
+message, hint }` each), and in the log when the run fails later on. HTML inside a `json` field, such as a block, is not
+named, since the content model does not say where it stands. After a migration that writes HTML, wherever it stands, list
+what cleaning would change with `kestrel upgrade data --db <copy of the database>`, and save the entries it names.
 The boot-time `migrations.applied` (mode `"apply"`) fires inside `setup()`, before event triggers
 run in `start()`. With `events-direct` it is held in memory and runs its pipelines once `start()`
 does; a process that ends before that loses it, and the rebuilds an event trigger would run (paths,

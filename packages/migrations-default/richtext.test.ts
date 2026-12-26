@@ -81,6 +81,14 @@ describe("a migration that writes a richtext field", () => {
     expect(logged).toEqual([`migrations: ${intro.message}; ${intro.hint}`]);
   });
 
+  it("is in the log when the migration that writes it fails behind a stored entry", async () => {
+    let calls = 0;
+    const half: Migration = { ...toIntro, up: (ctx) => { calls += 1; if (calls > 1) throw new Error("old shape"); return toIntro.up(ctx); } };
+    const { setup, apply, logged } = await site([half]);
+    expectErr(await apply(await setup()), "MIGRATION_FAILED");
+    expect(logged).toEqual([`migrations: ${intro.message}; ${intro.hint}`]);
+  });
+
   it("is not named for another field or an empty value", async () => {
     const { setup, apply } = await site([rename, empties]);
     expect(expectOk(await apply(await setup())).result).not.toHaveProperty("uncleaned");

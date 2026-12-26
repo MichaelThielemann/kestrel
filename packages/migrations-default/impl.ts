@@ -2,6 +2,7 @@ import type { Completeness } from "@michaelthielemann/kestrel-contracts/complete
 import type { Content, ContentDocument, ContentError } from "@michaelthielemann/kestrel-contracts/content";
 import { customFailure, err, failure, isErr, ok, type Result } from "@michaelthielemann/kestrel-contracts/errors";
 import type { Events } from "@michaelthielemann/kestrel-contracts/events";
+import { contentFieldDefinition } from "@michaelthielemann/kestrel-contracts/helpers/content-schema";
 import { migrationFailed } from "@michaelthielemann/kestrel-contracts/helpers/migrations";
 import type { ApplyResult, LedgerEntry, Migration, MigrationContext, Migrations, MigrationsError, PendingMigration } from "@michaelthielemann/kestrel-contracts/migrations";
 import type { Document, Persistence, PersistenceError } from "@michaelthielemann/kestrel-contracts/persistence2";
@@ -24,8 +25,24 @@ export interface Config {
   liveWhen?: Record<string, LiveRule>;
 }
 
+/** A `richtext` field a migration writes. Its HTML is stored as `up` returned it: only a pipeline runs a step that cleans it. */
+export interface UncleanedField {
+  migration: string;
+  collection: string;
+  field: string;
+  /** What is wrong and why. */
+  message: string;
+  /** What to do about it. */
+  hint: string;
+}
+
+/** The result of `apply`, with the `richtext` fields the run wrote or, in a dry run, would write; left out when there are none. */
+export type AppliedMigrations = ApplyResult & { uncleaned?: UncleanedField[] };
+
 export interface MigrationsDefault extends Migrations {
-  runBoot(mode: "apply" | "check" | "off"): Promise<void>;
+  apply(options?: { dry?: boolean }): Promise<Result<AppliedMigrations, MigrationsError>>;
+  /** Runs the mode of the config and answers the `richtext` fields it wrote. */
+  runBoot(mode: "apply" | "check" | "off"): Promise<UncleanedField[]>;
   /**
    * Runs the fields of a snapshot of `collection`/`documentId`, recorded at `since`, through every migration of the
    * collection that the ledger lists as applied at or after `since`, in config order. Each `up` sees the fields with
@@ -71,6 +88,21 @@ function localizedFieldsOf(content: Content, collection: string): string[] {
   return Object.entries(fields)
     .filter(([, def]) => typeof def !== "string" && def.localized === true)
     .map(([field]) => field);
+}
+
+function richtextFieldsOf(content: Content, collection: string): string[] {
+  const fields = content.model().types[collection]?.fields ?? {};
+  return Object.entries(fields).flatMap(([field, definition]) => (contentFieldDefinition(definition).type === "richtext" ? [field] : []));
+}
+
+function uncleanedField({ id, collection }: Migration, field: string): UncleanedField {
+  return {
+    migration: id,
+    collection,
+    field,
+    message: `migration "${id}" writes the richtext field "${field}" of "${collection}", which is not cleaned, so a script in the HTML it returns is stored`,
+    hint: "list the stored HTML that cleaning would change with: kestrel upgrade data --db <copy of the database>",
+  };
 }
 
 function hasOwnData(doc: ContentDocument, localizedFields: string[]): boolean {
@@ -146,8 +178,9 @@ export async function createMigrations(
     return ok(rows);
   }
 
-  async function applyOne(migration: Migration, dry: boolean, changedEarlier?: Set<string>): Promise<Result<{ id: string; documents: number; durationMs: number }, MigrationsError>> {
+  async function applyOne(migration: Migration, dry: boolean, onRichtext: (field: string) => void, changedEarlier?: Set<string>): Promise<Result<{ id: string; documents: number; durationMs: number }, MigrationsError>> {
     const start = now();
+    const richtext = richtextFieldsOf(content, migration.collection);
     const modelLocales = content.model().locales ?? [];
     const localizedFields = localizedFieldsOf(content, migration.collection);
     let cursor: string | undefined;
@@ -208,6 +241,7 @@ export async function createMigrations(
               if (value !== undefined && !localizedFields.includes(field)) carried[field] = value;
             }
           }
+          for (const field of richtext) if (typeof patch[field] === "string" && patch[field] !== "") onRichtext(field);
           docChanged = true;
         }
         if (docChanged) {
@@ -237,7 +271,7 @@ export async function createMigrations(
     return ok(listed.value.pending);
   }
 
-  async function apply(options?: { dry?: boolean }): Promise<Result<ApplyResult, MigrationsError>> {
+  async function apply(options?: { dry?: boolean }): Promise<Result<AppliedMigrations, MigrationsError>> {
     if (busy) return err(failure("CONFLICT", "migrations: apply is running"));
     busy = true;
     try {
@@ -246,16 +280,21 @@ export async function createMigrations(
       if (isErr(rows)) return rows;
       const appliedIds = new Set(rows.value.map((row) => row.id));
       const pendingMigrations = config.migrations.filter((migration) => !appliedIds.has(migration.id));
+      const uncleaned: UncleanedField[] = [];
+      const noteUncleaned = (migration: Migration) => (field: string): void => {
+        if (!uncleaned.some((known) => known.migration === migration.id && known.field === field)) uncleaned.push(uncleanedField(migration, field));
+      };
+      const withUncleaned = (result: ApplyResult): AppliedMigrations => (uncleaned.length === 0 ? result : { ...result, uncleaned });
 
       if (dry) {
         const changes: { id: string; documents: number }[] = [];
         const changedEarlier = new Set<string>();
         for (const migration of pendingMigrations) {
-          const result = await applyOne(migration, true, changedEarlier);
+          const result = await applyOne(migration, true, noteUncleaned(migration), changedEarlier);
           if (isErr(result)) return result;
           changes.push({ id: result.value.id, documents: result.value.documents });
         }
-        return ok<ApplyResult>({ dry: true, changes });
+        return ok(withUncleaned({ dry: true, changes }));
       }
 
       const appliedEntries: LedgerEntry[] = [];
@@ -267,40 +306,45 @@ export async function createMigrations(
           logger.error("migrations: a migrations.applied listener failed", { error: causeOf(error) });
         }
       };
+      const stopApplying = async (): Promise<void> => {
+        for (const { message, hint } of uncleaned) logger.warn?.(`migrations: ${message}; ${hint}`);
+        await emitApplied();
+      };
 
       for (const migration of pendingMigrations) {
-        const result = await applyOne(migration, false);
+        const result = await applyOne(migration, false, noteUncleaned(migration));
         if (isErr(result)) {
-          await emitApplied();
+          await stopApplying();
           return result;
         }
         const entry: LedgerEntry = { id: migration.id, appliedAt: now(), documents: result.value.documents, durationMs: result.value.durationMs };
         const stored = await db.createOne<LedgerRow>(LEDGER, { id: entry.id, appliedAt: entry.appliedAt, documents: entry.documents, durationMs: entry.durationMs });
         if (isErr(stored)) {
-          await emitApplied();
+          await stopApplying();
           return err(fromPersistence(stored.error));
         }
         appliedEntries.push(entry);
         logger.info(`migrations: applied "${migration.id}"`, { collection: migration.collection, documents: result.value.documents, durationMs: result.value.durationMs });
       }
       await emitApplied();
-      return ok<ApplyResult>({ applied: appliedEntries });
+      return ok(withUncleaned({ applied: appliedEntries }));
     } finally {
       busy = false;
     }
   }
 
-  async function runBoot(mode: "apply" | "check" | "off"): Promise<void> {
-    if (mode === "off") return;
+  async function runBoot(mode: "apply" | "check" | "off"): Promise<UncleanedField[]> {
+    if (mode === "off") return [];
     if (mode === "check") {
       const pending = await check();
       if (isErr(pending)) throw new Error(pending.error.message);
-      if (pending.value.length === 0) return;
+      if (pending.value.length === 0) return [];
       const names = pending.value.map((p) => `${p.id} (${p.collection})`).join(", ");
       throw new KestrelBootError("migrations/default", `migrations: ${pending.value.length} pending migration(s): ${names} — set mode "apply" to run them`, "pending-migrations");
     }
     const applied = await apply();
     if (isErr(applied)) throw new Error(applied.error.message);
+    return applied.value.uncleaned ?? [];
   }
 
   async function upgrade(collection: string, documentId: string, fields: Record<string, unknown>, since: number): Promise<Result<Record<string, unknown>, MigrationsError>> {
