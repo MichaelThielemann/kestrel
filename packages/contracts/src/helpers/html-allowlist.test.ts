@@ -7,6 +7,7 @@ describe("html allowlist data", () => {
     expect(HTML_ALLOWED_TAGS).toContain("a");
     expect(HTML_ALLOWED_TAGS).not.toContain("script");
     expect(HTML_ALLOWED_ATTRIBUTES.a).toEqual(["href", "title", "target", "rel", "data-kestrel-broken"]);
+    expect(HTML_ALLOWED_ATTRIBUTES.ol).toEqual(["start"]);
     expect(HTML_ALLOWED_ATTRIBUTES["*"]).toEqual(["id", "class", "lang", "dir"]);
     expect(HTML_ALLOWED_SCHEMES).toEqual(["http", "https", "mailto", "tel", "kestrel"]);
     expect(HTML_IMG_SCHEMES).toEqual(["http", "https", "data"]);
@@ -89,6 +90,12 @@ describe("normalizeHtmlAttributes", () => {
   it("drops an id that does not match the id pattern", () => {
     expect(normalizeHtmlAttributes("p", { id: "__x", class: "c" })).toEqual({ class: "c" });
     expect(normalizeHtmlAttributes("p", { id: "ok-1", class: "c" })).toEqual({ id: "ok-1", class: "c" });
+  });
+
+  it("keeps the start of a numbered list as it was sent while it is a whole number, and drops any other", () => {
+    for (const start of ["3", "1", "0", "-2", "007", "4000000000"]) expect(normalizeHtmlAttributes("ol", { start, class: "c" }), start).toEqual({ start, class: "c" });
+    for (const start of ["", "NaN", "3.5", "1e3", "+3", " 3", "3 ", "3\n", "--3", "-", "3a", "a", "\u0663"]) expect(normalizeHtmlAttributes("ol", { start, class: "c" }), JSON.stringify(start)).toEqual({ class: "c" });
+    expect(normalizeHtmlAttributes("OL", { START: "x" })).toEqual({});
   });
 
   it("matches attribute and tag names without regard to case and does not touch other tags' target", () => {

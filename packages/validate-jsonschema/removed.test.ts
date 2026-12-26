@@ -21,6 +21,12 @@ describe("what cleaning took out of a text", () => {
     expect(removedFrom('<a href="javascript:a()">a</a><a href="/b">b</a><img src="//c.example/c.png"><h2 id="1">d</h2>')).toEqual(["1 href on <a>", "1 src on <img>", "1 id on <h2>"]);
   });
 
+  it("counts the start of a numbered list that is no whole number, and what else would number it", () => {
+    expect(cleanHtml('<ol start="3"><li>a</li></ol><OL START=-1><li>b</li></OL>').html).toBe('<ol start="3"><li>a</li></ol><ol start="-1"><li>b</li></ol>');
+    expect(removedFrom('<ol start="3"><li>a</li></ol><OL START=-1><li>b</li></OL><ol start="">c</ol>')).toEqual([]);
+    expect(removedFrom('<ol start="NaN" reversed><li value="4">a</li></ol><ul start="2"></ul>')).toEqual(["1 start on <ol>", "1 reversed on <ol>", "1 value on <li>", "1 start on <ul>"]);
+  });
+
   it("names no attribute of an element that is taken out itself", () => {
     expect(removedFrom('<iframe src="https://a.example" allow="b"></iframe><font color="red">c</font>')).toEqual(["1 <iframe>", "1 <font>"]);
     expect(removedFrom('<p lang="en">a</p><option><p lang="de">b</p></option>')).toEqual(["1 <p>", "1 <option>"]);

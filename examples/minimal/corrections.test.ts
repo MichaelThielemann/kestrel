@@ -239,6 +239,16 @@ describe("examples/minimal: a write that corrects a name or an address says so",
     expect(changed._corrected).toEqual(named({ path: "/body/0/props/body", changes: ["disallowed-markup"], markup: { removed: [{ element: "a", attribute: "href", count: 1 }], total: 1 } }));
   });
 
+  it("stores the number a list starts at, and names a start that is none", async () => {
+    const list = '<ol start="3"><li>Hall</li></ol>';
+    const kept = await saved("POST", "/pages", { status: "draft", title: "Listed", slug: "listed", body: prose(list) });
+    expect(kept).not.toHaveProperty("_corrected");
+    expect(kept.body).toEqual(prose(list));
+    const page = await saved("POST", "/pages", { status: "draft", title: "Numbered", slug: "numbered", body: prose(list.replace('"3"', '"third"')) });
+    expect(page.body).toEqual(prose(list.replace(' start="3"', "")));
+    expect(page._corrected).toEqual(named({ path: "/body/0/props/body", changes: ["disallowed-markup"], markup: { removed: [{ element: "ol", attribute: "start", count: 1 }], total: 1 } }));
+  });
+
   it("puts everything it corrected in one text in one entry", async () => {
     const page = await saved("POST", "/pages", { status: "draft", title: "Both", slug: "both", body: prose("<p>a\u0000</p><script>1</script>") });
     expect(page._corrected).toEqual(named({ path: "/body/0/props/body", changes: ["control-characters", "disallowed-markup"], removed: ["U+0000"], markup: { removed: [{ element: "script", count: 1 }], total: 1 } }));

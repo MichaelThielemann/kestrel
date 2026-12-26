@@ -414,7 +414,7 @@ Allowed by the sanitizer: text/list/table tags (`p br hr h1–h6 blockquote pre 
 s sub sup small mark ul ol li dl dt dd figure figcaption table thead tbody tfoot tr th td caption
 span div`), `a[href title target rel data-kestrel-broken]` (every `target` except `_self`, in any
 case, gets `rel="noopener noreferrer"`, and `opener` is removed from `rel`), `img[src alt title width height loading]`, `th`/`td[colspan
-rowspan]`, `id class lang dir` on any tag, and the schemes `http https mailto tel kestrel` (`data` only
+rowspan]`, `ol[start]` with a whole number, `id class lang dir` on any tag, and the schemes `http https mailto tel kestrel` (`data` only
 in `img[src]`; a link starting with `//` or a backslash pair is removed). Everything else — `script`, `iframe`, `style`, event handlers, `javascript:` — is
 removed. The list and these rules live in
 [`../packages/contracts/src/helpers/html-allowlist.ts`](../packages/contracts/src/helpers/html-allowlist.ts)
