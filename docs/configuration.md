@@ -105,6 +105,10 @@ rebuilt a missing file, and `replication-sqlite` ships and seals a generation wh
 after the failed boot. This happens beside a process that holds the lock as well, so set the
 option alike before the first start.
 
+With routed types (`site-default` with `routes`), each of these processes reads the paths the others
+stored before it answers an address or renders a page. This holds since 7.0.0; in 6.0.0 to 6.1.0 a
+publish by the process that had not saved could remove the files of a renamed page.
+
 A lost lock is `ok: false` with `restartRequired: true` for each module that shares it. The process
 no longer holds the database alone and has to be restarted.
 

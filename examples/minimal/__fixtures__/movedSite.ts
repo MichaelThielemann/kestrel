@@ -31,7 +31,9 @@ export interface MovedSiteOptions {
   delayMs?: number;
   /** The languages of the pages, the default one first; none by default. */
   locales?: string[];
-  modules?: Partial<Record<"persistence" | "blobs" | "delivery", ModuleDefinition>>;
+  modules?: Partial<Record<"persistence" | "blobs" | "delivery" | "site", ModuleDefinition>>;
+  /** Whether other processes work on the same database. */
+  shared?: boolean;
   logger?: Logger;
 }
 
@@ -63,6 +65,7 @@ function pipelinesOf(asking: boolean, queued: boolean) {
   return [
     definePipeline({ name: "createPage", steps: [{ atomic: ["content.create:pages", "site.indexPath:pages"] }, "site.announcePaths", "events.emit:page.saved"] }),
     definePipeline({ name: "updatePage", steps: [{ atomic: ["content.update:pages", "site.indexPath:pages"] }, "site.announcePaths", "events.emit:page.saved"] }),
+    definePipeline({ name: "saveOnly", steps: [{ atomic: ["content.update:pages", "site.indexPath:pages"] }, "site.announcePaths"] }),
     definePipeline({ name: "publishPage", steps: ["delivery.publish:pages", "delivery.requestIndexes"] }),
     definePipeline({ name: "publishAllPages", steps: ["delivery.publishAll:pages", ...ask, "redirects.export", "delivery.requestIndexes"] }),
     definePipeline({ name: "resumePaths", steps: ["site.resumePaths"] }),
@@ -106,17 +109,17 @@ function failingRenderer(module: ModuleDefinition, failing: ReadonlySet<string>,
 }
 
 /** A site with published pages, their static files and the automatic redirects beside them, stored in `dir`. */
-export async function bootMovedSite({ dir, queued, failing = new Set(), asking = true, onRender = () => {}, delayMs = 50, locales, modules: replaced = {}, logger = silentLogger }: MovedSiteOptions): Promise<MovedSite> {
+export async function bootMovedSite({ dir, queued, failing = new Set(), asking = true, onRender = () => {}, delayMs = 50, locales, modules: replaced = {}, logger = silentLogger, shared = false }: MovedSiteOptions): Promise<MovedSite> {
   const localized = locales === undefined ? {} : { localized: true };
   const fields = { slug: { type: "slug", required: true, ...localized }, title: { type: "text", required: true, ...localized }, parent: { type: "ref", to: "pages" }, status: { type: "enum", options: ["draft", "published"], ...localized } };
   const hook: [string, ModuleDefinition, Record<string, unknown>] = queued ? ["queue", eventsQueue, { pollMs: 10, lockTtlSeconds: 1, backoffSeconds: [1], relayPipelines: [], delayMs: { refreshRedirects: delayMs } }] : ["direct", eventsDirect, {}];
   const modules: Array<[string, ModuleDefinition, Record<string, unknown>]> = [
-    ["persistence", replaced.persistence ?? persistenceModule, { file: join(dir, "site.db") }],
+    ["persistence", replaced.persistence ?? persistenceModule, { file: join(dir, "site.db"), allowConcurrentProcesses: shared }],
     ["blobs", replaced.blobs ?? blobstoreModule, { root: join(dir, "blobs") }],
     ["events", eventsInmemory, {}],
     hook,
     ["content", contentModule, { ...(locales === undefined ? {} : { locales, defaultLocale: locales[0] }), types: { pages: { kind: "multi", fields }, redirects: { kind: "single", fields: { rules: { type: "json" } } } } }],
-    ["site", siteModule, { routes: { pages: { parentField: "parent", liveWhen: { status: "published" } } } }],
+    ["site", replaced.site ?? siteModule, { routes: { pages: { parentField: "parent", liveWhen: { status: "published" } } } }],
     ["renderer", failingRenderer(rendererModule, failing, onRender), {}],
     ["delivery", replaced.delivery ?? deliveryModule, { types: { pages: {} }, precompress: false, sitemap: false, robots: false, dependencies: { render: "background", indexesDelayMs: delayMs, backoffSeconds: [3600] } }],
     ["redirects", redirectsModule, { waitForDelivery: asking }],

@@ -97,6 +97,11 @@ export interface SitePaths {
   index(type: string, id: string, runId: string, locale?: string): Promise<Result<{ moves: Move[] }, PathsError>>;
   /** Brings memory up to the committed rows and raises the run's moves; never fails. */
   announce(runId: string | null): Promise<void>;
+  /**
+   * Brings memory up to the stored paths, whichever process wrote them; absent when no other process can write them.
+   * `TRANSIENT` while another process replaces the stored paths.
+   */
+  refresh?: () => Promise<Result<void, PathsError>>;
   resume(): Promise<Result<{ announced: number; pruned: number }, PathsError>>;
   planRebuild(): Promise<Result<RebuildPlan, PathsError>>;
   applyRebuild(plan: RebuildPlan, runId: string | null): Promise<Result<RebuildReport, PathsError>>;
@@ -126,6 +131,8 @@ export interface SitePathsDeps {
   bootedAt?: number;
   /** How long a process that replaces the stored paths may stand still before another one does it instead. */
   leaseMs?: number;
+  /** Whether other processes can write the store. */
+  shared?: boolean;
 }
 
 const PAGE = 200;
@@ -434,6 +441,15 @@ export async function createSitePaths(config: RoutesConfig, deps: SitePathsDeps)
         logger.error("site/default: announcing path changes failed; site.resumePaths retries", { error: e instanceof Abort ? e.error.message : e instanceof Error ? e.message : String(e) });
       }
     },
+
+    ...(deps.shared === true
+      ? {
+          refresh: () =>
+            guarded(async () => {
+              if (!(await stock.catchUp(createPacer()))) throw new Abort(failure("TRANSIENT", "site/default: the paths cannot be brought up to date: another process of this database is replacing them; try again once it is done", { details: { reason: "site-paths-building" } }));
+            }),
+        }
+      : {}),
 
     resume: () =>
       guarded(async () => {

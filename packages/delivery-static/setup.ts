@@ -112,6 +112,7 @@ export async function prepareEnv(config: Config, deps: DeliveryDeps, now: () => 
     robots,
     startedAt: now(),
     claimTtlMs: dependencies.claimTtlSeconds * 1000,
+    sharedStore: deps.sharedStore === true,
     deliveredTypes: Object.keys(config.types),
     deliveredLocales: locales.length > 0 ? [...locales] : [""],
     data,

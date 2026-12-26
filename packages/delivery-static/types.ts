@@ -302,6 +302,8 @@ export interface DeliveryDeps {
   nodeEnv?: string | undefined;
   /** A start on a copy of the data: no background loop runs and no stored files are searched, so the files of the deployed site stay as they are; what is due stays recorded. */
   localStart?: boolean;
+  /** Whether other processes can write the database; a render then looks at the stored paths again before files are removed. */
+  sharedStore?: boolean;
 }
 
 export interface DependencyRow extends Document {

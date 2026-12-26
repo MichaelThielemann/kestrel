@@ -117,6 +117,8 @@ export interface Env extends MediaProviders {
   siteUrl: string | undefined;
   robots: Parameters<typeof createIndexFiles>[0]["robots"];
   claimTtlMs: number;
+  /** Whether other processes can write the database. */
+  sharedStore: boolean;
   /** When this process set the module up; whatever an earlier process left unfinished is older. */
   startedAt: number;
   deliveredTypes: string[];

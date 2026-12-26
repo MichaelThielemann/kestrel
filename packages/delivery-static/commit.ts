@@ -1,17 +1,29 @@
 import { randomUUID } from "node:crypto";
 import { err, isErr, ok, type Result } from "@michaelthielemann/kestrel-contracts/errors";
+import { publishedLocale } from "@michaelthielemann/kestrel-contracts/helpers/content-locale";
 import { statusIdOf, type OutputRef } from "./keys.ts";
 import type { DeliveryError, Flight, RenderOutcome, StatusRow, Target, Work } from "./types.ts";
 import { ALL_OUTPUTS, DEPENDENCY_SETS, REMARKABLE, STATUS } from "./constants.ts";
-import { filesKept, hashesKnown, hashesOf, readsOf, sourceOf } from "./helpers.ts";
+import { filesKept, hashesKnown, hashesOf, readsOf, sourceOf, transientOnly } from "./helpers.ts";
 import { filesPathOf, isRemovalMark, pendingOf, removalMark, UNMARKED } from "./leftfiles.ts";
 import type { Settled } from "./retries.ts";
 import { errorData, logWarn } from "@michaelthielemann/kestrel/logger";
 import type { Runtime } from "./runtime.ts";
 
 export function createCommit(rt: Runtime) {
-  const { config, db, logger, now, claimTtlMs, state } = rt.env;
-  const { dbFailure, backoffMs, toPublic, maskEarlierError, readRow, logged } = rt.base;
+  const { config, content, site, db, logger, now, claimTtlMs, sharedStore, state } = rt.env;
+  const { siteRules, dbFailure, backoffMs, toPublic, maskEarlierError, readRow, logged } = rt.base;
+
+  const movedSince = async (output: OutputRef, path: string | null): Promise<Result<boolean, DeliveryError>> => {
+    const rules = siteRules(output.type);
+    const options = { ...(output.locale === "" ? {} : { locale: output.locale }), rules };
+    const view = await publishedLocale(content, output.type, output.docId, options.locale, rules.filter, { fallback: config.fallback });
+    if (isErr(view)) return err(transientOnly(view.error, "content@1"));
+    if (view.value === null) return ok(path !== null);
+    const linked = await site.resolveLinks(output.type, view.value, options);
+    if (isErr(linked)) return err(transientOnly(linked.error, "site@1"));
+    return ok(site.pathOf(output.type, linked.value, options) !== path);
+  };
 
   const commit = async (flight: Flight, output: OutputRef, before: StatusRow | null, renderId: string, target: Target, work: Work): Promise<Result<RenderOutcome, DeliveryError>> => {
     const uploads = { settled: true };
@@ -85,8 +97,14 @@ export function createCommit(rt: Runtime) {
       pendingRemoval: pending,
       ...removalWaits,
     };
+    const moved = sharedStore && work.failure === null && pending !== null ? await movedSince(output, target.path) : ok(false);
+    if (isErr(moved)) {
+      await dropOwnSet();
+      return moved;
+    }
     let won: boolean;
-    if (before) {
+    if (moved.value) won = false;
+    else if (before) {
       const swapped = await db.updateMany<StatusRow>(STATUS, { id: before.id, version: before.version }, fields);
       if (isErr(swapped)) {
         await dropOwnSet();
@@ -199,7 +217,7 @@ export function createCommit(rt: Runtime) {
     await dropOwnSet();
     const missed = current?.state === "draft" && target.state !== "draft";
     if (current !== null && (stillServed || current.state === "withheld" || missed)) {
-      const remarked = await rt.marking.remark(current.id, output, "after a newer write won against its render", ALL_OUTPUTS);
+      const remarked = await rt.marking.remark(current.id, output, moved.value ? "after another process moved the page while it was rendered" : "after a newer write won against its render", ALL_OUTPUTS);
       if (isErr(remarked)) return remarked;
     }
     const reread = await readRow(output.type, output.docId, output.locale);

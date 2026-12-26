@@ -2173,6 +2173,12 @@ section and later are checked against the rule reference.
 
 ### Fixed
 
+- `site-default`, `delivery-static`: with `allowConcurrentProcesses: true`, the process that had not saved an entry
+  answered with its old path, and when it published the entry, it removed the files of the page. No restart and no
+  `delivery.resumeStale` brought them back. Each process now reads the stored paths before `site.resolve` and
+  `site.resolveLinks`, and a render removes no file when the page has another path by the time its outcome is stored;
+  the page is rendered again. A project with one process is not concerned. This holds for 6.0.0 to 6.1.0 with `routes`;
+  pages that lost their files are written again by `delivery.publishAll`.
 - `redirects-default`, `delivery-static`: a page that got a new address no longer becomes unreachable on a static host when its
   render there fails. In 6.0.0, 6.0.1 and 6.1.0 `redirects.json` named the redirect as soon as the page was saved, so the old
   address led to one without a page, although the last version still lay there. With `waitForDelivery: true` and

@@ -53,9 +53,14 @@ default none, so a route without it, such as a mounted collection, has no home a
 reachable there; default `{}`), `labelField` (default `title`, names documents in `details.conflicts` and the preview),
 `parentField` (see below) and `requireTranslatedFields` (default `true`, see below). Routed mode needs a `persistence@2` and an `events@1` provider; setup fails
 without them. `maxDepth` (default 16) bounds a parent chain, `maxCascade` (default 1000) the rows one
-save may change. The in-memory table answers requests, so one process serves one database: a second
-process on the same store answers with the paths of its last `site.announcePaths` or `site.resumePaths`
-until the next one. Its saves are right at once: a save reads what other processes stored since then.
+save may change. The in-memory table answers requests. Several processes can serve one database
+(`allowConcurrentProcesses: true` in `persistence-sqlite`): each of them then reads what the others
+stored before `resolve`, `resolveLinks` or a save answers, and `delivery-static` removes no file of a
+page by a path that another process has changed meanwhile. `pathOf` and the preview answer from the
+table as it was last brought up to date. While another process replaces the stored paths, `resolve`
+answers from the paths it has and `resolveLinks` answers `TRANSIENT`. This holds since 7.0.0: in
+6.0.0 to 6.1.0 such a process answered with old paths, and a publish by it could remove the files of
+a renamed page.
 
 **Subpages.** With `parentField` (a non-localized `ref` to the same type, only on the type named by
 `mountTarget`, default `pages`) a document's path is its parent's path plus its own slug:

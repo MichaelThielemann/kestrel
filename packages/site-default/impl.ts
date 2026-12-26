@@ -215,6 +215,7 @@ export function createSiteDefault(content: Content, paths?: SitePaths): SiteDefa
       typeOf(type);
       const route = paths?.route(type);
       const rules = rulesOf(options.rules, type, route);
+      if (route && paths?.refresh) await unobserved(paths.refresh);
       return paths && route ? resolveRouted(paths, type, path, rules, route) : resolveUnrouted(type, path, rules);
     },
 
@@ -240,6 +241,10 @@ export function createSiteDefault(content: Content, paths?: SitePaths): SiteDefa
       const locale = options.locale ?? document._locale ?? model.defaultLocale;
       const refs = new Set<string>();
       for (const [k, v] of Object.entries(document)) if (!k.startsWith("_") && k !== "id") for (const r of collectInternalRefs(v)) refs.add(`${r.type}:${r.id}`);
+      if (paths?.refresh) {
+        const current = await unobserved(paths.refresh);
+        if (isErr(current)) return err(transientOnly(current.error));
+      }
       if (refs.size === 0) return ok(document);
       const paths_ = new Map<string, string | null>();
       const links: Record<string, LinkTarget> = {};
