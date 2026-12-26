@@ -63,7 +63,7 @@ export function createFailures(rt: Runtime) {
     }
     return pagedRows({ ...scope, pendingRemoval: { ne: null } }, (rows) => {
       for (const row of rows) {
-        for (const { path, since, error, reason } of pendingOf(row) ?? []) visit(row, { path, what: "removal", error: error ?? null, reason: deliveryReasonOf(reason), since: since ?? row.updatedAt, attemptsLeft: attemptsLeft(row) });
+        for (const { path, since, error, reason } of (pendingOf(row) ?? []).filter((entry) => entry.notBefore === undefined || entry.error !== undefined)) visit(row, { path, what: "removal", error: error ?? null, reason: deliveryReasonOf(reason), since: since ?? row.updatedAt, attemptsLeft: attemptsLeft(row) });
       }
       return ok();
     });

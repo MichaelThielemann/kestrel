@@ -79,8 +79,10 @@ export interface StatusRow extends Document {
   staleReason?: string | null;
   claimedBy: string | null;
   claimedAt: number | null;
-  /** Files this output left that are not removed yet: the keys under `path`, with `own` when the output's own row is left out of the check that no other output serves `path`, `expected` when each is removed only while it still has that hash; `null` when none are pending. Files whose removal failed also have `since` when, the `error` and the `reason` the status shows, and `hashed` when the output had recorded the content of every one of them. */
-  pendingRemoval?: Array<{ path: string; keys: string[]; own: boolean; expected?: Record<string, string>; hashed?: boolean; since?: number; error?: string; reason?: string }> | null;
+  /** Files this output left that are not removed yet: the keys under `path`, with `own` when the output's own row is left out of the check that no other output serves `path`, `expected` when each is removed only while it still has that hash; `null` when none are pending. Files whose removal failed also have `since` when, the `error` and the `reason` the status shows, and `hashed` when the output had recorded the content of every one of them, `notBefore` while files of a moved page stay. */
+  pendingRemoval?: Array<{ path: string; keys: string[]; own: boolean; expected?: Record<string, string>; hashed?: boolean; since?: number; error?: string; reason?: string; notBefore?: number }> | null;
+  /** When the first of the `pendingRemoval` entries that wait for their `notBefore` is due; `null` or absent when none waits. */
+  removeAt?: number | null;
 }
 
 export type PendingRemoval = NonNullable<StatusRow["pendingRemoval"]>[number];

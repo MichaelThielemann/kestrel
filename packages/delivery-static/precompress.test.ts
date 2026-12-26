@@ -107,7 +107,7 @@ async function setup(options: Options) {
   const db = options.db ?? createFakePersistence();
   const content = options.content ?? (await createContentDefault(model, db));
   const blobs = options.blobs ?? store();
-  const config = configSchema.parse({ types: { pages: { home: "home" } }, prefix: "site/", formats: options.formats ?? ["html"], precompress: options.precompress, reservedPaths: options.reservedPaths ?? [], siteUrl: "https://example.org", robots: { policy: "allow" } });
+  const config = configSchema.parse({ movedFilesSeconds: 0, types: { pages: { home: "home" } }, prefix: "site/", formats: options.formats ?? ["html"], precompress: options.precompress, reservedPaths: options.reservedPaths ?? [], siteUrl: "https://example.org", robots: { policy: "allow" } });
   const delivery = await createDeliveryStatic(config, { content, site: createSiteDefault(content), renderer: rendererWith(options.asset ?? "console.log(1)"), blobs, db, logger: silentLogger }, options.now);
   instances.push(delivery);
   const create = async (slug: string): Promise<string> => expectOk(await content.create("pages", { slug, title: slug, status: "published" })).id;

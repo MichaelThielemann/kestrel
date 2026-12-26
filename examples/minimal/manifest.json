@@ -3684,6 +3684,12 @@
               "default": "keep",
               "description": "What happens to the files of the last render once the renderer answers that the address is redirected; the files of a gone address are always removed"
             },
+            "movedFilesSeconds": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 120,
+              "description": "Seconds the files of a page stay at its old address after it moved and is delivered at the new one, so that the old address answers until the host has the redirect; keep it above the interval at which the front server fetches `redirects.json`. A withdrawal and a deletion remove the files at once. 0 removes them with the move"
+            },
             "orphanScanSeconds": {
               "anyOf": [
                 {
@@ -4145,6 +4151,17 @@
             "value": "keep",
             "redacted": false,
             "default": "keep"
+          },
+          {
+            "path": "movedFilesSeconds",
+            "type": "integer",
+            "required": false,
+            "secret": false,
+            "set": false,
+            "status": "default",
+            "value": 120,
+            "redacted": false,
+            "default": 120
           },
           {
             "path": "orphanScanSeconds",

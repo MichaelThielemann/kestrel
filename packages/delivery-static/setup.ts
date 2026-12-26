@@ -88,6 +88,7 @@ export async function prepareEnv(config: Config, deps: DeliveryDeps, now: () => 
       claimedBy: "string",
       claimedAt: "number",
       pendingRemoval: "json",
+      removeAt: "number",
     }, { indexes: [["type", "docId"]] }),
     await db.ensureCollection(DEPENDENCIES, { type: "string", docId: "string", locale: "string", output: "string", kind: "string", depType: "string", depId: "string", depLocale: "string", filter: "json", rules: "json", path: "string" }),
     await db.ensureCollection(DEPENDENCY_SETS, { output: "string", keys: "json", createdAt: "number", state: "string", replaces: "string" }),

@@ -1967,6 +1967,9 @@ section and later are checked against the rule reference.
   keep the 301 for good. Editor rules carry none. Set the new option `autoMaxAge`, `0` to keep nothing or `false` to
   leave it out. A host of your own
   has to send the header; `examples/nginx-njs` does.
+- `delivery-static`: the files of a page that moved stay at the old path for 120 seconds after it is delivered at the
+  new one, so that a host that has not fetched `redirects.json` yet does not answer 404 there. A withdrawal and a
+  deletion remove them at once. Set the new option `movedFilesSeconds`, or `0` to delete them with the move as before.
 
 - `contracts`, `validate-jsonschema`: cleaning keeps the `start` of an `ol` when it is a whole number, and its `type` when it is `1`,
   `a`, `A`, `i` or `I`, so a list that begins at 3 or counts in letters still does after the save. 6.x removed both.

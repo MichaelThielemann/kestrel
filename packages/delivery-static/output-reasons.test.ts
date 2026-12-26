@@ -61,7 +61,7 @@ async function setUp(config: Record<string, unknown> = {}) {
     const paths = createSiteDefault(content);
     const site: Site = { ...paths, pathOf: (...args) => (answers.pathless ? null : paths.pathOf(...args)) };
     const renderer: Renderer = { formats: () => ["html", "pdf"], render: ({ format }) => answers.render(format) };
-    const parsed = configSchema.parse({ types: { pages: {} }, prefix: "site/", siteUrl: "https://example.org", reservedPaths: ["/media"], robots: { policy: "allow" }, llms: { full: true }, search: { enabled: true }, data: { collections: { pages: { liveWhen: { status: "published" }, fields: ["title"] } } }, orphanScanSeconds: null, ...config, dependencies: { render: "events", renderTimeoutSeconds: 1, claimTtlSeconds: 60, maxAttempts: 9 } });
+    const parsed = configSchema.parse({ movedFilesSeconds: 0, types: { pages: {} }, prefix: "site/", siteUrl: "https://example.org", reservedPaths: ["/media"], robots: { policy: "allow" }, llms: { full: true }, search: { enabled: true }, data: { collections: { pages: { liveWhen: { status: "published" }, fields: ["title"] } } }, orphanScanSeconds: null, ...config, dependencies: { render: "events", renderTimeoutSeconds: 1, claimTtlSeconds: 60, maxAttempts: 9 } });
     const delivery = await createDeliveryStatic(parsed, { content: read, site, renderer, blobs, db, logger: silentLogger, events }, () => clock.at);
     instances.push(delivery);
     const status = async (id: string): Promise<PublishStatus | undefined> => expectOk(await delivery.status("pages", id))[0];

@@ -274,6 +274,12 @@ export function createScheduler(rt: Runtime) {
       }
       return { busy: true, sleepMs: null };
     }
+    const left = await db.findMany<StatusRow>(STATUS, { removeAt: { lte: at }, claimedBy: null }, { sort: { removeAt: "asc" }, limit: LOOP_BATCH });
+    if (isErr(left)) throw new Error(left.error.message);
+    if (left.value.items.length > 0) {
+      for (const row of left.value.items) logged("could not remove the files a moved page left, the loop tries again", { id: row.id })(await rt.retries.removeWaited(row));
+      return { busy: true, sleepMs: null };
+    }
     if (deferredDue(state.search)) {
       await runDeferred(state.search, rt.exportfiles.exportSearchIndexNow, "search index");
       return { busy: true, sleepMs: null };
@@ -284,7 +290,9 @@ export function createScheduler(rt: Runtime) {
     }
     const next = await db.findMany<StatusRow>(STATUS, { staleRetryAt: { gt: at }, staleAttempts: { lt: dependencies.maxAttempts } }, { sort: { staleRetryAt: "asc" }, limit: 1 });
     if (isErr(next)) throw new Error(next.error.message);
-    const wakeAts = [next.value.items[0]?.staleRetryAt ?? null, indexesDueAt(), deferredWakeAt(state.llmsFull), deferredWakeAt(state.search), dataWakeAt(), state.pathsWindowAt].filter((v): v is number => v !== null);
+    const nextRemoval = await db.findMany<StatusRow>(STATUS, { removeAt: { gt: at } }, { sort: { removeAt: "asc" }, limit: 1 });
+    if (isErr(nextRemoval)) throw new Error(nextRemoval.error.message);
+    const wakeAts = [next.value.items[0]?.staleRetryAt ?? null, nextRemoval.value.items[0]?.removeAt ?? null, indexesDueAt(), deferredWakeAt(state.llmsFull), deferredWakeAt(state.search), dataWakeAt(), state.pathsWindowAt].filter((v): v is number => v !== null);
     if (wakeAts.length === 0) return { busy: false, sleepMs: null };
     return { busy: false, sleepMs: Math.max(0, Math.min(...wakeAts) - now()) };
   };

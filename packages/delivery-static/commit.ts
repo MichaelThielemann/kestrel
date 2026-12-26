@@ -2,10 +2,10 @@ import { randomUUID } from "node:crypto";
 import { err, isErr, ok, type Result } from "@michaelthielemann/kestrel-contracts/errors";
 import { publishedLocale } from "@michaelthielemann/kestrel-contracts/helpers/content-locale";
 import { statusIdOf, type OutputRef } from "./keys.ts";
-import type { DeliveryError, Flight, RenderOutcome, StatusRow, Target, Work } from "./types.ts";
+import type { DeliveryError, Flight, PendingRemoval, RenderOutcome, StatusRow, Target, Work } from "./types.ts";
 import { ALL_OUTPUTS, DEPENDENCY_SETS, REMARKABLE, STATUS } from "./constants.ts";
 import { filesKept, hashesKnown, hashesOf, readsOf, sourceOf, transientOnly } from "./helpers.ts";
-import { filesPathOf, isRemovalMark, pendingOf, removalMark, UNMARKED } from "./leftfiles.ts";
+import { atOnce, dueOf, filesPathOf, isRemovalMark, pendingOf, removalMark, UNMARKED } from "./leftfiles.ts";
 import type { Settled } from "./retries.ts";
 import { errorData, logWarn } from "@michaelthielemann/kestrel/logger";
 import type { Runtime } from "./runtime.ts";
@@ -23,6 +23,13 @@ export function createCommit(rt: Runtime) {
     const linked = await site.resolveLinks(output.type, view.value, options);
     if (isErr(linked)) return err(transientOnly(linked.error, "site@1"));
     return ok(site.pathOf(output.type, linked.value, options) !== path);
+  };
+
+  const keptFor = (entry: PendingRemoval, before: StatusRow, notBefore: number): PendingRemoval => {
+    const hashes = hashesOf(before);
+    const known = entry.keys.flatMap((key) => (hashes?.[key]?.length === 1 ? [[key, hashes[key][0] ?? ""] as const] : []));
+    const recorded = hashesKnown(before, entry.keys) ? { hashed: true } : {};
+    return { ...entry, ...recorded, ...(known.length === entry.keys.length ? { expected: Object.fromEntries(known) } : {}), notBefore };
   };
 
   const commit = async (flight: Flight, output: OutputRef, before: StatusRow | null, renderId: string, target: Target, work: Work): Promise<Result<RenderOutcome, DeliveryError>> => {
@@ -61,16 +68,21 @@ export function createCommit(rt: Runtime) {
     const errorHashes = failedAtPath ? { ...beforeHashes, ...work.hashes } : (beforeHashes ?? null);
     const newHashes: Record<string, string[]> | null = target.state === "live" ? (work.hashes ?? {}) : target.state === "withheld" ? keptHashes : target.path === null ? null : errorHashes;
     const beforeKeys = before === null ? [] : Object.values(rt.removal.recordedKeys(before));
-    const leftPath = before !== null && oldPath !== null && oldPath !== target.path ? rt.removal.leftBehind(oldPath, beforeKeys, { own: false }) : [];
+    const isMove = config.movedFilesSeconds > 0 && target.state === "live" && work.failure === null && (before?.state === "live" || before?.state === "error");
+    const gone = before !== null && oldPath !== null && oldPath !== target.path ? rt.removal.leftBehind(oldPath, beforeKeys, { own: false }) : [];
+    const leftPath = isMove && before !== null ? gone.map((entry) => keptFor(entry, before, at + config.movedFilesSeconds * 1000)) : gone;
     const currentKeys = new Set(Object.values(work.written));
     const leftFormats = before !== null && oldPath !== null && oldPath === target.path && target.state === "live" ? rt.removal.leftBehind(oldPath, beforeKeys.filter((key) => !currentKeys.has(key)), { own: true }) : [];
     const leftWithheld = before !== null && oldPath !== null && oldPath === target.path && target.state === "withheld" ? (mayKeep ? rt.removal.leftBehind(oldPath, Object.keys(foreign), { own: false, expected: foreign }) : rt.removal.leftBehind(oldPath, beforeKeys, { own: true })) : [];
     const leftPartway = work.renderPath !== null && work.renderPath !== target.path ? rt.removal.leftBehind(work.renderPath, Object.values(work.written), { own: false }) : [];
-    const carried = before === null ? null : pendingOf(before);
-    const pendingList = [...(carried ?? []), ...leftPath, ...leftFormats, ...leftWithheld, ...leftPartway];
+    const carried = (before === null ? null : pendingOf(before)) ?? [];
+    const stillDelivered = target.state === "live" || (target.state === "error" && target.path !== null);
+    const superseded = (entry: PendingRemoval): boolean => entry.notBefore !== undefined && leftPath.some(({ path }) => path === entry.path);
+    const pendingList = [...(stillDelivered ? carried.filter((entry) => !superseded(entry)) : atOnce(carried)), ...leftPath, ...leftFormats, ...leftWithheld, ...leftPartway];
     const pending = pendingList.length === 0 ? null : pendingList;
+    const { due, waiting, removeAt } = dueOf(pendingList, at);
     const held = before?.staleToken ?? null;
-    const removalToken = pending !== null && work.failure === null && held === null ? removalMark() : null;
+    const removalToken = due.length > 0 && work.failure === null && held === null ? removalMark() : null;
     const removalWaits = removalToken === null ? {} : { ...UNMARKED, staleToken: removalToken, staleAt: at, staleRetryAt: at + claimTtlMs };
     const keptSource = target.state === "error" && target.path !== null && (before?.state === "live" || before?.state === "error") ? sourceOf(before) : null;
     const sourceUpdatedAt = target.state === "live" || target.state === "withheld" ? target.sourceUpdatedAt : keptSource;
@@ -95,6 +107,7 @@ export function createCommit(rt: Runtime) {
       ...(newKeys === null ? {} : { writtenKeys: newKeys }),
       writtenHashes: newHashes,
       pendingRemoval: pending,
+      removeAt,
       ...removalWaits,
     };
     const moved = sharedStore && work.failure === null && pending !== null ? await movedSince(output, target.path) : ok(false);
@@ -147,6 +160,7 @@ export function createCommit(rt: Runtime) {
         claimedBy: null,
         claimedAt: null,
         pendingRemoval: pending,
+        removeAt,
       });
       if (isErr(created) && created.error.code !== "CONFLICT") {
         await dropOwnSet();
@@ -158,11 +172,11 @@ export function createCommit(rt: Runtime) {
     if (won) {
       const ownId = before?.id ?? statusIdOf(output.type, output.docId, output.locale);
       let refused: Settled = null;
-      if (pending !== null) {
+      if (due.length > 0) {
         const hashed = [...(before !== null && hashesKnown(before, beforeKeys) ? leftPath : []), ...leftPartway];
-        refused = rt.retries.noted(target, await rt.removal.removePending({ id: ownId, state: target.state, path: target.path }, pending, newKeys ?? before?.writtenKeys ?? null, hashed));
+        refused = rt.retries.noted(target, await rt.removal.removePending({ id: ownId, state: target.state, path: target.path }, due, newKeys ?? before?.writtenKeys ?? null, hashed));
         if (refused !== null) rt.retries.logRefused(output, refused, 1);
-        const recorded = await db.updateMany<StatusRow>(STATUS, { id: ownId, version }, { pendingRemoval: refused === null ? null : refused.left });
+        const recorded = await db.updateMany<StatusRow>(STATUS, { id: ownId, version }, { pendingRemoval: refused === null && waiting.length === 0 ? null : [...(refused?.left ?? []), ...waiting] });
         if (isErr(recorded)) logger.error("delivery/static: could not record what became of the files an output left, the recovery pass removes them again", { ...output, ...errorData(recorded.error) });
       }
       if (unknown.length > 0) logWarn(logger, `delivery/static: ${output.type}/${output.docId}${output.locale === "" ? "" : `/${output.locale}`} is redirected and keeps the files stored at ${target.path}, but its status row does not say whether its own render stored them; check that they show this page`, { ...output, path: target.path, keys: unknown });
@@ -197,6 +211,7 @@ export function createCommit(rt: Runtime) {
         if (isErr(renewed)) return err(dbFailure(renewed.error));
       }
       await rt.datafiles.pageChanged(output.type, output.docId, rt.datafiles.servedAt(before), rt.datafiles.servedAt(target));
+      if (removeAt !== null) state.loop?.wake();
       const after = await db.findOne<StatusRow>(STATUS, { id: ownId });
       if (isErr(after)) return err(dbFailure(after.error));
       await rt.servedat.settle(output, before, after.value);

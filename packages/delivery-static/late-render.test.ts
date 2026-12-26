@@ -76,7 +76,7 @@ async function setUp(config: Record<string, unknown> = {}) {
   const logger: Logger = { step() {}, info() {}, error() {}, warn: (message, data) => void warnings.push({ message, data }) };
   const clock = { offset: 0 };
   const start = async (more: Record<string, unknown> = {}): Promise<Delivery> => {
-    const parsed = configSchema.parse({ types: { pages: {} }, prefix: "site/", robots: { policy: "allow" }, precompress: true, llms: { full: true }, search: { enabled: true }, dependencies: { render: "events" }, ...config, ...more });
+    const parsed = configSchema.parse({ movedFilesSeconds: 0, types: { pages: {} }, prefix: "site/", robots: { policy: "allow" }, precompress: true, llms: { full: true }, search: { enabled: true }, dependencies: { render: "events" }, ...config, ...more });
     const events = {
       async emit(name: string, data: Record<string, unknown>) {
         if (name === OUTPUT_STALE) jobs.push({ type: String(data.type), docId: String(data.docId), locale: String(data.locale) });

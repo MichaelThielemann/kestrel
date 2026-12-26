@@ -1,6 +1,13 @@
 {
   "additive": [
     {
+      "collection": "delivery_publish_status",
+      "fields": [
+        "removeAt"
+      ],
+      "note": "Nullable time when the next removal of a moved page's old files is due: a row without it has none waiting, so no stored row needs converting."
+    },
+    {
       "collection": "authn_recoveries",
       "fields": [
         "announced",

@@ -37,6 +37,8 @@ export interface MovedSiteOptions {
   retrySeconds?: number;
   /** Whether other processes work on the same database. */
   shared?: boolean;
+  /** Further settings of the delivery; by default the files of a moved page go at once. */
+  delivery?: Record<string, unknown>;
   logger?: Logger;
 }
 
@@ -68,6 +70,7 @@ function pipelinesOf(asking: boolean, queued: boolean) {
   return [
     definePipeline({ name: "createPage", steps: [{ atomic: ["content.create:pages", "site.indexPath:pages"] }, "site.announcePaths", "events.emit:page.saved"] }),
     definePipeline({ name: "updatePage", steps: [{ atomic: ["content.update:pages", "site.indexPath:pages"] }, "site.announcePaths", "events.emit:page.saved"] }),
+    definePipeline({ name: "deletePage", steps: [{ atomic: ["content.remove:pages", "site.indexPath:pages"] }, "site.announcePaths", "events.emit:page.saved"] }),
     definePipeline({ name: "saveOnly", steps: [{ atomic: ["content.update:pages", "site.indexPath:pages"] }, "site.announcePaths"] }),
     definePipeline({ name: "publishPage", steps: ["delivery.publish:pages", "delivery.requestIndexes"] }),
     definePipeline({ name: "pageDependents", steps: ["delivery.markDependents:pages"] }),
@@ -125,7 +128,7 @@ export function letTimePass(dir: string, ms: number): void {
 }
 
 /** A site with published pages, their static files and the automatic redirects beside them, stored in `dir`. */
-export async function bootMovedSite({ dir, queued, failing = new Set(), asking = true, onRender = () => {}, delayMs = 50, locales, modules: replaced = {}, logger = silentLogger, shared = false, retrySeconds = 3600 }: MovedSiteOptions): Promise<MovedSite> {
+export async function bootMovedSite({ dir, queued, failing = new Set(), asking = true, onRender = () => {}, delayMs = 50, locales, modules: replaced = {}, logger = silentLogger, shared = false, retrySeconds = 3600, delivery = { movedFilesSeconds: 0 } }: MovedSiteOptions): Promise<MovedSite> {
   const localized = locales === undefined ? {} : { localized: true };
   const fields = { slug: { type: "slug", required: true, ...localized }, title: { type: "text", required: true, ...localized }, body: { type: "richtext" }, parent: { type: "ref", to: "pages" }, status: { type: "enum", options: ["draft", "published"], ...localized } };
   const hook: [string, ModuleDefinition, Record<string, unknown>] = queued ? ["queue", eventsQueue, { pollMs: 10, lockTtlSeconds: 1, backoffSeconds: [1], relayPipelines: [], delayMs: { refreshRedirects: delayMs } }] : ["direct", eventsDirect, {}];
@@ -137,7 +140,7 @@ export async function bootMovedSite({ dir, queued, failing = new Set(), asking =
     ["content", contentModule, { ...(locales === undefined ? {} : { locales, defaultLocale: locales[0] }), types: { pages: { kind: "multi", fields }, redirects: { kind: "single", fields: { rules: { type: "json" } } } } }],
     ["site", replaced.site ?? siteModule, { routes: { pages: { parentField: "parent", liveWhen: { status: "published" } } } }],
     ["renderer", failingRenderer(rendererModule, failing, onRender), {}],
-    ["delivery", replaced.delivery ?? deliveryModule, { types: { pages: {} }, precompress: false, sitemap: false, robots: false, dependencies: { render: "background", indexesDelayMs: delayMs, backoffSeconds: [retrySeconds] } }],
+    ["delivery", replaced.delivery ?? deliveryModule, { types: { pages: {} }, precompress: false, sitemap: false, robots: false, dependencies: { render: "background", indexesDelayMs: delayMs, backoffSeconds: [retrySeconds] }, ...delivery }],
     ["redirects", redirectsModule, { waitForDelivery: asking }],
   ];
   const kestrel = await boot({

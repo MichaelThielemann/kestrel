@@ -82,6 +82,7 @@ export const configSchema = z
       .describe("Paths whose pages, each with everything below it, sitemap.xml, llms.txt, llms-full.txt and the search index leave out; the pages themselves are delivered as before. Those files name or contain every other delivered page, so list each folder here that only the web server protects"),
     precompress: z.boolean().default(false),
     redirectedFiles: z.enum(["keep", "remove"]).default("keep").describe("What happens to the files of the last render once the renderer answers that the address is redirected; the files of a gone address are always removed"),
+    movedFilesSeconds: z.number().int().nonnegative().default(120).describe("Seconds the files of a page stay at its old address after it moved and is delivered at the new one, so that the old address answers until the host has the redirect; keep it above the interval at which the front server fetches `redirects.json`. A withdrawal and a deletion remove the files at once. 0 removes them with the move"),
     orphanScanSeconds: z.number().int().positive().nullable().default(86400),
     siteUrl: siteUrlSchema.optional(),
     sitemap: z.boolean().default(true),

@@ -810,6 +810,16 @@ delivered at its new path. A move therefore costs one
 render per delivered locale of each moved document. The re-render stores each output at its new path and removes the old path's files unless
 another output owns them, so two pages that swapped slugs each end up at their new path.
 
+**The old address for a while.** A host that answers from the stored files learns of the redirect only when it fetches
+`redirects.json` again. So the files at the old path stay for `movedFilesSeconds`, 120 by default, after the page is
+delivered at the new one; `sitemap.xml`, the llms files, the search index and the data files name the new address only.
+Keep it above the interval at which the front server fetches the list, 60 s in `../../examples/nginx-njs`, plus a few
+seconds. When the time is over, a file is deleted only while it is still the one this page had stored there and no other
+page is delivered at the path. The time is stored with the row: a process that starts later deletes what is due, and with
+`dependencies.render: "events"` the next `delivery.resumeStale` after it does. A page that is withdrawn, deleted or
+trashed, or whose address is redirected or gone, loses its files at once, those of an earlier move included. With
+`movedFilesSeconds: 0` the files go with the move.
+
 ```ts
 triggers: [{ event: "site.pathsMoved", pipeline: "pathsMovedDelivery" }],
 definePipeline({ name: "pathsMovedDelivery", steps: ["delivery.markMoved"] });
@@ -1259,6 +1269,7 @@ Not included: CDN invalidation, a sitemap index for more than 50 000 URLs.
 | `unlistedPaths` | array | no | `[]` |
 | `precompress` | boolean | no | `false` |
 | `redirectedFiles` | enum | no | `"keep"` |
+| `movedFilesSeconds` | integer | no | `120` |
 | `orphanScanSeconds` | integer | no | `86400` |
 | `siteUrl` | string | no | – |
 | `sitemap` | boolean | no | `true` |

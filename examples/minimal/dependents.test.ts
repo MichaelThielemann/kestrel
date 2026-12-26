@@ -138,7 +138,7 @@ async function bootExample(options: Options): Promise<Example> {
       const fields = boundaryCast<Record<string, string[]>>(config.anonymousFields, "host");
       return { ...m, config: { ...config, anonymous: [...boundaryCast<string[]>(config.anonymous, "host"), "speakers.read", "lineups.read"], anonymousFields: { ...fields, pages: [...(fields.pages ?? []), "lineups"] } } };
     }
-    if (m.use === "@michaelthielemann/kestrel-delivery-static") return { ...m, config: { ...config, dependencies: { render: queue ? "events" : "background", rendererReadsDocument: true, renderTimeoutSeconds: 5, claimTtlSeconds: 30 }, redirectedFiles: options.redirectedFiles ?? "keep", ...(options.newsPhoto === true ? { data: { collections: { news: { liveWhen: { status: "published" }, fields: ["title", "photo"] } } } } : {}) } };
+    if (m.use === "@michaelthielemann/kestrel-delivery-static") return { ...m, config: { ...config, movedFilesSeconds: 0, dependencies: { render: queue ? "events" : "background", rendererReadsDocument: true, renderTimeoutSeconds: 5, claimTtlSeconds: 30 }, redirectedFiles: options.redirectedFiles ?? "keep", ...(options.newsPhoto === true ? { data: { collections: { news: { liveWhen: { status: "published" }, fields: ["title", "photo"] } } } } : {}) } };
     if (m.use === "@michaelthielemann/kestrel-content-default") {
       const content = boundaryCast<{ types: Record<string, { fields: Record<string, unknown> }> }>(config, "host");
       return {

@@ -101,7 +101,7 @@ async function routedDelivery(failing: ReadonlySet<string> = new Set(), options:
   const paths = await createSitePaths(routesConfig({ routes: { pages: { home: "home", liveWhen: { status: "published" }, parentField: "parent" } } }), { content, db, events, logger: silentLogger });
   const site = createSiteDefault(content, paths);
   const blobs = memoryBlobs();
-  const config = configSchema.parse({ types: { pages: {} }, prefix: "site/", dependencies: { render: "background" } });
+  const config = configSchema.parse({ movedFilesSeconds: 0, types: { pages: {} }, prefix: "site/", dependencies: { render: "background" } });
   const delivery = await createDeliveryStatic(config, { content, site, renderer: refusing, blobs, db, sharedStore: options.sharedStore === true, logger: silentLogger, events: { emit: async () => {}, on: () => () => {} } });
   instances.push(delivery);
 
@@ -400,7 +400,7 @@ describe("delivery/static: re-rendering moved outputs", () => {
     const paths = await createSitePaths(routesConfig({ routes: { pages: { home: "home", liveWhen: { status: "published" } }, posts: { liveWhen: { status: "published" }, mount: true } }, mounts: { type: "settings", field: "mounts" } }), { content, db, events: { emit: async () => {}, on: () => () => {} }, logger: silentLogger });
     const site = createSiteDefault(content, paths);
     const blobs = memoryBlobs();
-    const config = configSchema.parse({ types: { posts: {} }, prefix: "site/", dependencies: { render: "background" } });
+    const config = configSchema.parse({ movedFilesSeconds: 0, types: { posts: {} }, prefix: "site/", dependencies: { render: "background" } });
     expect(config.types.posts?.home).toBeUndefined();
     const delivery = await createDeliveryStatic(config, { content, site, renderer, blobs, db, logger: silentLogger, events: { emit: async () => {}, on: () => () => {} } });
     instances.push(delivery);

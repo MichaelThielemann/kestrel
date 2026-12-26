@@ -82,7 +82,7 @@ async function site(more: Record<string, unknown> = {}, db: Persistence = create
   const asked: string[] = [];
   let offset = 0;
   const start = async (changed: Record<string, unknown> = {}): Promise<Delivery> => {
-    const config = configSchema.parse({ types: { pages: {}, news: {} }, prefix: "site/", siteUrl: "https://example.org", precompress: true, dependencies: { render: "events" }, ...more, ...changed });
+    const config = configSchema.parse({ movedFilesSeconds: 0, types: { pages: {}, news: {} }, prefix: "site/", siteUrl: "https://example.org", precompress: true, dependencies: { render: "events" }, ...more, ...changed });
     const delivery = await createDeliveryStatic(config, { content, site: createSiteDefault(content), renderer, blobs, db, logger, events: { emit: async (name) => void asked.push(name), on: () => () => {} } }, () => Date.now() + offset);
     instances.push(delivery);
     return delivery;

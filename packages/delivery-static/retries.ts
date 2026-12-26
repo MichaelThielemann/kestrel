@@ -3,7 +3,7 @@ import { err, isErr, ok, type Result } from "@michaelthielemann/kestrel-contract
 import { COPY_SUFFIX, FAILURES_LISTED, ROW_PAGE, STATUS, UNPUBLISH_TRIES } from "./constants.ts";
 import { chunks, hashesKnown } from "./helpers.ts";
 import { statusIdOf, type OutputRef } from "./keys.ts";
-import { filesPathOf, isRemovalMark, isWithdrawn, pendingOf, refusedText, removalMark, UNMARKED } from "./leftfiles.ts";
+import { atOnce, dueOf, filesPathOf, isRemovalMark, isWithdrawn, pendingOf, refusedText, removalMark, UNMARKED } from "./leftfiles.ts";
 import { storageCauseOf, type DeliveryReason } from "./reasons.ts";
 import type { RefusedRemoval } from "./removal.ts";
 import type { Runtime } from "./runtime.ts";
@@ -45,8 +45,8 @@ export function createRetries(rt: Runtime) {
     const keys = Object.values(rt.removal.recordedKeys(row));
     const path = filesPathOf(config.prefix, row);
     const own = path === null ? [] : rt.removal.leftBehind(path, keys, { own: false, ...(hashesKnown(row, keys) ? { hashed: true } : {}) });
-    const left = [...(pendingOf(row) ?? []), ...own];
-    return { state: "deleted" as const, ...FILELESS, version: (row.version ?? 0) + 1, updatedAt: now(), depSet: null, depCount: null, ...UNMARKED, claimedBy: null, claimedAt: null, pendingRemoval: left.length === 0 ? null : left };
+    const left = [...atOnce(pendingOf(row) ?? []), ...own];
+    return { state: "deleted" as const, ...FILELESS, version: (row.version ?? 0) + 1, updatedAt: now(), depSet: null, depCount: null, ...UNMARKED, claimedBy: null, claimedAt: null, pendingRemoval: left.length === 0 ? null : left, removeAt: null };
   };
 
   const shownError = (left: readonly PendingRemoval[]): string | null => left.at(-1)?.error ?? null;
@@ -67,9 +67,11 @@ export function createRetries(rt: Runtime) {
     const gone = row.state === "deleted";
     const ownKeys = gone && row.path !== null ? Object.values(await rt.removal.ownedKeys(row)) : [];
     const own = gone && row.path !== null ? rt.removal.leftBehind(row.path, ownKeys, { own: false }) : [];
-    const refused = await rt.removal.removePending({ id: row.id, state: row.state, path: gone ? null : row.path }, [...(pendingOf(row) ?? []), ...own], gone ? null : row.writtenKeys, hashesKnown(row, ownKeys) ? own : []);
+    const { due, waiting, removeAt } = dueOf([...(pendingOf(row) ?? []), ...own], now());
+    const refused = await rt.removal.removePending({ id: row.id, state: row.state, path: gone ? null : row.path }, due, gone ? null : row.writtenKeys, hashesKnown(row, ownKeys) ? own : []);
     const settled = noted(row, refused);
-    const saved = await db.updateMany<StatusRow>(STATUS, { id: row.id, version: row.version, state: row.state }, { ...(gone ? FILELESS : {}), pendingRemoval: settled === null ? null : settled.left });
+    const left = [...(settled?.left ?? []), ...waiting];
+    const saved = await db.updateMany<StatusRow>(STATUS, { id: row.id, version: row.version, state: row.state }, { ...(gone ? FILELESS : {}), pendingRemoval: left.length === 0 ? null : left, removeAt });
     if (isErr(saved)) return err(dbFailure(saved.error));
     if (saved.value === 0) return ok(null);
     const token = row.staleToken;
@@ -95,6 +97,7 @@ export function createRetries(rt: Runtime) {
     let last: DeliveryError | undefined;
     const walked = await pagedRows({ pendingRemoval: { ne: null }, claimedBy: null, updatedAt: { lte: abandonedBefore(at) } }, async (rows) => {
       for (const row of rows) {
+        if (row.state !== "deleted" && dueOf(pendingOf(row) ?? [], at).due.length === 0) continue;
         if (row.staleToken === null) untried += 1;
         if (state.stopping || (row.staleToken === null && untried > ROW_PAGE)) continue;
         const due = row.staleToken === null || (isRemovalMark(row.staleToken) && attemptsOf(row) < dependencies.maxAttempts && (row.staleRetryAt ?? 0) <= at);
@@ -112,7 +115,24 @@ export function createRetries(rt: Runtime) {
     return walked;
   };
 
+  const removeWaited = async (row: StatusRow): Promise<Result<void, DeliveryError>> => {
+    const settled = await retry(row);
+    return isErr(settled) ? settled : ok();
+  };
+
+  const resumeWaited = (at: number): Promise<Result<void, DeliveryError>> =>
+    pagedRows({ removeAt: { lte: at }, claimedBy: null }, async (rows) => {
+      for (const row of rows) {
+        if (state.stopping) continue;
+        const removed = await removeWaited(row);
+        if (isErr(removed)) logger.error("delivery/static: could not remove the files a moved page left, the next recovery pass tries again", { id: row.id, ...errorData(removed.error) });
+      }
+      return ok();
+    });
+
   const resumePending = async (at: number): Promise<Result<void, DeliveryError>> => {
+    const waited = await resumeWaited(at);
+    if (isErr(waited)) return waited;
     const rows = await resumeRowRemovals(at);
     return isErr(rows) ? rows : rt.removal.resumeLostRenders(at);
   };
@@ -187,5 +207,5 @@ export function createRetries(rt: Runtime) {
     }
   };
 
-  return { abandonedBefore, noted, withdrawn, shownError, firstFailure, logRefused, settle, retry, resumePending, sweepTombstones, rearm, retryRearmed, noteLate };
+  return { removeWaited, abandonedBefore, noted, withdrawn, shownError, firstFailure, logRefused, settle, retry, resumePending, sweepTombstones, rearm, retryRearmed, noteLate };
 }

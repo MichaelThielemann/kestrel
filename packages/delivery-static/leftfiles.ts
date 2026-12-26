@@ -64,6 +64,21 @@ export function pendingOf(row: Pick<StatusRow, "pendingRemoval">): PendingRemova
   return row.pendingRemoval === undefined || row.pendingRemoval === null || row.pendingRemoval.length === 0 ? null : row.pendingRemoval;
 }
 
+/** Splits pending entries into those to remove at `at` and those whose `notBefore` lies ahead, with the time the first of these is due. */
+export function dueOf(entries: readonly PendingRemoval[], at: number): { due: PendingRemoval[]; waiting: PendingRemoval[]; removeAt: number | null } {
+  const waiting = entries.filter(({ notBefore }) => notBefore !== undefined && notBefore > at);
+  return { due: entries.filter((entry) => !waiting.includes(entry)), waiting, removeAt: waiting.length === 0 ? null : Math.min(...waiting.map(({ notBefore }) => notBefore ?? at)) };
+}
+
+/** The entries without their `notBefore`, for an output that is delivered no longer. */
+export function atOnce(entries: readonly PendingRemoval[]): PendingRemoval[] {
+  return entries.map((entry) => {
+    const due = { ...entry };
+    delete due.notBefore;
+    return due;
+  });
+}
+
 /** The address under which the files of a row lie: its `path`, or that of the files the start found for a page without a row. */
 export function filesPathOf(prefix: string, row: Pick<StatusRow, "path" | "writtenKeys">): string | null {
   const [found] = row.path === null ? Object.values(row.writtenKeys ?? {}) : [];

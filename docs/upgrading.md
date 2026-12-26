@@ -944,6 +944,12 @@ An automatic redirect carries the further field `maxAge` in `redirects.json`, in
 `redirects.lookup`: a client of yours that refuses unknown fields has to accept it, or set `autoMaxAge: false` in
 `redirects-default`.
 
+### delivery-static: a moved page keeps its old files for a while
+
+The files at the old path of a moved page are deleted 120 seconds after the page is delivered at its new one, not with the
+move. A script or a check of yours that expects the old address to be gone at once waits that long, or set
+`movedFilesSeconds: 0`.
+
 ### delivery-static: outputs of removed types and locales go offline
 
 The first `delivery.resumeStale` on 7.0 unpublishes every status row of `delivery-static` that is not `deleted`

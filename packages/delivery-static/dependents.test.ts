@@ -282,7 +282,7 @@ async function harness(options: HarnessOptions = {}) {
   const logger = recordingLogger();
   let offset = 0;
   const now = () => Date.now() + offset;
-  const config = configSchema.parse({ types: options.types ?? { pages: {} }, prefix: "site/", siteUrl: "https://example.org", robots: { policy: "allow" }, ...(options.formats ? { formats: options.formats } : {}), dependencies: { render: options.render ?? "events", rendererReadsDocument: true, ...options.dependencies } });
+  const config = configSchema.parse({ movedFilesSeconds: 0, types: options.types ?? { pages: {} }, prefix: "site/", siteUrl: "https://example.org", robots: { policy: "allow" }, ...(options.formats ? { formats: options.formats } : {}), dependencies: { render: options.render ?? "events", rendererReadsDocument: true, ...options.dependencies } });
   const delivery = await createDeliveryStatic(config, { content, site, renderer: options.renderer ?? reading.renderer, blobs, db, logger, events }, now);
   instances.push(delivery);
 

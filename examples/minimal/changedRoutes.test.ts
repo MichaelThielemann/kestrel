@@ -54,7 +54,7 @@ async function booted(dir: string, mount: boolean, site: ModuleDefinition = site
     ["content", content, { types: TYPES }],
     ["site", site, { routes: { pages: { liveWhen: PUBLISHED }, posts: { liveWhen: PUBLISHED, ...(mount ? { mount } : {}) } }, ...(mount ? { mounts: { type: "settings", field: "mounts" } } : {}) }],
     ["renderer", renderer, {}],
-    ["delivery", delivery, { types: { pages: {}, posts: {} }, siteUrl: "https://site.example", llms: { full: true }, precompress: false }],
+    ["delivery", delivery, { types: { pages: {}, posts: {} }, siteUrl: "https://site.example", movedFilesSeconds: 0, llms: { full: true }, precompress: false }],
     ["redirects", redirects, {}],
   ];
   const kestrel = await boot({

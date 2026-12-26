@@ -104,7 +104,7 @@ function fakeLogger(): Logger & { errors: Array<{ message: string; data?: Record
 }
 
 const pagesType = { slugField: "slug", statusField: "status", publishedValue: "published", home: "home" };
-const config = configSchema.parse({ types: { pages: pagesType }, prefix: "site/" });
+const config = configSchema.parse({ movedFilesSeconds: 0, types: { pages: pagesType }, prefix: "site/" });
 
 describe("delivery/static", () => {
   it("computes blob keys", () => {

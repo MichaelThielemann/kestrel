@@ -108,7 +108,7 @@ async function setUp(config: Record<string, unknown> = {}) {
   const warnings: Array<{ message: string; data: unknown }> = [];
   const logger: Logger = { step() {}, info() {}, warn: (message, data) => void warnings.push({ message, data }), error: (message, data) => void errors.push({ message, data }) };
   const start = async (more: Record<string, unknown> = {}): Promise<Delivery> => {
-    const parsed = configSchema.parse({ types: { pages: {} }, prefix: "site/", robots: { policy: "allow" }, dependencies: { render: "events" }, orphanScanSeconds: null, ...config, ...more });
+    const parsed = configSchema.parse({ movedFilesSeconds: 0, types: { pages: {} }, prefix: "site/", robots: { policy: "allow" }, dependencies: { render: "events" }, orphanScanSeconds: null, ...config, ...more });
     const delivery = await createDeliveryStatic(parsed, { content, site: createSiteDefault(content), renderer, blobs, db, logger, events }, () => clock.at);
     instances.push(delivery);
     return delivery;
@@ -982,5 +982,38 @@ describe("the failures of a type", () => {
     const { total, retrying, outputs } = await failures(s);
     expect([total, retrying]).toEqual([23, 23]);
     expect(outputs.map(({ docId }) => docId)).toEqual(ids.slice(3).reverse());
+  });
+});
+
+describe("the files of a moved page that wait (renders as events)", () => {
+  async function moved() {
+    const s = await setUp({ movedFilesSeconds: 120 });
+    const id = await s.create("a");
+    await s.publish(id);
+    expectOk(await s.content.update("pages", id, { slug: "b" }));
+    await s.publish(id);
+    return { s, id };
+  }
+
+  it("are deleted by the recovery pass once their time is over, and are no failure before", async () => {
+    const { s } = await moved();
+    await s.recover();
+    expect([s.files.has(FILE), s.files.has("site/b/index.html")]).toEqual([true, true]);
+    expect(expectOk(await s.now().readTypeStatus("pages")).failures.total).toBe(0);
+    await s.recover(121_000);
+    expect([s.files.has(FILE), s.files.has("site/b/index.html")]).toEqual([false, true]);
+  });
+
+  it("go at once with the page", async () => {
+    const { s, id } = await moved();
+    await WITHDRAWALS["is deleted"]!(s, id);
+    expect([s.files.has(FILE), s.files.has("site/b/index.html")]).toEqual([false, false]);
+  });
+
+  it("stay when something else has been written there meanwhile", async () => {
+    const { s } = await moved();
+    s.files.set(FILE, "put there by hand");
+    await s.recover(121_000);
+    expect(s.files.has(FILE)).toBe(true);
   });
 });
