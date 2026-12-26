@@ -101,6 +101,32 @@ describe("revisions/default working copies: fields a run must leave as they are"
     expect(record((await read(wired, "alice", id)).result).snapshot).toEqual({ title: "Draft 2", status: "published", state: "two" });
   });
 
+  it("answer no size, which would tell how much the others hold", async () => {
+    const wired = await wire();
+    const shown = async (state: string) => {
+      const { id, updatedAt } = await seed(wired, { title: "Live", status: "published", state });
+      const saved = await kept(wired, ["revisions.saveCopy:pages"], id, { expectedUpdatedAt: updatedAt }, { title: "Draft" });
+      const copy = await kept(wired, ["revisions.readCopy:pages"], id, {});
+      const stale = await kept(wired, ["revisions.saveCopy:pages"], id, { expectedUpdatedAt: 1 }, { title: "Draft" });
+      expect(stale).toMatchObject({ status: 409, details: { copy: { snapshot: { title: "Draft" } } } });
+      expect(record((await read(wired, "alice", id)).result).bytes).toBeGreaterThan(0);
+      return JSON.stringify([saved.result, copy.result, stale.details]).replaceAll(id, "id").replaceAll(/At":\d+/g, 'At":0').replaceAll(/"baseRevisionId":"[^"]+"/g, '"baseRevisionId":""');
+    };
+    const short = await shown("one");
+    expect(short).not.toContain("bytes");
+    expect(await shown("a state with many more letters")).toBe(short);
+  });
+
+  it("are not counted aloud where the copy is over the size limit", async () => {
+    const wired = await wire({ workingCopies: ["pages"], maxSnapshotBytes: 80 });
+    const { id, updatedAt } = await seed(wired, { title: "Live", status: "published", state: "one" });
+    const title = "x".repeat(80);
+    const refused = await kept(wired, ["revisions.saveCopy:pages"], id, { expectedUpdatedAt: updatedAt }, { title });
+    expect(refused).toMatchObject({ status: 400, error: "revisions/default: the working copy is larger than the 80 bytes allowed, and is not stored" });
+    expect(refused.details).toEqual({ reason: "tooLarge", maxSnapshotBytes: 80 });
+    expect((await save(wired, "alice", id, updatedAt, { title })).details).toMatchObject({ reason: "tooLarge", bytes: 92 });
+  });
+
   it("follow the document when the copy moves its base, unless the copy changed them", async () => {
     const wired = await wire();
     const { id, updatedAt } = await seed(wired, { title: "Live", status: "published", state: "one" });

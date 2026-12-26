@@ -13,7 +13,7 @@ import { first, stepFactory, type Context, type Step, type StepResult } from "@m
 import type { JsonSchema } from "@michaelthielemann/kestrel/defineModule";
 import { logWarn } from "@michaelthielemann/kestrel/logger";
 import type { Copies, WorkingCopy } from "./copies.ts";
-import { isSameSnapshot, snapshotFields } from "./impl.ts";
+import { isSameSnapshot, snapshotFields, withoutSize } from "./impl.ts";
 import type { Instance } from "./module.ts";
 import { NO_LOCALE } from "./module.ts";
 import type { RevisionsReason } from "./reasons.ts";
@@ -40,7 +40,7 @@ const COPY_PROPERTIES: Record<string, JsonSchema> = {
   documentId: { type: "string" },
   locale: { type: "string" },
   snapshot: { type: "object" },
-  bytes: { type: "number" },
+  bytes: { type: "number", description: "Missing where the caller may not see every field, since the size of the whole tells what the others hold" },
   updatedAt: { type: "number" },
   baseUpdatedAt: { type: "number" },
   baseRevisionId: { type: ["string", "null"] },
@@ -49,7 +49,7 @@ const COPY_PROPERTIES: Record<string, JsonSchema> = {
 export const COPY_SCHEMA: JsonSchema = {
   type: "object",
   properties: COPY_PROPERTIES,
-  required: ["collection", "documentId", "locale", "snapshot", "bytes", "updatedAt", "baseUpdatedAt", "baseRevisionId", "mine"],
+  required: ["collection", "documentId", "locale", "snapshot", "updatedAt", "baseUpdatedAt", "baseRevisionId", "mine"],
 };
 export const COPY_OR_NULL: JsonSchema = { ...COPY_SCHEMA, type: ["object", "null"] };
 export const READ_COPY: JsonSchema = { ...COPY_OR_NULL, properties: { ...COPY_PROPERTIES, base: { type: ["object", "null"] }, notice: WITHHELD_NOTICE } };
@@ -152,14 +152,17 @@ function datesAsStored(revisions: Instance, collection: string, fields: Record<s
   return stored;
 }
 
-function shownCopy(kept: KeptFields | undefined, copy: WorkingCopy): WorkingCopy {
-  return kept === undefined ? copy : { ...copy, snapshot: withoutKept(kept, copy.snapshot) };
+function shownCopy(kept: KeptFields | undefined, copy: WorkingCopy): WorkingCopy | Omit<WorkingCopy, "bytes"> {
+  if (kept === undefined) return copy;
+  return { ...withoutSize(copy), snapshot: withoutKept(kept, copy.snapshot) };
 }
 
 function shownRefusal<E extends KestrelError>(kept: KeptFields | undefined, error: E): E {
-  const copy = error.details?.copy;
-  if (kept === undefined || !isRecord(copy) || !isRecord(copy.snapshot)) return error;
-  return { ...error, details: { ...error.details, copy: { ...copy, snapshot: withoutKept(kept, copy.snapshot) } } };
+  if (kept === undefined || error.details === undefined) return error;
+  const { bytes, copy, ...details } = error.details;
+  if (bytes !== undefined) return { ...error, message: `revisions/default: the working copy is larger than the ${String(details.maxSnapshotBytes)} bytes allowed, and is not stored`, details };
+  if (!isRecord(copy) || !isRecord(copy.snapshot)) return error;
+  return { ...error, details: { ...details, copy: Object.fromEntries(Object.entries({ ...copy, snapshot: withoutKept(kept, copy.snapshot) }).filter(([name]) => name !== "bytes")) } };
 }
 
 async function wholeCopy(revisions: Instance, copies: Copies, ctx: Context, at: { collection: string; id: string; where: string; rebased: boolean }, document: ContentDocument | null, sent: Record<string, unknown>): Promise<Result<{ fields: Record<string, unknown>; parted: string[] }, RevisionsError>> {

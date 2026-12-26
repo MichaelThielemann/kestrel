@@ -8,7 +8,7 @@ import { first, stepFactory, type Context } from "@michaelthielemann/kestrel/con
 import { defineModule, type JsonSchema } from "@michaelthielemann/kestrel/defineModule";
 import { logWarn, type Logger } from "@michaelthielemann/kestrel/logger";
 import { isErr, ok, type Result } from "@michaelthielemann/kestrel/result";
-import { createRevisionsDefault, documentOf, restoreReportOf, snapshotFields, statusOf, withoutDropped, type RevisionsConfig, type RevisionsDefault } from "./impl.ts";
+import { createRevisionsDefault, documentOf, restoreReportOf, snapshotFields, statusOf, withoutDropped, withoutSize, type RevisionsConfig, type RevisionsDefault } from "./impl.ts";
 import { correctedOutput, NOTES_CORRECTIONS, unmergedCorrections, withCorrections } from "@michaelthielemann/kestrel-contracts/helpers/corrections";
 import { correctSentTexts } from "@michaelthielemann/kestrel-contracts/helpers/corrections.texts";
 import { maskedPersistence } from "@michaelthielemann/kestrel-contracts/helpers/persistence.masked";
@@ -56,10 +56,11 @@ const SUMMARY_PROPERTIES: Record<string, JsonSchema> = {
   label: { type: ["string", "null"] },
   status: { type: ["string", "null"] },
   live: { type: "boolean" },
-  bytes: { type: "number" },
+  bytes: { type: "number", description: "Missing where the caller may not see every field, since the size of the whole tells what the others hold" },
   skipped: { type: "boolean" },
 };
-const SUMMARY_SCHEMA: JsonSchema = { type: "object", properties: SUMMARY_PROPERTIES, required: Object.keys(SUMMARY_PROPERTIES) };
+const SUMMARY_REQUIRED = Object.keys(SUMMARY_PROPERTIES).filter((name) => name !== "bytes");
+const SUMMARY_SCHEMA: JsonSchema = { type: "object", properties: SUMMARY_PROPERTIES, required: SUMMARY_REQUIRED };
 const KEEPS_FIELDS = { code: "kept-fields", message: "A restore leaves the fields this account may not see as they are." };
 
 const RESTORE_SCHEMA: JsonSchema = {
@@ -67,7 +68,7 @@ const RESTORE_SCHEMA: JsonSchema = {
   properties: { revisionId: { type: "string" }, dropped: { type: "array", items: { type: "string" } }, missing: { type: "array", items: { type: "string" } }, notice: { type: "object", description: "Fields the restore left as they are because the account may not change them, for whoever that holds, whether or not the version differs in them", properties: { code: { type: "string", enum: [KEEPS_FIELDS.code] }, message: { type: "string" } }, required: ["code", "message"] } },
   required: ["revisionId", "dropped", "missing"],
 };
-const REVISION_SCHEMA: JsonSchema = { type: "object", properties: { ...SUMMARY_PROPERTIES, snapshot: { type: ["object", "null"] }, restore: RESTORE_SCHEMA, notice: WITHHELD_NOTICE }, required: [...Object.keys(SUMMARY_PROPERTIES), "snapshot"] };
+const REVISION_SCHEMA: JsonSchema = { type: "object", properties: { ...SUMMARY_PROPERTIES, snapshot: { type: ["object", "null"] }, restore: RESTORE_SCHEMA, notice: WITHHELD_NOTICE }, required: [...SUMMARY_REQUIRED, "snapshot"] };
 const PAGE_SCHEMA: JsonSchema = { type: "object", properties: { items: { type: "array", items: SUMMARY_SCHEMA }, total: { type: "number" }, head: { type: ["string", "null"] }, notice: WITHHELD_NOTICE }, required: ["items", "total", "head"] };
 const REPORT_SCHEMA: JsonSchema = { type: "object", properties: { inspected: { type: "number" }, removed: { type: "number" } }, required: ["inspected", "removed"] };
 const LABEL_SCHEMA: JsonSchema = { type: "object", properties: { label: { type: ["string", "null"], maxLength: LENGTH_LIMITS.versionName } }, required: ["label"], additionalProperties: false };
@@ -147,8 +148,10 @@ function shownReport(kept: KeptFields | undefined, report: RestoreReport): Resto
   return { ...report, dropped: shown(report.dropped), missing: shown(report.missing), notice: KEEPS_FIELDS };
 }
 
-function shownSummary<T extends RevisionSummary>(kept: KeptFields | undefined, { statusField }: Pick<RevisionsConfig, "statusField">, summary: T): T {
-  return isKept(kept, statusField) ? { ...summary, status: null, live: false } : summary;
+function shownSummary<T extends RevisionSummary>(kept: KeptFields | undefined, { statusField }: Pick<RevisionsConfig, "statusField">, summary: T): T | Omit<T, "bytes"> {
+  if (kept === undefined) return summary;
+  const shown = withoutSize(summary);
+  return isKept(kept, statusField) ? { ...shown, status: null, live: false } : shown;
 }
 
 function recordStep(revisions: Instance, collection: string, anonymous: string | null) {
@@ -273,7 +276,7 @@ export default defineModule({
       if (isErr(revision)) return ctx.fail(revision.error);
       if (!revision.value) return ctx.fail("NOT_FOUND", `revisions: no revision "${ctx.params.revisionId}" of ${collection}/${ctx.params.id}`);
       const snapshot = revision.value.snapshot;
-      if (!snapshot) return ctx.fail("CONFLICT", `revisions: revision "${revision.value.id}" was recorded without a snapshot and cannot be restored`, { bytes: revision.value.bytes });
+      if (!snapshot) return ctx.fail("CONFLICT", `revisions: revision "${revision.value.id}" was recorded without a snapshot and cannot be restored`, ctx.keptFields === undefined ? { bytes: revision.value.bytes } : {});
       const report = reportOf(revisions.content, collection, revision.value.id, snapshot);
       const restored = withoutKept(ctx.keptFields, report === null ? snapshot : withoutDropped(snapshot, report.dropped));
       const fields: Record<string, unknown> = { ...restored, ...(revision.value.locale === NO_LOCALE ? {} : { locale: revision.value.locale }) };
