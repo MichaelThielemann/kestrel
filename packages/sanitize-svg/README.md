@@ -54,7 +54,7 @@ the `path` `/files/<n>` and the numbers.
 |---|---|---|---|
 | `maxBytes`, 2 MiB by default, for the file | 413 | – | send a smaller file or raise `maxBytes` |
 | 100,000 rules, declarations and comments in one `<style>` element or `style` attribute, a fixed number | 400 | `reason: "style-too-complex"`, `parts`, `limit` | simplify the drawing, or export it with presentation attributes |
-| `maxBytes` for what the class rules take once they are copied to the elements that use them | 413 | `reason: "copied-styles-too-large"`, `bytes`, `limit` | set the style on a group instead of on each element in it, or raise `maxBytes` |
+| `maxBytes` for what the class rules take once they are copied to the elements that use them | 413 | `reason: "copied-styles-too-large"`, `limit` | set the style on a group instead of on each element in it, or raise `maxBytes` |
 | 512 elements inside each other, a fixed number that counts removed elements as well | 400 | `reason: "markup-too-deep"`, `depth`, `limit` | ungroup the drawing, or export it again |
 
 None of them concerns a drawing as a program exports it. Of 22,045 SVG files of a Linux desktop none has more than 65 such parts in one

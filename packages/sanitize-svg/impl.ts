@@ -2,6 +2,7 @@ import sanitizeHtml from "sanitize-html";
 import { failure } from "@michaelthielemann/kestrel/errors";
 import { cutOffElement, nestingGuard, tallyMarkup, type MarkupPart, type MarkupTally } from "@michaelthielemann/kestrel-contracts/helpers/markup";
 import { parseClassRules, parseStyleAttribute, type CssDeclaration } from "./css.ts";
+import type { SvgReason } from "./reasons.ts";
 import { SvgRefused } from "./refusal.ts";
 
 /** How many bytes a file may have, and how many its styles may take once they are copied to the elements, where no other limit is given. */
@@ -285,6 +286,7 @@ interface Declared {
   readonly value: string;
   readonly important: boolean;
   readonly order: number;
+  readonly bytes: number;
 }
 
 type Declarations = Map<string, Declared>;
@@ -293,6 +295,10 @@ interface StyleSheet {
   readonly rulesOf: ReadonlyMap<string, readonly Declarations[]>;
   readonly size: number;
   readonly incomplete: number;
+}
+
+function declared({ property, value, important }: CssDeclaration, order: number): Declared {
+  return { value, important, order, bytes: Buffer.byteLength(value) + property.length + ' =""'.length };
 }
 
 function declare(declarations: Declarations, property: string, candidate: Declared): void {
@@ -340,7 +346,7 @@ function collectStyleSheet(svg: string): StyleSheet {
     for (const rule of rules.read) {
       const winners: Declarations = new Map();
       for (const declaration of rule.declarations) {
-        if (acceptable(declaration)) declare(winners, declaration.property, { value: declaration.value, important: declaration.important, order: order++ });
+        if (acceptable(declaration)) declare(winners, declaration.property, declared(declaration, order++));
       }
       if (winners.size === 0) continue;
       for (const name of new Set(rule.classes)) {
@@ -353,51 +359,37 @@ function collectStyleSheet(svg: string): StyleSheet {
   return { rulesOf, size: order, incomplete };
 }
 
-function attributeBytes(declarations: Declarations): number {
-  let bytes = 0;
-  for (const [property, { value }] of declarations) bytes += Buffer.byteLength(` ${property}="${value}"`);
-  return bytes;
-}
-
-interface ClassStyles {
-  readonly declarations: Declarations;
-  readonly bytes: number;
-}
-
 function styleCopies({ rulesOf }: StyleSheet, limit: number) {
-  const merged = new Map<string, ClassStyles>();
+  const merged = new Map<string, Declarations>();
   let copied = 0;
-  const mergedOf = (name: string): ClassStyles | undefined => {
+  const mergedOf = (name: string): Declarations | undefined => {
     const known = merged.get(name);
     const rules = rulesOf.get(name);
     if (known !== undefined || rules === undefined) return known;
     const declarations: Declarations = new Map();
-    for (const rule of rules) for (const [property, declared] of rule) declare(declarations, property, declared);
-    const bytes = attributeBytes(declarations);
-    const styles = { declarations: copied + bytes > limit ? new Map<string, Declared>() : declarations, bytes };
-    merged.set(name, styles);
-    return styles;
+    for (const rule of rules) for (const [property, candidate] of rule) declare(declarations, property, candidate);
+    merged.set(name, declarations);
+    return declarations;
   };
   return {
     of(classes: string): Declarations {
       const declarations: Declarations = new Map();
       if (rulesOf.size === 0) return declarations;
       for (const name of new Set(classes.split(XML_WHITESPACE))) {
-        const styles = mergedOf(name);
-        copied += styles?.bytes ?? 0;
-        if (styles === undefined || copied > limit) continue;
-        for (const [property, declared] of styles.declarations) declare(declarations, property, declared);
+        for (const [property, candidate] of mergedOf(name) ?? []) {
+          copied += candidate.bytes;
+          if (copied > limit) {
+            throw new SvgRefused(
+              failure("PAYLOAD_TOO_LARGE", `sanitize/svg: the file is refused, because its styles take more than ${limit} bytes once they are copied to the elements that use them; the file itself is not too large`, {
+                details: { reason: "copied-styles-too-large" satisfies SvgReason, limit },
+                hint: "set the style on a group instead of on each element in it, or raise maxBytes of sanitize/svg",
+              }),
+            );
+          }
+          declare(declarations, property, candidate);
+        }
       }
       return declarations;
-    },
-    settle(): void {
-      if (copied <= limit) return;
-      throw new SvgRefused(
-        failure("PAYLOAD_TOO_LARGE", `sanitize/svg: the file is refused, because its styles take ${copied} bytes once they are copied to the elements that use them, and at most ${limit} are allowed; the file itself is not too large`, {
-          details: { reason: "copied-styles-too-large", bytes: copied, limit },
-          hint: "set the style on a group instead of on each element in it, or raise maxBytes of sanitize/svg",
-        }),
-      );
     },
   };
 }
@@ -410,10 +402,10 @@ function withDeclaredStyles(attribs: sanitizeHtml.Attributes, sheet: StyleSheet,
   if (style !== undefined) {
     let order = sheet.size;
     for (const declaration of parseStyleAttribute(style).read) {
-      if (acceptable(declaration)) declare(declarations, declaration.property, { value: declaration.value, important: declaration.important, order: order++ });
+      if (acceptable(declaration)) declare(declarations, declaration.property, declared(declaration, order++));
     }
   }
-  for (const [property, declared] of declarations) rest[property] = declared.value;
+  for (const [property, { value }] of declarations) rest[property] = value;
   return rest;
 }
 
@@ -479,7 +471,6 @@ export function cleanSvg(file: string, maxBytes = DEFAULT_MAX_BYTES): { svg: str
     },
     onCloseTag: nesting.onCloseTag,
   }).trim();
-  copies.settle();
   const start = cleaned.indexOf("<svg");
   if (start === -1) throw new Error("sanitize/svg: no svg root element");
   const cutOff = cutOffElement(svg, opened, opensIn);

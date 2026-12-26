@@ -75,8 +75,8 @@ describe("a file whose styles grow when they are copied to the elements", () => 
 
   it("is refused as too large with what the copies take, the limit, the cause and the fix", async () => {
     const error = await refusal(shared(1000, 500), { maxBytes: 100_000 });
-    expect(error).toMatchObject({ code: "PAYLOAD_TOO_LARGE", status: 413, details: { reason: "copied-styles-too-large", field: "file", path: "/files/1", bytes: 500 * 1008, limit: 100_000 } });
-    expect(error.message).toBe("sanitize/svg: the file is refused, because its styles take 504000 bytes once they are copied to the elements that use them, and at most 100000 are allowed; the file itself is not too large");
+    expect(error).toMatchObject({ code: "PAYLOAD_TOO_LARGE", status: 413, details: { reason: "copied-styles-too-large", field: "file", path: "/files/1", limit: 100_000 } });
+    expect(error.message).toBe("sanitize/svg: the file is refused, because its styles take more than 100000 bytes once they are copied to the elements that use them; the file itself is not too large");
     expect(error.hint).toBe("set the style on a group instead of on each element in it, or raise maxBytes of sanitize/svg");
   });
 
@@ -90,7 +90,7 @@ describe("a file whose styles grow when they are copied to the elements", () => 
   });
 
   it("keeps a limit where the cleaning is called without one", () => {
-    expect(() => cleanSvg(shared(100_000, 100))).toThrow("at most 2097152 are allowed");
+    expect(() => cleanSvg(shared(100_000, 100))).toThrow("take more than 2097152 bytes");
   });
 
   it("is refused before the copies are built", { timeout: 120_000 }, () => {
@@ -98,9 +98,13 @@ describe("a file whose styles grow when they are copied to the elements", () => 
     expect(classes.refused).toBeNull();
     expect(classes.mib).toBeLessThan(120);
     const { refused, ms, mib } = cleanedAlone(`"<svg><style>.a{fill:" + "a".repeat(8000) + "}</style>" + '<g class="a"/>'.repeat(140000) + "</svg>"`);
-    expect(refused).toContain("its styles take 1121120000 bytes");
+    expect(refused).toContain("its styles take more than 2097152 bytes");
     expect(mib).toBeLessThan(200);
-    expect(ms).toBeLessThan(6000);
+    expect(ms).toBeLessThan(2000);
+    const names = `Array.from({ length: 60000 }, (_, n) => "a" + n.toString(36))`;
+    const sharing = cleanedAlone(`"<svg><style>" + ${names}.map((name) => "." + name).join(",") + "{fill:" + "a".repeat(${MIB}) + "}</style><g class='" + ${names}.join(" ") + "'/></svg>"`);
+    expect(sharing.refused).toContain("its styles take more than 2097152 bytes");
+    expect(sharing.ms).toBeLessThan(2000);
   });
 });
 

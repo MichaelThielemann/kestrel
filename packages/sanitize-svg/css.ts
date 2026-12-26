@@ -1,5 +1,6 @@
 import { failure } from "@michaelthielemann/kestrel/errors";
 import { parse, type ChildNode, type Root } from "postcss";
+import type { SvgReason } from "./reasons.ts";
 import { SvgRefused } from "./refusal.ts";
 
 export interface CssDeclaration {
@@ -33,7 +34,7 @@ function parseOrNull(css: string): Root | null {
   if (parts > STYLE_PARTS_LIMIT) {
     throw new SvgRefused(
       failure("VALIDATION", `sanitize/svg: the file is refused, because one of its styles holds ${parts} rules, declarations and comments, and at most ${STYLE_PARTS_LIMIT} are read`, {
-        details: { reason: "style-too-complex", parts, limit: STYLE_PARTS_LIMIT },
+        details: { reason: "style-too-complex" satisfies SvgReason, parts, limit: STYLE_PARTS_LIMIT },
         hint: "simplify the drawing, or export it with presentation attributes instead of styles",
       }),
     );
