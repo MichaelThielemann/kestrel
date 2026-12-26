@@ -54,7 +54,7 @@ export async function prepareEnv(config: Config, deps: DeliveryDeps, now: () => 
   const nodeEnv = "nodeEnv" in deps ? deps.nodeEnv : process.env.NODE_ENV;
   const robots = config.robots === false ? null : { policy: config.robots.policy ?? (nodeEnv === "production" ? "allow" : "disallow"), extra: config.robots.extra };
   if (config.robots !== false && config.robots.policy === undefined) logWarn(logger, `delivery/static: robots.policy is not set, robots.txt uses "${robots?.policy}" because NODE_ENV is ${nodeEnv === undefined ? "not set" : JSON.stringify(nodeEnv)}`);
-  const basePath = siteUrl === undefined ? "" : new URL(siteUrl).pathname.replace(/\/+$/, "");
+  const basePath = siteUrl === undefined ? "" : new URL(siteUrl).pathname.replace(/(?<!\/)\/+$/, "");
   if (robots !== null && basePath !== "") logWarn(logger, `delivery/static: siteUrl has the base path ${basePath}, so robots.txt is served at ${siteUrl}/robots.txt, where crawlers do not look; serve a robots.txt at the root of the host`);
 
   for (const path of basePath === "" ? [] : config.unlistedPaths) {

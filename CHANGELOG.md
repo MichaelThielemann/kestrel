@@ -46,6 +46,11 @@ section and later are checked against the rule reference.
   visitor of the page for about half a minute. See `docs/api.md` § Nesting limit.
 - `core`, `h3`: a request path with many slashes no longer keeps the server busy. In 5.0.0 to 6.1.0 16,000 of them, about as many as Node
   takes in a request line, took 150 ms to match with the routes, and every client may send such a request.
+- `core`: a URL with a password and no user name, such as `redis://:password@host`, is withheld as one with both is. In 5.6.0 to 6.1.0
+  the manifest showed it, unless the name of the setting said that it is a secret, and the error of an invalid config could name it.
+- `links-default`: a long run of punctuation in a stored text no longer keeps the server busy. In 5.0.0 to 6.1.0 64 KiB of dots behind
+  an address took the link check about 4 seconds, and four times that at twice the length; whoever may write a text could store
+  one. The same held in 6.0.0 to 6.1.0 for a host name with many dots.
 - `sanitize-svg`: an upload of several SVG files lets other requests in between two files. Before, up to 10 MiB of them were read
   in one go.
 - `delivery-static`: the search index and llms-full.txt read a page in the time its length takes, however deep its elements stand

@@ -73,7 +73,7 @@ export function findUrls(whole: unknown, out = new Set<string>(), limit = Number
     if (typeof value === "string") {
       const pattern = new RegExp(URL_PATTERN.source, "g");
       for (let match = out.size < limit ? pattern.exec(value) : null; match !== null && out.size < limit; match = pattern.exec(value)) {
-        const url = match[0].replace(/[.,;:!?]+$/, "");
+        const url = match[0].replace(/(?<![.,;:!?])[.,;:!?]+$/, "");
         if (url.length <= MAX_URL_LENGTH) out.add(url.replace(/[\0\p{Cs}]/gu, (character) => (character === "\0" ? "%00" : "%EF%BF%BD")));
       }
     }

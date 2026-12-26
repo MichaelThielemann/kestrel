@@ -1,4 +1,5 @@
 import js from "@eslint/js";
+import regexp from "eslint-plugin-regexp";
 import tseslint from "typescript-eslint";
 
 const contractImportPatterns = [
@@ -75,6 +76,15 @@ export default tseslint.config(
     files: ["packages/**/*.ts"],
     rules: {
       "@typescript-eslint/no-unsafe-type-assertion": "error",
+    },
+  },
+  {
+    files: ["packages/**/*.ts"],
+    ignores: ["**/*.test.ts", "**/*.fixture.ts", "**/__fixtures__/**", "packages/upgrade/**", "packages/target-cloudfoundry/**"],
+    plugins: { regexp },
+    rules: {
+      "regexp/no-super-linear-backtracking": ["error", { report: "certain" }],
+      "regexp/no-super-linear-move": ["error", { report: "certain" }],
     },
   },
   {

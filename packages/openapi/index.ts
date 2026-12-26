@@ -41,7 +41,7 @@ function pathOf(route: Route, mountPath: string): { path: string; params: string
     }
     return s;
   });
-  return { path: `${mountPath}/${segments.join("/")}`.replace(/\/+$/, "") || "/", params };
+  return { path: `${mountPath}/${segments.join("/")}`.replace(/(?<!\/)\/+$/, "") || "/", params };
 }
 
 function mergeObjects(schemas: JsonSchema[]): JsonSchema | undefined {
@@ -172,7 +172,7 @@ function operation(route: Route, pipeline: ResolvedPipeline, params: string[], s
 }
 
 export function generateOpenApi(kestrel: Instance, info: OpenApiInfo): Record<string, unknown> {
-  const mountPath = (info.mountPath ?? "").replace(/\/+$/, "");
+  const mountPath = (info.mountPath ?? "").replace(/(?<!\/)\/+$/, "");
   const paths: Record<string, Record<string, unknown>> = {};
   const schemas: Record<string, JsonSchema> = { Error: ERROR_SCHEMA };
   const routes = [...kestrel.triggers.http].sort((a, b) => a.segments.join("/").localeCompare(b.segments.join("/")) || a.method.localeCompare(b.method));

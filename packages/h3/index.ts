@@ -72,7 +72,7 @@ export function createKestrelHandler(kestrel: KestrelRunner, options: KestrelHan
   const maxJsonBodyBytes = positiveInteger("maxJsonBodyBytes", options.maxJsonBodyBytes);
   const bodyReadTimeoutMs = positiveInteger("bodyReadTimeoutMs", options.bodyReadTimeoutMs);
   const jsonReadTimeoutMs = Math.min(positiveInteger("jsonBodyReadTimeoutMs", options.jsonBodyReadTimeoutMs) ?? DEFAULT_JSON_BODY_READ_TIMEOUT_MS, bodyReadTimeoutMs ?? Number.POSITIVE_INFINITY);
-  const mountPath = (options.mountPath ?? "").replace(/\/+$/, "");
+  const mountPath = (options.mountPath ?? "").replace(/(?<!\/)\/+$/, "");
   const maxBodyBytes = options.maxBodyBytes ?? 10 * 1024 * 1024;
   const budget = createBodyBudget({ maxBodyBytes, maxJsonBodyBytes, maxBufferedBodyBytes: positiveInteger("maxBufferedBodyBytes", options.maxBufferedBodyBytes), setting: "maxBufferedBodyBytes" });
   const resolveClient = clientIpResolver(options);

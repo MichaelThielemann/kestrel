@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isSecretName, isSecretSchema, isSecretValue, REDACTED, snapshotValue } from "./configValue.ts";
+import { isSecretName, isSecretSchema, isSecretValue, REDACTED, redactCredentialUrls, snapshotValue } from "./configValue.ts";
 
 describe("isSecretName", () => {
   it("catches the usual credential words in any spelling", () => {
@@ -27,10 +27,34 @@ describe("isSecretValue", () => {
     expect(isSecretValue("https://user:pw@example.com")).toBe(true);
   });
 
+  it.each(["redis://:pw@cache.example", "redis://:p:w@cache.example", "redis://user:p:w@cache.example", "redis://::pw@cache.example"])("is true for %s, which has no user name or a colon in the password", (url) => {
+    expect(isSecretValue(url)).toBe(true);
+    expect(snapshotValue({ endpoint: url })).toEqual({ endpoint: REDACTED });
+  });
+
+  it.each(["redis://user@cache.example", "redis://user:@cache.example", "redis://:@cache.example"])("is false for %s, which has no password", (url) => {
+    expect(isSecretValue(url)).toBe(false);
+  });
+
   it("is false for a URL without them and for anything that is not a string", () => {
     expect(isSecretValue("https://example.com:8080/path")).toBe(false);
     expect(isSecretValue("/var/data/app.db")).toBe(false);
     expect(isSecretValue(42)).toBe(false);
+  });
+});
+
+describe("redactCredentialUrls", () => {
+  it("replaces each URL with a password in a text", () => {
+    expect(redactCredentialUrls("no answer from redis://:pw@cache.example/0, postgres://user:p:w@db.example/app or https://example.com:8080/a")).toBe(`no answer from ${REDACTED} ${REDACTED} or https://example.com:8080/a`);
+  });
+
+  it.each([["a scheme", "a"], ["a user name", "a://b"], ["a password", "a://:b"], ["colons", "a://::"], ["schemes", "a://:b"]])("reads a long run of %s in the time its length takes", (name, start) => {
+    const text = name === "schemes" ? start.repeat(20_000) : `${start}${start.slice(-1).repeat(120_000)}`;
+    const before = process.cpuUsage();
+    expect(redactCredentialUrls(text)).toBe(text);
+    expect(isSecretValue(text)).toBe(false);
+    const { user, system } = process.cpuUsage(before);
+    expect((user + system) / 1000).toBeLessThan(500);
   });
 });
 

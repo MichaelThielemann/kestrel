@@ -13,7 +13,7 @@ const MAX_DEPTH = 5;
 
 const SECRET_WORDS = new Set(["password", "passwords", "passwd", "pwd", "passphrase", "secret", "secrets", "token", "tokens", "credential", "credentials", "authorization", "auth", "dsn", "salt", "signature"]);
 const KEY_QUALIFIERS = new Set(["api", "access", "secret", "private", "signing", "encryption", "session", "auth", "master", "client", "service", "license"]);
-const CREDENTIALS_IN_URL = /^[a-z][a-z0-9+.-]*:\/\/[^/\s@]+:[^/\s@]+@/i;
+const CREDENTIALS_IN_URL = /^[a-z][a-z0-9+.-]*:\/\/[^/\s@:]*:[^/\s@]+@/i;
 
 function words(key: string): string[] {
   return key
@@ -39,14 +39,14 @@ export function canHoldSecret(type: string): boolean {
   return type !== "number" && type !== "integer" && type !== "boolean";
 }
 
-/** A URL that carries `user:password@` is a credential whatever its key is called. */
+/** A URL that carries `user:password@`, or `:password@` without a user name, is a credential whatever its key is called. */
 export function isSecretValue(value: unknown): boolean {
   return typeof value === "string" && CREDENTIALS_IN_URL.test(value);
 }
 
-/** `text` with every URL that carries `user:password@` replaced by `REDACTED`. */
+/** `text` with every URL that carries `user:password@` or `:password@` replaced by `REDACTED`. */
 export function redactCredentialUrls(text: string): string {
-  return text.replace(/[a-z][a-z0-9+.-]*:\/\/[^/\s@]+:[^/\s@]+@\S*/gi, REDACTED);
+  return text.replace(/[a-z0-9+.-]{1,31}:\/\/[^/\s@:]*:[^/\s@]+@\S*/gi, REDACTED);
 }
 
 export function isSecretSchema(schema: JsonSchema): boolean {

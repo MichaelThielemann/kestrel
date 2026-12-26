@@ -178,7 +178,7 @@ export class TransferClient {
   private url(step: TransferStep, input: CallInput): string {
     const operation = this.operations.get(step);
     if (operation === undefined) throw new TransferError(`the server names no operation for ${step}`, { hint: `give it with --path ${step}=<METHOD> <path>` });
-    const path = operation.path.replace(/\{([^}]+)\}/g, (_whole, name: string) => encodeURIComponent(input.params?.[name] ?? ""));
+    const path = operation.path.replace(/\{([^{}]+)\}/g, (_whole, name: string) => encodeURIComponent(input.params?.[name] ?? ""));
     const query = new URLSearchParams(input.query ?? {}).toString();
     return `${this.base}${path}${query === "" ? "" : `?${query}`}`;
   }

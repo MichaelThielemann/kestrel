@@ -110,7 +110,7 @@ export function unlistedPathProblem(value: string): string | null {
   if (value === "/") return says("would leave out every page; name the folders to leave out");
   if (!value.startsWith("/")) return says("must start with /");
   if (/[?#]/.test(value)) return says("must be a path without a query or a fragment");
-  if (value.endsWith("/")) return says(`must not end in /; ${JSON.stringify(value.replace(/\/+$/, ""))} covers the page and everything below it`);
+  if (value.endsWith("/")) return says(`must not end in /; ${JSON.stringify(value.replace(/(?<!\/)\/+$/, ""))} covers the page and everything below it`);
   if (value.includes("%")) return says("must be written as the path is delivered, not percent-encoded");
   if (/[\s\\*\p{Cc}]/u.test(value)) return says("must not contain spaces, backslashes, * or control characters; a path covers everything below it");
   if (value.slice(1).split("/").some((segment) => segment === "" || segment === "." || segment === "..")) return says('must not contain an empty segment, "." or ".."');

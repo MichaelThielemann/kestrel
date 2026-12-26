@@ -49,7 +49,7 @@ function encode(column: Column, value: unknown): SqlValue {
 function realText(value: number): string {
   if (!Number.isFinite(value)) return value > 0 ? "Inf" : "-Inf";
   const [mantissa = "", exponent] = (value !== 0 && Math.abs(value) < 1e-4 ? value.toExponential(14) : value.toPrecision(15)).split("e");
-  const digits = mantissa.includes(".") ? mantissa.replace(/0+$/, "").replace(/\.$/, ".0") : `${mantissa}.0`;
+  const digits = mantissa.includes(".") ? mantissa.replace(/(?<!0)0+$/, "").replace(/\.$/, ".0") : `${mantissa}.0`;
   return exponent === undefined ? digits : `${digits}e${exponent.startsWith("-") ? "-" : "+"}${exponent.replace(/^[+-]/, "").padStart(2, "0")}`;
 }
 

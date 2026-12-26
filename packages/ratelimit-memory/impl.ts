@@ -76,7 +76,7 @@ function expandIPv6(address: string): string[] | undefined {
 /** The key an `ip` bucket counts a client address by: an IPv4 address as is, an IPv4-mapped one as its IPv4 address, an IPv6 address by its /64 prefix, `"unknown"` without one. */
 export function clientKey(ip: string | undefined): string {
   if (ip === undefined || ip === "") return "unknown";
-  const bare = ip.replace(/%.*$/, "");
+  const bare = ip.replace(/%.*/s, "");
   const mapped = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/i.exec(bare)?.[1];
   if (mapped !== undefined && isIPv4(mapped)) return mapped;
   if (!isIPv6(bare)) return bare;

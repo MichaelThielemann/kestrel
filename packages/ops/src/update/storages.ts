@@ -62,7 +62,7 @@ export async function importReleasePackage(ctx: Pick<UpdateContext, "release">, 
   }
 }
 
-const SVG_ROOT = /^\s*(<\?xml[^>]*>\s*)?(<!--[\s\S]*?-->\s*)*<svg[\s>]/;
+const SVG_ROOT = /^\s*(<\?xml[^>]*>\s*)?(<!--[^-]*(?:-(?!->)[^-]*)*-->\s*)*<svg[\s>]/;
 
 /** The SVG sanitizer of the release's sanitize package, or null when the release does not have it installed. */
 export async function releaseSvgSanitizer(ctx: Pick<UpdateContext, "release">): Promise<SvgSanitizer | null> {

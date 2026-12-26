@@ -25,7 +25,7 @@ function formedFor(filename: string, contentType: string, svgSanitized: boolean,
   const { extension } = publicFormOf(contentType, svgSanitized);
   const uploadedExt = extensionIn(base);
   const replaced = extension !== NEUTRAL_EXTENSION || uploadedExt.toLowerCase() === `.${NEUTRAL_EXTENSION}`;
-  const stem = (replaced && uploadedExt !== "" ? base.slice(0, -uploadedExt.length) : base).replace(/\./g, "-").replace(/^-+|-+$/g, "");
+  const stem = (replaced && uploadedExt !== "" ? base.slice(0, -uploadedExt.length) : base).replace(/\./g, "-").replace(/^-+|(?<!-)-+$/g, "");
   return cap(`${stem === "" ? "file" : stem}.${extension}`);
 }
 

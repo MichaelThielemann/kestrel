@@ -113,7 +113,7 @@ function serverBase(args: StrictArgs): string {
   }
   if (url.protocol !== "https:" && url.protocol !== "http:") throw new UsageError("--url must name the server, e.g. https://example.org");
   if (url.protocol === "http:" && !LOOPBACK.test(url.hostname)) throw new UsageError(`--url ${url.origin} sends the password unencrypted; use https, plain http only for this machine (localhost)`);
-  return `${url.origin}${url.pathname}`.replace(/\/+$/, "");
+  return `${url.origin}${url.pathname}`.replace(/(?<!\/)\/+$/, "");
 }
 
 async function signIn(args: StrictArgs, kind: TransferKind, steps: readonly TransferStep[]): Promise<TransferClient> {

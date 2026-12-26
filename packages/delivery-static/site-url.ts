@@ -14,7 +14,9 @@ export function normalizeSiteUrl(value: string): string {
   if (url.hostname === "") throw new Error(`siteUrl ${JSON.stringify(value)} has no host`);
   if (url.username !== "" || url.password !== "") throw new Error(`siteUrl ${JSON.stringify(value)} must not carry credentials`);
   if (url.search !== "" || url.hash !== "") throw new Error(`siteUrl ${JSON.stringify(value)} must not carry a query or a fragment`);
-  return `${url.protocol}//${url.host}${url.pathname.replace(/\/+$/, "")}`;
+  let path = url.pathname;
+  while (path.endsWith("/")) path = path.slice(0, -1);
+  return `${url.protocol}//${url.host}${path}`;
 }
 
 /** The absolute URL of a delivered path under a normalized site URL: the site URL plus the path, so the home page ends in `/` and every other page has no trailing slash. Without a site URL, the path itself. */

@@ -10,6 +10,13 @@ import { ok, type Result } from "@michaelthielemann/kestrel/result";
 import module from "./module.ts";
 import { checkable, createLinksDefault, findUrls, INDEX, isPrivateHost, type Fetcher, type LinkEntry } from "./impl.ts";
 
+function cpuMs(run: () => void): number {
+  const started = process.cpuUsage();
+  run();
+  const { user, system } = process.cpuUsage(started);
+  return (user + system) / 1000;
+}
+
 const model: ContentModel = {
   locales: ["de", "en"],
   defaultLocale: "de",
@@ -79,6 +86,7 @@ describe("links/default", () => {
     expect([...findUrls("see https://a.example/x, and http://b.example/y.")]).toEqual(["https://a.example/x", "http://b.example/y"]);
     expect([...findUrls({ blocks: [{ text: "<a href=\"https://c.example/p?q=1\">x</a>" }, ["https://d.example"]] })]).toEqual(["https://c.example/p?q=1", "https://d.example"]);
     expect([...findUrls(42)]).toEqual([]);
+    expect([...findUrls("https://a.example/x...y?! https://b.example/z?!.")]).toEqual(["https://a.example/x...y", "https://b.example/z"]);
   });
 
   it("finds them in the order of the value, up to the limit, and at any depth", () => {
@@ -94,6 +102,12 @@ describe("links/default", () => {
     const [url] = findUrls("see https://a.example/x\u0000y\ud800z");
     expect(url).toBe("https://a.example/x%00y%EF%BF%BDz");
     expect(new URL("https://a.example/x\u0000y\ud800z").href).toBe(url);
+  });
+
+  it("reads a long run of punctuation in a stored text, and of dots in a host, in the time its length takes", () => {
+    const dots = ".".repeat(1 << 16);
+    expect(cpuMs(() => { findUrls(`https://a.example/${dots}a`); })).toBeLessThan(500);
+    expect(cpuMs(() => { isPrivateHost(`${dots}a`); })).toBeLessThan(500);
   });
 
   it("refuses private hosts and non-http schemes", () => {

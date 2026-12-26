@@ -200,7 +200,7 @@ export function canonicalFrom(from: string, reservedPaths: readonly string[] = [
   if (/\*\*\/?\*\*/.test(raw)) throw new RedirectRuleError('"From" has two `**` in a row — one already matches any number of segments', { field: "from", reason: "adjacent-double-wildcards" });
   const wildcards = wildcardCount(raw);
   if (wildcards > MAX_WILDCARDS) throw new RedirectRuleError(`"From" has ${wildcards} wildcards, at most ${MAX_WILDCARDS} are allowed`, { field: "from", reason: "too-many-wildcards" });
-  const canonical = `/${raw.replace(/^\/+/, "").replace(/\/+$/, "")}`;
+  const canonical = `/${raw.replace(/^\/+/, "").replace(/(?<!\/)\/+$/, "")}`;
   const taken = reservedPathOf(canonical, reservedPaths);
   if (taken !== undefined) throw new RedirectRuleError(`"From" can match the reserved path ${taken}, which the application serves itself`, { field: "from", reason: "reserved-path", path: taken });
   return canonical;

@@ -22,6 +22,19 @@ const WITHOUT_NODE = (href: string, call: string) => `
   log(JSON.stringify(names.${call}));
 `;
 
+function cpuMs(run: () => void): number {
+  const started = process.cpuUsage();
+  run();
+  const { user, system } = process.cpuUsage(started);
+  return (user + system) / 1000;
+}
+
+describe("an uploaded name with a long run of hyphens", () => {
+  it("is corrected in the time its length takes", () => {
+    expect(cpuMs(() => { correctUploadName(`a${"-".repeat(1 << 16)}b.png`, "image/png"); })).toBeLessThan(500);
+  });
+});
+
 describe("correctFileName", () => {
   it.each([
     ["photo-1.jpg", { value: "photo-1.jpg", changes: [] }],

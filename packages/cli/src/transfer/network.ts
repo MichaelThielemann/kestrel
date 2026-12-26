@@ -27,7 +27,9 @@ export function networkCause(error: unknown): string {
 
 /** `text` without the user and the password of an address it quotes: everything from the first `://` to the last `@` after it is left out. */
 export function withoutCredentials(text: string): string {
-  return text.replace(/:\/\/.*@/s, "://");
+  const start = text.indexOf("://") + 3;
+  const end = text.lastIndexOf("@") + 1;
+  return start < 3 || end <= start ? text : text.slice(0, start) + text.slice(end);
 }
 
 const ADDRESS_START = /^(?:https?:\/*|[a-z][a-z\d+.-]*:\/\/|\/\/)/i;
@@ -42,5 +44,5 @@ export function shownUrl(url: string): string {
   const rest = url.slice(start.length);
   const at = rest.lastIndexOf("@");
   if (start === "" && !rest.slice(0, Math.max(at, 0)).includes(":")) return url;
-  return start + rest.slice(at + 1).replace(/[?#].*$/s, "");
+  return start + rest.slice(at + 1).replace(/[?#].*/s, "");
 }
