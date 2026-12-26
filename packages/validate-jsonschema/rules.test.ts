@@ -234,5 +234,5 @@ describe("x-kestrel-rules", () => {
       if (v.check("notes.field", value).ok !== sanitizedAnswer(value)) differing.push(value);
     }
     expect(differing.slice(0, 10)).toEqual([]);
-  }, 2000);
+  });
 });

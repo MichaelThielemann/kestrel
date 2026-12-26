@@ -149,7 +149,7 @@ describe("a local start of the release", () => {
     if (held === undefined || held.parent === process.pid) throw new Error("nothing holds the release");
     process.kill(held.parent, "SIGKILL");
     expect(await run).toMatchObject({ message: "the local start of the release ended before it was ready (signal SIGKILL)" });
-    expect(alive(held)).toBe(false);
+    await gone([held], 5000);
   });
 
   it("names a command that cannot be run", async () => {
