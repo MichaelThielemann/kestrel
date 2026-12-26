@@ -18344,7 +18344,7 @@
             }
           },
           "400": {
-            "description": "invalid svg; no file, invalid folder/provenance, a new folder of more than 1024 characters or an AI tool or model of more than 200 (`details.reason` `too-long`, with `field` and `limit`), or an image with more pixels than maxPixels (`details.reason` `too-many-pixels` with `width`, `height` and `maxPixels`) (per-file for a multi-file request)",
+            "description": "invalid svg, or one whose style holds too many rules (`details.reason` `style-too-complex`); no file, invalid folder/provenance, a new folder of more than 1024 characters or an AI tool or model of more than 200 (`details.reason` `too-long`, with `field` and `limit`), or an image with more pixels than maxPixels (`details.reason` `too-many-pixels` with `width`, `height` and `maxPixels`) (per-file for a multi-file request)",
             "content": {
               "application/json": {
                 "schema": {

@@ -310,6 +310,7 @@ function styleElements(svg: string): Array<{ text: string; type: string | undefi
     allowedTags: false,
     allowedAttributes: false,
     allowVulnerableTags: true,
+    parseStyleAttributes: false,
     parser: { xmlMode: true },
     exclusiveFilter: (frame) => {
       if (frame.tag === "style") found.push({ text: frame.text, type: frame.attribs["type"] });
@@ -408,7 +409,8 @@ function opensIn(svg: string): string[] {
  * `file` cleaned, and the elements and attributes that were taken out, in the order the elements first stand in it. A
  * `style` counts only when a part of it was not carried over to the elements as attributes, a tag that is cut off at the
  * end of the file counts as an element, and comments, declarations and allowed attributes without a value count as nothing.
- * The text of a CDATA section is kept as escaped text.
+ * The text of a CDATA section is kept as escaped text. Throws `SvgRefused` for a file whose styles hold too many
+ * rules.
  */
 export function cleanSvg(file: string): { svg: string; removed: MarkupPart[] } {
   const svg = sectionsAsText(file);

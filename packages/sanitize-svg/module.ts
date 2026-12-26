@@ -5,6 +5,7 @@ import { ok } from "@michaelthielemann/kestrel/result";
 import { NOTES_CORRECTIONS, noteCorrections, pointerTo, unmergedCorrections, type CorrectedAt } from "@michaelthielemann/kestrel-contracts/helpers/corrections";
 import { verifiedMediaType } from "@michaelthielemann/kestrel-contracts/helpers/mediaType";
 import { cleanSvg, isSvg } from "./impl.ts";
+import { SvgRefused } from "./refusal.ts";
 
 export const configSchema = z
   .object({
@@ -40,6 +41,7 @@ export default defineModule({
         try {
           cleaned = cleanSvg(new TextDecoder("utf-8").decode(file.data));
         } catch (err) {
+          if (err instanceof SvgRefused) return ctx.fail({ ...err.failure, details: { ...err.failure.details, field: file.field, path: pointerTo("files", n) } });
           return ctx.fail("VALIDATION", `invalid svg: ${err instanceof Error ? err.message : String(err)}`);
         }
         files.push({ ...file, data: new TextEncoder().encode(cleaned.svg), contentType: "image/svg+xml" });
@@ -55,7 +57,7 @@ export default defineModule({
       summary: "Sanitize uploaded SVG files, also SVG content declared as another image type (scripts, handlers, external references removed)",
       reads: ["files"],
       writes: ["files", NOTES_CORRECTIONS],
-      errors: { 413: "svg too large", 400: "invalid svg" },
+      errors: { 413: "svg too large", 400: "invalid svg, or one whose style holds too many rules (`details.reason` `style-too-complex`)" },
     },
   }),
 });

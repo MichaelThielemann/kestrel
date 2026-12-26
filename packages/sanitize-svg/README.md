@@ -47,6 +47,17 @@ keep such a file as it is, export it with presentation attributes, such as `fill
 CSS attributes to XML attributes"; or run the file through `svgo` with the `inlineStyles` and `convertStyleToAttrs`
 plugins.
 
+**Limits.** A file over one of them is refused and nothing of it is stored; `details` has the `reason`, the `field` of the form,
+the `path` `/files/<n>` and the numbers.
+
+| Limit | Refusal | `details` | What to do |
+|---|---|---|---|
+| `maxBytes`, 2 MiB by default, for the file | 413 | – | send a smaller file or raise `maxBytes` |
+| 100,000 rules, declarations and comments in one `<style>` element or `style` attribute, a fixed number | 400 | `reason: "style-too-complex"`, `parts`, `limit` | simplify the drawing, or export it with presentation attributes |
+
+The number does not concern a drawing as a program exports it: of 22,045 SVG files of a Linux desktop none has more than 65 such
+parts in one style.
+
 **The answer of the upload names what was removed**, in `_corrected` with the path `/files/<n>` of the file: the elements and
 attributes with their number, never what they held (see [Removed markup](../../docs/api.md#removed-markup)). A `style`
 attribute or a `<style>` element is named only when a part of it was not carried over. Most drawing programs write elements and attributes of their
@@ -69,7 +80,7 @@ the file header, not from this module).
 
 | Step | Summary | Reads | Writes | Input | Output | Errors | Portable | Atomic-safe |
 |---|---|---|---|---|---|---|---|---|
-| `sanitize.svg` | Sanitize uploaded SVG files, also SVG content declared as another image type (scripts, handlers, external references removed) | `files` | `files`, `corrections?` | – | – | 400 invalid svg; 413 svg too large | – | no |
+| `sanitize.svg` | Sanitize uploaded SVG files, also SVG content declared as another image type (scripts, handlers, external references removed) | `files` | `files`, `corrections?` | – | – | 400 invalid svg, or one whose style holds too many rules (`details.reason` `style-too-complex`); 413 svg too large | – | no |
 
 Pipelines in `examples/minimal` using these steps:
 

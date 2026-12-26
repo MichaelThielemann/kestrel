@@ -24,6 +24,10 @@ section and later are checked against the rule reference.
   the schema has a text. This holds for 5.0.0 to 6.1.0. Projects with such a pipeline are concerned; `kestrel upgrade check` names them
   (`validate/raw-html`), and `kestrel upgrade data` what they have stored (`data/unclean-html`). See `docs/upgrading.md`
   § Pipelines that store HTML without cleaning it.
+- `sanitize-svg`: an SVG upload whose `<style>` element or `style` attribute holds more than 100,000 rules, declarations and
+  comments is refused with 400 and `details.reason` `style-too-complex`. In 6.1.0 a file of 2 MiB made of opening braces kept the server
+  busy for about 6 seconds and took up to 2 GB of memory, enough to end the process in a small container. Whoever may upload an
+  SVG could do that.
 
 ### Breaking
 

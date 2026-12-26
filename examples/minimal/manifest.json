@@ -6876,7 +6876,7 @@
           "corrections?"
         ],
         "errors": {
-          "400": "invalid svg",
+          "400": "invalid svg, or one whose style holds too many rules (`details.reason` `style-too-complex`)",
           "413": "svg too large"
         }
       }
@@ -59677,7 +59677,7 @@
               "corrections?"
             ],
             "errors": {
-              "400": "invalid svg",
+              "400": "invalid svg, or one whose style holds too many rules (`details.reason` `style-too-complex`)",
               "413": "svg too large"
             }
           }
