@@ -350,7 +350,8 @@ describe("delivery/static: dependencies config and the events wiring", () => {
       module.attach!(boundaryCast<Delivery>({ render: "background", exportChangedOptions: () => {}, announcePathsAfterStart: () => void (announced += 1) }, "host"), { ...base, describe: () => ({ ...manifest, pipelines }) });
     };
     expect(attach("write", [])).toThrow('delivery/static: delivery.deliveredPaths runs in refreshList, but no trigger runs it on "delivery.pathsChanged"');
-    expect(attach("write", [{ event: "delivery.pathsChanged", pipeline: "showList" }])).toThrow('delivery/static: delivery.deliveredPaths runs in refreshList, but no trigger runs it on "delivery.pathsChanged"');
+    expect(attach("write", [{ event: "delivery.pathsChanged", pipeline: "showList" }])).toThrow('delivery/static: the trigger on "delivery.pathsChanged" runs showList, which stores no list after delivery.deliveredPaths');
+    expect(attach("write", [{ event: "delivery.pathsChanged", pipeline: "showList" }])).toThrow("put delivery.deliveredPaths in front of the step in showList that writes the list, or trigger refreshList");
     expect(attach("write", [{ event: "delivery.pathsChanged", pipeline: "refreshList" }])).not.toThrow();
     expect(announced).toBe(1);
     expect(attach("read", [])).not.toThrow();

@@ -80,8 +80,11 @@ export function checkPathsWiring(kestrel: AttachContext): boolean {
   });
   if (storing.length === 0) return false;
   const names = storing.map(({ name }) => name);
-  if (triggers.events.some(({ event, pipeline }) => event === PATHS_CHANGED && names.includes(pipeline))) return true;
-  throw new Error(`delivery/static: delivery.deliveredPaths runs in ${names.join(", ")}, but no trigger runs ${names.length === 1 ? "it" : "one of them"} on "${PATHS_CHANGED}", so what is left out of the stored list while a page is not delivered would stay out once it is; add the trigger { event: "${PATHS_CHANGED}", pipeline: "refreshRedirects" }, or name the pipeline of yours that writes the list`);
+  const triggered = [...new Set(triggers.events.filter(({ event }) => event === PATHS_CHANGED).map(({ pipeline }) => pipeline))];
+  if (triggered.some((name) => names.includes(name))) return true;
+  const effect = "so what the stored list leaves out while a page is not delivered would stay out once it is";
+  if (triggered.length > 0) throw new Error(`delivery/static: the trigger on "${PATHS_CHANGED}" runs ${triggered.join(", ")}, which stores no list after delivery.deliveredPaths, ${effect}; put delivery.deliveredPaths in front of the step in ${triggered.join(", ")} that writes the list, or trigger ${names.join(" or ")}`);
+  throw new Error(`delivery/static: delivery.deliveredPaths runs in ${names.join(", ")}, but no trigger runs ${names.length === 1 ? "it" : "one of them"} on "${PATHS_CHANGED}", ${effect}; add the trigger { event: "${PATHS_CHANGED}", pipeline: "refreshRedirects" }, or name the pipeline of yours that writes the list`);
 }
 
 /** Throws when a step that `dependencies.render: "events"` relies on is not wired, and warns when nothing asks for an index export. */
