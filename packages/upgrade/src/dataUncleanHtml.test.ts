@@ -2,6 +2,7 @@ import { rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { createContentDefault } from "@michaelthielemann/kestrel-content-default/impl";
 import { createPersistenceSqlite } from "@michaelthielemann/kestrel-persistence-sqlite/impl";
 import { runDataStep } from "./data.ts";
 import { runUpgradeCli } from "./plugin.ts";
@@ -132,6 +133,36 @@ describe("data/unclean-html", () => {
     const [first, ...others] = uncleanHtmlFindings(join(dir, "many.db"), dir, { schemas: { "notes.body": body } }, undefined);
     expect(others).toEqual([]);
     expect(first?.message).toMatch(/^12 stored text\(s\) .*, a \(body\/9\/text\), and 2 more, which --all names$/);
+  });
+
+  it("counts the texts of entries in the trash on their own", async () => {
+    const deep = "<b>".repeat(513);
+    const root = await projectRoot({ "notes.body": "body.json", "notes.teaser": html }, { "notes.teaser": "an import from our own editor" });
+    const db = createPersistenceSqlite({ file });
+    const types = { notes: { kind: "multi", fields: { body: { type: "json", localized: true }, teaser: "text", intro: "richtext" } }, other: { kind: "multi", fields: { intro: "richtext" } } } as const;
+    const { trash, ...content } = await createContentDefault({ locales: ["de", "en"], defaultLocale: "de", types }, db, Date.now, { trashRetentionDays: 30 });
+    const by = { id: null, name: null };
+    const store = async (type: string, data: Record<string, unknown>): Promise<string> => {
+      const created = await content.create(type, data, { locale: "de" });
+      if (!created.ok) throw new Error(created.error.message);
+      return created.value.id;
+    };
+    const note = { body: [{ text: EVIL }, { text: deep }], teaser: deep, intro: "a" };
+    const [gone, live, other] = [await store("notes", note), await store("notes", note), await store("other", { intro: deep })];
+    expect((await content.update("notes", gone, { body: [{ text: deep }] }, { locale: "en" })).ok).toBe(true);
+    for (const [type, id] of [["notes", gone], ["other", other]] as const) {
+      expect((await trash?.trash(type, id, by))?.ok).toBe(true);
+      expect((await content.remove(type, id)).ok).toBe(true);
+    }
+    db.close();
+    const result = await runDataStep(file, root);
+    const found = result.report?.findings.filter(({ rule }) => rule === "data/deep-html") ?? [];
+    expect(found.map(({ id, where, message }) => [id, where.path, message])).toEqual([
+      ["data/deep-html:notes.body", "notes.body", `1 stored text(s) of "notes.body" have more than 512 elements inside each other: a page still shows them, but a write of the field is refused with the reason markup-too-deep: ${live} (body__de/1/text)`],
+      ["data/deep-html:notes.body:trash", "notes.body", `2 text(s) of "notes.body" in the trash have more than 512 elements inside each other, so their entries cannot be brought back; the reason is markup-too-deep: ${gone} (body__de/1/text), ${gone} (body__en/0/text)`],
+    ]);
+    expect(found[1]?.suggestion).toBe("nothing to do, unless one of these entries is needed again: each goes for good when its time in the trash ends");
+    expect(result.report?.findings.filter(({ rule }) => rule === "data/unclean-html").map(({ message }) => message)).toEqual([expect.stringMatching(/^1 stored text\(s\) of "notes.body" .*\(body__de\/0\/text: /)]);
   });
 
   it("prints stored names without a character a terminal acts on, and cuts them", async () => {

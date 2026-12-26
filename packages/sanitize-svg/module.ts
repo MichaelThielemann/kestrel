@@ -44,7 +44,7 @@ export default defineModule({
         } catch (err) {
           const place = { field: file.field, path: pointerTo("files", n) };
           if (err instanceof SvgRefused) return ctx.fail({ ...err.failure, details: { ...err.failure.details, ...place } });
-          if (err instanceof MarkupTooDeep) return ctx.fail(tooDeepFailure(`sanitize/svg: the SVG file at ${place.path}`, place, "ungroup the drawing, or export it again"));
+          if (err instanceof MarkupTooDeep) return ctx.fail(tooDeepFailure(`sanitize/svg: the SVG file at ${place.path} was not stored`, place, "ungroup the drawing, or export it again"));
           return ctx.fail("VALIDATION", `invalid svg: ${err instanceof Error ? err.message : String(err)}`);
         }
         files.push({ ...file, data: new TextEncoder().encode(cleaned.svg), contentType: "image/svg+xml" });

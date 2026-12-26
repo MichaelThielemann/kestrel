@@ -34,10 +34,11 @@ function summaryOf(arg: string, corrects: boolean): string {
 
 const TOO_DEEP = { 400: "a text with more than 512 elements inside each other (`details.reason` `markup-too-deep`)" };
 
-function refusedDepth(field: string, thrown: unknown): KestrelError {
+function refusedDepth(field: string, stored: boolean, thrown: unknown): KestrelError {
   if (!(thrown instanceof MarkupTooDeep)) throw thrown;
   const path = pointerTo(field) + thrown.path;
-  return tooDeepFailure(`validate/jsonschema: the HTML at ${path}`, { field, path }, "paste the text without its formatting, or take out elements that only wrap others");
+  if (stored) return tooDeepFailure(`validate/jsonschema: the HTML at ${path} keeps the entry in the trash`, { field, path });
+  return tooDeepFailure(`validate/jsonschema: the HTML at ${path} was not stored`, { field, path }, "paste the text without its formatting, or take out elements that only wrap others");
 }
 
 export default defineModule({
@@ -69,7 +70,7 @@ export default defineModule({
         try {
           cleaned = v.sanitize(target, ctx.payload[field], (path, text) => void corrected.push(...correctedHtml(pointerTo(field, ...path), text)), stored);
         } catch (thrown) {
-          return ctx.fail(refusedDepth(field, thrown));
+          return ctx.fail(refusedDepth(field, stored, thrown));
         }
         return ok({ ...noteCorrections(ctx, corrected, ctx.params.id ?? type), payload: { ...ctx.payload, [field]: cleaned } });
       };
@@ -83,7 +84,7 @@ export default defineModule({
         try {
           cleaned = v.sanitizeHtml(value, stored);
         } catch (thrown) {
-          return ctx.fail(refusedDepth(field, thrown));
+          return ctx.fail(refusedDepth(field, stored, thrown));
         }
         return ok({ ...noteCorrections(ctx, correctedHtml(pointerTo(field), cleaned)), payload: { ...ctx.payload, [field]: cleaned.html } });
       };
@@ -103,7 +104,7 @@ export default defineModule({
         const ctx = corrects ? corrected(given) : given;
         const result = inspect(ctx.payload[field]);
         if (result.ok) return ok(result.unoffered === undefined ? ctx : { ...ctx, unofferedRestore: [...new Set([...(ctx.unofferedRestore ?? []), ...result.unoffered.map((path) => `${pointerTo(field)}${path}`)])] });
-        if (result.tooDeep !== undefined) return ctx.fail(refusedDepth(field, result.tooDeep));
+        if (result.tooDeep !== undefined) return ctx.fail(refusedDepth(field, stored, result.tooDeep));
         const message = `${target}: ${result.problems.map((p) => `${p.path} ${p.message}`).join("; ")}`;
         const details: Record<string, unknown> = { problems: result.problems };
         if (result.unknownProperties.length > 0) details.unknownProperties = result.unknownProperties;

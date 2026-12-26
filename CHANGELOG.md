@@ -995,7 +995,8 @@ section and later are checked against the rule reference.
   whose HTML no step cleans, and the start that applies one warns with `migrated-html-not-cleaned`. The README shows how a
   plain text moves into a field with HTML.
 - `upgrade`: `data/unclean-html` reads `richtext` fields as well, whether or not a schema marks them.
-- `upgrade`: `data/deep-html` counts the stored texts with more than 512 elements inside each other, which a write refuses.
+- `upgrade`: `data/deep-html` counts the stored texts with more than 512 elements inside each other, which a write refuses, and on
+  their own those of entries in the trash, which cannot be brought back.
 - `contracts`: `helpers/markup` has `nestingGuard`, the `onOpenTag` and `onCloseTag` for `sanitize-html` that stop reading below
   `MARKUP_DEPTH_LIMIT` with a `MarkupTooDeep`, and `tooDeepFailure`, the refusal for it.
 - `contracts`: `helpers/schema-walk` with the walk through a JSON Schema that the sanitizer and the reference index share

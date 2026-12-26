@@ -88,6 +88,19 @@ describe("a write of a text that nests too deep", () => {
     expect((await run("sanitize:notes.body", { body: [{ text: nested(LIMIT) }] }, schema)).ok).toBe(true);
   });
 
+  it("is refused for an entry of the trash with the effect it has there, and without a fix, since no step changes what the trash holds", async () => {
+    const body = nested(LIMIT + 1);
+    for (const spec of ["sanitizeHtml:body?origin=trash", "sanitize:notes.body?origin=trash"]) {
+      expect(await refusal(spec, { body })).toEqual({
+        code: "VALIDATION",
+        status: 400,
+        retryable: false,
+        message: "validate/jsonschema: the HTML at /body keeps the entry in the trash, because more than 512 of its elements stand inside each other, and reading it could keep the server busy",
+        details: { ...details, path: "/body" },
+      });
+    }
+  });
+
   it("is refused where a field is one text", async () => {
     expect((await refusal("sanitizeHtml:body", { body: nested(LIMIT + 1) })).details).toEqual({ ...details, path: "/body" });
     expect((await refusal("sanitize:notes.body", { body: nested(LIMIT + 1) })).details).toEqual({ ...details, path: "/body" });

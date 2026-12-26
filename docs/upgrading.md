@@ -902,7 +902,8 @@ declarations and comments, or when its styles take more than `maxBytes` once the
 levels, and of 22,045 SVG files of a Linux desktop none has more than 16.
 
 What is stored already is read and delivered as before. An entry with such a text cannot be saved with it, brought back from the
-trash or restored from a version. `kestrel upgrade data --db <copy>` lists such texts as [`data/deep-html`](#data-deep-html).
+trash or restored from a version. The version stays, and the entry stays in the trash until its time there ends. `kestrel
+upgrade data --db <copy>` lists such texts as [`data/deep-html`](#data-deep-html), those in the trash on their own.
 
 ### Request body limits
 
@@ -2399,6 +2400,10 @@ with their entry `id` and place, or every one with `--all`. A page still shows s
 write that carries it answers `400` with `details.reason` `markup-too-deep`, see
 [HTML and SVG that nest deep](#html-and-svg-that-nest-deep). Paste the text again without its formatting, or take out the
 elements that only wrap others. A field in `rawHtml` is left out, because no write cleans it.
+
+The texts of entries in the trash are counted in a finding of their own, `data/deep-html:<type>.<field>:trash`, with the id of
+the deleted entry. Such an entry cannot be brought back, and no step changes what the trash holds, so there is nothing to
+correct; the entry goes for good when its time in the trash ends.
 
 #### data-json-body-limit
 `data/json-body-limit` sums, for every collection of the content model, the stored size of every column of each row

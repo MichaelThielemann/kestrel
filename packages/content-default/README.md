@@ -348,6 +348,8 @@ the trash. Boot refuses `origin=trash` in a pipeline
 without `content.loadTrash:<type>` before it. A step that checks the fields against a schema decides for itself:
 `validate.check:<type>.<field>?origin=trash` of `validate-jsonschema` passes a value outside a bound or against a rule the
 field has since, and one a choice does not offer (`x-kestrel-choice`, see its README).
+`validate.sanitize` and `validate.sanitizeHtml` refuse a text with more than 512 elements inside each other, which cannot be
+cleaned, and the entry stays in the trash.
 `content.dropTrash` names the values that are not offered in `_unoffered: { locale, gaps: [{ locale, paths, total }], total }`,
 the form of `_incomplete`, with the JSON Pointer of each value, such as `/tone` or `/body/0/props/tags/1`; `content.planImport`
 takes them for an entry `content.loadTrash` loaded. The next save that carries such a field refuses it and names the field.

@@ -42,14 +42,14 @@ export function nestingGuard(): NestingGuard {
 }
 
 /**
- * The refusal of {@link MarkupTooDeep} markup, such as `what` "the HTML at /body": `details` has `reason`
- * `markup-too-deep`, the `field` of the body or the form, the `path` to the text or the file, the `limit`, and as `depth`
- * the first level that was not read any more.
+ * The refusal of {@link MarkupTooDeep} markup, with `effect` as the start of its message, such as "the HTML at /body was
+ * not stored": `details` has `reason` `markup-too-deep`, the `field` of the body or the form, the `path` to the text or the
+ * file, the `limit`, and as `depth` the first level that was not read any more.
  */
-export function tooDeepFailure(what: string, place: { field: string; path: string }, hint: string): KestrelError<"VALIDATION"> {
-  return failure("VALIDATION", `${what} was not stored, because more than ${MARKUP_DEPTH_LIMIT} of its elements stand inside each other, and reading it could keep the server busy`, {
+export function tooDeepFailure(effect: string, place: { field: string; path: string }, hint?: string): KestrelError<"VALIDATION"> {
+  return failure("VALIDATION", `${effect}, because more than ${MARKUP_DEPTH_LIMIT} of its elements stand inside each other, and reading it could keep the server busy`, {
     details: { reason: "markup-too-deep", ...place, depth: MARKUP_DEPTH_LIMIT + 1, limit: MARKUP_DEPTH_LIMIT },
-    hint,
+    ...(hint === undefined ? {} : { hint }),
   });
 }
 

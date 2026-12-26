@@ -305,7 +305,8 @@ without Nuxt: [`../examples/h3`](../examples/h3).
 
   `depth` is the first level that was not read, so it is always one more than `limit`, however deep the text goes. An import
   names such an entry in its check already, with this reason in `failure`. What is stored already is read and delivered as
-  before, and `kestrel upgrade data` counts it (`data/deep-html`); only a write that carries the text is refused.
+  before, and `kestrel upgrade data` counts it (`data/deep-html`); only a write that carries the text is refused. An entry in the
+  trash with such a text cannot be brought back; the refusal then says that the text keeps the entry in the trash.
 - **Timestamps** are milliseconds since epoch (`createdAt`, `updatedAt`). `date` fields likewise; on
   write, a string is also accepted when it is an ISO-8601 date-time ending in `Z` or `±hh:mm` (`2024-05-01T10:00:00Z`)
   or a date alone (`2024-05-01`), which is read as midnight UTC, with at most 64 characters. Every other string is 400 (`VALIDATION`), since it

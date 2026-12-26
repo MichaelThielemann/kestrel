@@ -100,6 +100,14 @@ describe("a restore from the trash", () => {
     expect(await done("getNote", { params: { id }, query: { locale: "en" } })).toMatchObject(kept);
   });
 
+  it("refuses an entry with a text that nests too deep, which then stays in the trash as it was", async () => {
+    const id = String((await done("createNote", { body: { ...note, blocks: [{ text: "<b>".repeat(513) }], locale: "de" } })).id);
+    const entry = await trashed("trashNote", id);
+    const refused = await kestrel.run("restoreNote", { trigger: { kind: "http", name: "test" }, headers: { authorization: `Bearer ${token}` }, params: { entry }, payload: {} });
+    expect(refused).toMatchObject({ status: 400, error: expect.stringContaining("the HTML at /blocks/0/text keeps the entry in the trash") as unknown, details: { reason: "markup-too-deep", field: "blocks", path: "/blocks/0/text" } });
+    expect((await done("listTrash")).items).toEqual(expect.arrayContaining([expect.objectContaining({ id: entry, documentId: id })]));
+  });
+
   it("does so in a bulk job", async () => {
     const id = String((await done("createNote", { body: { ...note, locale: "de" } })).id);
     const entry = await trashed("trashNote", id);

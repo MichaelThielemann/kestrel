@@ -18,6 +18,7 @@ const DEEP = { rule: "data/deep-html", docs: upgradingDocs("data-deep-html") };
 const SHOWN = 10;
 const SHOWN_PARTS = 5;
 const LONGEST_NAME = 60;
+const TRASH = "content_trash";
 const RICHTEXT: SchemaNode = { type: "string", format: "html" };
 
 function parsed(text: string): unknown {
@@ -46,6 +47,10 @@ function listed({ count, texts }: Named): string {
   return `${texts.join(", ")}${count > texts.length ? `, and ${count - texts.length} more, which --all names` : ""}`;
 }
 
+function placeOf(id: unknown, column: string, path: ReadonlyArray<string | number>): string {
+  return `${shortened(String(id))} (${[column, ...path].map((key) => shortened(String(key))).join("/")}`;
+}
+
 function* uncleanIn(db: DatabaseSync, table: string, column: string, isJson: boolean, schema: SchemaNode): Generator<StoredText> {
   const rows = db.prepare(`SELECT id, "${column}" AS value FROM "${table}" WHERE typeof("${column}") = 'text' ORDER BY id`).iterate();
   for (const row of rows) {
@@ -53,8 +58,19 @@ function* uncleanIn(db: DatabaseSync, table: string, column: string, isJson: boo
     for (const { path, removed, isTooDeep = false } of uncleanTexts(schema, isJson ? parsed(value) : value)) {
       const more = removed.length > SHOWN_PARTS ? [`and ${removed.length - SHOWN_PARTS} more parts`] : [];
       const parts = isTooDeep ? "" : `: ${[...removed.slice(0, SHOWN_PARTS).map(shortened), ...more].join(", ")}`;
-      yield { isTooDeep, named: `${shortened(String(id))} (${[column, ...path].map((key) => shortened(String(key))).join("/")}${parts})` };
+      yield { isTooDeep, named: `${placeOf(id, column, path)}${parts})` };
     }
+  }
+}
+
+function* deepInTrash(db: DatabaseSync, type: string, field: string, isLocalized: boolean, schema: SchemaNode): Generator<string> {
+  const rows = db.prepare(`SELECT documentId, locale, fields FROM "${TRASH}" WHERE type = ? ORDER BY documentId, locale, id`).iterate(type);
+  for (const row of rows) {
+    const { documentId, locale, fields } = boundaryCast<{ documentId: unknown; locale: unknown; fields: string }>(row, "host");
+    const kept = parsed(fields);
+    if (!isRecord(kept)) continue;
+    const column = isLocalized ? localizedColumn(field, String(locale)) : field;
+    for (const { path, isTooDeep } of uncleanTexts(schema, kept[field])) if (isTooDeep === true) yield `${placeOf(documentId, column, path)})`;
   }
 }
 
@@ -83,11 +99,17 @@ function htmlSources(config: unknown, model: DataContentModel | undefined): Arra
  * entry, place and what cleaning takes out: for the first ten texts, or for each one with `isComplete`.
  *
  * `data/deep-html`: those of them whose elements nest deeper than `MARKUP_DEPTH_LIMIT` of
- * `kestrel-contracts/helpers/markup`, which a write refuses, in a finding of their own per field.
+ * `kestrel-contracts/helpers/markup`, which a write refuses, in a finding of their own per field, and another one for the
+ * texts of entries in the trash, which cannot be brought back with them.
  */
 export function uncleanHtmlFindings(file: string, root: string, config: unknown, model: DataContentModel | undefined, isComplete = false): Finding[] {
   const findings: Finding[] = [];
   const db = new DatabaseSync(file, { readOnly: true });
+  const add = (group: Named, named: string): void => {
+    group.count += 1;
+    if (isComplete || group.count <= SHOWN) group.texts.push(named);
+  };
+  const keepsTrash = existingColumns(file, TRASH)?.has("fields") === true;
   try {
     for (const { target, source, step } of htmlSources(config, model)) {
       const [typeName = "", field = ""] = target.split(".");
@@ -103,15 +125,14 @@ export function uncleanHtmlFindings(file: string, root: string, config: unknown,
         const schema = schemaOf(root, source);
         const unclean: Named = { count: 0, texts: [] };
         const deep: Named = { count: 0, texts: [] };
+        const trashed: Named = { count: 0, texts: [] };
         for (const column of columns) {
-          for (const { isTooDeep, named } of uncleanIn(db, typeName, column, declared?.type === undefined || declared.type === "json", schema)) {
-            const group = isTooDeep ? deep : unclean;
-            group.count += 1;
-            if (isComplete || group.count <= SHOWN) group.texts.push(named);
-          }
+          for (const { isTooDeep, named } of uncleanIn(db, typeName, column, declared?.type === undefined || declared.type === "json", schema)) add(isTooDeep ? deep : unclean, named);
         }
+        if (keepsTrash) for (const named of deepInTrash(db, typeName, field, locales !== undefined, schema)) add(trashed, named);
         if (unclean.count > 0) report(UNCLEAN, target, `${unclean.count} stored text(s) of "${target}" lose markup when they are cleaned, and are read uncleaned until then: ${listed(unclean)}`, `look at each text, then save the entry through a pipeline that runs ${step}, which stores the cleaned text`);
         if (deep.count > 0) report(DEEP, target, `${deep.count} stored text(s) of "${target}" have more than ${MARKUP_DEPTH_LIMIT} elements inside each other: a page still shows them, but a write of the field is refused with the reason markup-too-deep: ${listed(deep)}`, "paste each text again without its formatting, or take out the elements that only wrap others, before the entry is saved");
+        if (trashed.count > 0) report(DEEP, `${target}:trash`, `${trashed.count} text(s) of "${target}" in the trash have more than ${MARKUP_DEPTH_LIMIT} elements inside each other, so their entries cannot be brought back; the reason is markup-too-deep: ${listed(trashed)}`, "nothing to do, unless one of these entries is needed again: each goes for good when its time in the trash ends");
       } catch (thrown) {
         report(UNCLEAN, `${target}:unread`, `the stored HTML of "${target}" was not checked, because its schema cannot be used: ${errorText(thrown)}`, "correct the schema, then run data again");
       }
