@@ -1749,7 +1749,9 @@ steps: ["authn.requireUser", "authz.require:pages.write", "authz.keepFields:page
   file then goes into the top folder. An import by such a role fails for each account and each file that names one of them.
 
 `kestrel check` lists the pipelines of which the boot cannot be sure (`restricted-write`): only several such roles
-together hold the permissions, or the grant names the resource by another word than the type. The pipelines of bulk jobs, of
+together hold the permissions, or the grant names the resource by another word than the type. It also names a role whose grant
+leaves out `updatedAt` although the pipelines it writes with refuse a request without `expectedUpdatedAt`: add `updatedAt` to
+the grant. For files that concerns a role that sees `alt`, `title` or `description`. The pipelines of bulk jobs, of
 imports and of exports are derived from these. Where you pass `moduleOfSteps` a list of your own to derive them, add
 `authz.keepFields` and `authz.fields` to the steps of `authz/roles` in it.
 

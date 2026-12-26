@@ -140,4 +140,53 @@ describe("restrictedWrites", () => {
   ])("warns where %s runs without %s, which tells such a caller what became of the other fields", (step, report) => {
     expect(found([...SIGNED, KEEP, step, "content.update:pages", CUT])).toEqual({ problems: [], warnings: [expect.stringMatching(new RegExp(`does not say that .* \\| run ${report} at its end, before authz\\.fields:pages$`))] });
   });
+
+  describe("a version the role does not see", () => {
+    const required = "?expectedUpdatedAt=required";
+    const update = [...SIGNED, KEEP, `content.update:pages${required}`, CUT];
+
+    it("warns once for a role, whichever of its pipelines ask for it", () => {
+      const others = [[...SIGNED, KEEP, "content.expect:pages", "workflow.apply:pages?transition=publish", CUT], [...SIGNED, "content.expect:pages", "content.remove:pages"]];
+      expect(found(update)).toEqual({ problems: [], warnings: ['authz/roles: pipeline "save" refuses a change without expectedUpdatedAt, the updatedAt as read, which fields.editor.pages does not name, so the role "editor" cannot make it | add "updatedAt" to fields.editor.pages'] });
+      expect(found(update, { others })).toEqual({ problems: [], warnings: [expect.stringMatching(/^authz\/roles: pipelines "save", "other0", "other1" refuse a change without expectedUpdatedAt/)] });
+    });
+
+    it("asks nothing where a role or every caller sees it, and of a pipeline that takes a change without it", () => {
+      expect(found(update, { grants: config({ fields: { editor: { pages: ["id", "updatedAt"] } } }) })).toEqual(NONE);
+      expect(found(update, { grants: config({ anonymousFields: { pages: ["id", "updatedAt"] } }) })).toEqual(NONE);
+      expect(found(update, { grants: config({ fields: { reader: { pages: ["id"] } } }) })).toEqual(NONE);
+      expect(found([...SIGNED, KEEP, "content.update:pages", CUT])).toEqual(NONE);
+      expect(found([...SIGNED, KEEP, "content.expect:pages?optional", "content.update:pages", CUT])).toEqual(NONE);
+    });
+
+    it("judges the word the pipeline keeps the fields by", () => {
+      const others = [[...SIGNED, "content.get:pages", "authz.fields:page?shape=item"]];
+      const steps = [...SIGNED, "authz.keepFields:page", `content.update:pages${required}`, "authz.fields:page?shape=item"];
+      expect(found(steps, { grants: config({ fields: { editor: { page: ["id"] } } }), others }).warnings).toEqual([expect.stringMatching(/\| add "updatedAt" to fields\.editor\.page$/)]);
+    });
+
+    describe("of a file", () => {
+      const texts = [...SIGNED, "authz.keepFields:media", "media.expectTexts", "media.update", "authz.fields:media?shape=item"];
+      const media = (...fields: string[]) => ({ grants: config({ fields: { editor: { media: fields } } }) });
+
+      it.each(["alt", "title", "description"])("warns a role that sees the text %s", (text) => {
+        expect(found(texts, media("id", text))).toEqual({ problems: [], warnings: [expect.stringMatching(/\| add "updatedAt" to fields\.editor\.media$/)] });
+        expect(found(texts, media("id", text, "updatedAt"))).toEqual(NONE);
+      });
+
+      it("warns a role that sees a text because every caller does", () => {
+        expect(found(texts, { grants: config({ fields: { editor: { media: ["folder"] } }, anonymousFields: { media: ["id", "alt"] } }) }).warnings).toHaveLength(1);
+      });
+
+      it("asks nothing of a role that sees no text and so sends none", () => {
+        expect(found(texts, media("id", "filename", "folder"))).toEqual(NONE);
+        expect(found(texts, media("id", "alt.de"))).toEqual(NONE);
+      });
+
+      it("asks nothing for the framing, whose version is a part of the field a role has to see whole to change it", () => {
+        const framing = [...SIGNED, "authz.keepFields:media", "images.expectFraming", "images.setFraming", "authz.fields:media?shape=item"];
+        for (const fields of [["id"], ["id", "framing.focus"], ["id", "framing"]]) expect(found(framing, media(...fields))).toEqual(NONE);
+      });
+    });
+  });
 });

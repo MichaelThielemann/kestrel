@@ -185,7 +185,10 @@ together hold the permissions, or the grant names the resource by another word t
 resource of their own, such as `authz.fields:pageCard?shape=item`, when every such role has a grant for it; from a role
 without one they keep nothing. The boot also warns when the answer to a restore or to an applied working copy does not
 tell such a role what became of the other fields, because the step `revisions.reportRestore` or `revisions.reportCopy`
-is missing or the grant leaves `restore` or `_appliedCopy` out. A pipeline that only events or a schedule start needs
+is missing or the grant leaves `restore` or `_appliedCopy` out. It warns once for a role that may write entries, or
+sees a text of files it may write, and whose grant leaves out the `updatedAt` its pipelines ask back as
+`expectedUpdatedAt`: each such write answers 400, because the role never reads the value it has to send. Add `updatedAt`
+to the grant. A pipeline that only events or a schedule start needs
 `authz.keepFields` alone, and only when a step in it sets an identity. A project without `fields` needs neither step.
 
 **Reading.** `authz.fields` cuts an answer that is the entry itself, a list of entries, a media item or an account. A step

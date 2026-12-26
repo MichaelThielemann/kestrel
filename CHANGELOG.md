@@ -1223,6 +1223,9 @@ section and later are checked against the rule reference.
 
 ### Added
 
+- `authz-roles`: the boot and `kestrel check` report (`restricted-write`) a role that may write entries, or sees a text of files it
+  may write, and whose field grant leaves out the `updatedAt` its pipelines ask back as `expectedUpdatedAt`. Each such write
+  answers 400, since the role never reads the value it has to send. Add `updatedAt` to the grant.
 - `contracts`, `authz-roles`, `authn-multi`: the contracts `rights@1` (`covers`, `listRoles`, `rolesWith`), which compares what two identities may do, and `accounts@1`
   (`mayChange`), which says whether a caller may change an account. `authz-roles` provides the first beside `authz@1`, `authn-multi` the second beside `authn@1`. A module that changes
   accounts asks through `refusedAccountChange` of `kestrel-contracts/helpers/account-rights`.
