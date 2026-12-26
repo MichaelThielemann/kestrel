@@ -22,12 +22,49 @@ function argumentOf(step: Pick<PipelineStepManifest, "spec">): string {
   return colon === -1 ? "" : step.spec.slice(colon + 1);
 }
 
+interface CommentClash {
+  pipeline: string;
+  required: boolean;
+  taking: string;
+  refusing: string;
+  fix: string;
+}
+
+function byBody(steps: readonly PipelineStepManifest[]): PipelineStepManifest[][] {
+  const runs: PipelineStepManifest[][] = [[]];
+  for (const step of steps) {
+    runs.at(-1)?.push(step);
+    if (step.description?.writes.some((path) => /^body\b/.test(path)) === true) runs.push([]);
+  }
+  return runs;
+}
+
+function commentClashes(manifest: Pick<Manifest, "pipelines">, workflows: Readonly<Record<string, ExpandedWorkflow>>): CommentClash[] {
+  return manifest.pipelines.flatMap(({ name: pipeline, steps }) =>
+    byBody(steps).flatMap((run) => {
+      const applied = run
+        .filter((step) => step.name === "workflow.apply")
+        .map((step) => {
+          const { target, raw } = parseStepArgument(argumentOf(step));
+          const transition = raw.transition ?? "";
+          return { spec: step.spec, collection: target, transition, comment: workflows[target]?.definition.transitions[transition]?.comment };
+        });
+      const taking = applied.find(({ comment }) => comment === "required") ?? applied.find(({ comment }) => comment === "optional");
+      if (taking === undefined) return [];
+      return applied
+        .filter(({ comment }) => comment === "none")
+        .map(({ spec, collection, transition }) => ({ pipeline, required: taking.comment === "required", taking: taking.spec, refusing: spec, fix: `set comment to "optional" for "${transition}" in the workflow of "${collection}"` }));
+    }),
+  );
+}
+
 /**
  * Why a booted instance would let the workflow be bypassed: a transition or schedule step without its permission
  * check or without the step that refuses a run without a user before it (`authn.requireUser`; without a route also `authn.identifyActor`), a transition outside an atomic group, a schedule runner reachable over HTTP or without `events@1`, or a content write of a workflow
  * collection without `workflow.guard` before it (in the same atomic group, when the write is in one). Content writes
  * are found from the manifest: a step of a module providing `content@1` that names the collection and is a write by
- * `isContentWrite`.
+ * `isContentWrite`. A pipeline that runs a transition that needs a comment and one that takes none on the same body is
+ * named too, since it refuses every request.
  */
 export function bootProblems(manifest: Manifest, workflows: Readonly<Record<string, ExpandedWorkflow>>, hasEvents: boolean): string[] {
   const problems: string[] = [];
@@ -68,7 +105,17 @@ export function bootProblems(manifest: Manifest, workflows: Readonly<Record<stri
       if (!removing && marked) problems.push(`${where} guards ${step.spec} with ${guard.spec}, which is only for a translation removal`);
     });
   }
+  for (const { pipeline, required, taking, refusing, fix } of commentClashes(manifest, workflows)) {
+    if (required) problems.push(`workflow/default: pipeline "${pipeline}" runs ${taking}, which needs a comment, and ${refusing}, which takes none, on the same body, so it refuses every request; ${fix}`);
+  }
   return problems;
+}
+
+/** Every pipeline that refuses a comment one of its transitions takes, because another one on the same body takes none, shaped for `kestrel.warn`. */
+export function unevenComments(manifest: Pick<Manifest, "pipelines">, workflows: Readonly<Record<string, ExpandedWorkflow>>): ModuleWarningInput[] {
+  return commentClashes(manifest, workflows)
+    .filter(({ required }) => !required)
+    .map(({ pipeline, taking, refusing, fix }) => ({ check: "comment-taken-by-some", pipeline, message: `pipeline "${pipeline}" runs ${taking}, which takes a comment, and ${refusing}, which takes none, on the same body, so it refuses every request with a comment`, hint: fix }));
 }
 
 /** The part of a booted manifest {@link wiredByHalves} reads. */

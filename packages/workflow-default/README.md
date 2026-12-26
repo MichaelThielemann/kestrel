@@ -69,6 +69,12 @@ A transition with `comment: "none"`, the default, takes no comment. One that is 
 `details.reason` `comment-not-taken`, white space alone included; an empty one, `null` or none at all is fine. Leave the
 comment out, or set `comment` to `"optional"` for the transition.
 
+Several transitions in one pipeline read the same body, unless a step between them puts another one in its place. If one of
+them takes no comment, the pipeline refuses every comment. Boot fails for a pipeline in which another transition needs one,
+since no request could succeed, and warns (`comment-taken-by-some`) for one in which another takes one. Set `comment` to
+`"optional"` for the transition that takes none. With each transition in an atomic group of its own, those in front of the
+refusing one stay stored.
+
 **Conditions.** `"complete"`: no required place of the document is empty in the locale, see below. `{ defaultLocaleIn: [...] }`:
 a locale other than the default one may take the transition only while the default locale is in one of
 these states; it needs a localized status field. `{ notBy: [...] }`: the caller is not the person who ran

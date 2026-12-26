@@ -866,6 +866,8 @@ section and later are checked against the rule reference.
   default) with 400 and `details.reason` `comment-not-taken`, white space alone included. In 6.x the transition ran, the
   answer was 200 and the comment was lost. An empty comment, `null` and none at all are fine. Leave the comment out, or
   set `comment` to `"optional"` for the transition. The description of each route says whether its transition takes one.
+  A pipeline that runs one transition that takes a comment and one that takes none on the same body refuses the comment as a
+  whole: the boot warns of it (`comment-taken-by-some`) and refuses to start when the first one needs a comment.
   Upgrade rule: none, by hand
 - `workflow-default`: a transition that is `schedulable` and has `comment: "required"` is refused when the
   definitions are expanded, so a configuration with that combination, which booted before and ended every plan as

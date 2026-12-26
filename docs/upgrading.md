@@ -1732,6 +1732,10 @@ since a text column of SQLite cannot give either back, and the answer of the wri
 - A comment for a workflow transition that takes none (`comment: "none"`, the default) answers `400` with
   `details.reason: "comment-not-taken"`, where 6.x ran the transition and dropped the comment without a word. Leave the
   comment out, send it empty, or set `comment` to `"optional"` for the transition, which keeps it in the history.
+  A pipeline that runs several transitions on one body, such as `submit` with a comment and `approve` without, refuses
+  the comment as a whole. When each transition has an atomic group of its own, the ones in front of the refusing one stay
+  stored. The boot warns of such a pipeline (`comment-taken-by-some`), and refuses one in which a transition needs a comment
+  and another takes none, since no request could succeed. Set `comment` to `"optional"` for the transition that takes none.
 - `provenance` with a `tool` or `model` that is no text, or an `at` that is no number, `null` included, answers `400` and
   names the member, where 6.x left it out without a word. Leave the member out instead.
 - A module of your own that writes U+0000 or a surrogate without its partner into a `string` field or an `id` gets the

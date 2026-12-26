@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { Manifest } from "@michaelthielemann/kestrel";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import type { StepDescription } from "@michaelthielemann/kestrel/defineModule";
-import { bootProblems, wiredByHalves } from "./checks.ts";
+import { bootProblems, unevenComments, wiredByHalves } from "./checks.ts";
 import type { ExpandedWorkflow } from "./definitions.ts";
 
 const WORKFLOWS = boundaryCast<Record<string, ExpandedWorkflow>>({ pages: { definition: { transitions: {} } } }, "host");
@@ -169,5 +169,53 @@ describe("workflow/default schedules wired by halves", () => {
     expect(wiredByHalves(wired(PAGES, ON_PAGES))).toEqual([]);
     expect(wiredByHalves(wired({ ...PAGES, cron: ["workflow.emitDue"], notifyPages: [] }, [["workflow.due", "runPages"]]))).toEqual([]);
     expect(wiredByHalves(wired({}, []))).toEqual([]);
+  });
+});
+
+describe("workflow/default transitions that disagree on a comment", () => {
+  const COMMENTS = boundaryCast<Record<string, ExpandedWorkflow>>(
+    { news: { definition: { transitions: Object.fromEntries((["required", "optional", "none"] as const).map((comment) => [comment, { permission: "news.publish", comment }])) } } },
+    "host",
+  );
+  const running = (...specs: string[]): Manifest =>
+    boundaryCast<Manifest>(
+      {
+        modules: [],
+        triggers: { http: [{ pipeline: "publishNews" }], events: [], crons: [] },
+        pipelines: [
+          {
+            name: "publishNews",
+            steps: ["authn.requireUser", "authz.require:news.publish", ...specs].map((spec, index) => ({ spec, name: spec.split(":")[0], module: "test/steps", atomic: spec.startsWith("workflow.") ? index : undefined, description: { effect: "read", summary: spec, reads: [], writes: spec === "test.fill" ? ["body"] : [] } })),
+          },
+        ],
+      },
+      "host",
+    );
+  const run = (transition: string): string => `workflow.apply:news?transition=${transition}`;
+
+  it("names a pipeline no request can satisfy, since one transition needs a comment and another takes none", () => {
+    const problem = `workflow/default: pipeline "publishNews" runs ${run("required")}, which needs a comment, and ${run("none")}, which takes none, on the same body, so it refuses every request; set comment to "optional" for "none" in the workflow of "news"`;
+    expect(bootProblems(running(run("required"), run("none")), COMMENTS, true)).toEqual([problem]);
+    expect(bootProblems(running(run("none"), run("required")), COMMENTS, true)).toEqual([problem]);
+    expect(unevenComments(running(run("required"), run("none")), COMMENTS)).toEqual([]);
+  });
+
+  it("warns of a pipeline that refuses a comment one of its transitions takes", () => {
+    expect(bootProblems(running(run("optional"), run("none")), COMMENTS, true)).toEqual([]);
+    expect(unevenComments(running(run("optional"), run("none")), COMMENTS)).toEqual([
+      {
+        check: "comment-taken-by-some",
+        pipeline: "publishNews",
+        message: `pipeline "publishNews" runs ${run("optional")}, which takes a comment, and ${run("none")}, which takes none, on the same body, so it refuses every request with a comment`,
+        hint: 'set comment to "optional" for "none" in the workflow of "news"',
+      },
+    ]);
+  });
+
+  it("is silent where the transitions agree, or where a step between them puts another body in place", () => {
+    for (const specs of [[run("required"), run("optional")], [run("none"), run("none")], [run("none")], [run("required"), "test.fill", run("none")], [run("optional"), "test.fill", run("none")]]) {
+      expect(bootProblems(running(...specs), COMMENTS, true)).toEqual([]);
+      expect(unevenComments(running(...specs), COMMENTS)).toEqual([]);
+    }
   });
 });
