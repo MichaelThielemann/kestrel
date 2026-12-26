@@ -99,6 +99,8 @@ when there is none) and the revision's `createdAt` as `updatedAt`, and the body'
 collection has localized fields; `null` keeps the state. The result goes to `body` and `payload`, with `locale` as it
 was and without `id`, timestamps or `_`-prefixed keys. Pending migrations are not applied, and a
 revision recorded after a migration is not touched by it, so a non-idempotent `up` does not change it.
+Where the caller may not change every field (`keptFields`), `up` still gets the value the revision holds in the other
+fields, and what it returns for them is not written: the restore leaves these fields as they are.
 A throwing `up` answers `MIGRATION_FAILED` (500) with `details: { migration, document, locale? }`, a
 missing `params.id` `VALIDATION` (400), a revision `revisions@1` does not know `NOT_FOUND` (404).
 Limits: the step carries changes inside fields that still exist (blocks, props); a field the model

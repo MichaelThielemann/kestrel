@@ -1,15 +1,18 @@
-import { isErr, ok, type Result } from "@michaelthielemann/kestrel-contracts/errors";
+import { isErr, ok, type KestrelError, type Result } from "@michaelthielemann/kestrel-contracts/errors";
 import { withCorrections } from "@michaelthielemann/kestrel-contracts/helpers/corrections";
 import { correctSentTexts } from "@michaelthielemann/kestrel-contracts/helpers/corrections.texts";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
-import { contentFieldDefinition } from "@michaelthielemann/kestrel-contracts/helpers/content-schema";
+import { contentFieldDefinition, keptEmptyTexts } from "@michaelthielemann/kestrel-contracts/helpers/content-schema";
+import { heldFields, isKept, refusedSentFields, withoutKept, withoutKeptCorrections } from "@michaelthielemann/kestrel-contracts/helpers/kept-fields";
 import { parseStepArgument } from "@michaelthielemann/kestrel-contracts/helpers/step-argument";
+import type { KeptFields } from "@michaelthielemann/kestrel-contracts/keptFields";
 import type { ContentDocument, ContentError } from "@michaelthielemann/kestrel-contracts/content";
 import type { RevisionsError } from "@michaelthielemann/kestrel-contracts/revisions";
-import { first, stepFactory, type Step } from "@michaelthielemann/kestrel/context";
+import { first, stepFactory, type Context, type Step, type StepResult } from "@michaelthielemann/kestrel/context";
 import type { JsonSchema } from "@michaelthielemann/kestrel/defineModule";
-import type { Copies } from "./copies.ts";
-import { snapshotFields } from "./impl.ts";
+import { logWarn } from "@michaelthielemann/kestrel/logger";
+import type { Copies, WorkingCopy } from "./copies.ts";
+import { isSameSnapshot, snapshotFields } from "./impl.ts";
 import type { Instance } from "./module.ts";
 import { NO_LOCALE } from "./module.ts";
 import type { RevisionsReason } from "./reasons.ts";
@@ -50,6 +53,22 @@ export const COPY_SCHEMA: JsonSchema = {
 export const COPY_OR_NULL: JsonSchema = { ...COPY_SCHEMA, type: ["object", "null"] };
 export const READ_COPY: JsonSchema = { ...COPY_OR_NULL, properties: { ...COPY_PROPERTIES, base: { type: ["object", "null"] } } };
 export const FLAGGED: JsonSchema = { type: "object", properties: { _workingCopy: { type: "boolean" } }, required: [] };
+
+const APPLIED_FIELDS = { code: "applied-fields", message: "The working copy was applied whole, with the fields this account may not see as it holds them." } as const;
+
+/** What `revisions.reportCopy` adds to the answer. */
+export const APPLIED: JsonSchema = {
+  type: "object",
+  properties: {
+    _appliedCopy: {
+      type: "object",
+      description: "Present for a caller that sees the document in part: the working copy went into the document with every field, whether or not it differs in those the caller does not see",
+      properties: { notice: { type: "object", properties: { code: { type: "string", enum: [APPLIED_FIELDS.code] }, message: { type: "string" } }, required: ["code", "message"] } },
+      required: ["notice"],
+    },
+  },
+  required: [],
+};
 export const MARK: JsonSchema = { type: "object", properties: { items: { type: "array", items: FLAGGED } }, required: [] };
 export const PAGE: JsonSchema = { type: "object", properties: { items: { type: "array", items: { ...FLAGGED, required: ["_workingCopy"] } }, total: { type: "number" } }, required: ["items", "total"] };
 
@@ -132,6 +151,38 @@ function datesAsStored(revisions: Instance, collection: string, fields: Record<s
   return stored;
 }
 
+function shownCopy(kept: KeptFields | undefined, copy: WorkingCopy): WorkingCopy {
+  return kept === undefined ? copy : { ...copy, snapshot: withoutKept(kept, copy.snapshot) };
+}
+
+function shownRefusal<E extends KestrelError>(kept: KeptFields | undefined, error: E): E {
+  const copy = error.details?.copy;
+  if (kept === undefined || !isRecord(copy) || !isRecord(copy.snapshot)) return error;
+  return { ...error, details: { ...error.details, copy: { ...copy, snapshot: withoutKept(kept, copy.snapshot) } } };
+}
+
+async function wholeCopy(revisions: Instance, copies: Copies, ctx: Context, at: { collection: string; id: string; where: string; rebased: boolean }, document: ContentDocument | null, sent: Record<string, unknown>): Promise<Result<{ fields: Record<string, unknown>; parted: string[] }, RevisionsError>> {
+  const { keptFields } = ctx;
+  if (keptFields === undefined) return ok({ fields: sent, parted: [] });
+  const names = Object.keys(revisions.content?.model().types[at.collection]?.fields ?? {});
+  const copy = await copies.read(at.collection, at.id, at.where, null);
+  if (isErr(copy)) return copy;
+  const inDocument = heldFields(keptFields, names, document, sent);
+  if (copy.value === null) return ok({ fields: { ...inDocument, ...sent }, parted: [] });
+  const { snapshot, baseRevisionId } = copy.value;
+  const inCopy = heldFields(keptFields, names, { ...inDocument, ...snapshot }, sent);
+  if (!at.rebased) return ok({ fields: { ...inCopy, ...sent }, parted: [] });
+  const base = await baseOf(revisions, at.collection, at.id, baseRevisionId);
+  if (isErr(base)) return base;
+  const model = revisions.content?.model();
+  const keptEmpty = keptEmptyTexts(model?.types[at.collection]?.fields ?? {}, at.where, model?.defaultLocale, revisions.conditions.found.get(at.collection));
+  const isSame = (name: string, one: unknown, other: unknown): boolean => isSameSnapshot({ [name]: one ?? null }, { [name]: other ?? null }, keptEmpty);
+  const changed = (name: string, value: unknown): boolean => base.value === null || !isSame(name, value, base.value[name]);
+  const changedInCopy = Object.entries(inCopy).filter(([name, value]) => changed(name, value));
+  const parted = changedInCopy.filter(([name, value]) => !isSame(name, value, inDocument[name]) && changed(name, inDocument[name])).map(([name]) => name);
+  return ok({ fields: { ...inDocument, ...Object.fromEntries(changedInCopy), ...sent }, parted });
+}
+
 export function saveCopyStep(revisions: Instance) {
   return copyStep(
     revisions,
@@ -145,15 +196,20 @@ export function saveCopyStep(revisions: Instance) {
       const rebase = expectedFrom(ctx.query.rebaseOnto);
       if (rebase === "invalid") return ctx.fail("VALIDATION", "revisions/default: rebaseOnto must be the updatedAt of the document merged against, a non-negative integer");
       const where = localeFrom(ctx.params.locale, ctx.payload.locale, revisions.defaultLocale);
+      const refusal = refusedSentFields(ctx, collection, Object.keys(revisions.content?.model().types[collection]?.fields ?? {}));
+      if (refusal !== undefined) return ctx.fail(refusal);
       const current = await stored(revisions, collection, id, where);
       if (isErr(current)) return ctx.fail(current.error);
+      const whole = await wholeCopy(revisions, copies, ctx, { collection, id, where, rebased: rebase.value !== undefined }, current.value, datesAsStored(revisions, collection, payloadFields(ctx.payload, ctx.query, ctx.body)));
+      if (isErr(whole)) return ctx.fail(whole.error);
+      const { fields, parted } = whole.value;
       const head = await revisions.head(collection, id, where);
       if (isErr(head)) return ctx.fail(head.error);
       const saved = await copies.save({
         collection,
         documentId: id,
         locale: where,
-        fields: datesAsStored(revisions, collection, payloadFields(ctx.payload, ctx.query, ctx.body)),
+        fields,
         actorId: ctx.identity?.id ?? null,
         expectedUpdatedAt: expected.value,
         documentUpdatedAt: current.value === null || typeof current.value.updatedAt !== "number" ? null : current.value.updatedAt,
@@ -161,8 +217,11 @@ export function saveCopyStep(revisions: Instance) {
         trackEditors: flags.distinctEditor === "true",
         ...(rebase.value === undefined ? {} : { rebaseOnto: rebase.value }),
       });
-      if (isErr(saved)) return ctx.fail(saved.error);
-      return ok({ ...ctx, result: withCorrections(ctx, saved.value) });
+      if (isErr(saved)) return ctx.fail(shownRefusal(ctx.keptFields, saved.error));
+      if (parted.length > 0) {
+        logWarn(revisions.logger, "revisions/default: a working copy keeps its own value in fields its editor may not see, while the changed document holds another one", { collection, documentId: id, locale: where, fields: parted, hint: "compare both with an account that sees every field before the copy is applied" });
+      }
+      return ok({ ...ctx, result: withCorrections(withoutKeptCorrections(ctx), shownCopy(ctx.keptFields, saved.value)) });
     },
     ["distinctEditor"],
   );
@@ -194,7 +253,7 @@ export function applyCopyStep(revisions: Instance) {
       const copy = await copies.read(collection, id, where, caller);
       if (isErr(copy)) return ctx.fail(copy.error);
       if (copy.value === null) return ctx.fail("NOT_FOUND", `revisions: no working copy of ${collection}/${id} (${where})`);
-      if (copy.value.updatedAt !== expected.value) return ctx.fail("CONFLICT", "revisions/default: the working copy changed since it was read", { reason: "stale" satisfies RevisionsReason, updatedAt: copy.value.updatedAt, copy: copy.value });
+      if (copy.value.updatedAt !== expected.value) return ctx.fail("CONFLICT", "revisions/default: the working copy changed since it was read", { reason: "stale" satisfies RevisionsReason, updatedAt: copy.value.updatedAt, copy: shownCopy(ctx.keptFields, copy.value) });
       if (flags.distinctEditor === "true") {
         const saved = caller === null ? null : await copies.savedBy(collection, id, where, caller);
         if (saved !== null && isErr(saved)) return ctx.fail(saved.error);
@@ -205,10 +264,10 @@ export function applyCopyStep(revisions: Instance) {
       if (page.value !== null && page.value.updatedAt !== copy.value.baseUpdatedAt) {
         const base = await baseOf(revisions, collection, id, copy.value.baseRevisionId);
         if (isErr(base)) return ctx.fail(base.error);
-        return ctx.fail("CONFLICT", "revisions/default: the page changed since the working copy was started", { reason: "stale" satisfies RevisionsReason, pageChanged: true, updatedAt: page.value.updatedAt, base: base.value });
+        return ctx.fail("CONFLICT", "revisions/default: the page changed since the working copy was started", { reason: "stale" satisfies RevisionsReason, pageChanged: true, updatedAt: page.value.updatedAt, base: base.value === null ? null : withoutKept(ctx.keptFields, base.value) });
       }
       const fields: Record<string, unknown> = { ...copy.value.snapshot, ...(where === NO_LOCALE ? {} : { locale: where }) };
-      return ok({ ...ctx, body: fields, payload: fields, query: { ...ctx.query, expectedUpdatedAt: copy.value.baseUpdatedAt }, appliedCopy: { updatedAt: copy.value.updatedAt } });
+      return ok({ ...ctx, ...(ctx.keptFields === undefined ? {} : { keptFields: { ...ctx.keptFields, whole: true as const } }), body: fields, payload: fields, query: { ...ctx.query, expectedUpdatedAt: copy.value.baseUpdatedAt }, appliedCopy: { updatedAt: copy.value.updatedAt } });
     },
     ["distinctEditor"],
   );
@@ -242,12 +301,18 @@ export function dropCopyStep(revisions: Instance) {
       if (dropped.value === 0) {
         const now = await copies.read(collection, id, where, ctx.identity?.id ?? null);
         if (isErr(now)) return ctx.fail(now.error);
-        if (now.value !== null) return ctx.fail("CONFLICT", "revisions/default: the working copy changed since it was read", { reason: "stale" satisfies RevisionsReason, updatedAt: now.value.updatedAt, copy: now.value });
+        if (now.value !== null) return ctx.fail("CONFLICT", "revisions/default: the working copy changed since it was read", { reason: "stale" satisfies RevisionsReason, updatedAt: now.value.updatedAt, copy: shownCopy(ctx.keptFields, now.value) });
       }
       return ok(ctx);
     },
     ["absorb"],
   );
+}
+
+/** The step `revisions.reportCopy`: tells a caller that sees the document in part that an applied working copy went in whole. */
+export async function reportCopyStep(ctx: Context): Promise<StepResult> {
+  if (ctx.appliedCopy === undefined || ctx.keptFields === undefined) return ok(ctx);
+  return ok({ ...ctx, result: { ...(isRecord(ctx.result) ? ctx.result : {}), _appliedCopy: { notice: APPLIED_FIELDS } } });
 }
 
 export function keepLiveStep(revisions: Instance) {
@@ -264,7 +329,7 @@ export function keepLiveStep(revisions: Instance) {
       const status = current.value?.[revisions.config.statusField];
       if (typeof status !== "string" || !revisions.config.liveStatuses.includes(status)) return ok(ctx);
       if (statusOnly(revisions, payloadFields(ctx.payload, ctx.query, ctx.body))) return ok(ctx);
-      return ctx.fail("CONFLICT", `revisions/default: the ${where} version of ${collection}/${id} is live; its content changes by applying a working copy`, { reason: "workingCopy" satisfies RevisionsReason, status });
+      return ctx.fail("CONFLICT", `revisions/default: the ${where} version of ${collection}/${id} is live; its content changes by applying a working copy`, { reason: "workingCopy" satisfies RevisionsReason, ...(isKept(ctx.keptFields, revisions.config.statusField) ? {} : { status }) });
     },
     ["origin"],
   );

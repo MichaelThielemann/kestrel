@@ -2,6 +2,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { KEPT_REASONS } from "@michaelthielemann/kestrel-contracts/helpers/kept-fields";
 import { REVISIONS_REASONS } from "./module.ts";
 
 const dir = dirname(fileURLToPath(import.meta.url));
@@ -22,7 +23,7 @@ describe("revisions/default: details.reason", () => {
   });
 
   it("uses every listed reason", () => {
-    expect(Object.keys(REVISIONS_REASONS).filter((reason) => reason !== "unknown" && !sources.includes(`"${reason}"`))).toEqual([]);
+    expect(Object.keys(REVISIONS_REASONS).filter((reason) => reason !== "unknown" && !Object.hasOwn(KEPT_REASONS, reason) && !sources.includes(`"${reason}"`))).toEqual([]);
   });
 
   it("says for every reason what happened", () => {

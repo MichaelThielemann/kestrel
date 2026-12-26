@@ -3,7 +3,7 @@ import contentModule from "@michaelthielemann/kestrel-content-default";
 import { createContentDefault } from "@michaelthielemann/kestrel-content-default/impl";
 import type { Content, ContentModel } from "@michaelthielemann/kestrel-contracts/content";
 import type { Manifest } from "@michaelthielemann/kestrel";
-import { expectErr } from "@michaelthielemann/kestrel-contracts/testing/result";
+import { expectErr, expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
 import { createCopies } from "./copies.ts";
 import { createFakePersistence } from "@michaelthielemann/kestrel-contracts/testing/fakePersistence";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
@@ -11,7 +11,7 @@ import type { Context, Step, StepFactory } from "@michaelthielemann/kestrel/cont
 import type { Contract } from "@michaelthielemann/kestrel/defineContract";
 import type { Deps } from "@michaelthielemann/kestrel/defineModule";
 import { definePipeline } from "@michaelthielemann/kestrel/definePipeline";
-import { silentLogger } from "@michaelthielemann/kestrel/logger";
+import { silentLogger, type Logger } from "@michaelthielemann/kestrel/logger";
 import { err, ok } from "@michaelthielemann/kestrel/result";
 import { failure } from "@michaelthielemann/kestrel-contracts/errors";
 import type { RunResult } from "@michaelthielemann/kestrel/runner";
@@ -29,14 +29,14 @@ const model: ContentModel = {
   types: { pages: { kind: "multi", fields: { title: { type: "text", localized: true }, status: { type: "text", localized: true }, state: { type: "text", localized: true } } } },
 };
 
-function depsWith(providers: Map<string, unknown>): Deps {
+function depsWith(providers: Map<string, unknown>, logger: Logger = silentLogger): Deps {
   return {
     get<T>(contract: Contract<T>): T {
       if (!providers.has(contract.name)) throw new Error(`no provider for "${contract.name}"`);
       return boundaryCast<T>(providers.get(contract.name), "host");
     },
     find: <T>(contract: Contract<T>): T | undefined => boundaryCast<T | undefined>(providers.get(contract.name), "host"),
-    logger: silentLogger,
+    logger,
     root: process.cwd(),
     eventTriggers: [],
   };
@@ -47,6 +47,7 @@ const helpers: Record<string, Step | StepFactory> = {
     const id = ctx.params.as ?? "alice";
     return ok({ ...ctx, identity: { id, claims: { username: id } } });
   },
+  "test.keep": async (ctx: Context) => ok({ ...ctx, keptFields: { except: ["title"] } }),
 };
 
 interface Wired {
@@ -56,14 +57,14 @@ interface Wired {
   run(steps: Array<string | { atomic: string[] }>, input: Record<string, unknown>): Promise<RunResult>;
 }
 
-async function wire(config: Record<string, unknown> = { workingCopies: ["pages"] }, db = createFakePersistence(), types = model.types): Promise<Wired> {
+async function wire(config: Record<string, unknown> = { workingCopies: ["pages"] }, db = createFakePersistence(), types = model.types, logger: Logger = silentLogger): Promise<Wired> {
   const content = await createContentDefault({ ...model, types }, db);
-  const revisions = boundaryCast<Instance>(await module.setup(configSchema.parse(config), depsWith(new Map<string, unknown>([[PERSISTENCE.name, db], [CONTENT.name, content]]))), "host");
+  const revisions = boundaryCast<Instance>(await module.setup(configSchema.parse(config), depsWith(new Map<string, unknown>([[PERSISTENCE.name, db], [CONTENT.name, content]]), logger)), "host");
   const run = (steps: Array<string | { atomic: string[] }>, input: Record<string, unknown>): Promise<RunResult> =>
     runPipeline(definePipeline({ name: "test", steps }), input, {
       modules: [{ module, instance: revisions }, { module: contentModule, instance: { ...content, maxLimit: 200 } }],
       steps: helpers,
-      writes: { "test.as": ["identity"] },
+      writes: { "test.as": ["identity"], "test.keep": ["keptFields"] },
       atomicScope: db.scope.bind(db),
     });
   return { db, content, revisions, run };
@@ -82,6 +83,115 @@ const save = (wired: Wired, as: string, id: string, expectedUpdatedAt: number, f
   wired.run(["test.as", steps], { params: { id, as }, query: { locale: "de", expectedUpdatedAt }, body: fields, payload: { locale: "de", expectedUpdatedAt, ...fields } });
 
 const read = (wired: Wired, as: string, id: string): Promise<RunResult> => wired.run(["test.as", "revisions.readCopy:pages"], { params: { id, as }, query: { locale: "de" } });
+
+describe("revisions/default working copies: fields a run must leave as they are", () => {
+  const kept = (wired: Wired, steps: Array<string | { atomic: string[] }>, id: string, query: Record<string, unknown>, body: Record<string, unknown> = {}) =>
+    wired.run(["test.as", "test.keep", ...steps], { params: { id }, query: { locale: "de", ...query }, body, payload: { locale: "de", ...query, ...body } });
+  const change = async (wired: Wired, id: string, fields: Record<string, unknown>) => Number(record((await wired.run(["content.update:pages", "revisions.record:pages"], { params: { id }, body: { locale: "de", ...fields } })).result).updatedAt);
+
+  it("take them from the copy, and from the document when there is none, and answer neither", async () => {
+    const wired = await wire();
+    const { id, updatedAt } = await seed(wired, { title: "Live", status: "published", state: "one" });
+    const first = await kept(wired, ["revisions.saveCopy:pages"], id, { expectedUpdatedAt: updatedAt }, { title: "Draft" });
+    expect(first).toMatchObject({ status: 200, result: { snapshot: { title: "Draft" } } });
+    expect(record(first.result).snapshot).toEqual({ title: "Draft" });
+    expect(record((await read(wired, "alice", id)).result).snapshot).toEqual({ title: "Draft", status: "published", state: "one" });
+    const second = await save(wired, "bob", id, Number(record(first.result).updatedAt), { title: "Draft", status: "published", state: "two" });
+    await kept(wired, ["revisions.saveCopy:pages"], id, { expectedUpdatedAt: Number(record(second.result).updatedAt) }, { title: "Draft 2" });
+    expect(record((await read(wired, "alice", id)).result).snapshot).toEqual({ title: "Draft 2", status: "published", state: "two" });
+  });
+
+  it("follow the document when the copy moves its base, unless the copy changed them", async () => {
+    const wired = await wire();
+    const { id, updatedAt } = await seed(wired, { title: "Live", status: "published", state: "one" });
+    const copy = await save(wired, "alice", id, updatedAt, { title: "Draft", status: "in the copy", state: "one" });
+    const rebaseOnto = await change(wired, id, { status: "in the document", state: "in the document" });
+    const rebased = await kept(wired, ["revisions.saveCopy:pages"], id, { expectedUpdatedAt: Number(record(copy.result).updatedAt), rebaseOnto }, { title: "Merged" });
+    expect(rebased.status).toBe(200);
+    expect(record((await read(wired, "alice", id)).result).snapshot).toEqual({ title: "Merged", status: "in the copy", state: "in the document" });
+  });
+
+  it("count an empty text of an older release as null, but where null says that there is no translation", async () => {
+    const lines: string[] = [];
+    const types: ContentModel["types"] = { pages: { kind: "multi", fields: { ...model.types.pages?.fields, note: { type: "text" } } } };
+    const wired = await wire({ workingCopies: ["pages"] }, createFakePersistence(), types, { ...silentLogger, warn: (message, data) => lines.push(`${message} ${JSON.stringify(data)}`) });
+    const { id, updatedAt } = await seed(wired, { title: "Live", status: "published", state: "", note: null });
+    const { items: [entry] } = expectOk(await wired.db.findMany(ENTRIES, {}));
+    expect(entry?.snapshot).toMatchObject({ note: null });
+    expectOk(await wired.db.updateOne(ENTRIES, entry?.id ?? "", { snapshot: { ...record(entry?.snapshot), note: "" } }));
+    const copy = await save(wired, "alice", id, updatedAt, { title: "Draft", status: "published", state: null, note: null });
+    const rebaseOnto = await change(wired, id, { state: "in the document", note: "in the document" });
+    const rebased = await kept(wired, ["revisions.saveCopy:pages"], id, { expectedUpdatedAt: Number(record(copy.result).updatedAt), rebaseOnto }, { title: "Merged" });
+    expect(rebased.status).toBe(200);
+    expect(record((await read(wired, "alice", id)).result).snapshot).toEqual({ title: "Merged", status: "published", state: null, note: "in the document" });
+    expect(lines).toEqual([expect.stringMatching(/"fields":\["state"\]/)]);
+  });
+
+  it("stay as the copy has them where the revision it began from cannot be read, and the log names them", async () => {
+    const lines: string[] = [];
+    const wired = await wire({ workingCopies: ["pages"], maxSnapshotBytes: 100 }, createFakePersistence(), model.types, { ...silentLogger, warn: (message, data) => lines.push(`${message} ${JSON.stringify(data)}`) });
+    const { id, updatedAt } = await seed(wired, { title: "x".repeat(200), status: "published", state: "one" });
+    const copy = await save(wired, "alice", id, updatedAt, { title: "Draft", status: "in the copy", state: "one" });
+    const rebaseOnto = await change(wired, id, { title: "Short" });
+    lines.length = 0;
+    const rebased = await kept(wired, ["revisions.saveCopy:pages"], id, { expectedUpdatedAt: Number(record(copy.result).updatedAt), rebaseOnto }, { title: "Merged" });
+    expect(rebased.status).toBe(200);
+    expect(record((await read(wired, "alice", id)).result).snapshot).toEqual({ title: "Merged", status: "in the copy", state: "one" });
+    expect(lines).toEqual([expect.stringMatching(/"fields":\["status"\]/)]);
+  });
+
+  it("win over the document where both changed them, which the log says with their names and never with a value", async () => {
+    const lines: string[] = [];
+    const wired = await wire(undefined, createFakePersistence(), model.types, { ...silentLogger, warn: (message, data) => lines.push(`${message} ${JSON.stringify(data)}`) });
+    const { id, updatedAt } = await seed(wired, { title: "Live", status: "published", state: "one" });
+    const copy = await save(wired, "alice", id, updatedAt, { title: "Draft", status: "in the copy", state: "one" });
+    const rebaseOnto = await change(wired, id, { status: "in the document", state: "in the document" });
+    expect((await kept(wired, ["revisions.saveCopy:pages"], id, { expectedUpdatedAt: updatedAt, rebaseOnto }, { title: "Merged" })).status).toBe(409);
+    expect(lines).toEqual([]);
+    const rebased = await kept(wired, ["revisions.saveCopy:pages"], id, { expectedUpdatedAt: Number(record(copy.result).updatedAt), rebaseOnto }, { title: "Merged" });
+    expect(lines).toEqual([expect.stringMatching(/working copy.*"collection":"pages".*"locale":"de","fields":\["status"\]/)]);
+    expect(lines.join()).not.toMatch(/in the (copy|document)"/);
+    expect(JSON.stringify(rebased.result)).not.toContain("status");
+  });
+
+  it("are told of with the same words in every answer to an applied copy, whatever it holds in them", async () => {
+    const steps = ["revisions.applyCopy:pages", { atomic: ["content.update:pages", "revisions.record:pages", "revisions.dropCopy:pages"] }, "revisions.reportCopy"];
+    const answers: unknown[] = [];
+    for (const state of ["one", "two"]) {
+      const wired = await wire();
+      const { id, updatedAt } = await seed(wired, { title: "Live", status: "published", state: "one" });
+      const copy = await save(wired, "alice", id, updatedAt, { title: "Draft", status: "published", state });
+      const applied = await kept(wired, steps, id, { expectedUpdatedAt: Number(record(copy.result).updatedAt) });
+      expect(applied.status).toBe(200);
+      answers.push(record(applied.result)._appliedCopy);
+      const own = await seed(wired);
+      const whole = await save(wired, "alice", own.id, own.updatedAt, { title: "Draft" });
+      const byOwner = await wired.run(["test.as", ...steps], { params: { id: own.id }, query: { locale: "de", expectedUpdatedAt: Number(record(whole.result).updatedAt) } });
+      expect(byOwner.result).not.toHaveProperty("_appliedCopy");
+    }
+    expect(answers[0]).toEqual({ notice: { code: "applied-fields", message: "The working copy was applied whole, with the fields this account may not see as it holds them." } });
+    expect(answers[1]).toEqual(answers[0]);
+  });
+
+  it("stand in no refusal over a copy or a document that changed", async () => {
+    const wired = await wire();
+    const { id, updatedAt } = await seed(wired, { title: "Live", status: "published", state: "hidden one" });
+    const copy = Number(record((await save(wired, "alice", id, updatedAt, { title: "Draft", status: "published", state: "hidden two" })).result).updatedAt);
+    const refusals = [
+      await kept(wired, ["revisions.saveCopy:pages"], id, { expectedUpdatedAt: updatedAt }, { title: "Late" }),
+      await kept(wired, ["revisions.applyCopy:pages"], id, { expectedUpdatedAt: copy + 1 }),
+      await kept(wired, ["revisions.dropCopy:pages"], id, { expectedUpdatedAt: copy + 1 }),
+      await kept(wired, [{ atomic: ["revisions.keepLive:pages", "content.update:pages"] }], id, {}, { title: "Past the copy" }),
+    ];
+    await change(wired, id, { title: "Moved on" });
+    refusals.push(await kept(wired, ["revisions.applyCopy:pages"], id, { expectedUpdatedAt: copy }));
+    for (const [index, refusal] of refusals.entries()) {
+      expect(refusal.status, String(index)).toBe(409);
+      expect(JSON.stringify(refusal.details), String(index)).not.toMatch(/hidden|published|"state"|"status"/);
+    }
+    expect(refusals.map(({ details }) => record(details).copy ?? record(details).base ?? null)).toEqual([expect.objectContaining({ snapshot: { title: "Draft" } }), expect.objectContaining({ snapshot: { title: "Draft" } }), expect.objectContaining({ snapshot: { title: "Draft" } }), null, { title: "Live" }]);
+  });
+});
 
 describe("revisions/default working copies: save and read", () => {
   it("keeps the edit apart from the document and tells each reader only whether they saved into it", async () => {

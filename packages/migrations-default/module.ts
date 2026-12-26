@@ -2,6 +2,7 @@ import { z } from "zod";
 import { COMPLETENESS } from "@michaelthielemann/kestrel-contracts/completeness";
 import { CONTENT, type Content } from "@michaelthielemann/kestrel-contracts/content";
 import { EVENTS } from "@michaelthielemann/kestrel-contracts/events";
+import { isKept, withoutKept } from "@michaelthielemann/kestrel-contracts/helpers/kept-fields";
 import { MIGRATIONS, type Migration, type PendingMigration } from "@michaelthielemann/kestrel-contracts/migrations";
 import { PERSISTENCE } from "@michaelthielemann/kestrel-contracts/persistence2";
 import { REVISIONS, type Revisions } from "@michaelthielemann/kestrel-contracts/revisions";
@@ -109,6 +110,7 @@ export default defineModule({
       const revisions = m.revisions;
       if (revisions === undefined) throw new Error(`migrations.upgrade:${collection}: no module provides revisions@1`);
       if (!Object.hasOwn(m.content.model().types, collection)) throw new Error(`migrations.upgrade:${collection}: the content model has no type "${collection}"`);
+      const modelled = Object.keys(m.content.model().types[collection]?.fields ?? {});
       return async (ctx: Context) => {
         const id = ctx.params.id;
         if (!id) return ctx.fail("VALIDATION", "missing id");
@@ -117,9 +119,12 @@ export default defineModule({
         const revision = await revisions.read(collection, id, revisionId);
         if (isErr(revision)) return ctx.fail(revision.error);
         if (revision.value === null) return ctx.fail("NOT_FOUND", `migrations: no revision "${revisionId}" of ${collection}/${id}`);
-        const upgraded = await m.upgrade(collection, id, ctx.body, revision.value.createdAt);
+        const { keptFields: kept, body } = ctx;
+        const recorded = Object.entries(revision.value.snapshot ?? {}).filter(([field]) => isKept(kept, field) && modelled.includes(field));
+        const upgraded = await m.upgrade(collection, id, { ...Object.fromEntries(recorded), ...body }, revision.value.createdAt);
         if (isErr(upgraded)) return ctx.fail(upgraded.error);
-        return ok({ ...ctx, body: upgraded.value, payload: upgraded.value });
+        const fields = { ...withoutKept(kept, upgraded.value), ...(upgraded.value.locale === undefined ? {} : { locale: upgraded.value.locale }) };
+        return ok({ ...ctx, body: fields, payload: fields });
       };
     }),
   }),

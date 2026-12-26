@@ -346,12 +346,12 @@ describe("migrations/default steps via runPipeline", () => {
   });
 });
 
-function fakeRevisions(createdAt: number): Revisions {
+function fakeRevisions(createdAt: number, stored: Record<string, unknown> = {}): Revisions {
   const notNeeded = () => Promise.reject(new Error("not needed"));
   return {
     async read(collection, documentId, revisionId) {
       if (revisionId !== "r1") return ok(null);
-      const revision: Revision = { id: revisionId, collection, documentId, locale: "de", parentId: null, createdAt, author: { id: null, name: null }, kind: "save", label: null, status: null, live: false, bytes: 0, skipped: false, snapshot: {} };
+      const revision: Revision = { id: revisionId, collection, documentId, locale: "de", parentId: null, createdAt, author: { id: null, name: null }, kind: "save", label: null, status: null, live: false, bytes: 0, skipped: false, snapshot: stored };
       return ok(revision);
     },
     record: notNeeded,
@@ -370,8 +370,8 @@ function restored(fields: Record<string, unknown>, revisionParent = "r1"): Conte
 const textToProse: Migration = { id: "text-to-prose", collection: "pages", up: ({ document }) => renameBlock(document, "text", "prose") };
 const snapshot = { slug: "a", title: "A", status: "draft", body: [{ type: "text", props: { value: "hello" } }] };
 
-async function bootUpgrade(migrations: Migration[], revisionCreatedAt: number, ledger: Array<{ id: string; appliedAt: number }>) {
-  const booted = await boot(migrations, { revisions: fakeRevisions(revisionCreatedAt) });
+async function bootUpgrade(migrations: Migration[], revisionCreatedAt: number, ledger: Array<{ id: string; appliedAt: number }>, stored?: Record<string, unknown>) {
+  const booted = await boot(migrations, { revisions: fakeRevisions(revisionCreatedAt, stored) });
   for (const entry of ledger) expectOk(await booted.db.createOne(LEDGER, { ...entry, documents: 0, durationMs: 0 }));
   return { ...booted, step: module.steps!(booted.instance).upgrade("pages") };
 }
@@ -441,6 +441,17 @@ describe("migrations/default upgrade", () => {
     const next = expectOk(await module.steps!(booted.instance).upgrade("settings")(restored({ title: "S", locale: "en" })));
     expect(seen).toEqual([undefined]);
     expect(next.payload).toEqual({ title: "S", locale: "en" });
+  });
+
+  it("hands up the revision's values of the fields the run must not change and leaves them out of the payload", async () => {
+    const seen: unknown[] = [];
+    const move: Migration = { id: "move", collection: "pages", up: ({ document }) => { seen.push(document.status); return { ...document, title: `${String(document.title)}!`, status: "live" }; } };
+    const { step } = await bootUpgrade([move], 1000, [{ id: "move", appliedAt: 2000 }], { ...snapshot, gone: "dropped by the restore" });
+    const { status, ...shown } = snapshot;
+    const next = expectOk(await step({ ...restored({ ...shown, locale: "en" }), keptFields: { except: ["slug", "title", "body"] } }));
+    expect(seen).toEqual([status]);
+    expect(next.body).toEqual({ ...shown, title: "A!", locale: "en" });
+    expect(next.payload).toEqual(next.body);
   });
 
   it("answers MIGRATION_FAILED naming the migration, the document and the locale when up throws", async () => {

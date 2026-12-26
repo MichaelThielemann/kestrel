@@ -14,8 +14,10 @@ import { correctSentTexts } from "@michaelthielemann/kestrel-contracts/helpers/c
 import { maskedPersistence } from "@michaelthielemann/kestrel-contracts/helpers/persistence.masked";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 import { LENGTH_LIMITS } from "@michaelthielemann/kestrel-contracts/helpers/length-limits";
-import { ABSORB_QUERY, COPY_SCHEMA, EXPECTED_QUERY, FLAGGED, KEEP_QUERY, MARK, PAGE, READ_COPY, READ_QUERY, SAVE_QUERY, applyCopyStep, dropCopyStep, keepLiveStep, listCopiesStep, markCopiesStep, readCopyStep, saveCopyStep } from "./copies.steps.ts";
+import { ABSORB_QUERY, APPLIED, COPY_SCHEMA, EXPECTED_QUERY, FLAGGED, KEEP_QUERY, MARK, PAGE, READ_COPY, READ_QUERY, SAVE_QUERY, applyCopyStep, dropCopyStep, keepLiveStep, listCopiesStep, markCopiesStep, readCopyStep, reportCopyStep, saveCopyStep } from "./copies.steps.ts";
 import { workingCopyProblems } from "./copies.attach.ts";
+import { isKept, withoutKept } from "@michaelthielemann/kestrel-contracts/helpers/kept-fields";
+import "@michaelthielemann/kestrel-contracts/keptFields";
 import { parseStepArgument } from "@michaelthielemann/kestrel-contracts/helpers/step-argument";
 import { conditionsOfManifest, emptyTextConditions, type ConditionFields } from "@michaelthielemann/kestrel-contracts/helpers/empty-text-conditions";
 import { keptEmptyTexts } from "@michaelthielemann/kestrel-contracts/helpers/content-schema";
@@ -56,9 +58,11 @@ const SUMMARY_PROPERTIES: Record<string, JsonSchema> = {
   skipped: { type: "boolean" },
 };
 const SUMMARY_SCHEMA: JsonSchema = { type: "object", properties: SUMMARY_PROPERTIES, required: Object.keys(SUMMARY_PROPERTIES) };
+const KEEPS_FIELDS = { code: "kept-fields", message: "The fields this account may not see were not restored; they keep the value they had before." };
+
 const RESTORE_SCHEMA: JsonSchema = {
   type: "object",
-  properties: { revisionId: { type: "string" }, dropped: { type: "array", items: { type: "string" } }, missing: { type: "array", items: { type: "string" } } },
+  properties: { revisionId: { type: "string" }, dropped: { type: "array", items: { type: "string" } }, missing: { type: "array", items: { type: "string" } }, notice: { type: "object", description: "Fields the restore left as they are because the account may not change them, for whoever that holds, whether or not the version differs in them", properties: { code: { type: "string", enum: [KEEPS_FIELDS.code] }, message: { type: "string" } }, required: ["code", "message"] } },
   required: ["revisionId", "dropped", "missing"],
 };
 const REVISION_SCHEMA: JsonSchema = { type: "object", properties: { ...SUMMARY_PROPERTIES, snapshot: { type: ["object", "null"] }, restore: RESTORE_SCHEMA }, required: [...Object.keys(SUMMARY_PROPERTIES), "snapshot"] };
@@ -257,15 +261,19 @@ export default defineModule({
       const snapshot = revision.value.snapshot;
       if (!snapshot) return ctx.fail("CONFLICT", `revisions: revision "${revision.value.id}" was recorded without a snapshot and cannot be restored`, { bytes: revision.value.bytes });
       const report = reportOf(revisions.content, collection, revision.value.id, snapshot);
-      const kept = report === null ? snapshot : withoutDropped(snapshot, report.dropped);
-      const fields: Record<string, unknown> = { ...kept, ...(revision.value.locale === NO_LOCALE ? {} : { locale: revision.value.locale }) };
+      const restored = withoutKept(ctx.keptFields, report === null ? snapshot : withoutDropped(snapshot, report.dropped));
+      const fields: Record<string, unknown> = { ...restored, ...(revision.value.locale === NO_LOCALE ? {} : { locale: revision.value.locale }) };
       return ok({ ...ctx, body: fields, payload: fields, revisionParent: revision.value.id, ...(report === null ? {} : { restoreReport: report }) });
     })),
 
+    reportCopy: (ctx: Context) => reportCopyStep(ctx),
     reportRestore: async (ctx: Context) => {
-      if (ctx.restoreReport === undefined) return ok(ctx);
+      const { restoreReport: report, revisionParent, keptFields: kept } = ctx;
+      if (report === undefined && (kept === undefined || revisionParent === undefined)) return ok(ctx);
       const previous = isRecord(ctx.result) ? ctx.result : {};
-      return ok({ ...ctx, result: { ...previous, restore: ctx.restoreReport } });
+      const named = (fields: readonly string[] = []): string[] => fields.filter((field) => !isKept(kept, field));
+      const restore = kept === undefined ? report : { revisionId: report?.revisionId ?? revisionParent, dropped: named(report?.dropped), missing: named(report?.missing), notice: KEEPS_FIELDS };
+      return ok({ ...ctx, result: { ...previous, restore } });
     },
 
     label: stepFactory(inModel(revisions, "label", (collection: string) => async (sent: Context) => {
@@ -330,7 +338,7 @@ export default defineModule({
       input: { type: "object", additionalProperties: true },
       query: SAVE_QUERY,
       output: correctedOutput(COPY_SCHEMA),
-      errors: { 400: "missing id or expectedUpdatedAt, or a copy over maxSnapshotBytes (details.reason \"tooLarge\")", 404: "no such document", 409: "stale (details.reason \"stale\")" },
+      errors: { 400: "missing id or expectedUpdatedAt, a copy over maxSnapshotBytes (details.reason \"tooLarge\"), or a field the caller must not change (details.reason \"kept-field\", named in details.fields)", 404: "no such document", 409: "stale (details.reason \"stale\")" },
       atomicSafe: true,
     }),
     readCopy: (arg: string) => ({
@@ -347,7 +355,7 @@ export default defineModule({
       effect: "read" as const,
       summary: `Put the working copy into the body and payload, as restore does, and require the update behind it to find the document as the copy began from it. expectedUpdatedAt must be the copy's updatedAt as the caller read it; with distinctEditor, a person who saved into the copy is refused`,
       reads: ["params.id", "identity?"],
-      writes: ["body", "payload", "query", "appliedCopy"],
+      writes: ["body", "payload", "query", "appliedCopy", "keptFields?"],
       query: EXPECTED_QUERY,
       errors: { 400: "missing id or expectedUpdatedAt", 404: `no working copy of this ${parseStepArgument(arg).target}`, 409: "stale (details.reason \"stale\", with the current copy, or with pageChanged and the snapshot the copy began from) or sameActor" },
       atomicSafe: true,
@@ -430,7 +438,7 @@ export default defineModule({
     }),
     restore: (collection: string) => ({
       effect: "read" as const,
-      summary: `Put a ${collection} revision's snapshot into the body, so the steps behind it save it like any other write and branch the history at that revision; fields the model has dropped since are left out`,
+      summary: `Put a ${collection} revision's snapshot into the body, so the steps behind it save it like any other write and branch the history at that revision; fields the model has dropped since are left out, and so are those the caller must not change, which keep the value they have`,
       reads: ["params.id", "params.revisionId"],
       writes: ["body", "payload", "revisionParent", "restoreReport?"],
       errors: { 400: "missing id or revisionId; the restored fields fail validation", 404: "no such revision", 409: "the revision carries no snapshot" },
@@ -439,9 +447,17 @@ export default defineModule({
     reportRestore: {
       effect: "none",
       summary: "Add what the restore of this run left out to the result as `restore`; without a known content model the result stays as it is",
-      reads: ["restoreReport?"],
+      reads: ["restoreReport?", "revisionParent?"],
       writes: ["result.restore?"],
       extendsOutput: { type: "object", properties: { restore: RESTORE_SCHEMA }, required: [] },
+      atomicSafe: true,
+    },
+    reportCopy: {
+      effect: "none",
+      summary: "Say in _appliedCopy.notice of the result, to a caller that sees the document in part, that the working copy revisions.applyCopy put on the context went into the document with every field; the words are the same whether or not it differed in those the caller does not see",
+      reads: ["appliedCopy?"],
+      writes: ["result._appliedCopy?"],
+      extendsOutput: APPLIED,
       atomicSafe: true,
     },
     label: (collection: string) => ({
