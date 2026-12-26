@@ -62,6 +62,7 @@ export type BootErrorCode =
   | "unsupported-schema-keyword"
   | "attach-failed"
   | "settle-failed"
+  | "table-named-twice"
   | "listen-failed"
   | "load-failed"
   | "no-default-export"

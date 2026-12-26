@@ -17,6 +17,7 @@ import type { ObjectStore } from "../store.ts";
 import { runContentMigrations } from "./contentMigrations.ts";
 import { openDatabase, refuseUnsanitizedSvgs } from "./plan.ts";
 import { migrateShapes } from "./shapes.ts";
+import { takeOver } from "./startedWork.ts";
 import { releaseStorages } from "./storages.ts";
 import type { MigrateInput, MigrateResult, MigrateStep, UpdateContext } from "./types.ts";
 
@@ -121,11 +122,11 @@ const pendingIds = (modules: readonly ModuleRun[]): string[] => modules.flatMap(
 
 /**
  * Migrates a copy of the cutover backup's database (phase `contentMigrations`, steps `copy`, `storage-migrations`,
- * `content-migrations`, `migrate-check`): always starts from a fresh download of the cutover `db.sqlite`, so a run
+ * `content-migrations`, `take-over`, `migrate-check`): always starts from a fresh download of the cutover `db.sqlite`, so a run
  * killed in the middle of a migration that is not idempotent starts again from the same state; applies the planned
  * storage-shape migrations with blob writes going expand-only into the app's store through server-side copies while
- * the app is stopped; applies the content migrations through `runContentMigrations`, or, when none is pending, goes on with
- * the copy the check started the release on when that start wrote stored content; then checks that no storage
+ * the app is stopped; applies the content migrations through `runContentMigrations`, or, when none is pending and the
+ * check started the release on a copy, takes over what its modules name of that copy ({@link takeOver}); then checks that no storage
  * migration is pending and that the storage phase changed no table besides the storage versions unless a module
  * converted something, and records the tables that differ from the cutover copy. Refuses a migration the plan does
  * not name.
@@ -162,14 +163,19 @@ export async function migrateCopy(ctx: UpdateContext, input: MigrateInput): Prom
   copyFileSync(outFile, afterStorage);
   await record("storage-migrations", "done", { modules: storage.map((m) => ({ module: m.module, state: m.state, applied: m.migrations.filter((r) => r.state === "applied").map((r) => r.id) })) });
 
-  const started = input.plan.storage.length > 0 ? await input.checkStorageCopy(outFile) : input.started;
+  const work = input.plan.storage.length > 0 ? await input.checkStorageCopy(outFile) : input.started;
 
   await record("content-migrations", "started", { expected: input.plan.content });
-  const content = await runContentMigrations(ctx, { database: outFile, blobsDir: ctx.workspace.path("local-blobs"), expected: input.plan.content });
-  const taken = !content.ran && started !== undefined;
-  if (taken) copyFileSync(started, outFile);
+  const content = await runContentMigrations(ctx, { database: outFile, blobsDir: ctx.workspace.path("local-blobs"), expected: input.plan.content, instanceState: work?.instanceState ?? [] });
   settleDatabase(outFile);
-  await record("content-migrations", "done", { ran: content.ran, applied: content.applied, bootMs: content.bootMs, ...(taken ? { fromCheck: true } : {}) });
+  await record("content-migrations", "done", { ran: content.ran, applied: content.applied, bootMs: content.bootMs });
+
+  if (!content.ran && work !== undefined && work.wrote.length > 0) {
+    await record("take-over", "started", { wrote: work.wrote, unnamed: work.unnamed });
+    const taken = takeOver(ctx, outFile, work);
+    settleDatabase(outFile);
+    await record("take-over", "done", { tables: taken });
+  }
 
   await record("migrate-check", "started", {});
   const still = pendingIds(await shapeRun(ctx, storages, outFile, false));

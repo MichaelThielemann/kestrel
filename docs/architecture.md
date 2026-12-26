@@ -162,8 +162,8 @@ A module registers with `defineModule`, which accepts a fixed set of lifecycle h
 lifetime, `settled` for work that goes on beside the running server, `health` for its own state, and
 `usage` for what it has spent.
 
-`settled(instance)` resolves once that work is done and rejects when it failed. The core knows nothing
-about the work. Only a [local start](operations.md#migrating-the-cutover-copy) waits for it before
+`settled(instance)` resolves with the tables it changed once that work is done and rejects when it failed. The
+core knows nothing about the work. Only a [local start](operations.md#migrating-the-cutover-copy) waits for it before
 `boot()` resolves, and fails with `settle-failed` when it rejects; any other start answers requests
 meanwhile.
 

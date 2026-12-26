@@ -14,7 +14,9 @@ import { rehearseDatabase } from "./databaseCheck.ts";
 import { runContentMigrations } from "./contentMigrations.ts";
 import { updateKeys } from "./layout.ts";
 import { UNCHECKED_READINESS, unreachableReadiness } from "./gate.ts";
+import { warnSmallDisk } from "./diskSpace.ts";
 import { refuseNamedContent } from "./instanceStateTables.ts";
+import { rehearseTakeOver } from "./startedWork.ts";
 import { computePlan, openDatabase, pendingStorage, planHash, replicaCopy, runtimeOf } from "./plan.ts";
 import { migrateShapes } from "./shapes.ts";
 import { warnMissingEnv, type ReleaseConfiguration } from "./requiredEnv.ts";
@@ -182,22 +184,29 @@ async function rehearse(ctx: UpdateContext, plan: UpdatePlan, copy: string, opti
   };
   checks.push(await timed("migrate", () => rehearseStorage(ctx, plan, database, store)).catch(thrown("storage-migrations")));
   let starts = true;
-  checks.push(await timed("database-check", () => rehearseDatabase(ctx, database)).then((check) => {
-    starts = check.ok;
-    return check;
-  }, thrown("database-check")));
+  const checked = await timed("database-check", () => rehearseDatabase(ctx, database)).then(
+    (result) => {
+      starts = result.check.ok;
+      return result;
+    },
+    (cause: unknown) => ({ check: thrown("database-check")(cause), work: null }),
+  );
+  checks.push(checked.check);
   if (plan.content.length > 0 && !starts) checks.push({ name: "content-migrations", ok: false, detail: "not rehearsed, since the release did not pass the start for the database-check" });
   else if (plan.content.length > 0) {
     const blobsDir = ctx.workspace.path("rehearsal-blobs");
     createDirectorySync(blobsDir);
     checks.push(
       await timed("content", async (): Promise<RehearsalCheck> => {
-        const result = await runContentMigrations(ctx, { database, blobsDir, expected: plan.content });
+        const result = await runContentMigrations(ctx, { database, blobsDir, expected: plan.content, instanceState: checked.work?.instanceState ?? [] });
         if (result.bootMs !== null) timings.boot = result.bootMs;
         const missing = plan.content.filter((id) => !result.applied.includes(id));
         return { name: "content-migrations", ok: missing.length === 0, detail: missing.length === 0 ? `${result.applied.length} applied` : `not applied: ${missing.join(", ")}` };
       }).catch(thrown("content-migrations")),
     );
+  } else if (checked.work !== null) {
+    const work = checked.work;
+    checks.push(...(await timed("take-over", async () => rehearseTakeOver(ctx, database, work)).catch((cause: unknown) => [thrown("take-over")(cause)])));
   }
   const integrity = integrityCheck(database);
   checks.push({ name: "integrity", ok: integrity === "ok", detail: integrity });
@@ -264,6 +273,7 @@ export async function prepare(ctx: UpdateContext, options: PrepareOptions): Prom
     const copy = await replicaCopy(ctx, ctx.workspace.path("plan.db"));
     const plan = await computePlan(ctx, ctx.workspace.path("plan.db"));
     refuseNamedContent(ctx, ctx.workspace.path("plan.db"));
+    warnSmallDisk(ctx, ctx.workspace.path("plan.db"));
     checkRunningRelease(ctx, plan);
     const hash = planHash(plan);
     await record(ctx, "plan", "done", { planHash: hash, storage: plan.storage.map((m) => m.id), content: plan.content, questions: plan.questions });

@@ -17,7 +17,7 @@ import { resolveEntries } from "./resolveEntries.ts";
 import { errorData, thrownMessage } from "./errorData.ts";
 import { KestrelBootError, isKestrelBootError } from "./errors.ts";
 import { isRecord } from "./guards.ts";
-import { startFacts, untilSettled, type StartFacts } from "./localStart.ts";
+import { checkInstanceState, startFacts, type StartFacts } from "./localStart.ts";
 import { consoleLogger, logWarn, type Logger } from "./logger.ts";
 import { createObserverHub } from "./observer.ts";
 import { StepRegistry, type ResolvedStep, type Steps } from "./registry.ts";
@@ -367,6 +367,7 @@ async function runEngine(input: BootInput, sink: Sink, setup: SetupSelector, err
   }
 
   const { ordered, excluded } = sortModules(modules, sink);
+  checkInstanceState(ordered, sink);
   state.ordered = ordered;
   const notSetUp = new Map<ModuleDefinition, string>();
   for (const [mod, reason] of excluded) markNotSetUp(notSetUp, mod, reason);
@@ -669,18 +670,17 @@ async function runEngine(input: BootInput, sink: Sink, setup: SetupSelector, err
 export async function boot(input: BootInput): Promise<Kestrel> {
   const logger = input.logger ?? consoleLogger;
   const state: EngineState = { ordered: [], instances: new Map(), notChecked: [], stoppers: [], warnings: [] };
-  let core: EngineCore | undefined;
+  let booted: { core: EngineCore | undefined; facts: StartFacts };
   try {
-    core = await runEngine(input, throwSink(), "all", [], state);
-    if (input.localStart === true) await untilSettled(state.ordered, state.instances, logger);
+    booted = { core: await runEngine(input, throwSink(), "all", [], state), facts: await startFacts(input.localStart === true, state.ordered, state.instances, logger) };
   } catch (err) {
     detachAll(state.stoppers, logger);
     await teardownAll(state.ordered, state.instances, logger);
     throw err;
   }
-  if (core === undefined) throw new Error("unreachable: boot() always either throws or fully resolves");
+  if (booted.core === undefined) throw new Error("unreachable: boot() always either throws or fully resolves");
 
-  const { introspection, contracts, steps, pipelines, routes, crons, events, eventHook, atomicScope, warnings, config, hub, runs } = core;
+  const { introspection, contracts, steps, pipelines, routes, crons, events, eventHook, atomicScope, warnings, config, hub, runs } = booted.core;
   const { instances, ordered, stoppers } = state;
   const validateOutput = input.validateOutput ?? false;
   const run = (name: string, ctxInput: ContextInput): Promise<RunResult> => {
@@ -703,7 +703,7 @@ export async function boot(input: BootInput): Promise<Kestrel> {
     pipelines,
     triggers,
     warnings,
-    ...startFacts(input.localStart, ordered),
+    ...booted.facts,
     describe: introspection.describe,
     observe: introspection.observe,
     health: introspection.health,

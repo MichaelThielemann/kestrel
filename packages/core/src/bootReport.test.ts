@@ -40,7 +40,7 @@ describe("the boot report", () => {
     expect(JSON.parse(readFileSync(file, "utf8"))).toEqual({
       schema: 1,
       localStart: false,
-      instanceStateTables: [],
+      namedTables: [],
       warnings: [
         { module: "content/default", check: "model-field-removed", message: "a field is gone", hint: "declare it again", stopsDeploy: true },
         { module: "probe/module", check: "note", message: "just a note", stopsDeploy: false },
@@ -51,7 +51,7 @@ describe("the boot report", () => {
   it("writes an empty report when the boot warned of nothing, so the file shows that the host supports it", () => {
     const file = join(scratch(), "report.json");
     writeBootReport({ localStart: false, warnings: [] }, { [BOOT_REPORT_ENV]: file });
-    expect(JSON.parse(readFileSync(file, "utf8"))).toEqual({ schema: 1, localStart: false, instanceStateTables: [], warnings: [] });
+    expect(JSON.parse(readFileSync(file, "utf8"))).toEqual({ schema: 1, localStart: false, namedTables: [], warnings: [] });
   });
 
   it.each([true, false])("says whether boot() was told of a local start, not whether the variable asks for one: %s", async (localStart) => {
@@ -59,17 +59,17 @@ describe("the boot report", () => {
     const kestrel = await boot({ config: { modules: [], triggers: [], http: null }, modules: {}, pipelines: [], logger: silentLogger, localStart });
     writeBootReport(kestrel, { [BOOT_REPORT_ENV]: file, [LOCAL_START_ENV]: "1" });
     await kestrel.stop();
-    expect(JSON.parse(readFileSync(file, "utf8"))).toEqual({ schema: 1, localStart, instanceStateTables: [], warnings: [] });
+    expect(JSON.parse(readFileSync(file, "utf8"))).toEqual({ schema: 1, localStart, namedTables: [], warnings: [] });
   });
 
-  it("names each table a module declares as instance state once, and none of a module that is not booted", async () => {
+  it("carries the tables with the module that names them, and none of a module that is not booted", async () => {
     const file = join(scratch(), "report.json");
-    const module = (name: string, instanceState: Record<string, string>) => defineModule({ name, provides: [], requires: [], configSchema: z.object({}), instanceState, setup: async () => ({}) });
-    const modules = { a: module("index/a", { a_index: "what was found", shared: "both write it" }), b: module("index/b", { shared: "both write it" }), c: module("index/c", { c_index: "not booted" }) };
-    const kestrel = await boot({ config: { modules: [{ use: "a" }, { use: "b" }], triggers: [], http: null }, modules, pipelines: [], logger: silentLogger });
+    const module = (name: string, instanceState: Record<string, string>) => defineModule({ name, provides: [], requires: [], configSchema: z.object({}), instanceState, setup: async () => ({}), settled: async () => [`${name.replace("/", "_")}_entries`] });
+    const modules = { a: module("index/a", { a_index: "what was found" }), c: module("index/c", { c_index: "not booted" }) };
+    const kestrel = await boot({ config: { modules: [{ use: "a" }], triggers: [], http: null }, modules, pipelines: [], logger: silentLogger, localStart: true });
     writeBootReport(kestrel, { [BOOT_REPORT_ENV]: file });
     await kestrel.stop();
-    expect(JSON.parse(readFileSync(file, "utf8"))).toMatchObject({ instanceStateTables: ["a_index", "shared"] });
+    expect(JSON.parse(readFileSync(file, "utf8"))).toMatchObject({ namedTables: [{ module: "index/a", instanceState: ["a_index"], settled: ["index_a_entries"] }] });
   });
 
   it("leaves no temporary file next to the report", () => {

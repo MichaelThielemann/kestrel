@@ -295,11 +295,15 @@ function requireAuthPair(current: string[]): void {
   throw new OpsError(`the current database has no ${missing} table although the login module creates it together with ${users ? USERS_TABLE : SESSIONS_TABLE}, so its accounts cannot be compared`);
 }
 
+/** The names of the tables in the database `file`. */
+export function tableNames(file: string): ReadonlySet<string> {
+  return new Set(withDb(file, true, (db) => tables(db)));
+}
+
 /** The names of the tables that both databases have. */
 export function sharedTables(currentFile: string, backupFile: string): ReadonlySet<string> {
-  const names = (file: string): string[] => withDb(file, true, (db) => tables(db));
-  const backup = names(backupFile);
-  return new Set(names(currentFile).filter((table) => backup.includes(table)));
+  const backup = tableNames(backupFile);
+  return new Set([...tableNames(currentFile)].filter((table) => backup.has(table)));
 }
 
 /**

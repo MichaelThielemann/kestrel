@@ -143,7 +143,7 @@ describe("content migrations through a local start of the release", () => {
     try {
       const ctx = await h.context();
       const withHost = { ...ctx, host: { localBootEnv: { SITE_MODE: "static", MODE: "from-host" } } };
-      const result = await runContentMigrations(withHost, { database, blobsDir, expected: ["count-hits"] });
+      const result = await runContentMigrations(withHost, { database, blobsDir, expected: ["count-hits"], instanceState: [] });
       expect(result).toMatchObject({ ran: true, applied: ["count-hits"] });
       expect(result.bootMs).toBeGreaterThan(0);
       const seen = boundaryCast<Record<string, string>>(JSON.parse(readFileSync(out, "utf8")), "json");
@@ -164,7 +164,7 @@ describe("content migrations through a local start of the release", () => {
   for (const [onTaken, how] of [["ends", "ends with the error of Node"], ["goes on", "goes on without listening"], ["kestrel", "ends as kestrel start does"]] as const) {
     it(`starts the release on another port when another process took its port and the release ${how}`, async () => {
       const { h, database, blobsDir, ports } = setupTaken(2, onTaken);
-      expect(await runContentMigrations(await h.context(), { database, blobsDir, expected: ["count-hits"] })).toMatchObject({ ran: true, applied: ["count-hits"] });
+      expect(await runContentMigrations(await h.context(), { database, blobsDir, expected: ["count-hits"], instanceState: [] })).toMatchObject({ ran: true, applied: ["count-hits"] });
       expect(ports()).toHaveLength(3);
       expect(new Set(ports()).size).toBe(3);
       expect(counter(database)).toBe(1);
@@ -173,7 +173,7 @@ describe("content migrations through a local start of the release", () => {
 
   it("refuses with exit 1 and names the cause when the port is taken at every start", async () => {
     const { h, database, blobsDir, ports } = setupTaken(100);
-    const error = await runContentMigrations(await h.context(), { database, blobsDir, expected: ["count-hits"] }).catch((caught: unknown) => caught);
+    const error = await runContentMigrations(await h.context(), { database, blobsDir, expected: ["count-hits"], instanceState: [] }).catch((caught: unknown) => caught);
     expect(ports()).toHaveLength(5);
     expect(error instanceof OpsError ? [error.exitCode, error.element] : []).toEqual([1, "content-migrations"]);
     expect(error instanceof Error ? error.message : "").toBe(`the local start of the release found its port taken by another process 5 times in a row, the last time port ${ports().at(-1)}`);
@@ -183,7 +183,7 @@ describe("content migrations through a local start of the release", () => {
   it("does not take the answer of another process, which had the port for a moment, for the one of a release that still migrates", async () => {
     const { h, database, blobsDir, starts, ports } = setupTaken(0, "ends", MIGRATES_SLOWLY);
     writeFileSync(join(dirname(database), "boot-report.json"), "of an earlier start");
-    const run = runContentMigrations(await h.context(), { database, blobsDir, expected: ["count-hits"] }).catch((caught: unknown) => caught);
+    const run = runContentMigrations(await h.context(), { database, blobsDir, expected: ["count-hits"], instanceState: [] }).catch((caught: unknown) => caught);
     const port = await vi.waitFor(() => {
       expect(ports()).toHaveLength(1);
       return Number(ports()[0]);
@@ -205,13 +205,13 @@ describe("content migrations through a local start of the release", () => {
 
   it("accepts a release that goes on when a second listener of it finds its own port in use", async () => {
     const { h, database, blobsDir, ports } = setupTaken(0, "goes on", SECOND_LISTENER);
-    expect(await runContentMigrations(await h.context(), { database, blobsDir, expected: ["count-hits"] })).toMatchObject({ ran: true, applied: ["count-hits"] });
+    expect(await runContentMigrations(await h.context(), { database, blobsDir, expected: ["count-hits"], instanceState: [] })).toMatchObject({ ran: true, applied: ["count-hits"] });
     expect(ports()).toHaveLength(1);
   });
 
   it("names the port of the second listener when that ends the release, and does not start it again", async () => {
     const { h, database, blobsDir, ports } = setupTaken(0, "ends", SECOND_LISTENER);
-    const error = await runContentMigrations(await h.context(), { database, blobsDir, expected: ["count-hits"] }).catch((caught: unknown) => caught);
+    const error = await runContentMigrations(await h.context(), { database, blobsDir, expected: ["count-hits"], instanceState: [] }).catch((caught: unknown) => caught);
     const message = error instanceof OpsError ? error.message : "";
     expect(message).toContain("the local start of the release ended before it was ready (exit code 1); its last output: ");
     const taken = /EADDRINUSE: address already in use 127\.0\.0\.1:(\d+)/.exec(message)?.[1];
@@ -224,7 +224,7 @@ describe("content migrations through a local start of the release", () => {
     const { h, database, blobsDir } = setup({ SESSION_SECRET: "of-the-environment" });
     writeFileSync(join(h.releaseDir, "stand-in.mjs"), 'console.error(["SESSION_SECRET", "SITE_LOGIN", "SITE_MODE"].map((name) => name + "=" + process.env[name]).join(" ")); process.exit(1);');
     const ctx = { ...(await h.context()), host: { secretEnvNames: ["SITE_LOGIN"], localBootEnv: { SITE_LOGIN: "of-the-host", SITE_MODE: "static" } } };
-    await expect(runContentMigrations(ctx, { database, blobsDir, expected: ["count-hits"] })).rejects.toThrow("; its last output: SESSION_SECRET=[redacted] SITE_LOGIN=[redacted] SITE_MODE=static");
+    await expect(runContentMigrations(ctx, { database, blobsDir, expected: ["count-hits"], instanceState: [] })).rejects.toThrow("; its last output: SESSION_SECRET=[redacted] SITE_LOGIN=[redacted] SITE_MODE=static");
     expect(ctx.redactor.apply("of-the-environment of-the-host")).toBe("of-the-environment of-the-host");
   });
 
@@ -233,7 +233,7 @@ describe("content migrations through a local start of the release", () => {
     const { h, database, blobsDir } = setup({ SIGNING_KEY: lines.join("\n") });
     for (const printed of ["process.env.SIGNING_KEY", "JSON.stringify(process.env.SIGNING_KEY)", 'process.env.SIGNING_KEY.split("\\n").map((line) => "    " + line).join("\\n")', '"x".repeat(7980) + "\\n" + process.env.SIGNING_KEY + "\\n" + "y".repeat(7990) + "\\nlast"', 'process.env.SIGNING_KEY.split("\\n")[1] + "y".repeat(7980)']) {
       writeFileSync(join(h.releaseDir, "stand-in.mjs"), `console.error("cannot sign with " + ${printed}); process.exit(1);`);
-      const error: unknown = await runContentMigrations(await h.context(), { database, blobsDir, expected: ["count-hits"] }).catch((caught: unknown) => caught);
+      const error: unknown = await runContentMigrations(await h.context(), { database, blobsDir, expected: ["count-hits"], instanceState: [] }).catch((caught: unknown) => caught);
       const message = error instanceof OpsError ? error.message : "";
       expect(message, printed).toContain("its last output: ");
       for (const line of lines.filter((l) => l.length >= 16)) for (const part of [line.slice(0, 16), line.slice(-16)]) expect(message, printed).not.toContain(part);
@@ -243,7 +243,7 @@ describe("content migrations through a local start of the release", () => {
 
   it("names another process that answered in place of the release as the cause of a migration that is missing", async () => {
     const { h, database, blobsDir, ports } = setupTaken(0, "ends", NEVER_LISTENS, 10);
-    const run = runContentMigrations(await h.context(), { database, blobsDir, expected: ["count-hits"] }).catch((caught: unknown) => caught);
+    const run = runContentMigrations(await h.context(), { database, blobsDir, expected: ["count-hits"], instanceState: [] }).catch((caught: unknown) => caught);
     const port = await vi.waitFor(() => {
       expect(ports()).toHaveLength(1);
       return Number(ports()[0]);
@@ -263,11 +263,11 @@ describe("content migrations through a local start of the release", () => {
   it("starts nothing when no content migration is pending", async () => {
     const { h, out, database, blobsDir } = setup();
     const ctx = await h.context();
-    expect(await runContentMigrations(ctx, { database, blobsDir, expected: [] })).toEqual({ ran: false, applied: [], bootMs: null });
+    expect(await runContentMigrations(ctx, { database, blobsDir, expected: [], instanceState: [] })).toEqual({ ran: false, applied: [], bootMs: null });
     expect(existsSync(out)).toBe(false);
-    await runContentMigrations(ctx, { database, blobsDir, expected: ["count-hits"] });
+    await runContentMigrations(ctx, { database, blobsDir, expected: ["count-hits"], instanceState: [] });
     rmSync(out);
-    expect(await runContentMigrations(ctx, { database, blobsDir, expected: ["count-hits"] })).toEqual({ ran: false, applied: [], bootMs: null });
+    expect(await runContentMigrations(ctx, { database, blobsDir, expected: ["count-hits"], instanceState: [] })).toEqual({ ran: false, applied: [], bootMs: null });
     expect(existsSync(out)).toBe(false);
   });
 
@@ -277,7 +277,7 @@ describe("content migrations through a local start of the release", () => {
     const work = workDir();
     const database = join(work, "copy.sqlite");
     counterDatabase(database);
-    const error = await runContentMigrations(await h.context(), { database, blobsDir: join(work, "blobs"), expected: ["count-hits"] }).catch((caught: unknown) => caught);
+    const error = await runContentMigrations(await h.context(), { database, blobsDir: join(work, "blobs"), expected: ["count-hits"], instanceState: [] }).catch((caught: unknown) => caught);
     expect(error).toBeInstanceOf(OpsError);
     expect(error instanceof OpsError ? [error.exitCode, error.element] : []).toEqual([2, "update.localBoot"]);
     expect(error instanceof Error ? error.message : "").toContain("count-hits");
@@ -285,16 +285,16 @@ describe("content migrations through a local start of the release", () => {
 
   it("refuses with exit 1 a start that applied a migration the plan does not name, or ended before it was ready", async () => {
     const extra = setup({ EXTRA: "yes" });
-    const unplanned = await runContentMigrations(await extra.h.context(), { database: extra.database, blobsDir: extra.blobsDir, expected: ["count-hits"] }).catch((caught: unknown) => caught);
+    const unplanned = await runContentMigrations(await extra.h.context(), { database: extra.database, blobsDir: extra.blobsDir, expected: ["count-hits"], instanceState: [] }).catch((caught: unknown) => caught);
     expect(unplanned instanceof OpsError ? [unplanned.exitCode, unplanned.message] : []).toEqual([1, expect.stringContaining("unplanned")]);
     const crashing = setup({ CRASH_MARK: join(workDir(), "crashed") });
-    const crashed = await runContentMigrations(await crashing.h.context(), { database: crashing.database, blobsDir: crashing.blobsDir, expected: ["count-hits"] }).catch((caught: unknown) => caught);
+    const crashed = await runContentMigrations(await crashing.h.context(), { database: crashing.database, blobsDir: crashing.blobsDir, expected: ["count-hits"], instanceState: [] }).catch((caught: unknown) => caught);
     expect(crashed instanceof OpsError ? [crashed.exitCode, crashed.message] : []).toEqual([1, expect.stringContaining("signal SIGKILL")]);
   });
 
   it("names both causes when the local start became ready without applying a pending migration", async () => {
     const skipping = setup({ SKIP: "yes" });
-    const error = await runContentMigrations(await skipping.h.context(), { database: skipping.database, blobsDir: skipping.blobsDir, expected: ["count-hits"] }).catch((caught: unknown) => caught);
+    const error = await runContentMigrations(await skipping.h.context(), { database: skipping.database, blobsDir: skipping.blobsDir, expected: ["count-hits"], instanceState: [] }).catch((caught: unknown) => caught);
     expect(error instanceof OpsError ? [error.exitCode, error.element] : []).toEqual([1, "content-migrations"]);
     const message = error instanceof Error ? error.message : "";
     expect(message).toContain("became ready without applying count-hits");

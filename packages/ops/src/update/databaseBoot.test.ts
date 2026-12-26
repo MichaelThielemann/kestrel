@@ -43,11 +43,11 @@ describe("the check of a database copy by the local start of the release", { tim
   });
 
   it("reads the warnings that stop a deploy from the report once the start is ready, and starts a copy", async () => {
-    const report = SERVER(`const report = process.env.${BOOT_REPORT_ENV}; writeFileSync(process.env.DB + ".seen", "yes"); writeFileSync(report, JSON.stringify({ schema: 1, localStart: true, instanceStateTables: ["b_index"], warnings: [{ module: "a/b", check: "c", message: "m", hint: "h", stopsDeploy: true }, { module: "a/b", check: "e", message: "o", stopsDeploy: true }, { module: "a/b", check: "d", message: "n", stopsDeploy: false }] }));`);
+    const report = SERVER(`const report = process.env.${BOOT_REPORT_ENV}; writeFileSync(process.env.DB + ".seen", "yes"); writeFileSync(report, JSON.stringify({ schema: 1, localStart: true, namedTables: [{ module: "a/b", instanceState: ["b_index"], settled: ["b"] }, { module: 7, settled: ["c"] }], warnings: [{ module: "a/b", check: "c", message: "m", hint: "h", stopsDeploy: true }, { module: "a/b", check: "e", message: "o", stopsDeploy: true }, { module: "a/b", check: "d", message: "n", stopsDeploy: false }] }));`);
     const { run, database } = await check(report);
     const { started, ...found } = await run(database);
     expect(found).toEqual({ problems: [{ module: "a/b", check: "c", message: "m", hint: "h" }, { module: "a/b", check: "e", message: "o" }], refusal: null });
-    expect(started?.instanceState).toEqual(["b_index"]);
+    expect(started?.named).toEqual([{ module: "a/b", instanceState: ["b_index"], settled: ["b"] }]);
     expect(started?.bootMs).toBeGreaterThan(0);
     expect(started?.file).not.toBe(database);
     expect(readFileSync(started?.file ?? "", "utf8")).toBe("not touched");

@@ -787,7 +787,7 @@ ends the update command with exit 2, and the error names the package, the platfo
 | `stop` | **down** | After the `update-stop` answer. From here on the run is never cancelled, only resumed or aborted. When the stop itself fails after it stopped the app, the app is started again; if that fails too, the run stays open with exit 1 and `update abort` starts the previous release. A hard failure before the cutover backup is written makes the previous release current again and starts it on the unchanged replica; exit 3. A signal (SIGINT, SIGTERM) during the stop leaves the run to `update abort` alone, which starts the previous release; `update resume` refuses it. So does every later deploy until then, and a cancelled CI job has nobody who runs that command: after a deploy job that was cancelled, look at `update status` and run what it names. A signal after the stop ends the process with exit 1 and a message that says what state the app is in and which command continues or ends the run; so does Ctrl-C while a program of the platform runs, such as `cf`, which the terminal ends as well, and what that program was doing is done again when the run goes on; never start the app by hand while the run is open. |
 | `seal` | down | Waits until the stopped replica's newest generation shows its seal, at most `update.sealTimeoutSeconds`. A replica without a seal, left by a stop that went without the release's teardown, needs the `unsealed-stop` answer; so does one whose seal was there before the stop, since the release had then shipped nothing since its start. Without the answer the previous release starts again; exit 3. |
 | `cutover-backup` | down | A verified backup of the stopped state. Its manifest records the running versions; when they are unknown, the major of the Kestrel version the seal names (`kestrelVersion` in `sealed.json`), or 6 for a seal that names none, as a 6.0 release writes it, so `backup prune` keeps the newest backup of that major, up to `backups.retention.maxAgeDays` when that is set; a replica without a seal records neither, with a warning. A deploy that changes the major of Kestrel, runs on unknown versions or has a storage migration pending pins it for this run until `update cleanup`; otherwise the retention of `cutover` backups keeps it, and with `backups.retention.maxAgeDays` only until that age, after which `update rollback` of the run is refused. |
-| `database-check` | down | Starts the release through `update.localBoot` on a throw-away copy of the cutover database, with the variable `KESTREL_BOOT_REPORT` naming a file the release writes the warnings of its boot into, and fails on a finding the gate did not accept, when the release ends before it is ready, and when the report does not say that the start is a local one; the automatic rollback follows (exit 3). Without storage migrations pending the copy is the cutover database, before `migrate`; with them it is the storage-migrated copy, inside `migrate`, after the storage migrations and before the content migrations. Its record names the tables with stored content that the release changed at that start (`wrote`) and those that hold only instance state (`instanceStateTables`). |
+| `database-check` | down | Starts the release through `update.localBoot` on a throw-away copy of the cutover database, with the variable `KESTREL_BOOT_REPORT` naming a file the release writes the warnings of its boot into, and fails on a finding the gate did not accept, when the release ends before it is ready, and when the report does not say that the start is a local one; the automatic rollback follows (exit 3). Without storage migrations pending the copy is the cutover database, before `migrate`; with them it is the storage-migrated copy, inside `migrate`, after the storage migrations and before the content migrations. Its record names the tables with stored content that the release changed at that start (`wrote`), those of them no module names as the result of its own work (`unnamed`) and those that hold only instance state (`instanceStateTables`). |
 | `migrate` | down | The migration of a copy of the cutover database, see below. |
 | `promote`, `swap`, `start` | down | The migrated copy becomes the newest replica generation, the staged release becomes the app's code with its own configuration, and the app starts; one step with no question between them, so no old release starts on converted data. Without a migration, the database of the cutover backup is promoted as it was written and verified, without another `VACUUM INTO`; a migrated copy is copied with `VACUUM INTO` first. The snapshot is read back and checked either way. |
 | `verify` | serving once the start became ready | See below. The new release serves editors and visitors while the deploy waits for its checks. The downtime ends with a start that became ready, or with a verification that passed after a start that was not ready yet. |
@@ -1086,16 +1086,19 @@ counts as one. A changed table counts as stored content unless it is one of thes
   project names those of its own modules the same way, or in `instanceStateTables` of its `ops` hook (see the
   [upgrade guide](upgrading.md#kestrel-ops-name-the-tables-that-hold-only-instance-state)).
 
-`update prepare` and the gate of the deploy end with exit 2 when the names of the hook include the media library, the
-accounts, the second factors, the audit log or a content type that the stored content model shows; such a table in the
-definition of a module counts as stored content all the same. A table of another module they cannot judge. The deploy
-records the names in the journal, so every later command judges by those of the release it rolls back. For a table nobody
-named and for a table that only one of the two compared databases has, any difference counts as stored content. So does
-everything the previous release wrote after a rollback started it, apart from login sessions and added audit entries.
+`update prepare` and the gate of the deploy end with exit 2 when the names of the hook include a table of Kestrel whose
+rows come from no other stored data: the media library with its folders, the accounts, the second factors, the audit log,
+versions, the trash, approvals, scheduled publications, automatic redirects, messages, jobs, events that wait for their
+delivery and every content type that the stored content model shows. In the definition of a module such a table counts as
+stored content all the same, with a warning that names the module, the table and what to do. A table of another module
+they cannot judge. The deploy records the names in the journal, so every later command judges by those of the release it
+rolls back. For a table nobody named, any difference counts as stored content, and so does the loss of a named table that
+only the earlier state has. A named table the release added counts as instance state. Everything the previous release
+wrote after a rollback started it is stored content, apart from login sessions and added audit entries.
 
-What a release changes in the stored content at its first start, without anybody saving, does not hold the run: the deploy
-lets it do that on the copy before the promotion (see [below](#migrating-the-cutover-copy)). This also covers a table that
-the release adds and fills then.
+What a release changes in the stored content at its first start, without anybody saving, does not hold the run when its
+modules name the tables: the deploy takes that work over from the copy before the promotion, see
+[below](#migrating-the-cutover-copy).
 
 ### Migrating the cutover copy
 
@@ -1114,9 +1117,11 @@ The `migrate` step works on a copy and records its own steps in the journal (pha
   a deploy refuses it with exit 2 before the app stops. The local start gets an
   environment of exactly the host's `localBootEnv` and the `localBoot.env` values, never a variable of the
   deploy job's own environment, so it sees no credential of the tool. A start that applies a migration the plan
-  does not name, or becomes ready without applying one it names, is refused. When nothing is pending and the release
-  changed stored content at the start of the `database-check`, the deploy goes on with the copy it was started on, so the
-  promoted release finds that work done; `migrate` then runs without a storage or content migration, too.
+  does not name, or becomes ready without applying one it names, is refused. The tables that hold only instance state and
+  the login sessions get back the rows they had before that start.
+- `take-over` copies what the modules of the release did to the stored content at the start of the `database-check` into
+  the copy of the cutover database, see below. It runs only without a pending content migration; `migrate` then runs
+  without any migration, too.
 - `migrate-check` refuses a storage migration still pending on the copy and a table the storage phase changed
   although no module converted anything, and records the tables that differ from the cutover copy, such as the
   content-migration ledger, the storage versions and the migrated collections. What the local start of the content
@@ -1161,6 +1166,19 @@ start on the data of 6.1.0 took 3 s with a few entries, 4 s with 10,000 and 6 s 
 pages, without a conversion. The comparison that finds what the release wrote took 0.3 s then, and about 1 s with 860 MB in
 50,000 entries. With a content migration pending, the release starts twice after the stop, for the check and for the
 migration, and does such work twice.
+
+A module names the tables that work changed. When the names cover everything in the stored content that the start changed,
+the deploy takes these tables over, with their columns, their indexes and the storage version of their module, and the new
+release finds the work done; nothing else of the copy goes along, so no page counts as delivered that only the copy has.
+When the start changed one more table, or a module names none, the deploy takes nothing over and says so with a warning:
+the new release does the work again after the promotion, and when its verification fails, the run is held, as after a
+save. `update prepare` rehearses the same step and shows the same warning, so you see it before the app stops. In both
+cases the way back leads to the cutover backup.
+
+The gate and `update prepare` compare the free space of the directory the tool works in with ten times the size of the
+database, which the copies of an update need after the app has stopped. With less, the gate ends with exit 1 and `update
+prepare` warns. When the disk fills up after the stop all the same, the deploy goes back to the previous release (exit 3).
+Free space there, or let `XDG_STATE_HOME` name a directory on a larger disk.
 
 A local start leaves no process behind, also when the tool itself is killed: the release and the processes it started in
 its process group get `SIGTERM`, and `SIGKILL` 10 s later. A process between the tool and the release sees to that; only

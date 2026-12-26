@@ -43,7 +43,7 @@ interface Case {
   ctx: UpdateContext;
 }
 
-async function deploying(writes: readonly string[], options: { tables?: readonly string[]; declared?: readonly string[]; atStart?: readonly string[]; before?: readonly string[]; verdict?: VerifyResult; previousReady?: "ready" | "forbidden" } = {}): Promise<Case> {
+async function deploying(writes: readonly string[], options: { tables?: readonly string[]; declared?: readonly string[]; settled?: readonly string[]; atStart?: readonly string[]; before?: readonly string[]; verdict?: VerifyResult; previousReady?: "ready" | "forbidden" } = {}): Promise<Case> {
   const h = createUpdateHarness({ from: { renders: false, ready: options.previousReady ?? "ready" }, to: { renders: false }, update: { syncWindowSeconds: 30 } });
   harnesses.push(h);
   await h.target.start();
@@ -67,7 +67,7 @@ async function deploying(writes: readonly string[], options: { tables?: readonly
     const db = new DatabaseSync(file);
     for (const sql of options.atStart ?? []) db.exec(sql);
     db.close();
-    return { problems: [], refusal: null, started: { file, instanceState: options.declared ?? [], bootMs: 1 } };
+    return { problems: [], refusal: null, started: { file, named: [{ module: "pages/default", instanceState: options.declared ?? [], settled: options.settled ?? [] }], bootMs: 1 } };
   };
   const ctx = await h.context({ steps: { ...(options.atStart === undefined ? { migrateCopy } : {}), verify }, checkDatabase });
   if (options.tables !== undefined) ctx.host = { instanceStateTables: options.tables };
@@ -122,6 +122,8 @@ describe("a host that names a table with stored content as instance state", { ti
     ["the originals of the media library", ["media_items"], [], "media_items (the media library)"],
     ["accounts and second factors", ["authn_users", "mfa_factors"], [], "authn_users (user accounts), mfa_factors (second factors)"],
     ["the audit log", ["audit_entries"], [], "audit_entries (the audit log)"],
+    ["versions, trash, approvals and scheduled publications", ["revisions_entries", "revisions_working_copies", "content_trash", "workflow_history", "workflow_schedules"], [], "revisions_entries (the versions of documents), revisions_working_copies (changes that are not published yet), content_trash (deleted documents), workflow_history (the approvals and their history), workflow_schedules (scheduled publications)"],
+    ["the folders of the media library", ["media_folders"], [], "media_folders (the folders of the media library)"],
   ])("ends the deploy before the stop when it holds %s", async (_what, tables, before, named) => {
     const { h, ctx } = await deploying([], { tables, before });
     const refused = await deploy(ctx);
@@ -177,7 +179,7 @@ describe("the automatic rollback of a release that wrote its own bookkeeping", {
   const held: Record<string, { writes: string[]; tables?: readonly string[]; before?: string[]; rows: string }> = {
     "the host names no table": { writes: [RENDERED], rows: "render_status (1 added)" },
     "a page changed as well": { writes: [RENDERED, LOGIN_FAILED, PAGE], tables: NAMED, rows: "pages (1 added)" },
-    "only the new release has the named table": { writes: [`CREATE TABLE search_index ("id" TEXT PRIMARY KEY)`, `INSERT INTO search_index VALUES ('i1')`], tables: NAMED, rows: "search_index (1 added)" },
+    "the new release added a table nobody names": { writes: [`CREATE TABLE search_index ("id" TEXT PRIMARY KEY)`, `INSERT INTO search_index VALUES ('i1')`], tables: ["render_status"], rows: "search_index (1 added)" },
     "only the state it started on has the named table": { before: [`CREATE TABLE search_index ("id" TEXT PRIMARY KEY)`, `INSERT INTO search_index VALUES ('i1')`], writes: ["DROP TABLE search_index"], tables: NAMED, rows: "search_index (1 removed)" },
     "an audit entry was changed": { before: [LOGIN_FAILED], writes: [`UPDATE audit_entries SET "identityId" = 'removed' WHERE "id" = 'a8'`], rows: "audit_entries (1 changed)" },
     "a person filled a column only the new release has": { writes: [SUBTITLE, `UPDATE pages SET "subtitle" = 'Saved by an editor' WHERE "id" = 'home'`], rows: "pages (1 changed)" },
@@ -198,6 +200,13 @@ describe("the automatic rollback of a release that wrote its own bookkeeping", {
     expect(outcome.message).toContain("; it discarded nothing but login sessions, and the pre-restore backup");
   });
 
+  it("goes back when the release added a table that it names as instance state, and filled it after its start", async () => {
+    const { h, ctx } = await deploying([`CREATE TABLE search_index ("id" TEXT PRIMARY KEY)`, `INSERT INTO search_index VALUES ('i1')`], { declared: NAMED });
+    const outcome = await deploy(ctx);
+    expectBack(h, outcome, UPDATE_EXIT.rolledBack);
+    expect(outcome.message).toContain("search_index (1 added)");
+  });
+
   it("goes back when the modules of the release name the changed tables themselves and the host names none", async () => {
     const { h, ctx } = await deploying([RENDERED], { declared: NAMED });
     expectBack(h, await deploy(ctx), UPDATE_EXIT.rolledBack);
@@ -208,14 +217,23 @@ describe("the automatic rollback of a release that wrote its own bookkeeping", {
     expectHeld(h, await deploy(ctx), "pages (1 added)");
   });
 
-  it("promotes what the release changed at its start on the copy, so only what is written after its start counts", async () => {
+  it("promotes what a module names as the result of its work at the start on the copy, so only what is written after the start counts", async () => {
     const converted = `UPDATE pages SET "title" = 'Converted' WHERE "id" = 'home'`;
-    const { h, ctx } = await deploying([converted, RENDERED], { declared: NAMED, atStart: [converted, `CREATE TABLE search_index ("id" TEXT PRIMARY KEY)`] });
+    const { h, ctx } = await deploying([converted, RENDERED], { declared: NAMED, settled: ["pages"], atStart: [converted, RENDERED, `CREATE TABLE search_index ("id" TEXT PRIMARY KEY)`] });
     const outcome = await deploy(ctx);
     expectBack(h, outcome, UPDATE_EXIT.rolledBack);
     const steps = (await readUpdateRun(ctx, ctx.run.id)).records.filter((r) => r.state === "done");
     expect(steps.find((r) => r.step === "database-check")?.data).toMatchObject({ wrote: ["pages"], instanceStateTables: NAMED });
-    expect(steps.find((r) => r.step === "migrate")?.data).toMatchObject({ migrated: true, changedTables: ["kestrel_storage_versions", "pages", "search_index"] });
+    expect(steps.find((r) => r.step === "take-over")?.data).toMatchObject({ tables: ["pages"] });
+    expect(steps.find((r) => r.step === "migrate")?.data).toMatchObject({ migrated: true, changedTables: ["kestrel_storage_versions", "pages"] });
+  });
+
+  it("holds the run when no module names what the release changes at its start, as the warning before the start says", async () => {
+    const converted = `UPDATE pages SET "title" = 'Converted' WHERE "id" = 'home'`;
+    const { h, ctx } = await deploying([converted], { atStart: [converted] });
+    const outcome = await deploy(ctx);
+    expect(h.output.warn.join("\n")).toContain("the release changes pages at its start, and no module of it names that as the result of its own work");
+    expectHeld(h, outcome, "pages (1 changed)");
   });
 
   it("promotes the cutover database as it is when the release changed only its own state at its start", async () => {

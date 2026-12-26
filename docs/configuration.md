@@ -531,7 +531,7 @@ code it does not recognize rather than assume this list is complete.
 |---|---|
 | Config | `invalid-config`, `module-not-loaded`, `module-listed-twice` |
 | Module order | `contract-provided-twice`, `before-and-requires`, `missing-provider`, `provides-itself`, `dependency-cycle`, `module-name-contract` |
-| Module setup | `invalid-config-schema`, `invalid-module-config`, `setup-failed`, `instance-locked`, `pending-migrations`, `local-start-without-database`, `missing-methods` |
+| Module setup | `table-named-twice` (two modules name the same table as instance state), `invalid-config-schema`, `invalid-module-config`, `setup-failed`, `instance-locked`, `pending-migrations`, `local-start-without-database`, `missing-methods` |
 | Step registration | `steps-threw`, `invalid-read-path`, `invalid-write-path`, `invalid-effect`, `invalid-store-flag`, `step-not-function`, `step-registered-twice`, `step-undescribed`, `describe-shape`, `describe-threw`, `describe-unknown-step` |
 | Pipeline resolution | `pipeline-defined-twice`, `pipeline-empty`, `unknown-step`, `step-argument`, `describe-threw`, `atomic-unsafe-step` |
 | Triggers | `svg-without-sanitizer`, `invalid-allowlist`, `unknown-trigger-pipeline`, `invalid-trigger`, `unknown-time-zone`, `duplicate-route` |
@@ -540,7 +540,7 @@ code it does not recognize rather than assume this list is complete.
 | Output declarations | `undeclared-output`, `undeclared-required`, `output-fold-contradiction`, `terminal-output-misplaced` |
 | Schema keywords | `unsupported-schema-keyword` |
 | Attach | `attach-failed` |
-| Local start (`boot({ localStart: true })`) | `settle-failed`: the work a module goes on with beside the running server failed on the copy of the data; the reason names the cause |
+| Local start (`boot({ localStart: true })`) | `settle-failed`: the work a module goes on with beside the running server failed on the copy of the data; the reason names the cause. `table-named-twice`: a module names a table as the result of that work that another one names as well, or that it names as instance state itself |
 | Start (`start()`, not `boot()`) | `listen-failed`: the HTTP server cannot open `http.host` and `http.port`; the reason names the address, the cause and the setting |
 | Loading (`loadConfig`/`loadModule`/`loadPipelineFile`) | `load-failed`, `no-default-export`, `not-a-module`, `not-a-pipeline`, `module-unresolved`, `config-not-object`, `pipelines-not-directory` |
 

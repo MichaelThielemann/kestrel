@@ -1,3 +1,4 @@
+import type { NamedTables } from "@michaelthielemann/kestrel";
 import type { ModuleRun } from "@michaelthielemann/kestrel-contracts/helpers/shape-migrations";
 import type { BlobArea, SiteAreas } from "../areas.ts";
 import type { OpsContext } from "../context.ts";
@@ -47,7 +48,7 @@ export const DEPLOY_STEPS = ["gate", "stage", "configuration", "precopy", "stop"
 export type DeployStep = (typeof DEPLOY_STEPS)[number];
 
 /** The steps of the migration of the cutover copy (phase `contentMigrations`), in journal order. */
-export const MIGRATE_STEPS = ["copy", "storage-migrations", "content-migrations", "migrate-check"] as const;
+export const MIGRATE_STEPS = ["copy", "storage-migrations", "content-migrations", "take-over", "migrate-check"] as const;
 export type MigrateStep = (typeof MIGRATE_STEPS)[number];
 
 /**
@@ -108,7 +109,7 @@ export interface UpdateRun {
   cutoverBackup: string | null;
   promoted: { generation: string; nonce: string } | null;
   versions: VersionChange | null;
-  /** The tables that hold only instance state, as the host names them ({@link HostFacts.instanceStateTables}, recorded by the gate) and the modules of the release do ({@link StartedCopy.instanceState}, recorded by the check of the cutover database). */
+  /** The tables that hold only instance state, as the host names them ({@link HostFacts.instanceStateTables}, recorded by the gate) and the modules of the release do ({@link StartedCopy.named}, recorded by the check of the cutover database). */
   instanceState: readonly string[];
   /** Where the site keeps its files, as the gate recorded it; null for a run of a release before 7. */
   areas: SiteAreas | null;
@@ -253,10 +254,24 @@ export interface DatabaseCheckResult {
 export interface StartedCopy {
   /** The copy with everything the release wrote during that start. */
   file: string;
-  /** The tables that hold only instance state, as the modules of the release name them. */
-  instanceState: readonly string[];
+  /** The tables each module of the release names: those that hold only instance state, and those it names as the result of its work. */
+  named: readonly NamedTables[];
   /** Milliseconds from the start of the process until it was ready. */
   bootMs: number;
+}
+
+/** What the release did to the stored content of a copy at its start, and what of it an update takes over. */
+export interface StartedWork {
+  /** The copy the release was started on. */
+  file: string;
+  /** The tables of the release that hold only instance state, as the host and the modules name them. */
+  instanceState: string[];
+  /** The tables with stored content the start changed. */
+  wrote: string[];
+  /** Those of them no module names as the result of its work, and each storage version of a module that names no table. */
+  unnamed: string[];
+  /** The tables the modules name, with these modules, whose storage versions belong to them; null when there is nothing to take over or `unnamed` holds something. */
+  takeOver: { tables: string[]; modules: string[] } | null;
 }
 
 /** Checks a copy of the database by starting the release on it; supplied by the command line, which can load the project. */
@@ -312,9 +327,9 @@ export interface MigrateInput {
   /** A working file the migrated copy is written to. */
   outFile: string;
   /** Called with the copy after its storage migrations and before its content migrations; a rejection ends the migration. It answers what {@link MigrateInput.started} holds. A plan without storage migrations never calls it. */
-  checkStorageCopy: (file: string) => Promise<string | undefined>;
-  /** The copy the check of the cutover database started the release on, when that start wrote stored content. Left out otherwise, and for a plan with storage migrations. */
-  started?: string | undefined;
+  checkStorageCopy: (file: string) => Promise<StartedWork | undefined>;
+  /** What the check of the cutover database found that the release does to stored content at its start. Left out by a check that keeps no copy, and for a plan with storage migrations. */
+  started?: StartedWork | undefined;
 }
 
 /** What the migration of the cutover copy did. */

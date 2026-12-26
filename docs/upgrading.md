@@ -1183,9 +1183,12 @@ For a module you cannot change, the host plugin names them in the new `instanceS
 table names. Name a table only when every row comes from other stored data, the configuration or the build and the module
 writes it again after a start on an earlier state. A table in which one row is there because a person entered or decided
 something does not qualify: a rollback discards named tables without a question. `update prepare` and the gate of a deploy
-refuse the media library, the accounts, the second factors, the audit log and every content type that is recorded in the
-database in that list; a release before 7 records none. They cannot check a table of your own module. A table that nobody
-names holds the rollback, and the message lists it.
+refuse the tables of Kestrel with stored content in that list, such as the media library, the accounts, the audit log or
+the versions, and every content type that is recorded in the database; a release before 7 records none. They cannot check
+a table of your own module. A table that nobody names holds the rollback, and the message lists it.
+
+A module of your own that converts stored content beside the running server answers the tables it changed in `settled` of
+its definition, see [Work beside the running server](submodule-template.md#work-beside-the-running-server).
 
 ### kestrel-ops: the modules name where their files are
 

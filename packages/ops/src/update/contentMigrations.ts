@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { existsSync, rmSync } from "node:fs";
+import { copyFileSync, existsSync, rmSync } from "node:fs";
 import { createServer } from "node:net";
 import { delimiter, dirname, isAbsolute, join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -10,6 +10,7 @@ import { EMBEDDED_SECRET_LENGTH, fixedText, literal, Redactor } from "../redact.
 import { secretEnvNames, secretValues } from "../secrets.ts";
 import { tables } from "../sqlite.ts";
 import { HOLDER_SCRIPT, type HeldRelease, type HolderMessage } from "./localStartHolder.ts";
+import { putBackState } from "./startedWork.ts";
 import type { UpdateContext } from "./types.ts";
 
 /** The variable every local start of the release gets, which makes the release start no scheduler and no event consumer. */
@@ -29,6 +30,8 @@ export interface ContentMigrationInput {
   blobsDir: string;
   /** Content migration ids the plan expects; the local start runs no others. */
   expected: readonly string[];
+  /** The tables that hold only instance state. They and the login sessions have the rows of before the local start again after it. */
+  instanceState: readonly string[];
 }
 
 /** What a local start of the release applied. */
@@ -248,7 +251,9 @@ async function startOn(port: number, url: string, report: string, ctx: UpdateCon
  * of this process's environment, and stops it once ready. Nothing runs when nothing is pending. `{build}` is a build
  * identity of the local start's own, so the production start renders every output again. Refuses with exit 2 when
  * content migrations are pending and `update.localBoot` is not configured, and with exit 1 when the start applied a
- * migration the plan does not name or did not apply one it names.
+ * migration the plan does not name or did not apply one it names. Everything else the release wrote during the start
+ * stays in the database, except its instance state: the live start writes that again from the migrated documents, while a
+ * row of the local start would tell of files and addresses it did not have.
  */
 export async function runContentMigrations(ctx: UpdateContext, input: ContentMigrationInput): Promise<ContentMigrationResult> {
   const before = new Set(ledgerIds(input.database));
@@ -256,6 +261,8 @@ export async function runContentMigrations(ctx: UpdateContext, input: ContentMig
   if (pending.length === 0) return { ran: false, applied: [], bootMs: null };
   const boot = ctx.update.localBoot;
   if (boot === undefined) throw new OpsError(fixedText`content migrations ${pending.join(", ")} are pending, and update.localBoot of ${literal(ctx.envName)} names no local start of the release to apply them with`, 2, "update.localBoot", { hint: LOCAL_BOOT_HINT });
+  const untouched = `${input.database}.unstarted`;
+  copyFileSync(input.database, untouched);
   const start = await startLocally(ctx, boot, { database: input.database, blobsDir: input.blobsDir, element: "content-migrations" });
   const after = ledgerIds(input.database).filter((id) => !before.has(id));
   const unplanned = after.filter((id) => !input.expected.includes(id));
@@ -264,5 +271,7 @@ export async function runContentMigrations(ctx: UpdateContext, input: ContentMig
   const foreign = missing.length > 0 ? await answeredByAnother(start) : null;
   if (foreign !== null) throw new OpsError(`the local start ended without applying ${missing.join(", ")}, so the stored documents are not converted: ${foreign}`, 1, "content-migrations", { hint: fixedText`run the command again, which starts the release on another port; when it fails the same way, ${MISSING_HINT}` });
   if (missing.length > 0) throw new OpsError(`the local start became ready without applying ${missing.join(", ")}, so the stored documents are not converted`, 1, "content-migrations", { hint: MISSING_HINT });
+  putBackState(input.database, untouched, input.instanceState);
+  rmSync(untouched, { force: true });
   return { ran: true, applied: pending.filter((id) => after.includes(id)), bootMs: start.bootMs };
 }

@@ -297,7 +297,8 @@ export interface ModuleDefinition<N extends string = string, T extends StepMap =
   /**
    * The tables of the module's store that hold only instance state, with what is in them: each row comes from other
    * stored data, the configuration or the build, and the module writes it again after a start on an earlier state. A
-   * rollback of an update discards them without a question. A table with a row that a person entered or decided is none.
+   * rollback of an update discards them without a question. A table with a row that a person entered or decided is none,
+   * and a table belongs to the module that creates it: one that two modules name is the boot error `table-named-twice`.
    */
   instanceState?: Readonly<Record<string, string>>;
   /** Events the module raises on its own through `events@1`, outside any `events.emit` step. */
@@ -313,10 +314,17 @@ export interface ModuleDefinition<N extends string = string, T extends StepMap =
   attach?(instance: unknown, kestrel: AttachContext): Detach | void;
   /**
    * Resolves once the work on the stored data that the module goes on with beside the running server is done, such as a
-   * conversion, and rejects when it failed. Only a local start waits for it before `boot()` resolves, so that the copy of
-   * the data it runs on holds the whole result; any other start answers requests meanwhile.
+   * conversion, and rejects when it failed or waits for another attempt. Only a local start waits for it before `boot()`
+   * resolves, so that the copy of the data it runs on holds the whole result; any other start answers requests meanwhile.
+   *
+   * It answers the names of all tables in which that work changed, added or removed a row in this start, and when it
+   * recorded a storage version of the module, all tables that version is about, also those it left as they were. An update
+   * brings exactly these tables of the copy, with that version, into the database it goes live with, so that the live start
+   * finds the work done. So none of their rows may depend on a file, an event, an address or a secret of
+   * the copy's start, which the live start does not have, and none of them is a table of another module or of
+   * `instanceState`.
    */
-  settled?(instance: unknown): Promise<void>;
+  settled?(instance: unknown): Promise<readonly string[]>;
   /**
    * Runs once at the start of `stop()`, synchronously, before the in-flight runs drain, in reverse
    * boot order. A module stops starting new work of its own here (claiming queued jobs, polling) and
@@ -349,7 +357,7 @@ export type ModuleInput<N extends string, S extends ZodTypeAny, P, T extends Ste
   emitsFromConfig?(config: output<S>): readonly string[];
   triggers?: ModuleTriggers<P>;
   attach?(instance: P, kestrel: AttachContext): Detach | void;
-  settled?(instance: P): Promise<void>;
+  settled?(instance: P): Promise<readonly string[]>;
   quiesce?(instance: P): void;
   teardown?(instance: P): void | Promise<void>;
   atomicScope?(instance: P, info: AtomicScopeInfo, body: () => Promise<AtomicVerdict>): Promise<AtomicOutcome>;

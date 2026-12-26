@@ -311,7 +311,7 @@ describe("questions and refusals when a credential equals a word of them", { tim
       db.close();
       const ctx = await h.context();
       for (const secret of ["update", "prod", "hits"]) ctx.redactor.add(secret);
-      const error = await runContentMigrations(ctx, { database, blobsDir: join(work, "blobs"), expected: ["count-hits"] }).catch((caught: unknown) => caught);
+      const error = await runContentMigrations(ctx, { database, blobsDir: join(work, "blobs"), expected: ["count-hits"], instanceState: [] }).catch((caught: unknown) => caught);
       expect(ctx.redactor.apply(error instanceof Error ? error.message : "")).toBe(`content migrations count-${MASK} are pending, and update.localBoot of prod names no local start of the release to apply them with`);
     } finally {
       rmSync(work, { recursive: true, force: true });

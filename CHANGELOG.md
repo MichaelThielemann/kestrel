@@ -1122,27 +1122,34 @@ section and later are checked against the rule reference.
   tables of a project that hold only instance state and that no module declares. When an update fails its verification and the new
   release changed nothing but these, login sessions and added audit entries, it goes back on its own, where any such row
   held it. `update rollback`, `update abort` and `update resume` judge by the same rule and then ask nothing. The message
-  names the rows per table and the backup that holds them. A table that nobody names, or that only one side has, still
-  counts as stored content. `update prepare` and `update deploy` end with exit 2 when a named table holds the media library,
-  accounts, second factors, the audit log or a recorded content type. See `docs/operations.md` § What counts as stored content.
+  names the rows per table and the backup that holds them. A table that nobody names still counts as stored content.
+  `update prepare` and `update deploy` end with exit 2 when a named table holds stored content of Kestrel, such as the media
+  library, accounts, the audit log, versions or scheduled publications, or a recorded content type. See `docs/operations.md` § What counts as stored content.
 - `replication-sqlite`, `ops`: for 24 hours after a start on a promoted or restored generation, every complete sync overwrites
   the new object `gen/<generation>/synced.json`, also one that ships nothing. An update whose verification fails now goes back
   on its own from a release on which nobody saved anything, where the run was held because the replica did not show whether
   the replication still ran. With a sync every minute this is at most 1,440 `PUT` requests for each update, rollback or
   restore. Releases before 7 ignore the object. See `docs/operations.md` § How a release shows that its replica is current.
 - `core`: a module names its tables that hold only instance state in the optional `instanceState` of its definition;
-  `kestrel.instanceStateTables` and the boot report list those of every booted module. `content-default`, `delivery-static`,
-  `images-default`, `links-default`, `references-default` and `site-default` declare theirs and export the same lists
-  (`CONTENT_INSTANCE_STATE`, `DELIVERY_INSTANCE_STATE`, `IMAGES_INSTANCE_STATE`, `LINKS_INSTANCE_STATE`,
-  `REFERENCES_INSTANCE_STATE`, `SITE_INSTANCE_STATE`), so a project has to name none of them.
-- `core`: the optional `settled` of a module resolves once the work it goes on with beside the running server is done. Only a
-  local start (`boot({ localStart: true })`) waits for it, and ends with `settle-failed` when it rejects.
-- `ops`: what a release changes in the stored content at its first start, without anybody saving, is done on the copy before
-  the promotion. A first update from 6.x to 7.0 whose verification fails therefore goes back on its own, where the tables and
-  rows the new release writes at that start held it. The app stays stopped until the release is ready on the copy: 3 to 6 s with
-  up to 50,000 short entries, plus what its modules convert; `update prepare` prints how long that took. Work that fails or
-  does not end within `update.localBoot.timeoutSeconds` ends the deploy before the new release starts. See
-  `docs/operations.md` § Migrating the cutover copy.
+  `kestrel.namedTables` and the boot report list them for each booted module. A table two modules name ends the start with
+  `table-named-twice`. `content-default`, `delivery-static`, `images-default`, `links-default`, `references-default` and
+  `site-default` declare theirs and export the same lists (`CONTENT_INSTANCE_STATE`, `DELIVERY_INSTANCE_STATE`,
+  `IMAGES_INSTANCE_STATE`, `LINKS_INSTANCE_STATE`, `REFERENCES_INSTANCE_STATE`, `SITE_INSTANCE_STATE`), so a project has to
+  name none of them.
+- `core`: the optional `settled` of a module resolves with the tables it changed once the work it goes on with beside the
+  running server is done. Only a local start (`boot({ localStart: true })`) waits for it, and ends with `settle-failed` when
+  it rejects.
+- `ops`: what a module of the release changes in the stored content beside its running server is done on the copy before the
+  promotion, and `update deploy` takes the tables its `settled` names over from there. An update from 6.x to 7.0 whose
+  verification fails therefore goes back on its own, where the tables and rows the new release writes at its first start held
+  it. When the start changes a table no module names, the deploy takes nothing over, and a warning says so in `update prepare`
+  already. The app stays stopped until the release is ready on the copy: 3 to 6 s with up to 50,000 short entries, plus what
+  its modules convert; `update prepare` prints how long that took. Work that fails or does not end within
+  `update.localBoot.timeoutSeconds` ends the deploy before the new release starts. See `docs/operations.md` § Migrating the
+  cutover copy.
+- `ops`: `update deploy` ends with exit 1 before it stops the app when the disk of the machine it runs on has less than ten
+  times the size of the database free, and `update prepare` warns. Until now a full disk showed only while the app was
+  stopped. Free space there, or let `XDG_STATE_HOME` name a directory on a larger disk.
 - `media-default`, `images-default`, `delivery-static`, `redirects-default`, `replication-sqlite`, `backup-blobstore`,
   `transfer-default`: each exports `blobAreas(config)`, which names the parts of the blob store the module writes with a
   role: `originals`, `derived`, `delivery`, `replica` or `transient`.

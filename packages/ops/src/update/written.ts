@@ -1,5 +1,5 @@
 import { fixedText, literal } from "../redact.ts";
-import { AUDIT_TABLE, lossReport, SESSIONS_TABLE, sharedTables, type LossReport } from "../sqlite.ts";
+import { AUDIT_TABLE, lossReport, SESSIONS_TABLE, sharedTables, tableNames, type LossReport } from "../sqlite.ts";
 import { contentTables } from "./instanceStateTables.ts";
 
 /** What a release wrote since the generation it started on, which a rollback discards. */
@@ -14,18 +14,19 @@ export interface Written {
 
 /**
  * Compares the database `current` with `start`, the state a release started on at `since`, for every rollback alike. A
- * table counts as stored content unless it holds login sessions, or both databases have it and `instanceState` names
- * it while the content model of `current` records no content type of that name, or both have it, it is the audit log and
- * no entry was changed: an entry changes only when a person is made anonymous, which a rollback would undo.
+ * table counts as stored content unless it holds login sessions, or `current` has it and `instanceState` names it while
+ * the content model of `current` records no content type of that name, or both databases have it, it is the audit log and
+ * no entry was changed: an entry changes only when a person is made anonymous, which a rollback would undo. A named
+ * table that only `current` has is one the release added; one that only `start` has lost its rows and counts as content.
  */
 export function compareWritten(current: string, start: string, since: number, instanceState: readonly string[]): Written {
   const loss = lossReport(current, start, since);
-  const shared = sharedTables(current, start);
+  const [present, shared] = [tableNames(current), sharedTables(current, start)];
   const types = contentTables(current);
   const written: Written = { loss, content: [], bookkeeping: [] };
   for (const [table, diff] of Object.entries(loss.tables)) {
     if (table === SESSIONS_TABLE) continue;
-    const kept = shared.has(table) && ((instanceState.includes(table) && !types.has(table)) || (table === AUDIT_TABLE && diff.changed === 0));
+    const kept = (present.has(table) && instanceState.includes(table) && !types.has(table)) || (shared.has(table) && table === AUDIT_TABLE && diff.changed === 0);
     written[kept ? "bookkeeping" : "content"].push(table);
   }
   return written;

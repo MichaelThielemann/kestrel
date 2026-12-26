@@ -13,7 +13,7 @@ import { createUpdateHarness, type UpdateHarness, type UpdateHarnessOptions } fr
 import { readUpdateRun } from "./journal.ts";
 import { changedTables, migrateCopy } from "./migrate.ts";
 import { releaseStorages } from "./storages.ts";
-import type { UpdateContext, UpdatePlan } from "./types.ts";
+import type { StartedWork, UpdateContext, UpdatePlan } from "./types.ts";
 import { tempDir } from "../../../../test-fixtures/tempDir.ts";
 
 const REPO = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "..");
@@ -134,6 +134,27 @@ describe("the migration of the cutover copy", () => {
     const journal = await readUpdateRun(ctx, ctx.run.id);
     const migrating = journal.records.filter((r) => r.phase === "contentMigrations" && r.state === "done").map((r) => r.step);
     expect(migrating).toEqual(["copy", "storage-migrations", "copy", "storage-migrations", "content-migrations", "migrate-check", "copy", "storage-migrations", "content-migrations", "migrate-check"]);
+  }, 60_000);
+
+  it("promotes what the start for a content migration wrote, except the instance state, which has the rows of before that start", async () => {
+    const work = workDir();
+    const crashMark = join(work, "crashed");
+    writeFileSync(crashMark, "crashed already");
+    const h = counterHarness(crashMark);
+    writeFileSync(join(h.releaseDir, "stand-in.mjs"), STAND_IN.replace("db.close();", `db.exec("INSERT INTO render_state VALUES ('/of-the-copy'); INSERT INTO authn_sessions VALUES ('s2', 2); INSERT INTO events VALUES ('content.migrated')");\ndb.close();`));
+    const database = join(work, "cutover.sqlite");
+    counterDatabase(database);
+    const db = new DatabaseSync(database);
+    db.exec(`CREATE TABLE render_state ("id" TEXT PRIMARY KEY); INSERT INTO render_state VALUES ('/'); CREATE TABLE events ("id" TEXT PRIMARY KEY)`);
+    db.close();
+    const { ctx, backupId } = await cutoverOf(h, database);
+    const outFile = join(work, "migrated.sqlite");
+    const started: StartedWork = { file: outFile, instanceState: ["render_state"], wrote: ["counters"], unnamed: ["counters"], takeOver: null };
+    const result = await migrateCopy(ctx, { cutoverBackup: backupId, plan: plan([], ["count-hits"]), outFile, checkStorageCopy: async () => undefined, started });
+    expect(result.changedTables).toEqual(["content_migrations", "counters", "events"]);
+    expect(allRows(outFile)).toMatchObject({ counters: [{ id: "hits", n: 1 }], render_state: [{ id: "/" }], authn_sessions: [{ id: "s1" }] });
+    expect(h.output.warn.join("\n")).not.toContain("names that as the result of its own work");
+    expect((await readUpdateRun(ctx, ctx.run.id)).records.map(({ step }) => step)).not.toContain("take-over");
   }, 60_000);
 
   it("converts the 5.8.1 fixture with server-side copies into new keys and leaves every old key as it was", async () => {

@@ -1,5 +1,6 @@
 import { copyFileSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
+import type { NamedTables } from "@michaelthielemann/kestrel";
 import { createDirectorySync } from "@michaelthielemann/kestrel-contracts/helpers/directory";
 import { OpsError } from "../errors.ts";
 import { fixedText, literal } from "../redact.ts";
@@ -38,9 +39,15 @@ function problemsOf(report: string): DatabaseProblem[] | "not-local" | null {
   return out;
 }
 
-function statesOf(report: string): string[] {
-  const named: unknown = Reflect.get(Object(JSON.parse(report)), "instanceStateTables");
-  return Array.isArray(named) ? named.filter((table) => typeof table === "string") : [];
+const names = (value: unknown): string[] => (Array.isArray(value) ? value.filter((name) => typeof name === "string") : []);
+
+function namedTables(report: string): NamedTables[] {
+  const named: unknown = Reflect.get(Object(JSON.parse(report)), "namedTables");
+  if (!Array.isArray(named)) return [];
+  return named.flatMap((item: unknown) => {
+    const module: unknown = Reflect.get(Object(item), "module");
+    return typeof module === "string" ? [{ module, instanceState: names(Reflect.get(Object(item), "instanceState")), settled: names(Reflect.get(Object(item), "settled")) }] : [];
+  });
 }
 
 /**
@@ -78,6 +85,6 @@ export function localBootCheck(context: () => UpdateContext): DatabaseCheck {
     const problems = problemsOf(written);
     if (problems === "not-local") return { problems: [], refusal: NOT_LOCAL };
     if (problems === null) return { problems: [], refusal: `the boot report of the release is not a report of schema 1` };
-    return { problems, refusal: null, started: { file: copy, instanceState: statesOf(written), bootMs: start.bootMs } };
+    return { problems, refusal: null, started: { file: copy, named: namedTables(written), bootMs: start.bootMs } };
   };
 }

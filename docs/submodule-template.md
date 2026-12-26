@@ -95,8 +95,9 @@ export default defineModule({
   // attach: (instance, kestrel) => kestrel.observe(instance.observer),
 
   // Optional: for a submodule that goes on with work on the stored data beside the running server, such as a
-  // conversion. Resolves once that work is done, rejects when it failed; only a local start waits for it.
-  // settled: (instance) => instance.converted,
+  // conversion. Resolves with the tables it changed once that work is done, rejects when it failed; only a local
+  // start waits for it, see § Work beside the running server.
+  // settled: async (instance) => (await instance.converted, ["pages"]),
 
   // Optional: the tables of the submodule that hold only instance state, with what is in them, see § Instance state.
   // instanceState: { search_index: "the words of the stored documents, built again from them" },
@@ -163,6 +164,20 @@ A table belongs in `instanceState` only when every row comes from other stored d
 the submodule writes it again after a start on an earlier state: the rollback of an update discards its rows without a
 question. A table with one row that is there because a person entered or decided something is none. Test it for each table:
 empty the tables the submodule names, start, and compare the stored content and the rows.
+
+Name only tables your own submodule writes, each in one submodule: a table that two of them name ends the start with
+`table-named-twice`. A table of Kestrel with stored content, such as the versions or the scheduled publications, is never
+instance state, whoever names it.
+
+## Work beside the running server
+
+`settled` answers the names of all tables whose rows that work changed. When the work recorded a storage version of the
+submodule, it answers every table that version is about, also one it left as it was. `kestrel update` takes these tables
+and that version over from the copy it started the release on, so the new release does not do the work a second time. No row in them may depend on a file,
+an event, an address or a secret of that start: the copy has its own store, and no event leaves it. A table with such a
+row stays out of the answer. The update then takes nothing over, the new release does the work itself, and an
+update that fails after that waits for you instead of going back on its own. `settled` rejects when the work failed or
+waits for another attempt, since the copy is incomplete then.
 
 ## Local starts
 

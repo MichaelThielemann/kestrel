@@ -9,16 +9,16 @@ afterEach(() => {
 });
 
 interface Work {
-  finish(): void;
+  finish(changed?: readonly string[]): void;
   fail(cause: unknown): void;
-  done: Promise<void>;
+  done: Promise<readonly string[]>;
 }
 
 function work(): Work {
-  let finish = (): void => undefined;
+  let finish: Work["finish"] = () => undefined;
   let fail: Work["fail"] = () => undefined;
-  const done = new Promise<void>((resolve, reject) => {
-    finish = resolve;
+  const done = new Promise<readonly string[]>((resolve, reject) => {
+    finish = (changed = []) => resolve(changed);
     fail = reject;
   });
   return { finish, fail, done };

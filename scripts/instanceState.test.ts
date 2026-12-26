@@ -1,12 +1,13 @@
-import { copyFileSync, cpSync, mkdirSync } from "node:fs";
+import { copyFileSync, cpSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { boundaryCast } from "../packages/core/src/cast.ts";
 import { loadConfig, loadModules } from "../packages/core/src/load.ts";
+import { STORED_CONTENT } from "../packages/ops/src/update/instanceStateTables.ts";
 import { compareWritten, type Written } from "../packages/ops/src/update/written.ts";
 import { tempDir } from "../test-fixtures/tempDir.ts";
-import { bootCurrent, cli, copyFixture, exportSettled, hashes, PROJECT, query, readManifest, ROOT, trigger, type FixtureCopy, type FixtureManifest } from "./upgradeFixtureCopy.ts";
+import { bootCurrent, cli, copyFixture, databaseState, exportSettled, hashes, PROJECT, query, readManifest, ROOT, trigger, type FixtureCopy, type FixtureManifest } from "./upgradeFixtureCopy.ts";
 
 const BACKGROUND_WORK_MS = 2000;
 const EVERY_FEW_MINUTES = /^\*(\/5)? \* \* \* \*$/;
@@ -46,6 +47,22 @@ async function startOnce(copy: FixtureCopy, manifest: FixtureManifest, frequent:
   } finally {
     await kestrel.stop();
   }
+}
+
+const NEITHER: Readonly<Record<string, string>> = {
+  authn_sessions: "login sessions, which every rollback ends",
+  images_sizes: "the renditions the stored variants were made with",
+  images_variants: "which files the store holds for an image",
+  images_jobs: "renditions that wait or failed, for files a person uploaded",
+  images_retired: "files of a replaced rendition that are still to be removed from the store",
+  images_pruned: "files of a removed rendition that are still to be removed from the store",
+};
+
+function declaredTables(): string[] {
+  const packages = join(ROOT, "packages");
+  const sources = readdirSync(packages).flatMap((name) => readdirSync(join(packages, name)).filter((file) => file.endsWith(".ts") && !file.endsWith(".test.ts")).map((file) => join(packages, name, file)));
+  const names = [join(packages, "contracts", "src", "helpers", "shape-migrations.ts"), ...sources].flatMap((file) => [...readFileSync(file, "utf8").matchAll(/^export const (?!\w*COOKIE)[A-Z_]+ = "([a-z]+(?:_[a-z]+)+)";$/gm)].map((match) => match[1] ?? ""));
+  return [...new Set(names)].sort();
 }
 
 const changed = ({ content, bookkeeping }: Written): string[] => [...content, ...bookkeeping].sort();
@@ -125,6 +142,16 @@ describe("the tables that modules name as instance state", () => {
     const { exported } = await composition();
     expect(modules.flat().sort()).toEqual([...exported].sort());
     expect(modules.flat().sort()).toEqual(Object.keys(ROWS_A_START_WRITES_AGAIN).sort());
+  });
+
+  it("leave no table of a package undecided: it is instance state, stored content no module can name as state, or neither for a reason", async () => {
+    const types = query(settledFile, "SELECT type FROM content_model").map(({ type }) => String(type));
+    const tables = [...new Set([...declaredTables(), ...Object.keys(databaseState(settledFile))])].filter((table) => !types.includes(table) && table !== "media_items");
+    expect(tables.length).toBeGreaterThan(40);
+    const decided = [...modules.flat(), ...Object.keys(STORED_CONTENT), ...Object.keys(NEITHER)];
+    expect(tables.filter((table) => !decided.includes(table))).toEqual([]);
+    expect(decided.filter((table, index) => decided.indexOf(table) !== index)).toEqual([]);
+    expect(decided.filter((table) => !tables.includes(table))).toEqual([]);
   });
 
   it.concurrent.each(Object.keys(ROWS_A_START_WRITES_AGAIN))("cost no stored content and no file of the site when the module loses them, and the next start writes them again: %s", async (table) => {

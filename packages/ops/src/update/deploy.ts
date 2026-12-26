@@ -18,7 +18,8 @@ import { releaseUnfinishedBackups } from "./cleanup.ts";
 import { checkAtCutover, checkAtGate, gateAccepted } from "./databaseCheck.ts";
 import { cutoverDatabase } from "./cutover.ts";
 import { checkGate } from "./gate.ts";
-import { refuseNamedContent } from "./instanceStateTables.ts";
+import { refuseSmallDisk } from "./diskSpace.ts";
+import { instanceStateOf, refuseNamedContent } from "./instanceStateTables.ts";
 import { continueJournal, listUpdateRuns, readUpdateRun } from "./journal.ts";
 import { outcomeOf } from "./outcome.ts";
 import { UPDATE_PIN_PREFIX, updateKeys } from "./layout.ts";
@@ -26,7 +27,7 @@ import { computePlan, pinsCutover, planHash, releaseContentMigrations, replicaCo
 import { sealedBeforeStops } from "./previousStart.ts";
 import { endedOnlyBy, warnSavedBelow } from "./startedByHand.ts";
 import type { RecordedConfiguration } from "./target.ts";
-import { UPDATE_EXIT, type DeployStep, type UpdateContext, type UpdateOutcome, type UpdatePlan, type UpdateReceipt, type UpdateRecord, type UpdateRun, type VerifyResult, type VersionSet } from "./types.ts";
+import { UPDATE_EXIT, type DeployStep, type StartedWork, type UpdateContext, type UpdateOutcome, type UpdatePlan, type UpdateReceipt, type UpdateRecord, type UpdateRun, type VerifyResult, type VersionSet } from "./types.ts";
 import { concludeVerify } from "./verify.ts";
 
 type Entry = "seal" | "cutover-backup" | "migrate" | "swap" | "start" | "verify";
@@ -122,6 +123,7 @@ export async function deploy(ctx: UpdateContext): Promise<UpdateOutcome> {
     await record(ctx, "gate", "started", { areas: ctx.env.app.areas });
     const planned = await computePlan(ctx, await replicaCopy(ctx, ctx.workspace.path("plan.db")));
     refuseNamedContent(ctx, ctx.workspace.path("plan.db"));
+    refuseSmallDisk(ctx, ctx.workspace.path("plan.db"));
     await warnMovedAreas(ctx);
     const gate = await checkGate(ctx, planned, await earlierDeploys(ctx));
     await checkClockForPromotion(ctx);
@@ -223,19 +225,19 @@ async function afterStop(ctx: UpdateContext, flow: Flow, entry: Entry): Promise<
       const plan = flow.plan ?? (await computePlan(ctx, planCopy(ctx, start.file)));
       flow.plan = plan;
       const accepted = gateAccepted((await readUpdateRun(ctx, ctx.run.id)).records.find((r) => r.phase === "deploy" && r.step === "gate" && r.state === "done")?.data);
-      const checkCopyAt = async (file: string): Promise<string | undefined> => {
+      const checkCopyAt = async (file: string): Promise<StartedWork | undefined> => {
         step = "database-check";
         const open = (await readUpdateRun(ctx, ctx.run.id)).records.filter((r) => r.phase === "deploy" && r.step === "database-check").at(-1)?.state === "started";
         if (!open) await record(ctx, "database-check", "started", { cutoverBackup: cutover });
-        const { verdict, instanceState, wrote, started } = await checkAtCutover(ctx, accepted, file);
-        await record(ctx, "database-check", "done", { ...verdict, instanceStateTables: instanceState, wrote });
+        const { verdict, work } = await checkAtCutover(ctx, accepted, file);
+        await record(ctx, "database-check", "done", { ...verdict, instanceStateTables: work?.instanceState ?? instanceStateOf(ctx, file, []), wrote: work?.wrote ?? [] });
         step = "migrate";
-        return started;
+        return work ?? undefined;
       };
       const started = plan.storage.length === 0 ? await checkCopyAt(start.file) : undefined;
       await record(ctx, "migrate", "started", { cutoverBackup: cutover });
       let database = start.file;
-      if (plan.storage.length > 0 || plan.content.length > 0 || started !== undefined) {
+      if (plan.storage.length > 0 || plan.content.length > 0 || (started !== undefined && started.wrote.length > 0)) {
         const migrated = await ctx.steps.migrateCopy(ctx, { cutoverBackup: cutover, plan, outFile: ctx.workspace.path("migrated.db"), checkStorageCopy: checkCopyAt, started });
         database = ctx.workspace.path("migrated.db");
         await record(ctx, "migrate", "done", { migrated: true, sha256: migrated.sha256, storage: migrated.storage.map((m) => m.module), content: migrated.content, changedTables: migrated.changedTables });
