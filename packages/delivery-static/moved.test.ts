@@ -81,8 +81,14 @@ const renderer: Renderer = {
   },
 };
 
-async function routedDelivery(failing: ReadonlySet<string> = new Set()) {
-  const refusing: Renderer = { ...renderer, render: async (input) => (failing.has(input.path) ? err(customFailure("RENDER_FAILED", 502, `cannot render ${input.path}`)) : renderer.render(input)) };
+async function routedDelivery(failing: ReadonlySet<string> = new Set(), options: { sharedStore?: boolean; rendering?: (path: string) => Promise<void> } = {}) {
+  const refusing: Renderer = {
+    ...renderer,
+    async render(input) {
+      await options.rendering?.(input.path);
+      return failing.has(input.path) ? err(customFailure("RENDER_FAILED", 502, `cannot render ${input.path}`)) : renderer.render(input);
+    },
+  };
   const db = createFakePersistence();
   const content = await createContentDefault(model, db);
   const moves: Move[] = [];
@@ -96,7 +102,7 @@ async function routedDelivery(failing: ReadonlySet<string> = new Set()) {
   const site = createSiteDefault(content, paths);
   const blobs = memoryBlobs();
   const config = configSchema.parse({ types: { pages: {} }, prefix: "site/", dependencies: { render: "background" } });
-  const delivery = await createDeliveryStatic(config, { content, site, renderer: refusing, blobs, db, logger: silentLogger, events: { emit: async () => {}, on: () => () => {} } });
+  const delivery = await createDeliveryStatic(config, { content, site, renderer: refusing, blobs, db, sharedStore: options.sharedStore === true, logger: silentLogger, events: { emit: async () => {}, on: () => () => {} } });
   instances.push(delivery);
 
   const save = async (write: () => Promise<string>): Promise<string> => {
@@ -190,6 +196,32 @@ describe("delivery/static: re-rendering moved outputs", () => {
     expect(markedBefore[0]).toContain(`${linker}/de`);
     await h.settle();
     expect(h.html("/linker")).toContain('href="/a-neu"');
+  });
+
+  it("a render that is not stored, because another process has renamed the page again, renders no linking page", async () => {
+    const rendered: string[] = [];
+    let renameAgain: (() => Promise<unknown>) | null = null;
+    const h = await routedDelivery(new Set(), {
+      sharedStore: true,
+      rendering: async (path) => {
+        rendered.push(path);
+        const rename = path === "/a-neu" ? renameAgain : null;
+        renameAgain = null;
+        await rename?.();
+      },
+    });
+    const a = await h.create({ slug: "a", title: "A", status: "published" });
+    const linker = await h.create({ slug: "linker", title: "Linker", status: "published", body: `<a href="kestrel:pages:${a}">A</a>` });
+    for (const id of [a, linker]) expectOk(await h.delivery.publish("pages", id));
+    await h.update(a, { slug: "a-neu" });
+    renameAgain = () => h.update(a, { slug: "a-drei" });
+    rendered.length = 0;
+
+    expectOk(await h.delivery.publish("pages", a));
+    await expect.poll(() => h.html("/linker")).toContain('href="/a-drei"');
+    await h.settle();
+    expect(rendered).toEqual(["/a-neu", "/a-drei", "/linker"]);
+    expect([h.html("/a"), h.html("/a-neu")]).toEqual([null, null]);
   });
 
   it("renaming a parent re-renders its subpages at their new paths", async () => {
