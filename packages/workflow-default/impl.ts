@@ -3,10 +3,13 @@ import { createPacer } from "@michaelthielemann/kestrel-contracts/helpers/backgr
 import type { Completeness } from "@michaelthielemann/kestrel-contracts/completeness";
 import type { Content, ContentDocument } from "@michaelthielemann/kestrel-contracts/content";
 import { err, failure, isErr, ok, type KestrelError, type Result } from "@michaelthielemann/kestrel-contracts/errors";
-import { incompleteCause, incompleteHint, incompleteIn } from "@michaelthielemann/kestrel-contracts/helpers/completeness";
+import { incompleteCause, incompleteHint } from "@michaelthielemann/kestrel-contracts/helpers/completeness";
+import { fieldAt } from "@michaelthielemann/kestrel-contracts/helpers/corrections";
 import { MARKUP_FIXES, MarkupRefused, unjudgedFailure } from "@michaelthielemann/kestrel-contracts/helpers/markup";
 import { storableTexts } from "@michaelthielemann/kestrel-contracts/helpers/corrections.texts";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
+import { isKept, keptFailure, partedGaps } from "@michaelthielemann/kestrel-contracts/helpers/kept-fields";
+import type { KeptFields } from "@michaelthielemann/kestrel-contracts/keptFields";
 import type { Document, Persistence } from "@michaelthielemann/kestrel-contracts/persistence2";
 import type { HistoryEntry, TransitionBlock, TransitionOption, Workflow, WorkflowActor, WorkflowDefinition, WorkflowError, WorkflowSchedule, WorkflowStatus, WorkflowTarget } from "@michaelthielemann/kestrel-contracts/workflow";
 import type { Err } from "@michaelthielemann/kestrel/result";
@@ -66,6 +69,8 @@ export interface TransitionRequest {
   scheduledBy?: WorkflowActor | null;
   comment?: string | null;
   expectedUpdatedAt?: number;
+  /** The fields the caller must leave as they are; a refusal for an empty one among them names none. */
+  keptFields?: KeptFields | undefined;
 }
 
 export interface TransitionDone {
@@ -279,7 +284,7 @@ export async function createWorkflowDefault(config: WorkflowConfig, workflows: R
     return ok(page.value.items[0] ?? null);
   };
 
-  const incomplete = async (located: Located, document: ContentDocument, readIn: Reader): Promise<Result<Refusal | null, WorkflowError>> => {
+  const incomplete = async (located: Located, document: ContentDocument, readIn: Reader, kept: KeptFields | undefined): Promise<Result<Refusal | null, WorkflowError>> => {
     const { target, workflow } = located;
     const documents = [{ ...(locales === null ? {} : { locale: target.locale }), document }];
     for (const locale of workflow.localized ? [] : (locales ?? [])) {
@@ -289,16 +294,19 @@ export async function createWorkflowDefault(config: WorkflowConfig, workflows: R
       if (translation.value !== null) documents.push({ locale, document: translation.value });
     }
     const fields = model.types[target.collection]?.fields ?? {};
+    const named = `workflow/default: ${target.collection} "${target.documentId}" cannot go live`;
     try {
-      const found = incompleteIn({ type: target.collection, fields, ...(completeness === undefined ? {} : { completeness }) }, documents);
+      const { shown: found, hidden } = partedGaps(kept, { type: target.collection, fields, ...(completeness === undefined ? {} : { completeness }) }, documents);
+      if (hidden.length > 0) return err(keptFailure("kept-required", named, hidden));
       return ok(found === null ? null : { block: { code: "incomplete", details: { ...found } }, cause: incompleteCause(found), hint: incompleteHint(found, [target.locale, defaultLocale]) });
     } catch (thrown) {
       if (!(thrown instanceof MarkupRefused)) throw thrown;
-      return ok(unreadable(thrown));
+      const field = fieldAt(thrown.path);
+      return isKept(kept, field) ? err(keptFailure("kept-invalid", named, [field], { refusal: `${thrown.message} at ${thrown.path}` })) : ok(unreadable(thrown));
     }
   };
 
-  const refusalOf = async (located: Located, document: ContentDocument, readIn: Reader, from: string, name: string, judged: WorkflowActor): Promise<Result<Refusal | null, WorkflowError>> => {
+  const refusalOf = async (located: Located, document: ContentDocument, readIn: Reader, from: string, name: string, judged: WorkflowActor, kept?: KeptFields): Promise<Result<Refusal | null, WorkflowError>> => {
     const { target, workflow } = located;
     const conditions = workflow.when[name] ?? [];
     for (const condition of conditions) {
@@ -319,7 +327,7 @@ export async function createWorkflowDefault(config: WorkflowConfig, workflows: R
       }
     }
     const asksForFields = conditions.includes("complete") || isLive(workflow, workflow.definition.transitions[name]?.to);
-    return asksForFields && !isLive(workflow, from) ? incomplete(located, document, readIn) : ok(null);
+    return asksForFields && !isLive(workflow, from) ? incomplete(located, document, readIn, kept) : ok(null);
   };
 
   const run = async (request: TransitionRequest): Promise<Result<TransitionDone, WorkflowError>> => {
@@ -340,7 +348,7 @@ export async function createWorkflowDefault(config: WorkflowConfig, workflows: R
     }
     const from = stateIn(document, workflow.definition);
     if (from === null || !transition.from.includes(from)) return err(failure("CONFLICT", `workflow/default: "${request.transition}" does not start from "${String(from)}"`, { details: { reason: "state" satisfies WorkflowReason, state: from } }));
-    const refusal = await refusalOf(located, document, readIn, from, request.transition, request.scheduledBy ?? request.actor);
+    const refusal = await refusalOf(located, document, readIn, from, request.transition, request.scheduledBy ?? request.actor, request.keptFields);
     if (isErr(refusal)) return refusal;
     if (refusal.value !== null) return err(blocked(refusal.value));
     const written = await content.update(target.collection, target.documentId, { [workflow.definition.field]: transition.to }, locales === null ? {} : { locale: target.locale });

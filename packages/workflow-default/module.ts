@@ -1,6 +1,7 @@
 import { createPacer } from "@michaelthielemann/kestrel-contracts/helpers/background-work";
 import type { Identity } from "@michaelthielemann/kestrel-contracts/authn";
 import { AUTHZ, type AuthzError } from "@michaelthielemann/kestrel-contracts/authz";
+import "@michaelthielemann/kestrel-contracts/keptFields";
 import "@michaelthielemann/kestrel-contracts/revisions";
 import "@michaelthielemann/kestrel-contracts/transferContext";
 import "@michaelthielemann/kestrel-contracts/verifiedUser";
@@ -11,6 +12,7 @@ import { PERSISTENCE } from "@michaelthielemann/kestrel-contracts/persistence2";
 import { WORKFLOW, type WorkflowActor, type WorkflowError } from "@michaelthielemann/kestrel-contracts/workflow";
 import { correctedOutput, unmergedCorrections, withCorrections } from "@michaelthielemann/kestrel-contracts/helpers/corrections";
 import { correctSentTexts, storableTexts } from "@michaelthielemann/kestrel-contracts/helpers/corrections.texts";
+import { isKept, keptFailure, refusedSentFields } from "@michaelthielemann/kestrel-contracts/helpers/kept-fields";
 import { ADDS_TO_TRANSLATION, deletePipelineSteps, missingTranslationAnswers, translationOf, type DeletePipelineRuns } from "@michaelthielemann/kestrel-contracts/helpers/deleteRefusals";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import { first, stepFactory, type Context, type Step, type StepResult } from "@michaelthielemann/kestrel/context";
@@ -99,7 +101,10 @@ function guardStep(workflow: Instance, argument: GuardArgument): Step {
     const target = located(workflow, argument.collection, ctx, true);
     if (target === null) return ok(ctx);
     const { field, initial, states } = definition;
-    const refuse = (reason: WorkflowReason, message: string, state: string | null) => ctx.fail("CONFLICT", `workflow/default: ${message}`, { reason, state });
+    const refusal = refusedSentFields(ctx, argument.collection, [field]);
+    if (refusal !== undefined) return ctx.fail(refusal);
+    const kept = isKept(ctx.keptFields, field);
+    const refuse = (reason: WorkflowReason, message: string, state: string | null) => ctx.fail("CONFLICT", `workflow/default: ${message}`, kept ? { reason } : { reason, state });
     const set = (value: string) => ok({ ...ctx, payload: { ...ctx.payload, [field]: value } });
 
     if (argument.write === "removeTranslation") {
@@ -132,7 +137,7 @@ function guardStep(workflow: Instance, argument: GuardArgument): Step {
     const startFresh = () => {
       if (migration !== undefined || restored) return keepIfAllowed();
       if (imported || given === undefined) return set(initial);
-      if (given !== initial) return refuse("transition-required", `a new ${argument.collection} starts in "${initial}"; change "${field}" with a transition`, null);
+      if (given !== initial) return refuse("transition-required", kept ? `the state of a new ${argument.collection} changes only with a transition` : `a new ${argument.collection} starts in "${initial}"; change "${field}" with a transition`, null);
       return ok(ctx);
     };
 
@@ -141,13 +146,18 @@ function guardStep(workflow: Instance, argument: GuardArgument): Step {
     if (isErr(stored)) return ctx.fail(stored.error);
     if (!stored.value.exists) return imported || restored ? startFresh() : ok(ctx);
     const state = stored.value.state;
-    if (state !== null && states[state]?.locked === true) return refuse("locked", `the document is in "${state}", which only a transition leaves`, state);
+    if (state !== null && states[state]?.locked === true) return refuse("locked", `the document is in ${kept ? "a state" : `"${state}"`}, which only a transition leaves`, state);
     if (state === null) return startFresh();
     if (given === undefined || given === state) return ok(ctx);
     if (imported || restored) return replace(state);
     if (ctx.revisionParent !== undefined) return set(state);
-    return refuse("transition-required", `"${field}" is "${state}"; change it with a transition`, state);
+    return refuse("transition-required", kept ? "the state of the document changes only with a transition" : `"${field}" is "${state}"; change it with a transition`, state);
   };
+}
+
+function hiddenState(ctx: Context, workflow: WorkflowDefault, { collection, transition }: TransitionArgument, outcome: string): ReturnType<typeof keptFailure> | undefined {
+  const field = workflow.workflows[collection]?.definition.field;
+  return field !== undefined && isKept(ctx.keptFields, field) ? keptFailure("kept-field", `workflow/default: "${transition}" ${outcome}`, [field]) : undefined;
 }
 
 function applyStep(workflow: WorkflowDefault, argument: TransitionArgument): Step {
@@ -156,12 +166,15 @@ function applyStep(workflow: WorkflowDefault, argument: TransitionArgument): Ste
     const raw = ctx.query.expectedUpdatedAt;
     const text = typeof raw === "number" ? String(raw) : first(raw);
     if (text !== undefined && !/^\d+$/.test(text)) return ctx.fail("VALIDATION", "workflow/default: expectedUpdatedAt must be the updatedAt of the document as read, a non-negative integer");
+    const refusal = hiddenState(ctx, workflow, argument, "did not run");
+    if (refusal !== undefined) return ctx.fail(refusal);
     const comment = typeof ctx.body.comment === "string" ? storableTexts(ctx.body.comment) : null;
     const done = await workflow.run({
       target: { collection: argument.collection, documentId: ctx.params.id, locale: localeOf(ctx, workflow, false) },
       transition: argument.transition,
       actor: actorOf(ctx),
       comment,
+      keptFields: ctx.keptFields,
       ...(text === undefined ? {} : { expectedUpdatedAt: Number(text) }),
     });
     if (isErr(done)) return ctx.fail(done.error);
@@ -240,9 +253,12 @@ export default defineModule({
     }),
 
     schedule: stepFactory((arg: string) => {
-      const { collection, transition } = transitionArgument("schedule", arg, workflow.workflows, true);
+      const argument = transitionArgument("schedule", arg, workflow.workflows, true);
+      const { collection, transition } = argument;
       return async (ctx: Context) => {
         if (!ctx.params.id) return ctx.fail("VALIDATION", "missing id");
+        const refusal = hiddenState(ctx, workflow, argument, "was not planned");
+        if (refusal !== undefined) return ctx.fail(refusal);
         const at = ctx.body.at;
         if (typeof at !== "number") return ctx.fail("VALIDATION", "workflow/default: at must be a time in milliseconds");
         const planned = await workflow.schedule({ collection, documentId: ctx.params.id, locale: localeOf(ctx, workflow, false) }, transition, at, actorOf(ctx));
@@ -252,9 +268,12 @@ export default defineModule({
     }),
 
     unschedule: stepFactory((arg: string) => {
-      const { collection, transition } = transitionArgument("unschedule", arg, workflow.workflows, true);
+      const argument = transitionArgument("unschedule", arg, workflow.workflows, true);
+      const { collection, transition } = argument;
       return async (ctx: Context) => {
         if (!ctx.params.id) return ctx.fail("VALIDATION", "missing id");
+        const refusal = hiddenState(ctx, workflow, argument, "keeps its plan, if there is one");
+        if (refusal !== undefined) return ctx.fail(refusal);
         const removed = await workflow.unschedule({ collection, documentId: ctx.params.id, locale: localeOf(ctx, workflow, false) }, transition);
         if (isErr(removed)) return ctx.fail(removed.error);
         return ok({ ...ctx, result: { removed: removed.value } });
@@ -389,7 +408,7 @@ export default defineModule({
       query: LOCALE_QUERY,
       input: SCHEDULE_INPUT,
       output: SCHEDULE,
-      errors: { 400: "missing id, or a time not in the future", 404: "no such document or locale", 409: "the transition does not start from the state the document will be in" },
+      errors: { 400: "missing id, a time not in the future, or a state the caller does not see (details.reason \"kept-field\")", 404: "no such document or locale", 409: "the transition does not start from the state the document will be in" },
       atomicSafe: true,
     }),
     unschedule: (arg: string) => ({
@@ -399,7 +418,7 @@ export default defineModule({
       writes: ["result"],
       query: LOCALE_QUERY,
       output: { type: "object", properties: { removed: { type: "boolean" } }, required: ["removed"] },
-      errors: { 400: "missing id" },
+      errors: { 400: "missing id, or a state the caller does not see (details.reason \"kept-field\")" },
       atomicSafe: true,
     }),
     emitDue: {

@@ -125,7 +125,10 @@ in the same atomic group. A new document, or a new translation of a localized st
 `initial`; any other value is `409` (`reason: "transition-required"`). A save that changes the stored
 state is `409` with the stored state; a write while the locale is in a locked state is `409`
 (`reason: "locked"`). A restore (`revisionParent` on the context) keeps the stored state instead of
-refusing. Before a translation removal the guard runs as `workflow.guard:<collection>?write=removeTranslation`
+refusing. For a caller whose field grant leaves the status field out (`keptFields` on the context), the guard refuses a
+sent state with `kept-field` and leaves the state out of its answers, and `workflow.apply`, `workflow.schedule` and
+`workflow.unschedule` refuse every transition.
+Before a translation removal the guard runs as `workflow.guard:<collection>?write=removeTranslation`
 and refuses to remove a locale in the live state (`reason: "live"`), so taking a translation offline
 needs the unpublish permission. `workflow.translationRefusals:<collection>?deletedBy=<pipeline>` answers the same
 beforehand: after `content.translationRefusals`, it adds `{ reason: "live", step, type, id, locale }` to
@@ -286,8 +289,8 @@ and records it under the default locale.
 | `workflow.apply:<arg>` | Run the transition named by ?transition= on a <arg> document: check staleness, state and conditions, write the state, record the history entry under _workflow | `params.id`, `identity` | `result` | { comment?: string \| null } ?locale: string, expectedUpdatedAt: integer | { _workflow: object, _corrected?: object, … } | 400 missing id, unknown locale, a malformed expectedUpdatedAt or a missing required comment; 404 no such document; 409 stale, the state does not allow the transition, or a condition blocks it | portable | yes |
 | `workflow.status:<arg>` | The workflow state of a <arg> document and locale, the transitions it allows for the caller and its schedules | `params.id`, `identity` | `result` | ?locale: string | { collection: string, documentId: string, locale: string, state: string \| null, options: object[], schedules: object[], … } | 400 missing id; 404 no such document or locale | portable | yes |
 | `workflow.history:<arg>` | The transitions of a <arg> document and locale, newest first | `params.id` | `result` | ?locale: string, limit: integer, offset: integer | { items: object[], total: number, … } | 400 missing id | portable | yes |
-| `workflow.schedule:<arg>` | Plan the transition named by ?transition= on a <arg> document for a later time, replacing an earlier plan of it | `params.id`, `identity` | `result` | { at: number } ?locale: string | { id: string, collection: string, documentId: string, locale: string, transition: string, at: number, by: object, createdAt: number, state: "pending" \| "missed", blocked: object \| null, … } | 400 missing id, or a time not in the future; 404 no such document or locale; 409 the transition does not start from the state the document will be in | portable | yes |
-| `workflow.unschedule:<arg>` | Remove the plan of the transition named by ?transition= on a <arg> document | `params.id` | `result` | ?locale: string | { removed: boolean, … } | 400 missing id | portable | yes |
+| `workflow.schedule:<arg>` | Plan the transition named by ?transition= on a <arg> document for a later time, replacing an earlier plan of it | `params.id`, `identity` | `result` | { at: number } ?locale: string | { id: string, collection: string, documentId: string, locale: string, transition: string, at: number, by: object, createdAt: number, state: "pending" \| "missed", blocked: object \| null, … } | 400 missing id, a time not in the future, or a state the caller does not see (details.reason "kept-field"); 404 no such document or locale; 409 the transition does not start from the state the document will be in | portable | yes |
+| `workflow.unschedule:<arg>` | Remove the plan of the transition named by ?transition= on a <arg> document | `params.id` | `result` | ?locale: string | { removed: boolean, … } | 400 missing id, or a state the caller does not see (details.reason "kept-field") | portable | yes |
 | `workflow.emitDue` | Claim the due schedules and raise workflow.due once per schedule, each on its own; a failed delivery is listed in failed and runs again once its claim expired; mark a schedule into the live state that is too late as missed | – | `result` | – | { emitted: number, late: number, failed: object[], … } | – | portable | no |
 | `workflow.applyScheduled:<arg>` | On workflow.due for <arg>: run the planned transition with the planner as scheduledBy and delete the schedule, or mark it missed | `payload` | `result` | object | { _workflow: object, … } (ends: { skipped: "collection" \| "gone" \| "missed", blocked?: object \| null, … }) | 400 no scheduleId in the event payload | portable | yes |
 | `workflow.emitMissed` | Raise workflow.missed once per schedule marked missed, each on its own, and add the count to the result as missed; an event that failed or could not be recorded is listed in failed and raised again under the same eventId once its claim expired | – | `result.missed` | – | { missed: object, … } | – | beside | no |
@@ -316,4 +319,6 @@ storage reason in `details.reason`, which is none of these.
 | `transition-required` | a write would change the state, which only a transition does |
 | `no-workflow` | the collection has no workflow |
 | `unknown-locale` | the locale is none of the content model |
+| `kept-field` | the request sends a field it must not change |
+| `kept-required` | a required field the request must not change is empty |
 | `unknown` | the failure names no reason of this list |
