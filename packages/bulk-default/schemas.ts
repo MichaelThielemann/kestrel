@@ -62,7 +62,7 @@ const FAILURE: JsonSchema = {
 
 const { _corrected: CORRECTED } = CORRECTED_OUTPUT.properties;
 const { corrections: CORRECTIONS } = CORRECTED.properties;
-const { changes, removed } = CORRECTIONS.items.properties;
+const { written, changes, removed } = CORRECTIONS.items.properties;
 
 const CORRECTED_ENTRY: JsonSchema = {
   type: "object",
@@ -70,24 +70,24 @@ const CORRECTED_ENTRY: JsonSchema = {
     id: { type: "string" },
     _corrected: {
       ...CORRECTED,
-      description: "The texts stored in another form than the trash held them, in the document and its translations together",
+      description: "The values stored in another form than the action gave them, or than the trash held them, in the document and its translations together",
       properties: {
         ...CORRECTED.properties,
-        corrections: { ...CORRECTIONS, description: `The first ${CORRECTIONS.maxItems} of them, in the order they came back`, items: { ...CORRECTIONS.items, properties: { path: { type: "string", description: "JSON Pointer into the fields the trash held; the document holds the text" }, changes, removed, locale: { type: "string", description: "The language the text was brought back in; absent in a collection without languages" } } } },
+        corrections: { ...CORRECTIONS, description: `The first ${CORRECTIONS.maxItems} of them, in the order they came back`, items: { ...CORRECTIONS.items, properties: { path: { type: "string", description: "JSON Pointer into the body of the entry, or into the fields the trash held; the document holds the value" }, written: { ...written, description: "the stored value; absent for an entry from the trash, and when it is too long to repeat" }, changes, removed, locale: { type: "string", description: "The language the value was written in; absent in a collection without languages" } } } },
       },
     },
   },
   required: ["id", "_corrected"],
 };
 
-/** A job with a page of its failures, one of the entries without an outcome and one of those a restore corrected, as `bulk.job` answers it. */
+/** A job with a page of its failures, one of the entries without an outcome and one of those with a corrected value, as `bulk.job` answers it. */
 export const JOB_DETAIL: JsonSchema = {
   type: "object",
   properties: {
     ...JOB_PROPERTIES,
     failures: { type: "object", properties: { items: { type: "array", items: FAILURE }, total: { type: "integer" } }, required: ["items", "total"] },
     left: { type: "object", description: "The ids of the entries without an outcome", properties: { items: { type: "array", items: { type: "string" } }, total: { type: "integer" } }, required: ["items", "total"] },
-    corrected: { type: "object", description: "The entries from the trash of which a text was stored in another form than the trash held it", properties: { items: { type: "array", items: CORRECTED_ENTRY }, total: { type: "integer" } }, required: ["items", "total"] },
+    corrected: { type: "object", description: "The entries of which a value was stored in another form than the action gave it or the trash held it", properties: { items: { type: "array", items: CORRECTED_ENTRY }, total: { type: "integer" } }, required: ["items", "total"] },
   },
   required: [...JOB_REQUIRED, "failures", "left", "corrected"],
 };

@@ -14,7 +14,7 @@ import persistence from "@michaelthielemann/kestrel-persistence-sqlite";
 import revisions from "@michaelthielemann/kestrel-revisions-default";
 import validate from "@michaelthielemann/kestrel-validate-jsonschema";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
-import { definePipeline } from "@michaelthielemann/kestrel/definePipeline";
+import { definePipeline, type PipelineDefinition } from "@michaelthielemann/kestrel/definePipeline";
 import { tempDir } from "../../test-fixtures/tempDir.ts";
 
 const PASSWORD = "a-long-enough-password";
@@ -52,10 +52,10 @@ async function done(pipeline: string, input: Input = {}): Promise<Record<string,
   return boundaryCast<Record<string, unknown>>(answer.result, "json");
 }
 
-beforeAll(async () => {
-  const derived = deriveBulkPipelines(SAVE, BULK);
+async function booted(save: PipelineDefinition[], file: string): Promise<Kestrel> {
+  const derived = deriveBulkPipelines(save, BULK);
   const modules: Array<[string, ModuleDefinition, Record<string, unknown>]> = [
-    ["store", persistence, { file: join(dir, "site.db") }],
+    ["store", persistence, { file: join(dir, file) }],
     ["events", events, {}],
     ["direct", eventsDirect, {}],
     ["content", content, { types: { notes: { kind: "multi", fields: FIELDS }, drafts: { kind: "multi", fields: FIELDS } }, locales: ["de"], defaultLocale: "de" }],
@@ -65,12 +65,18 @@ beforeAll(async () => {
     ["authn", authn, { bootstrap: { username: "owner", passwordHash: hashPassword(PASSWORD), roles: ["admin"] } }],
     ["bulk", bulk, { routes: BULK }],
   ];
-  kestrel = await boot({
+  return boot({
     config: { modules: modules.map(([use, , config]) => ({ use, config })), triggers: derived.triggers, http: null },
     modules: Object.fromEntries(modules.map(([use, module]) => [use, module])),
-    pipelines: [...SAVE, ...derived.pipelines, ...PIPELINES],
+    pipelines: [...save, ...derived.pipelines, ...PIPELINES],
     logger: silentLogger,
   });
+}
+
+const addressWarnings = (of: Kestrel) => of.warnings.flatMap((warning) => (warning.code === "module-warning" && warning.module === "validate/jsonschema" ? [`${warning.check} ${warning.pipeline ?? ""}`] : []));
+
+beforeAll(async () => {
+  kestrel = await booted(SAVE, "site.db");
   await kestrel.start();
   token = String((await done("login", { body: { username: "owner", password: PASSWORD } })).token);
 });
@@ -107,13 +113,13 @@ describe("a link address in a working copy", () => {
 });
 
 describe("a link address in the body of a bulk job", () => {
-  it("is stored corrected in every entry, and the start warns about no pipeline", async () => {
+  it("is stored corrected in every entry, the job names each, and the boot warns about no pipeline", async () => {
     const entries = [];
     for (const title of ["one", "two"]) {
       const created = await done("createNote", { body: { title, locale: "de" } });
       entries.push({ id: String(created.id), updatedAt: Number(created.updatedAt) });
     }
-    const job = await done("startUpdate", { body: { requestKey: randomUUID(), selection: { kind: "entries", entries }, body: { blocks: blocks(" /a ") } } });
+    const job = await done("startUpdate", { body: { requestKey: randomUUID(), selection: { kind: "entries", entries }, body: { blocks: blocks(" /a "), locale: "de" } } });
     const view = async () => {
       await kestrel.run("advanceBulkJobs", { trigger: { kind: "cron", name: "advanceBulkJobs" } });
       const { done: finished, failures } = await done("bulkJob", { params: { id: String(job.id) } });
@@ -121,6 +127,15 @@ describe("a link address in the body of a bulk job", () => {
     };
     await expect.poll(view).toEqual({ done: 2, failures: { items: [], total: 0 } });
     for (const { id } of entries) expect((await done("getNote", { params: { id }, query: { locale: "de" } })).blocks).toEqual(blocks("/a"));
-    expect(kestrel.warnings.filter((warning) => warning.code === "module-warning" && warning.module === "validate/jsonschema")).toEqual([]);
+    const named = { corrections: [{ path: "/blocks/0/link/url", written: "/a", changes: ["edge-white-space"], locale: "de" }], total: 1 };
+    expect((await done("bulkJob", { params: { id: String(job.id) } })).corrected).toEqual({ items: entries.map(({ id }) => ({ id, _corrected: named })), total: 2 });
+    expect(addressWarnings(kestrel)).toEqual([]);
+  });
+
+  it("warns at the boot when the check stands behind the step that records the write", async () => {
+    const late = [definePipeline({ name: "updateNote", steps: [...SIGNED, { atomic: ["content.update:notes"] }, "validate.check:notes.blocks"] })];
+    const other = await booted(late, "late.db");
+    expect(addressWarnings(other)).toEqual(["corrections-not-answered updateNote", "corrections-not-reported bulkUpdateNote"]);
+    await other.stop();
   });
 });

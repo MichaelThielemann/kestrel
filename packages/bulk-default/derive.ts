@@ -48,6 +48,7 @@ export const RESTORE_KINDS: readonly BulkKind[] = ["restore", "restoreTranslatio
 export const RECORD_WRITE = "bulk.recordWrite";
 /** The step that records the write of an entry from the trash, with the document it belongs to and the translations left. */
 export const RECORD_RESTORE = "bulk.recordRestore";
+const CONTENT_WRITES: ReadonlySet<string> = new Set(["content.update", "content.set"]);
 /** The step that refuses to bring a translation back over content somebody wrote in its language. */
 export const EXPECT_UNTRANSLATED = "bulk.expectUntranslated";
 const EMIT = "events.emit";
@@ -105,17 +106,23 @@ function stepsOf(route: BulkRoute, source: PipelineDefinition): PipelineEntry[] 
   const dropped = (spec: string): boolean => stepNameOf(spec) === DROP_TRASH && stepTargetOf(spec) === route.collection;
   const loaded = (spec: string): boolean => route.kind === "restoreTranslation" && stepNameOf(spec) === LOAD_TRASH && stepTargetOf(spec) === route.collection;
   if (RESTORE_KINDS.includes(route.kind)) return [load, ...mapSteps(mirrored, (spec) => (loaded(spec) ? [spec, EXPECT_UNTRANSLATED] : [spec])).map((entry) => (typeof entry === "string" ? entry : { atomic: entry.atomic.flatMap((spec) => (dropped(spec) ? [spec, RECORD_RESTORE] : [spec])) }))];
-  const compared = route.kind === "delete" ? [`${EXPECT}:${route.collection ?? ""}`] : [];
-  return [load, ...mirrored.map((entry) => (typeof entry === "string" ? entry : { atomic: [RECORD_WRITE, ...compared, ...entry.atomic] }))];
+  const writes = (spec: string): boolean => CONTENT_WRITES.has(stepNameOf(spec)) && stepTargetOf(spec) === route.collection;
+  const recorded = (group: readonly string[]): string[] => {
+    if (route.kind === "delete") return [RECORD_WRITE, `${EXPECT}:${route.collection ?? ""}`, ...group];
+    const written = group.map(writes).lastIndexOf(true);
+    return written < 0 ? [RECORD_WRITE, ...group] : [...group.slice(0, written + 1), RECORD_WRITE, ...group.slice(written + 1)];
+  };
+  return [load, ...mirrored.map((entry) => (typeof entry === "string" ? entry : { atomic: recorded(entry.atomic) }))];
 }
 
 /**
  * Derives, from the pipelines a server boots for one entry, the pipeline each route runs per entry of a job, and the
  * event trigger that runs it. It is its source with three differences: it starts with `bulk.loadEntry:<pipeline>`,
  * identifies the user who started the job with `authn.identifyActor` in place of `authn.requireUser` and
- * `authn.identifyUser`, and records with `bulk.recordWrite` at the start of the atomic group that the entry is written; for
- * a delete, `content.expect:<collection>` follows it and takes the place of every form of that step in the source, inside the
- * group or before it. A restore from the trash records with `bulk.recordRestore` behind `content.dropTrash:<collection>`,
+ * `authn.identifyUser`, and records with `bulk.recordWrite` in the atomic group, behind the step that writes the document,
+ * that the entry is written; for a delete the record stands at the start of the group,
+ * `content.expect:<collection>` follows it and takes the place of every form of that step in the source, inside the group or
+ * before it. A restore from the trash records with `bulk.recordRestore` behind `content.dropTrash:<collection>`,
  * which names the translations left in the trash, and one of a translation looks with `bulk.expectUntranslated` behind
  * `content.loadTrash:<collection>` whether the document holds content in that language. In the pipeline of a medium the record stands behind the first `events.emit`
  * instead, since blobs are in no transaction. With `describe`, a source is refused with a step that reads the token, the

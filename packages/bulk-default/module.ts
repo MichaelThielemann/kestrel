@@ -256,7 +256,7 @@ export default defineModule({
     }),
 
     recordWrite: async (ctx: Context) => {
-      const recorded = await bulk.runs.recordWrite(ctx.runId);
+      const recorded = await bulk.runs.recordWrite(ctx.runId, ctx.corrections, isText(ctx.body.locale) ? ctx.body.locale : undefined);
       if (isErr(recorded)) return ctx.fail(recorded.error);
       return ok(ctx);
     },
@@ -306,7 +306,7 @@ export default defineModule({
     list: { effect: "read", summary: `The jobs the caller started, the newest first, with their counts and, for a stopped one, the reason. ${OWN_ONLY}`, reads: ["identity", "query"], writes: ["result"], query: PAGE_QUERY, output: JOBS_PAGE, errors: { 400: "an invalid limit or offset" } },
     job: {
       effect: "read",
-      summary: `The caller's job params.id with its counts, one page of its failed entries with the reason of each, one page of the entries without an outcome, and one page of the entries from the trash of which a text was stored in another form than the trash held it; limit and offset hold for each. ${OWN_ONLY}`,
+      summary: `The caller's job params.id with its counts, one page of its failed entries with the reason of each, one page of the entries without an outcome, and one page of the entries of which a value was stored in another form than the action gave it or the trash held it; limit and offset hold for each. ${OWN_ONLY}`,
       reads: ["params.id", "identity", "query"],
       writes: ["result"],
       query: PAGE_QUERY,
@@ -365,8 +365,8 @@ export default defineModule({
     }),
     recordWrite: {
       effect: "write",
-      summary: "Note in the transaction of the write that the entry this run holds is written, so that it is not written twice after a restart; refuses a run that lost its entry, which undoes the transaction. deriveBulkPipelines puts it at the start of the atomic group, and for a medium behind the first events.emit, where it notes that the event was raised",
-      reads: [],
+      summary: "Note in the transaction of the write that the entry this run holds is written, so that it is not written twice after a restart, and the values the steps in front of it corrected, which bulk.job answers; refuses a run that lost its entry, which undoes the transaction. deriveBulkPipelines puts it behind the write of the document, for a delete at the start of the atomic group, and for a medium behind the first events.emit, where it notes that the event was raised",
+      reads: ["body", "corrections?"],
       writes: [],
       atomicSafe: true,
       storesDocument: false,

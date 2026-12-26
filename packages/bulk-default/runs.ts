@@ -324,9 +324,10 @@ export function createRuns(config: BulkConfig, { db, events, logger, now, conten
       return ok({ actor: { userId }, params: { id: row.targetId }, query, body, payload: { ...query, ...body } });
     },
 
-    /** Records that the entry of the run is written, or for a medium that its event is raised; refused once the run lost the entry, so that a transaction it is part of is undone. */
-    async recordWrite(runId: string): Promise<Result<void, KestrelError>> {
-      const recorded = await db.updateMany<EntryRow>(ENTRIES, { runId, state: "running" }, { written: true });
+    /** Records that the entry of the run is written, or for a medium that its event is raised, with the values the run corrected for it; refused once the run lost the entry, so that a transaction it is part of is undone. */
+    async recordWrite(runId: string, corrected?: Corrections, locale?: string): Promise<Result<void, KestrelError>> {
+      const noted = correctedWith(null, corrected, locale, true);
+      const recorded = await db.updateMany<EntryRow>(ENTRIES, { runId, state: "running" }, { written: true, ...(noted === null ? {} : { corrected: noted }) });
       if (isErr(recorded)) return recorded;
       return recorded.value === 1 ? ok(undefined) : entryLost("bulk.recordWrite");
     },

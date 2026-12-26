@@ -243,6 +243,15 @@ const readsNotes = ({ description }: PipelineStepManifest): boolean => descripti
 const answersMember = ({ description }: PipelineStepManifest): boolean => declaresMember(description.output ?? description.extendsOutput);
 const UNTOLD = "is not told that a value was stored in another form than it was sent";
 
+const writesPayload = ({ description }: PipelineStepManifest): boolean => description.writes.some((write) => write === "payload" || write === "payload?" || write.startsWith("payload."));
+
+function tooLate(keeper: PipelineStepManifest, step: PipelineStepManifest): Pick<UnmergedCorrections, "message" | "hint"> {
+  return {
+    message: `${keeper.spec} has kept the corrections with the job before it, so the user who started the job ${UNTOLD}`,
+    hint: `run ${step.spec} in front of ${keeper.spec}, in the pipeline the job is derived from in front of the atomic group of the write`,
+  };
+}
+
 function unreported(pipelines: readonly PipelineManifest[], pipeline: string): Pick<UnmergedCorrections, "message" | "hint"> | null {
   const starts = pipelines.flatMap(({ name, steps }) => (name === pipeline ? [] : steps.flatMap(({ spec }, i) => (stepTargetOf(spec) === pipeline ? [{ name, spec, corrects: steps.slice(0, i + 1).some((step) => declaresWrite(step, NOTES)) }] : []))));
   const silent = starts.find(({ corrects }) => !corrects);
@@ -282,7 +291,8 @@ function fateOf(steps: readonly PipelineStepManifest[], from: number): Fate {
  * reports the corrections, when that step also writes the `transferJob`; for any other job the pipeline that starts it
  * has to note them, in the step whose argument names the pipeline of the job, as in `bulk.start:<pipeline>`, or in front
  * of it; a start that does not name it is not seen. What the start cannot know, as in a text the entry itself holds, a
- * step behind this one keeps with the job: it `reads` {@link NOTES_CORRECTIONS}. Judged from what the steps declare: a
+ * step behind this one keeps with the job: it `reads` {@link NOTES_CORRECTIONS}. A step behind that one which corrects the
+ * payload, one that `writes` it as well, comes too late: it is reported, and the start is not asked. Judged from what the steps declare: a
  * step notes corrections when it `writes` {@link NOTES_CORRECTIONS} and adds them when its `output` or `extendsOutput`
  * has the member. The first step of a pipeline that adds them without noting them counts as one that corrects.
  */
@@ -296,7 +306,8 @@ export function unmergedCorrections(manifest: { pipelines: readonly PipelineMani
       const head = `pipeline "${pipeline}" runs ${step.spec}, which corrects sent values`;
       if (ahead.some((other) => declaresWrite(other, "actor"))) {
         const kept = ahead.some((other) => declaresWrite(other, "transferJob")) || steps.slice(i + 1).some(readsNotes);
-        const found = kept ? null : unreported(manifest.pipelines, pipeline);
+        const keeper = writesPayload(step) ? ahead.find(readsNotes) : undefined;
+        const found = kept ? null : keeper === undefined ? unreported(manifest.pipelines, pipeline) : tooLate(keeper, step);
         return found === null ? [] : [{ check: "corrections-not-reported", pipeline, message: `${head}, but for a job, where nobody reads the answer, and ${found.message}`, hint: found.hint }];
       }
       const fate = fateOf(steps, i);

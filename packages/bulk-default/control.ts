@@ -70,7 +70,7 @@ export interface BulkCorrected {
   _corrected: EntryCorrections;
 }
 
-/** A job with one page of its failed entries, one of the entries without an outcome and one of those a restore corrected. */
+/** A job with one page of its failed entries, one of the entries without an outcome and one of those with a corrected value. */
 export interface BulkJobDetail extends BulkJob {
   failures: { items: BulkFailure[]; total: number };
   left: { items: string[]; total: number };
@@ -330,7 +330,7 @@ export function createControl(config: BulkConfig, { db, now, lifecycle, facts, n
       return ok({ items, total: found.value.total });
     },
 
-    /** One job of the user with a page of its failed entries, of those without an outcome and of those a restore corrected. */
+    /** One job of the user with a page of its failed entries, of those without an outcome and of those with a corrected value. */
     async read(id: string, userId: string, { limit, offset }: Page): Promise<Result<BulkJobDetail, KestrelError>> {
       const job = await ownJob(id, userId);
       if (isErr(job)) return job;

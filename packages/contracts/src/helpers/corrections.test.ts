@@ -207,6 +207,24 @@ describe("unmergedCorrections", () => {
       ]);
     });
 
+    it("names a step that corrects the payload behind the one that keeps the corrections with the job, which no start can tell", () => {
+      const byStart = (spec: string) => step(spec, { writes: ["result", NOTES_CORRECTIONS], output: correctedOutput(DOCUMENT) });
+      const record = step("own.record", { reads: [NOTES_CORRECTIONS] });
+      const check = step("own.check:pages", { writes: ["payload.body?", NOTES_CORRECTIONS] });
+      expect(unmergedCorrections(site([loads(), check, record], signedIn, starts([])))).toEqual([]);
+      const answers = step("own.apply:pages", { writes: ["result", NOTES_CORRECTIONS] });
+      expect(unmergedCorrections(site([loads(), record, answers], signedIn, byStart("own.start:bulkMove")))).toEqual([]);
+      const late = unmergedCorrections(site([loads(), record, check], signedIn, starts([])));
+      expect(late).toEqual([
+        {
+          check: "corrections-not-reported",
+          pipeline: "bulkMove",
+          message: 'pipeline "bulkMove" runs own.check:pages, which corrects sent values, but for a job, where nobody reads the answer, and own.record has kept the corrections with the job before it, so the user who started the job is not told that a value was stored in another form than it was sent',
+          hint: "run own.check:pages in front of own.record, in the pipeline the job is derived from in front of the atomic group of the write",
+        },
+      ]);
+    });
+
     it("says what is missing when no step names the pipeline of the job, and is content once the start does", () => {
       const byEvent = (spec: string) => step(spec, { writes: ["result", NOTES_CORRECTIONS], output: correctedOutput(DOCUMENT) });
       const missing = {
