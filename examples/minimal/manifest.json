@@ -4668,14 +4668,14 @@
               "anyOf": [
                 {
                   "type": "integer",
-                  "exclusiveMinimum": 0
+                  "minimum": 0
                 },
                 {
                   "const": false
                 }
               ],
               "default": 3600,
-              "description": "Seconds a browser may keep an automatic redirect, so that a page moved back is not looped between a kept redirect and the new one; `redirects.lookup` and the published list say it as `maxAge` on automatic redirects only, never on the rules of an editor. `false` says nothing"
+              "description": "Seconds a browser may keep an automatic redirect, so that a page moved back is not looped between a kept redirect and the new one; `redirects.lookup` and the published list say it as `maxAge` on automatic redirects only, never on the rules of an editor. 0 lets a browser keep nothing, `false` says nothing"
             }
           },
           "additionalProperties": false

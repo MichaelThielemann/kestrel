@@ -35,11 +35,14 @@ stored longer list keeps the first 1000 and logs the rest as skipped.
 A browser may keep a 301 without `Cache-Control` for good. A page that is moved and later moved back would then send
 it to and fro between the redirect it kept and the new one. An automatic redirect therefore carries `maxAge`, in
 `redirects.json`, in `redirects.render` and in the answer of `redirects.lookup`: the seconds of `autoMaxAge`, 3600 by
-default. `autoMaxAge: false` leaves it out. The redirects of editor rules carry none.
+default. `autoMaxAge: 0` lets a browser keep nothing, `false` leaves `maxAge` out. The redirects of editor rules carry
+none. A browser that kept a redirect can still go to and fro for up to `autoMaxAge` seconds after the page moved back.
 
 The host that answers the redirect sends it: where a rule or the answer has `maxAge`, add
-`Cache-Control: max-age=<maxAge>` to the response, and add no such header otherwise. `../../examples/nginx-njs` does
-so; a front end that redirects with what `redirects.lookup` answered, a CDN rule or another proxy has to do the same.
+`Cache-Control: private, max-age=<maxAge>` to the response, and add no such header otherwise. It is `private`, because a
+shared cache in front, such as nginx with `proxy_cache_valid`, otherwise keeps the redirect for every visitor for that
+long instead of its own short time, and a page that moves back then loops for all of them. `../../examples/nginx-njs`
+does so; a front end that redirects with what `redirects.lookup` answered, a CDN rule or another proxy has to do the same.
 
 ## Corrected addresses
 

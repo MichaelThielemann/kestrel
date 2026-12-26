@@ -27,7 +27,7 @@ export const configSchema = z
       .default([...DEFAULT_RESERVED_PATHS])
       .describe("Path prefixes no redirect source may match, each the path itself and everything below it; a rule already stored under one is left out of the published list with a log line"),
     waitForDelivery: z.boolean().default(false).describe("Publishes an automatic redirect only to an address the delivery serves the page at, so that the old address goes on answering while the render at the new one fails; needs a step that writes `deliveredPaths`, such as `delivery.deliveredPaths`, in front of `redirects.export`, `redirects.skipCurrent` and `redirects.render`"),
-    autoMaxAge: z.union([z.number().int().positive(), z.literal(false)]).default(3600).describe("Seconds a browser may keep an automatic redirect, so that a page moved back is not looped between a kept redirect and the new one; `redirects.lookup` and the published list say it as `maxAge` on automatic redirects only, never on the rules of an editor. `false` says nothing"),
+    autoMaxAge: z.union([z.number().int().nonnegative(), z.literal(false)]).default(3600).describe("Seconds a browser may keep an automatic redirect, so that a page moved back is not looped between a kept redirect and the new one; `redirects.lookup` and the published list say it as `maxAge` on automatic redirects only, never on the rules of an editor. 0 lets a browser keep nothing, `false` says nothing"),
   })
   .strict();
 

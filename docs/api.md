@@ -469,7 +469,7 @@ one page per language. A language without its own slug reaches the page through 
 language's slug (`/en/kontakt`) until another published page takes `/en/kontakt` with a slug of its
 own. When a page's path changes (slug renamed, translation removed, taken over), the old path
 answers `{ redirect: { to: "<new path>", status: 301, maxAge: 3600 } }` from then on, and `redirects.json` lists
-it after the editor's rules. `maxAge` is what a host sends as `Cache-Control: max-age` with this redirect (see
+it after the editor's rules. `maxAge` is what a host sends as `Cache-Control: private, max-age` with this redirect (see
 `autoMaxAge` of `redirects-default`); a redirect of an editor rule has none. An old path under `reservedPaths` of `redirects-default` (`/admin`, `/api`
 and `/media` by default) gets no automatic redirect: `redirects.lookup`, `redirects.export` and
 `redirects.render` leave it out. With `waitForDelivery` of `redirects-default`, `redirects.json` leads an old path to where the

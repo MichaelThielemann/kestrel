@@ -105,8 +105,9 @@ describe("the example container", () => {
 describe("the njs handler says how long a redirect may be kept", () => {
   const rule = { from: "/a", pattern: "^/a$", target: "/b", status: 301 };
 
-  it("sends the max-age of a rule as Cache-Control, and no header for a rule without", () => {
-    expect(runRedirect([{ ...rule, maxAge: 3600 }], "/a").headers).toEqual({ "Cache-Control": "max-age=3600" });
+  it("sends the max-age of a rule as a private Cache-Control, 0 included, and no header for a rule without", () => {
+    expect(runRedirect([{ ...rule, maxAge: 3600 }], "/a").headers).toEqual({ "Cache-Control": "private, max-age=3600" });
+    expect(runRedirect([{ ...rule, maxAge: 0 }], "/a").headers).toEqual({ "Cache-Control": "private, max-age=0" });
     expect(runRedirect([rule], "/a").headers).toEqual({});
   });
 });

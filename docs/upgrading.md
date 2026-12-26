@@ -937,6 +937,12 @@ A `:param` no longer matches a segment that decodes to `.`, `..`, or a value hol
 no longer matches a segment holding `\` or NUL; such a request answers `404`. A percent-encoded `/` was refused
 before. A project whose routes only receive ids, slugs and file names sees no change.
 
+### `maxAge` in `redirects.json`
+
+An automatic redirect carries the further field `maxAge` in `redirects.json`, in `redirects.render` and in the answer of
+`redirects.lookup`: a client of yours that refuses unknown fields has to accept it, or set `autoMaxAge: false` in
+`redirects-default`.
+
 ### delivery-static: outputs of removed types and locales go offline
 
 The first `delivery.resumeStale` on 7.0 unpublishes every status row of `delivery-static` that is not `deleted`

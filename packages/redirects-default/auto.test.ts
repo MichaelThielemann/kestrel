@@ -378,6 +378,12 @@ describe("how long an automatic redirect may be kept", () => {
     expect(expectOk(await r.lookup("/a"))).toEqual({ to: "/b", status: 301, maxAge: 60 });
   });
 
+  it("is 0 with autoMaxAge 0, which lets a browser keep nothing", async () => {
+    const { r, listed } = await published(0);
+    expect(listed).toEqual([["/event", undefined], ["/a", 0]]);
+    expect(expectOk(await r.lookup("/a"))).toEqual({ to: "/b", status: 301, maxAge: 0 });
+  });
+
   it("is not said with autoMaxAge false", async () => {
     const { r, listed } = await published(false);
     expect(listed).toEqual([["/event", undefined], ["/a", undefined]]);

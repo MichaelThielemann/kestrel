@@ -1933,8 +1933,9 @@ section and later are checked against the rule reference.
 ### Changed
 
 - `redirects-default`: an automatic redirect carries `maxAge`, 3600 seconds, in `redirects.json`, `redirects.render`
-  and the answer of `redirects.lookup`, so that a host can send `Cache-Control: max-age` and a browser does not keep the
-  301 for good. Editor rules carry none. Set the new option `autoMaxAge`, or `false` to leave it out. A host of your own
+  and the answer of `redirects.lookup`, so that a host can send `Cache-Control: private, max-age` and a browser does not
+  keep the 301 for good. Editor rules carry none. Set the new option `autoMaxAge`, `0` to keep nothing or `false` to
+  leave it out. A host of your own
   has to send the header; `examples/nginx-njs` does.
 
 - `contracts`, `validate-jsonschema`: cleaning keeps the `start` of an `ol` when it is a whole number, and its `type` when it is `1`,
