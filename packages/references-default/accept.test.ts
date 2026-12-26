@@ -7,7 +7,7 @@ import { MEDIA, type MediaFiles } from "@michaelthielemann/kestrel-contracts/med
 import { PERSISTENCE } from "@michaelthielemann/kestrel-contracts/persistence2";
 import { createFakeMedia, type FakeMedia } from "@michaelthielemann/kestrel-contracts/testing/fakeMedia";
 import { createFakePersistence } from "@michaelthielemann/kestrel-contracts/testing/fakePersistence";
-import { expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
+import { expectErr, expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import type { Contract } from "@michaelthielemann/kestrel/defineContract";
 import type { Deps } from "@michaelthielemann/kestrel/defineModule";
@@ -88,6 +88,14 @@ function setup(config: Partial<Config> = {}, media: MediaFiles | null = filledMe
 const block = (props: Record<string, unknown>) => [{ type: "media", props }];
 
 describe("references/default: the media types a field accepts", () => {
+  it("names the field, the cause and the fix for a value too many lists and objects stand inside each other in to be read", async () => {
+    const picture = { type: "string", [REF_KEYWORD]: "media", [ACCEPT_KEYWORD]: ["image/*"] };
+    const refs = setup({ schemas: { "pages.body": { schema: { $ref: "#/$defs/tree", $defs: { tree: { anyOf: [{ type: "array", items: { $ref: "#/$defs/tree" } }, picture] } } } } } });
+    const nested = (levels: number): unknown => JSON.parse(`${"[".repeat(levels)}"v1"${"]".repeat(levels)}`);
+    expect(expectOk(await refs.refused("pages", { body: nested(512) }))).toMatchObject([{ field: "body", id: "v1" }]);
+    expect(expectErr(await refs.refused("pages", { body: nested(20_000) }), "VALIDATION")).toMatchObject({ details: { reason: "value-too-deep", field: "body", limit: 512 }, message: expect.stringContaining("references/default: the value of pages.body was not stored: more than 512") as unknown });
+  });
+
   it("passes a top-level ref field whose file has an accepted type and refuses one whose file has another", async () => {
     const refs = setup({ accept: { "pages.hero": ["video/*"] } });
     expect(expectOk(await refs.refused("pages", { hero: "v1" }))).toEqual([]);

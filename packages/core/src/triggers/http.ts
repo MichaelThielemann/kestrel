@@ -10,7 +10,7 @@ import { createBodyBudget, type BodyBudget, type BodyBudgetUse, type BodyLease, 
 import { BodyTooLarge, DEFAULT_MAX_BODY_BYTES, InvalidBody, jsonBodyLimit, readRequestBody, UnsupportedMediaType, utf8Text } from "./bodyRead.ts";
 import { bodyRefusal, type BodyRequest } from "./bodyRefusal.ts";
 import { httpLogLine, logHttpCrash, logHttpLine } from "./httpLog.ts";
-import { buildResponse, crashResponse, errorResponse, responseForRun, type HttpResponse, type ResponseMeta } from "./httpResponse.ts";
+import { answerForRun, buildResponse, crashResponse, errorResponse, type HttpResponse, type ResponseMeta } from "./httpResponse.ts";
 
 export { BodyBudgetExceeded, createBodyBudget, type BodyBudget, type BodyBudgetOptions, type BodyBudgetUse, type BodyLease, type BodyPot } from "./bodyBudget.ts";
 export { BodyTooLarge, readRequestBody, DEFAULT_MAX_JSON_BODY_BYTES, DEFAULT_MAX_BODY_BYTES, jsonBodyLimit, UnsupportedMediaType } from "./bodyRead.ts";
@@ -579,7 +579,7 @@ export async function handleHttp(request: HttpRequestInput): Promise<HttpHandled
     const query = parseQuery(url.searchParams);
     const input: ContextInput = { trigger: { kind: "http", name: `${method} ${path}` }, payload: { ...query, ...body.payload }, body: body.payload, query, params: match.params, headers, files: body.files };
     if (request.ip !== undefined) input.ip = request.ip;
-    return { response: responseForRun(await request.run(pipeline, input), request.inlineTypes, { method, ifNoneMatch: headers["if-none-match"] }), pipeline };
+    return { ...answerForRun(await request.run(pipeline, input), request.inlineTypes, { method, ifNoneMatch: headers["if-none-match"] }), pipeline };
   } finally {
     lease?.release();
   }

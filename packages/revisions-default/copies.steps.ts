@@ -3,6 +3,7 @@ import { withCorrections } from "@michaelthielemann/kestrel-contracts/helpers/co
 import { correctSentTexts } from "@michaelthielemann/kestrel-contracts/helpers/corrections.texts";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 import { contentFieldDefinition, keptEmptyTexts } from "@michaelthielemann/kestrel-contracts/helpers/content-schema";
+import { depthRefusal } from "@michaelthielemann/kestrel-contracts/helpers/json-depth";
 import { heldFields, isKept, refusedSentFields, withoutKept, withoutKeptCorrections } from "@michaelthielemann/kestrel-contracts/helpers/kept-fields";
 import { parseStepArgument } from "@michaelthielemann/kestrel-contracts/helpers/step-argument";
 import type { KeptFields } from "@michaelthielemann/kestrel-contracts/keptFields";
@@ -198,9 +199,12 @@ export function saveCopyStep(revisions: Instance) {
       const where = localeFrom(ctx.params.locale, ctx.payload.locale, revisions.defaultLocale);
       const refusal = refusedSentFields(ctx, collection, Object.keys(revisions.content?.model().types[collection]?.fields ?? {}));
       if (refusal !== undefined) return ctx.fail(refusal);
+      const given = payloadFields(ctx.payload, ctx.query, ctx.body);
+      const tooDeep = depthRefusal("revisions/default", collection, given);
+      if (tooDeep !== undefined) return ctx.fail(tooDeep);
       const current = await stored(revisions, collection, id, where);
       if (isErr(current)) return ctx.fail(current.error);
-      const whole = await wholeCopy(revisions, copies, ctx, { collection, id, where, rebased: rebase.value !== undefined }, current.value, datesAsStored(revisions, collection, payloadFields(ctx.payload, ctx.query, ctx.body)));
+      const whole = await wholeCopy(revisions, copies, ctx, { collection, id, where, rebased: rebase.value !== undefined }, current.value, datesAsStored(revisions, collection, given));
       if (isErr(whole)) return ctx.fail(whole.error);
       const { fields, parted } = whole.value;
       const head = await revisions.head(collection, id, where);

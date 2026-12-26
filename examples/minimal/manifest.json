@@ -19565,7 +19565,7 @@
           }
         },
         "errors": {
-          "400": "a required field of a live document is empty (`details.reason` `incomplete`, the places in `details.gaps`), a text in HTML that a rule of its field cannot read (`details.reason` `markup-too-deep`, `frames-too-complex`), or an unknown locale"
+          "400": "a required field of a live document is empty (`details.reason` `incomplete`, the places in `details.gaps`), a text in HTML that a rule of its field cannot read (`details.reason` `markup-too-deep`, `frames-too-complex`), a `json` field with more than 512 lists and objects inside each other (`value-too-deep`), or an unknown locale"
         },
         "atomicSafe": true
       }
@@ -20667,7 +20667,7 @@
           ]
         },
         "errors": {
-          "400": "missing id or expectedUpdatedAt, a copy over maxSnapshotBytes (details.reason \"tooLarge\"), or a field the caller must not change (details.reason \"kept-field\", named in details.fields)",
+          "400": "missing id or expectedUpdatedAt, a copy over maxSnapshotBytes (details.reason \"tooLarge\"), a field with more than 512 lists and objects inside each other (details.reason \"value-too-deep\"), or a field the caller must not change (details.reason \"kept-field\", named in details.fields)",
           "404": "no such document",
           "409": "stale (details.reason \"stale\")"
         },
@@ -29684,7 +29684,7 @@
               }
             },
             "errors": {
-              "400": "a required field of a live document is empty (`details.reason` `incomplete`, the places in `details.gaps`), a text in HTML that a rule of its field cannot read (`details.reason` `markup-too-deep`, `frames-too-complex`), or an unknown locale"
+              "400": "a required field of a live document is empty (`details.reason` `incomplete`, the places in `details.gaps`), a text in HTML that a rule of its field cannot read (`details.reason` `markup-too-deep`, `frames-too-complex`), a `json` field with more than 512 lists and objects inside each other (`value-too-deep`), or an unknown locale"
             },
             "atomicSafe": true
           },
@@ -30220,7 +30220,7 @@
               }
             },
             "errors": {
-              "400": "a required field of a live document is empty (`details.reason` `incomplete`, the places in `details.gaps`), a text in HTML that a rule of its field cannot read (`details.reason` `markup-too-deep`, `frames-too-complex`), or an unknown locale"
+              "400": "a required field of a live document is empty (`details.reason` `incomplete`, the places in `details.gaps`), a text in HTML that a rule of its field cannot read (`details.reason` `markup-too-deep`, `frames-too-complex`), a `json` field with more than 512 lists and objects inside each other (`value-too-deep`), or an unknown locale"
             },
             "atomicSafe": true
           },
@@ -50495,7 +50495,7 @@
               }
             },
             "errors": {
-              "400": "a required field of a live document is empty (`details.reason` `incomplete`, the places in `details.gaps`), a text in HTML that a rule of its field cannot read (`details.reason` `markup-too-deep`, `frames-too-complex`), or an unknown locale"
+              "400": "a required field of a live document is empty (`details.reason` `incomplete`, the places in `details.gaps`), a text in HTML that a rule of its field cannot read (`details.reason` `markup-too-deep`, `frames-too-complex`), a `json` field with more than 512 lists and objects inside each other (`value-too-deep`), or an unknown locale"
             },
             "atomicSafe": true
           },
@@ -54932,7 +54932,7 @@
               }
             },
             "errors": {
-              "400": "a required field of a live document is empty (`details.reason` `incomplete`, the places in `details.gaps`), a text in HTML that a rule of its field cannot read (`details.reason` `markup-too-deep`, `frames-too-complex`), or an unknown locale"
+              "400": "a required field of a live document is empty (`details.reason` `incomplete`, the places in `details.gaps`), a text in HTML that a rule of its field cannot read (`details.reason` `markup-too-deep`, `frames-too-complex`), a `json` field with more than 512 lists and objects inside each other (`value-too-deep`), or an unknown locale"
             },
             "atomicSafe": true
           },
@@ -58460,7 +58460,7 @@
               }
             },
             "errors": {
-              "400": "a required field of a live document is empty (`details.reason` `incomplete`, the places in `details.gaps`), a text in HTML that a rule of its field cannot read (`details.reason` `markup-too-deep`, `frames-too-complex`), or an unknown locale"
+              "400": "a required field of a live document is empty (`details.reason` `incomplete`, the places in `details.gaps`), a text in HTML that a rule of its field cannot read (`details.reason` `markup-too-deep`, `frames-too-complex`), a `json` field with more than 512 lists and objects inside each other (`value-too-deep`), or an unknown locale"
             },
             "atomicSafe": true
           },
@@ -59006,7 +59006,7 @@
               }
             },
             "errors": {
-              "400": "a required field of a live document is empty (`details.reason` `incomplete`, the places in `details.gaps`), a text in HTML that a rule of its field cannot read (`details.reason` `markup-too-deep`, `frames-too-complex`), or an unknown locale"
+              "400": "a required field of a live document is empty (`details.reason` `incomplete`, the places in `details.gaps`), a text in HTML that a rule of its field cannot read (`details.reason` `markup-too-deep`, `frames-too-complex`), a `json` field with more than 512 lists and objects inside each other (`value-too-deep`), or an unknown locale"
             },
             "atomicSafe": true
           },

@@ -81,6 +81,15 @@ describe("links/default", () => {
     expect([...findUrls(42)]).toEqual([]);
   });
 
+  it("finds them in the order of the value, up to the limit, and at any depth", () => {
+    let deep: unknown = "https://z.example";
+    for (let level = 0; level < 100_000; level += 1) deep = [deep];
+    const value = { first: ["https://a.example https://b.example", { inner: "https://c.example" }], deep, last: "https://d.example" };
+    expect([...findUrls(value)]).toEqual(["https://a.example", "https://b.example", "https://c.example", "https://z.example", "https://d.example"]);
+    expect([...findUrls(value, new Set(), 2)]).toEqual(["https://a.example", "https://b.example"]);
+    expect([...findUrls(value, new Set(["https://x.example"]), 1)]).toEqual(["https://x.example"]);
+  });
+
   it("encodes in a url what no text column holds, as a browser does that follows it", () => {
     const [url] = findUrls("see https://a.example/x\u0000y\ud800z");
     expect(url).toBe("https://a.example/x%00y%EF%BF%BDz");

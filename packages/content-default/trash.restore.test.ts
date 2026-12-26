@@ -67,6 +67,27 @@ describe("restoring from the trash a slug above the greatest length", () => {
   });
 });
 
+describe("restoring from the trash a json field with many lists and objects inside each other", () => {
+  const TYPES = { notes: { kind: "multi", fields: { title, slug, status, body: { type: "json" } } } };
+  const idOf = (levels: number): string => `0a0a0a0a-0000-4000-8000-000000000${levels}`;
+  const lists = (levels: number): unknown => JSON.parse(`${"[".repeat(levels)}${"]".repeat(levels)}`);
+
+  it("brings back 512 of them, and refuses 513 with the entry left in the trash", async () => {
+    const db = createFakePersistence();
+    const content = await boot(db, TYPES);
+    for (const levels of [512, 513]) {
+      const id = idOf(levels);
+      expectOk(await db.createOne("notes", { id, title__de: "t", status__de: "draft", body: lists(levels) }));
+      await remove(content, id);
+      const res = await restore(content, "document");
+      expect([levels, res.status, res.details]).toEqual(levels === 512 ? [512, 200, undefined] : [513, 400, { reason: "value-too-deep", field: "body", limit: 512 }]);
+    }
+    expect(await rowOf(db, idOf(512))).toMatchObject({ body: lists(512) });
+    expect(await rowOf(db, idOf(513))).toBeNull();
+    expect(await entries(content)).toHaveLength(1);
+  });
+});
+
 describe("restoring from the trash what lacks a required value", () => {
   it.each([
     ["null in a localized required field", { title: null }, {}],

@@ -15,6 +15,7 @@ import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import { trackTempDir, untrackTempDir } from "./cleanup.ts";
 import { countColumn, existingColumns } from "./dataColumns.ts";
 import { columnTypeFindings, declaredFieldOf } from "./dataColumnType.ts";
+import { deepJsonFindings } from "./dataDeepJson.ts";
 import { emptyTextFindings } from "./dataEmptyTexts.ts";
 import { jsonBodyLimitFindings } from "./dataJsonBodyLimit.ts";
 import { mediaLengthFindings } from "./dataMediaLength.ts";
@@ -610,7 +611,7 @@ export async function runDataStep(dbFile: string, root: string, plugins: readonl
       dataModelIssues = [...loadIssuesAsFindings(detectIssues), ...(configs.problem === undefined ? [] : [configLoadFailedFinding(configs.problem, plugin)]), ...issues];
       counts = contentModel === undefined ? {} : await underscoreFieldCounts(copy, db, contentModel);
       reservedFields = contentModel === undefined ? {} : await reservedFieldCounts(copy, db, contentModel);
-      columns = [...jsonBodyLimitFindings(copy, contentModel, configs.bodyLimits), ...slugLengthFindings(copy, contentModel), ...notAReferenceFindings(copy, contentModel), ...mediaLengthFindings(copy), ...columnTypeFindings(copy, contentModel), ...unstorableCharacterFindings(copy, contentModel), ...uncleanHtmlFindings(copy, root, configs.configs.get("validate-jsonschema"), contentModel, isComplete), ...emptyTextFindings(copy, contentModel, configs, root), ...accountFindings(copy)];
+      columns = [...jsonBodyLimitFindings(copy, contentModel, configs.bodyLimits), ...slugLengthFindings(copy, contentModel), ...deepJsonFindings(copy, contentModel, isComplete), ...notAReferenceFindings(copy, contentModel), ...mediaLengthFindings(copy), ...columnTypeFindings(copy, contentModel), ...unstorableCharacterFindings(copy, contentModel), ...uncleanHtmlFindings(copy, root, configs.configs.get("validate-jsonschema"), contentModel, isComplete), ...emptyTextFindings(copy, contentModel, configs, root), ...accountFindings(copy)];
       mediaLayout = await storageFindings(root, copy, db, plugins, configs);
       translationSlugs = await translationSlugFindings(db, contentModel);
       redirectRules = await redirectReservedPathFindings(db, configs.configs.get("redirects-default"));

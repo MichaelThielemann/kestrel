@@ -6,6 +6,7 @@ import { isIP } from "node:net";
 import { isPrivateAddress, isPrivateHost, normalizeHostname } from "./address.ts";
 import { httpFetcher, systemResolver, type Fetcher, type Resolver } from "./outbound.ts";
 import { contentFieldDefinition } from "@michaelthielemann/kestrel-contracts/helpers/content-schema";
+import { visitValues } from "@michaelthielemann/kestrel-contracts/helpers/json-depth";
 
 export { isPrivateAddress, isPrivateHost } from "./address.ts";
 export { httpFetcher, systemResolver, type Fetcher, type Resolver } from "./outbound.ts";
@@ -66,25 +67,17 @@ const URL_PATTERN = /https?:\/\/[^\s"'<>()\]]+/g;
 const TEXT_TYPES = new Set<FieldType>(["text", "richtext", "json"]);
 
 /** Collects the distinct `http(s)` URLs of at most `MAX_URL_LENGTH` characters in a string or nested JSON value, stopping once `out` holds `limit` of them. */
-export function findUrls(value: unknown, out = new Set<string>(), limit = Number.POSITIVE_INFINITY): Set<string> {
-  if (out.size >= limit) return out;
-  if (typeof value === "string") {
-    const pattern = new RegExp(URL_PATTERN.source, "g");
-    for (let match = pattern.exec(value); match !== null && out.size < limit; match = pattern.exec(value)) {
-      const url = match[0].replace(/[.,;:!?]+$/, "");
-      if (url.length <= MAX_URL_LENGTH) out.add(url.replace(/[\0\p{Cs}]/gu, (character) => (character === "\0" ? "%00" : "%EF%BF%BD")));
+export function findUrls(whole: unknown, out = new Set<string>(), limit = Number.POSITIVE_INFINITY): Set<string> {
+  visitValues(whole, (value) => {
+    if (typeof value === "string") {
+      const pattern = new RegExp(URL_PATTERN.source, "g");
+      for (let match = out.size < limit ? pattern.exec(value) : null; match !== null && out.size < limit; match = pattern.exec(value)) {
+        const url = match[0].replace(/[.,;:!?]+$/, "");
+        if (url.length <= MAX_URL_LENGTH) out.add(url.replace(/[\0\p{Cs}]/gu, (character) => (character === "\0" ? "%00" : "%EF%BF%BD")));
+      }
     }
-  } else if (Array.isArray(value)) {
-    for (const v of value) {
-      if (out.size >= limit) break;
-      findUrls(v, out, limit);
-    }
-  } else if (typeof value === "object" && value !== null) {
-    for (const v of Object.values(value)) {
-      if (out.size >= limit) break;
-      findUrls(v, out, limit);
-    }
-  }
+    return out.size < limit;
+  });
   return out;
 }
 

@@ -1,3 +1,4 @@
+import { JSON_DEPTH_LIMIT, nestsTooDeep, TOO_DEEP_CAUSE, TOO_DEEP_FIX } from "@michaelthielemann/kestrel-contracts/helpers/json-depth";
 import { correctFolder, correctName } from "@michaelthielemann/kestrel-contracts/helpers/identifiers";
 import { isLongerThan, LENGTH_LIMITS, MAX_LENGTH_KEYWORD, tooLongSentence } from "@michaelthielemann/kestrel-contracts/helpers/length-limits";
 import { isGeneratedId } from "@michaelthielemann/kestrel-contracts/helpers/transfer";
@@ -153,10 +154,14 @@ export interface ContentEntry {
   locales: Partial<Record<string, Record<string, unknown>>>;
 }
 
-/** The schema of one document of `collection` as the manifest describes it: only its locales and fields, a `ref` field holding a UUID or `null`. */
+const fieldValue = z.unknown().superRefine((value, ctx) => {
+  if (nestsTooDeep(value)) ctx.addIssue({ code: "custom", message: `${TOO_DEEP_CAUSE}; ${TOO_DEEP_FIX}`, params: { limit: JSON_DEPTH_LIMIT } });
+});
+
+/** The schema of one document of `collection` as the manifest describes it: only its locales and fields, a `ref` field holding a UUID or `null`, and no value deeper than a write takes. */
 export function contentEntrySchema(collection: CollectionManifest): z.ZodType<ContentEntry> {
   const fields: Record<string, z.ZodType> = {};
-  for (const [field, type] of Object.entries(collection.fields)) fields[field] = (type === "ref" ? reference.nullable() : z.unknown()).optional();
+  for (const [field, type] of Object.entries(collection.fields)) fields[field] = (type === "ref" ? reference.nullable() : fieldValue).optional();
   const values = z.object(fields).strict();
   const locales = z.partialRecord(z.enum(collection.locales), values);
   return collection.kind === "multi" ? z.object({ id: uuid, locales }).strict() : z.object({ locales }).strict();

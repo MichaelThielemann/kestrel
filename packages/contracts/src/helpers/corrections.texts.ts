@@ -2,6 +2,7 @@ import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import type { Context } from "@michaelthielemann/kestrel/context";
 import { type CorrectedAt, noteCorrections, pointerTo } from "./corrections.ts";
 import type { CorrectedValue } from "./identifiers.ts";
+import { nestsTooDeep } from "./json-depth.ts";
 import { removedCharacters, unstorableCharactersIn, withoutUnstorableCharacters } from "./text-characters.ts";
 
 function isPlain(value: unknown): value is Record<string, unknown> {
@@ -36,9 +37,9 @@ export function correctText(text: string): CorrectedValue {
   return found.length === 0 ? { value: text, changes: [] } : { value: withoutUnstorableCharacters(text), changes: ["control-characters"], removed: removedCharacters(found) };
 }
 
-/** `value` with {@link correctText} applied to every text in it, however deep it stands, and the corrected ones with their JSON Pointers below `path`. The names of members stay, and so does a value that is no JSON. */
+/** `value` with {@link correctText} applied to every text in it, however deep it stands, and the corrected ones with their JSON Pointers below `path`. The names of members stay, and so does a value that is no JSON, and one over `JSON_DEPTH_LIMIT` of `helpers/json-depth`, which no write takes. */
 export function correctTexts<T>(value: T, path: string): { value: T; corrected: CorrectedAt[] } {
-  if (storable(value)) return { value, corrected: [] };
+  if (nestsTooDeep(value) || storable(value)) return { value, corrected: [] };
   const found: CorrectedAt[] = [];
   return { value: boundaryCast<T>(corrected(value, path, found), "host"), corrected: found };
 }

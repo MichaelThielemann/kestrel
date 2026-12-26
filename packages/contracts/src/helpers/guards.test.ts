@@ -31,6 +31,12 @@ describe("deepEqual", () => {
     expect(deepEqual([1], [1, 2])).toBe(false);
   });
 
+  it("compares values with any number of lists and objects inside each other", () => {
+    const nested = (inner: string): unknown => JSON.parse(`${'[{"a":'.repeat(50_000)}"${inner}"${"}]".repeat(50_000)}`);
+    expect(deepEqual(nested("x"), nested("x"))).toBe(true);
+    expect(deepEqual(nested("x"), nested("y"))).toBe(false);
+  });
+
   it("never equates an array with an object", () => {
     expect(deepEqual([], {})).toBe(false);
     expect(deepEqual({}, [])).toBe(false);

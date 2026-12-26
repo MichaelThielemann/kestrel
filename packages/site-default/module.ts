@@ -23,6 +23,7 @@ import { checkPathWiring, checkRoutedModel, missingPathRefusals, restoresWithout
 import type { TranslationBlockers } from "./translationRemoval.ts";
 import { progressText } from "@michaelthielemann/kestrel-contracts/helpers/background-work";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
+import { unreadableDepth } from "@michaelthielemann/kestrel-contracts/helpers/json-depth";
 import { isKept, refusedKept } from "@michaelthielemann/kestrel-contracts/helpers/kept-fields";
 import "@michaelthielemann/kestrel-contracts/keptFields";
 import { checkHiddenBlockOrder, hiddenBlockFields, omitHiddenBlocksFromResult } from "./hidden-blocks.ts";
@@ -364,7 +365,12 @@ export default defineModule({
         if (!ctx.result || typeof ctx.result !== "object") throw new Error(`site/default: resolveLinks step ran without a document in result`);
         const doc = boundaryCast<ContentDocument>(ctx.result, "json");
         const locale = doc._locale ?? ctx.params.locale ?? first(ctx.payload.locale);
-        const resolved = await site.resolveLinks(type, doc, { ...(locale === undefined ? {} : { locale }), rules });
+        let resolved: Awaited<ReturnType<typeof site.resolveLinks>>;
+        try {
+          resolved = await site.resolveLinks(type, doc, { ...(locale === undefined ? {} : { locale }), rules });
+        } catch (thrown) {
+          return ctx.fail(unreadableDepth("site/default", type, doc, thrown));
+        }
         if (isErr(resolved)) return ctx.fail(resolved.error);
         return ok({ ...ctx, result: resolved.value });
       };
@@ -502,7 +508,14 @@ export default defineModule({
     }),
     omitHiddenBlocks: stepFactory((arg: string) => {
       const fields = hiddenBlockFields(site.model(), arg);
-      return async (ctx: Context) => ok({ ...ctx, result: omitHiddenBlocksFromResult(ctx.result, fields) });
+      const { target: type } = parseStepArgument(arg);
+      return async (ctx: Context) => {
+        try {
+          return ok({ ...ctx, result: omitHiddenBlocksFromResult(ctx.result, fields) });
+        } catch (thrown) {
+          return ctx.fail(unreadableDepth("site/default", type, ctx.result, thrown));
+        }
+      };
     }),
     attachPaths: stepFactory((arg: string) => {
       const { target: type, fixed } = parseStepArgument(arg);

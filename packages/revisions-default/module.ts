@@ -13,6 +13,7 @@ import { correctedOutput, NOTES_CORRECTIONS, unmergedCorrections, withCorrection
 import { correctSentTexts } from "@michaelthielemann/kestrel-contracts/helpers/corrections.texts";
 import { maskedPersistence } from "@michaelthielemann/kestrel-contracts/helpers/persistence.masked";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
+import { JSON_DEPTH_LIMIT } from "@michaelthielemann/kestrel-contracts/helpers/json-depth";
 import { LENGTH_LIMITS } from "@michaelthielemann/kestrel-contracts/helpers/length-limits";
 import { ABSORB_QUERY, APPLIED, COPY_SCHEMA, EXPECTED_QUERY, FLAGGED, KEEP_QUERY, MARK, PAGE, READ_COPY, READ_QUERY, SAVE_QUERY, applyCopyStep, dropCopyStep, keepLiveStep, listCopiesStep, markCopiesStep, readCopyStep, reportCopyStep, saveCopyStep } from "./copies.steps.ts";
 import { workingCopyProblems } from "./copies.attach.ts";
@@ -338,7 +339,7 @@ export default defineModule({
       input: { type: "object", additionalProperties: true },
       query: SAVE_QUERY,
       output: correctedOutput(COPY_SCHEMA),
-      errors: { 400: "missing id or expectedUpdatedAt, a copy over maxSnapshotBytes (details.reason \"tooLarge\"), or a field the caller must not change (details.reason \"kept-field\", named in details.fields)", 404: "no such document", 409: "stale (details.reason \"stale\")" },
+      errors: { 400: `missing id or expectedUpdatedAt, a copy over maxSnapshotBytes (details.reason "tooLarge"), a field with more than ${JSON_DEPTH_LIMIT} lists and objects inside each other (details.reason "value-too-deep"), or a field the caller must not change (details.reason "kept-field", named in details.fields)`, 404: "no such document", 409: "stale (details.reason \"stale\")" },
       atomicSafe: true,
     }),
     readCopy: (arg: string) => ({

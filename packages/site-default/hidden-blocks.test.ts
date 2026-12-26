@@ -3,11 +3,16 @@ import { boot, type Kestrel } from "@michaelthielemann/kestrel";
 import contentModule from "@michaelthielemann/kestrel-content-default";
 import eventsDirect from "@michaelthielemann/kestrel-events-direct";
 import eventsInmemory from "@michaelthielemann/kestrel-events-inmemory";
+import { createContentDefault } from "@michaelthielemann/kestrel-content-default/impl";
 import type { ContentModel } from "@michaelthielemann/kestrel-contracts/content";
+import { createFakePersistence } from "@michaelthielemann/kestrel-contracts/testing/fakePersistence";
+import { expectErr } from "@michaelthielemann/kestrel-contracts/testing/result";
 import persistenceSqlite from "@michaelthielemann/kestrel-persistence-sqlite";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
+import { createContext } from "@michaelthielemann/kestrel/context";
 import { definePipeline, type PipelineDefinition } from "@michaelthielemann/kestrel/definePipeline";
 import { silentLogger } from "@michaelthielemann/kestrel/logger";
+import { createSiteDefault } from "./impl.ts";
 import siteModule from "./module.ts";
 
 const MODEL: ContentModel = {
@@ -122,6 +127,15 @@ describe("site/default: site.omitHiddenBlocks", () => {
     expect((await run(kestrel, "resolvePage", { params: { path: "start" } })).body).toEqual([text("a")]);
     const items = boundaryCast<Array<Record<string, unknown>>>((await run(kestrel, "listPages")).items, "json");
     expect(items).toEqual([expect.objectContaining({ body: [text("a")], _paths: { "": "/start" } })]);
+  });
+
+  it("names the entry and the field when the blocks of a stored value nest too deep to be read", async () => {
+    const levels = 100_000;
+    const body: unknown = JSON.parse(`${'[{"type":"box","slots":{"main":'.repeat(levels)}[]${"}}]".repeat(levels)}`);
+    const site = createSiteDefault(await createContentDefault(MODEL, createFakePersistence()));
+    const step = siteModule.steps!(site).omitHiddenBlocks("pages?field=body");
+    const failed = expectErr(await step({ ...createContext({ trigger: http }), result: { items: [{ id: "p0", body: [] }, { id: "p1", body }], total: 2 } }), "INTERNAL");
+    expect(failed).toMatchObject({ message: expect.stringContaining('site/default: pages/p1 cannot be read because of its field "body"') as unknown, details: { reason: "value-too-deep", type: "pages", id: "p1", field: "body", limit: 512 } });
   });
 
   it("passes a document through whose field holds no array", async () => {

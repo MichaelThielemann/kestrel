@@ -528,6 +528,19 @@ carry the slug still work; an editor that sends the whole document carries it. A
 restored. Under `boot({ validateOutput: true })` a result that holds one fails. `kestrel upgrade data --db <copy>` lists
 the stored values as [`data/slug-length`](#data-slug-length): shorten them before the update.
 
+### JSON fields that nest deep
+
+The value of a `json` field may have at most 512 lists and objects inside each other. A write with more answers `400` with
+`details.reason` `value-too-deep`, imports, working copies and restores from a version or from the trash included. 6.x had
+no bound for a field without a schema: from about 3,000 on a save or the page itself answered 500, and one such value stopped
+the build of the reference index. A field with a schema keeps the tighter `maxDepth` of `validate-jsonschema`, 32 by default.
+A block inside a block takes three levels, so 512 are about 170 blocks inside each other.
+
+What is stored already is read as before, and an entry with such a value can be saved in its other fields. An editor that sends the
+whole document carries the value and is refused. An export with such an entry fails and names every one with its field; 6.x wrote
+the file, and its import refused the whole file from 65 levels on. `kestrel upgrade data --db <copy>` lists such values as
+[`data/deep-json`](#data-deep-json), those in the trash on their own.
+
 ### One length limit per kind of value
 
 Each kind of value has one greatest length on every way that writes it, counted in characters as `maxLength` of a JSON
@@ -1909,6 +1922,7 @@ old entry's `defaults`, because they belong to the module being removed.
 | [`data/json-body-limit`](#data-json-body-limit) | data | none (warning) | a stored document of a content collection whose columns add up to more than the JSON body limit (`http.maxJsonBodyBytes`, 1 MiB by default, or `http.maxBodyBytes` if smaller), which no editor can save from 7.0 on |
 | [`data/slug-length`](#data-slug-length) | data | none (warning) | a stored value of a `slug` field longer than 255 characters, which 7.0 refuses on every write |
 | [`data/not-a-reference`](#data-not-a-reference) | data | none (warning) | a stored value of a `ref` field that is not an id, with which every export of the entry fails |
+| [`data/deep-json`](#data-deep-json) | data | none (warning) | a stored value of a `json` field with more than 512 lists and objects inside each other, which 7.0 refuses on every write |
 | [`data/unstorable-characters`](#data-unstorable-characters) | data | manual (warning) / none (info) | a stored text with U+0000, which reads as ended there and loses the rest with its next save (warning, with the full text), or with a surrogate without its partner (info) |
 | [`data/unclean-html`](#data-unclean-html) | data | none (warning) | a stored text at a `format: "html"` place of a `validate-jsonschema` schema or in a `richtext` field that loses markup, such as a script, when it is cleaned |
 | [`data/deep-html`](#data-deep-html) | data | none (warning) | a stored text at such a place, or in a `richtext` field, with more than 512 elements inside each other, which a write refuses |
@@ -2479,6 +2493,18 @@ choose the entry again in the admin or empty the field. An export with the entry
 under a name of its own, such as `ada`, is counted, since a transfer file takes only lower-case UUIDs, for the document itself
 too: store it under a new id. A plugin's `dataModel` marks such a field with `reference: true`. The tool reads
 the verified copy only.
+
+#### data-deep-json
+`data/deep-json` reads the `json` fields of the content model, one column per locale for a localized field, and lists the
+values with more than 512 lists and objects inside each other. One finding per collection names their number and the first ten
+with their entry `id` and field (the column), or every one with `--all`. 7.0 still reads such a value where it can, but refuses
+each write that carries it, see [JSON fields that nest deep](#json-fields-that-nest-deep). Save the field with a value that has
+fewer lists and objects which only wrap others.
+
+The values of entries in the trash are counted in a finding of their own, `data/deep-json:<type>:trash`, with the id of the
+deleted entry. Such an entry cannot be brought back, and no step changes what the trash holds, so there is nothing to
+correct; the entry goes for good when its time in the trash ends. A `dataModel` of a plugin names the `type` of its fields; one
+without a `type` is read as JSON too. The tool reads the verified copy only.
 
 #### data-unstorable-characters
 `data/unstorable-characters` reads the texts of the content model, the `alt`, `title`, `description` and `provenance` of

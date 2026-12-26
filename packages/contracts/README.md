@@ -193,6 +193,11 @@ check of the keyword `x-kestrel-decimals`, and `isDecimals(value)` for what that
 [Length limits](../../docs/api.md#length-limits). `isLongerThan(text, limit)` counts as `textLength` does. A step that
 corrects a text first declares it with `textOfAtMost(limit)`, which names the limit in the keyword `x-kestrel-max-length`
 that no validator judges, corrects it and answers `tooLong(where, field, text, limit)` when the corrected one is longer.
+`helpers/json-depth` bounds how many lists and objects may stand inside each other in a `json` field, `JSON_DEPTH_LIMIT`
+(512). `nestsTooDeep(value)` tells whether a value has more, and `depthRefusal(where, type, data)` is the refusal of a write
+that carries one, with the reason `value-too-deep`; both are fast at any depth. A step that walks a stored value by recursion
+catches the `RangeError` of a deeper one and answers with `unreadableDepth(where, type, entry, thrown)`, which names the entry
+and the field; `visitValues(value, visit)` walks one of any depth.
 `helpers/blocks` is not a contract either: `HIDDEN_BLOCK_KEY` names the node key `hidden` of the page builder's block
 tree and `HIDDEN_BLOCK_SCHEMA` its schema `{ "const": true }`; `isHiddenBlock` holds only for an own `hidden` that is
 exactly `true`; `omitHiddenBlocks` answers a tree without its hidden nodes and their subtrees, at any depth of `slots`,

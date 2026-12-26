@@ -217,6 +217,42 @@ describe("http response headers from a run", () => {
   });
 });
 
+describe("an answer with more lists and objects inside each other than JSON can be written with", () => {
+  const outOfStack = { toJSON: () => { throw new RangeError("Maximum call stack size exceeded"); } };
+  const nested = (levels: number): unknown => {
+    let value: unknown = outOfStack;
+    for (let level = 0; level < levels; level += 1) value = [value];
+    return value;
+  };
+  const deep = nested(1000);
+  const answer = (result: unknown): Record<string, unknown> => {
+    const response = responseForRun({ runId: "run-5", requestId: "request-5", status: 200, result, headers: { "set-cookie": "a=b" } });
+    expect(response.status).toBe(500);
+    expect(response.headers).toMatchObject({ "x-kestrel-run-id": "run-5", "x-request-id": "request-5", "cache-control": "no-store" });
+    return boundaryCast<Record<string, unknown>>(JSON.parse(String(response.body)), "json");
+  };
+
+  it("names the field, the entry, the cause and the fix", () => {
+    const cause = "the answer cannot be written as JSON, because too many lists and objects stand inside each other";
+    expect(answer({ id: "p1", title: "x", tags: [["a"]], seo: deep })).toEqual({ error: `${cause} in its field "seo" of the entry p1; save the entry with another value there`, code: "INTERNAL", retryable: false, runId: "run-5", details: { reason: "answer-too-deep", field: "seo", id: "p1" } });
+    expect(answer({ items: [{ id: "p1", tags: ["a"] }, { id: "p2", seo: deep }], total: 2 })).toMatchObject({ details: { reason: "answer-too-deep", field: "seo", id: "p2" } });
+    expect(answer({ name: "x", footer: deep })).toMatchObject({ error: `${cause} in its field "footer"; save the entry with another value there`, details: { reason: "answer-too-deep", field: "footer" } });
+  });
+
+  it("passes on a RangeError that has another cause", () => {
+    const shared = Array.from({ length: 40 }).reduce<unknown>((inner) => [inner, inner], []);
+    for (const result of [{ id: "p1", seo: outOfStack }, { id: "p1", seo: nested(500) }, [shared, outOfStack].reverse()]) {
+      expect(() => responseForRun({ runId: "run-6", status: 200, result })).toThrow("Maximum call stack size exceeded");
+    }
+  });
+
+  it("passes it on for an answer that stands inside itself, however many objects lie on the way", () => {
+    const rows = Array.from({ length: 20_000 }, (_, id): Record<string, unknown> => ({ id: String(id), first: outOfStack }));
+    rows.forEach((row, index) => Object.assign(row, { next: rows[(index + 1) % rows.length], previous: rows.at(index - 1) }));
+    expect(() => responseForRun({ runId: "run-7", status: 200, result: { items: rows, total: rows.length } })).toThrow("Maximum call stack size exceeded");
+  });
+});
+
 describe("conditional answers to If-None-Match", () => {
   const file = (headers: Record<string, string>) => ({ ...binaryResult(new TextEncoder().encode("<urlset/>"), "application/xml", "sitemap.xml"), headers });
   const served = (extra: Partial<RunResult> = {}): RunResult => ({ runId: "run-1", status: 200, result: file({ etag: '"abc"', "cache-control": "no-cache" }), ...extra });
@@ -883,6 +919,12 @@ describe("handleHttp", () => {
     expect([multipart.response.status, multipart.reason, multipart.pipeline]).toEqual([415, "this route does not accept multipart/form-data", "note"]);
     expect(routed).toEqual(["note"]);
     expect(seen).toEqual([]);
+  });
+
+  it("says in the log why a finished run is answered with 500", async () => {
+    const seo: unknown = JSON.parse(`${"[".repeat(100_000)}${"]".repeat(100_000)}`);
+    const handled = await handleHttp(requestOf("GET", "/echo/7", { run: async () => Promise.resolve({ runId: "run-6", status: 200, result: { id: "7", seo } }) }));
+    expect([handled.response.status, handled.reason, handled.pipeline]).toEqual([500, "the answer nests too deep for JSON", "echo"]);
   });
 
   it("matches the path without the mount, names the mounted path in a 404 and in neither case runs with the mount in the trigger name", async () => {

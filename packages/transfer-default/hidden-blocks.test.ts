@@ -17,8 +17,11 @@ import authzModule from "@michaelthielemann/kestrel-authz-roles";
 import contentModule from "@michaelthielemann/kestrel-content-default";
 import { BLOBSTORE } from "@michaelthielemann/kestrel-contracts/blobstore";
 import { CONTENT, type Content } from "@michaelthielemann/kestrel-contracts/content";
+import { PERSISTENCE } from "@michaelthielemann/kestrel-contracts/persistence2";
+import { expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
 import { hiddenBlockArgument, omitHiddenBlocksIn } from "@michaelthielemann/kestrel-contracts/helpers/blocks";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
+import { nestsTooDeep } from "@michaelthielemann/kestrel-contracts/helpers/json-depth";
 import { storageFailure } from "@michaelthielemann/kestrel-contracts/helpers/storage-reason";
 import { createFakeBlobstore } from "@michaelthielemann/kestrel-contracts/testing/fakeBlobstore";
 import eventsInmemory from "@michaelthielemann/kestrel-events-inmemory";
@@ -259,6 +262,38 @@ describe("transfer/default: hidden blocks in an export", () => {
     }
     expect(collectionsOf(manifestOf(off.archive))).toEqual(collectionsOf(manifestOf(unconfigured.archive)));
     expect(off.archive["content/pages.jsonl"]).toEqual(explicit.archive["content/pages.jsonl"]);
+  });
+
+  it("exports a body with 512 lists and objects inside each other, whole and without its hidden blocks, and both files import", async () => {
+    const source = await boot();
+    const { admin } = await seed(source);
+    const nestedIn = (inner: Record<string, unknown>[]): unknown => {
+      let body = inner;
+      for (let level = 3; level < 510; level += 3) body = [{ type: "columns", slots: { main: body } }];
+      return body;
+    };
+    const seen = text("seen", { list: [[[]]] });
+    expect([nestedIn([seen]), [nestedIn([seen])]].map(nestsTooDeep)).toEqual([false, true]);
+    const id = String((await call(source, "seedPage", { body: { title: "Tief", body: nestedIn([seen, text("draft", { hidden: true })]) }, payload: { locale: "de" } })).id);
+    for (const [options, body] of [[{}, nestedIn([seen, text("draft", { hidden: true })])], [{ omitHiddenBlocks: true }, nestedIn([seen])]] as const) {
+      const { file, archive } = await exportFile(source, admin, { content: ["pages"], ...options });
+      expect(lines(archive, "content/pages.jsonl").find((entry) => entry.id === id)?.locales).toMatchObject({ de: { body } });
+      const target = await boot();
+      const owner = { "x-user-id": String((await call(target, "seedUser", { body: { username: "owner", password: "a long enough password", roles: ["admin"] } })).id) };
+      const { report } = await importFile(target, owner, file, {});
+      expect(report.filter((entry) => entry.outcome !== "created" && entry.outcome !== "updated")).toEqual([]);
+      expect(await stored(target, "pages", id, "de")).toMatchObject({ body });
+    }
+  });
+
+  it("names the entry and the field when a value stored before is deeper than a write takes, instead of a file no import reads", async () => {
+    const source = await boot();
+    const { admin, about } = await seed(source);
+    expectOk(await source.contracts.get(PERSISTENCE).updateOne("pages", about, { body__de: JSON.parse(`${"[".repeat(600)}${"]".repeat(600)}`) as unknown }));
+    const id = String((await call(source, "t.startExport", { headers: admin, body: { content: ["pages"] } })).id);
+    const job = await until(source, admin, id, ["finished", "failed"]);
+    expect(job).toMatchObject({ phase: "failed", failure: { reason: "invalid-entry", message: expect.stringContaining("locales.de.body: more than 512 lists and objects stand inside each other in it; take out") as unknown } });
+    expect(JSON.stringify(job.failure)).toContain(about);
   });
 
   it("leaves hidden subtrees out of the block fields, keeps an emptied slot, marks the collections, and the file passes its own import", async () => {

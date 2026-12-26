@@ -10,6 +10,7 @@ import { isErr, ok } from "@michaelthielemann/kestrel/result";
 import { cutAnswer, deepFreeze, FIELD_PATH, parseFieldsArgument, RESOURCE, unsearchableField, unsortableField, wholeMembers } from "./fields.ts";
 import { createAuthzRoles, DEFAULT_ROLELESS_PIPELINES, type AuthzRoles } from "./impl.ts";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
+import { unreadableDepth } from "@michaelthielemann/kestrel-contracts/helpers/json-depth";
 import { correctName } from "@michaelthielemann/kestrel-contracts/helpers/identifiers";
 import type { AuthzReason } from "./reasons.ts";
 export { AUTHZ_REASONS, type AuthzReason } from "./reasons.ts";
@@ -110,7 +111,11 @@ export default defineModule({
           if (searched !== undefined) return ctx.fail("VALIDATION", `authz.fields:${resource}: cannot search or filter by "${searched}"`, { reason: UNREADABLE_FIELD, field: searched });
         }
         if (ctx.result === undefined) return ok(ctx);
-        return ok({ ...ctx, result: deepFreeze(cutAnswer(ctx.result, shape, tree)) });
+        try {
+          return ok({ ...ctx, result: deepFreeze(cutAnswer(ctx.result, shape, tree)) });
+        } catch (thrown) {
+          return ctx.fail(unreadableDepth("authz/roles", resource, ctx.result, thrown));
+        }
       };
     }),
 

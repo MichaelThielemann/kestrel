@@ -216,6 +216,19 @@ describe("revisions/default working copies: save and read", () => {
     expect(record((await read(wired, "alice", id)).result)).toMatchObject({ snapshot: { title: " Draft\u0007 " } });
   });
 
+  it("keeps a value with 512 lists and objects inside each other, and refuses one with more", async () => {
+    const lists = (levels: number): unknown => JSON.parse(`${"[".repeat(levels)}${"]".repeat(levels)}`);
+    const wired = await wire({ workingCopies: ["pages"] }, createFakePersistence(), { pages: { kind: "multi", fields: { title: { type: "text", localized: true }, status: { type: "text", localized: true }, body: { type: "json" } } } });
+    const { id, updatedAt } = await seed(wired);
+    const saved = await save(wired, "alice", id, updatedAt, { title: "Draft", body: lists(512) });
+    expect(saved.status).toBe(200);
+    for (const levels of [513, 100_000]) {
+      const refused = await save(wired, "alice", id, Number(record(saved.result).updatedAt), { title: "Later", body: lists(levels) });
+      expect(refused).toMatchObject({ status: 400, details: { reason: "value-too-deep", field: "body", limit: 512 }, error: expect.stringContaining("revisions/default: the value of pages.body was not stored: more than 512 lists and objects") as unknown });
+    }
+    expect(record((await read(wired, "alice", id)).result)).toMatchObject({ snapshot: { title: "Draft", body: lists(512) } });
+  });
+
   it("stores no name and no editor list unless the apply step needs the four-eyes rule", async () => {
     const wired = await wire();
     const { id, updatedAt } = await seed(wired);

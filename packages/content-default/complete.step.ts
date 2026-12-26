@@ -1,4 +1,5 @@
 import { failure } from "@michaelthielemann/kestrel-contracts/errors";
+import { JSON_DEPTH_LIMIT } from "@michaelthielemann/kestrel-contracts/helpers/json-depth";
 import { incompleteCause, incompleteHint, type Incomplete } from "@michaelthielemann/kestrel-contracts/helpers/completeness";
 import { isKept, keptFailure } from "@michaelthielemann/kestrel-contracts/helpers/kept-fields";
 import { parseStepArgument } from "@michaelthielemann/kestrel-contracts/helpers/step-argument";
@@ -9,6 +10,7 @@ import { stepFactory, type Context } from "@michaelthielemann/kestrel/context";
 import type { JsonSchema } from "@michaelthielemann/kestrel/defineModule";
 import { isErr, ok } from "@michaelthielemann/kestrel/result";
 import { NEVER_STORED } from "./impl.ts";
+import { tooDeepRefusal } from "./keeping.ts";
 import { addressOf, completeArgument, createJudge, judged, refusedEntry, refuseArgument, restoredAs, type Judge, type Judgement, type JudgingInstance, type Save, type Status } from "./complete.judge.ts";
 import type { ContentReason } from "./reasons.ts";
 import { expectedOf, localeOf, writtenOf } from "./request.ts";
@@ -78,6 +80,8 @@ export function completeStep(content: JudgingInstance) {
       if ((stored !== null || judge.single) && (expected.value.expectedUpdatedAt ?? current) !== current) return ok(ctx);
 
       const save = { saved: saved.value, stored, given: given.value, keptFields: ctx.keptFields };
+      const tooDeep = tooDeepRefusal(type, save.given, ctx.keptFields, origin === "trash");
+      if (tooDeep !== undefined) return ctx.fail(tooDeep);
       const name = judge.single ? type : id === undefined ? `a new ${type} entry` : `${type}/${id}`;
       const unstated = status !== undefined && isKept(ctx.keptFields, status.field);
       const imported = { offline: ctx.importedDocument?.offline === true, fileState: status === undefined ? undefined : ctx.body[status.field], keepsState: ctx.transferJob?.mode === "migration" };
@@ -122,7 +126,7 @@ export const INCOMPLETE_OUTPUT: JsonSchema = {
   required: [],
 };
 
-const UNREAD = "a text in HTML that a rule of its field cannot read (`details.reason` `markup-too-deep`, `frames-too-complex`)";
+const UNREAD = `a text in HTML that a rule of its field cannot read (\`details.reason\` \`markup-too-deep\`, \`frames-too-complex\`), a \`json\` field with more than ${JSON_DEPTH_LIMIT} lists and objects inside each other (\`value-too-deep\`)`;
 
 /** What `content.complete` does for one argument, and why it answers 400, for its description. */
 export function completeTexts(arg: string): { origin: string | undefined; summary: string; refusal: string } {

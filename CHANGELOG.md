@@ -1050,6 +1050,14 @@ section and later are checked against the rule reference.
   leaves such a field empty in a live entry. A role that runs or plans transitions of `workflow-default` needs the state
   field in its grant. `persistence.createOne` and `persistence.updateOne` refuse such a field as well. A project without `fields` needs nothing. See `docs/upgrading.md` § A field grant holds for writing too.
   Upgrade rule: none, by hand
+- `content-default`, `revisions-default`: a `json` field takes at most 512 lists and objects inside each other
+  (`JSON_DEPTH_LIMIT` of `kestrel-contracts/helpers/json-depth`), on every way that writes one: a save, an import, a restore
+  from a version or from the trash and a working copy. More are refused with 400 and `details.reason` `value-too-deep`, the
+  `field` and the `limit`. Without a schema for the field nothing bounded them before, and from about 3,000 on the write or
+  the page answered 500. The tighter `maxDepth` of `validate-jsonschema`, 32 by default, stays as it is. Values stored
+  already are read as before, but an export with one fails and names the entry and the field. See `docs/upgrading.md`
+  § JSON fields that nest deep.
+  Upgrade rule: `data/deep-json`
 
 ### Added
 
@@ -1100,6 +1108,12 @@ section and later are checked against the rule reference.
   document where the rule of a field cannot read a text; `unjudgedFailure` makes the refusal of it. `MARKUP_REASONS` lists the
   reasons `markup-too-deep` and `frames-too-complex`, each with the situation it stands for.
 - `sanitize-svg`: `SVG_REASONS` lists the reasons `style-too-complex` and `copied-styles-too-large`, each with the situation it stands for.
+- `upgrade`: `data/deep-json` names the stored values of `json` fields with more than 512 lists and objects inside each other,
+  and on their own those of entries in the trash, which cannot be brought back with them.
+- `contracts`: `helpers/json-depth` has `JSON_DEPTH_LIMIT`, the check `nestsTooDeep`, the refusal of a write `depthRefusal`, the
+  failure of a read `unreadableDepth`, and `visitValues`, which hands over every part of a value without a call stack of its depth.
+- `site-default`, `authz-roles`: `SITE_REASONS` and `AUTHZ_REASONS` list `value-too-deep`, the reason of a 500 that names the
+  entry and the field whose stored value nests too deep to be read.
 - `contracts`: `helpers/schema-walk` with the walk through a JSON Schema that the sanitizer, the reference index and the
   empty texts of `completeness@1` share and the keywords it depends on (`WALK_KEYWORDS`), and `helpers/schema-marks` with the marks it looks for. The
   `undeclared` of a walk names the parts of a value the schema does not declare, a block whose type is gone or a member no
@@ -2372,6 +2386,8 @@ section and later are checked against the rule reference.
   documents as well.
 - `workflow-default`: `workflow.emitDue` and `runDue` let the server answer between two schedules,
   so that many that are due at once, as after an outage, do not hold up every request. Affected: 6.1.0.
+- `transfer-default`: an import takes a `json` value as deep as a save does, 512 lists and objects inside each other. Before, it refused
+  the whole file from 65 levels on, the ones of the format included, also a file the same site had exported.
 - `transfer-default`, `cli`: an export that a stored value of a `ref` field keeps from being written, such as a text a script
   wrote into the logo of the settings, fails with the reason `not-a-reference` and names every such entry and field with the
   value and the fix. In 6.1.0 it named the first one and said only that it would not be read back (`invalid-entry`).
@@ -2388,6 +2404,14 @@ section and later are checked against the rule reference.
   role that saves a single type or restores versions are concerned: where the project records versions, those of the entry
   (`revisions.list`) hold what was lost. With one of these releases, let such a role write no single type and restore no
   version. A pipeline needs `authz.keepFields` for it, see `docs/upgrading.md` § A field grant holds for writing too.
+- `references-default`, `links-default`: one stored `json` value with some thousand lists and objects inside each other ended the build
+  of the reference index for the whole site, and with it every delete and every save that reads the index. The search for
+  links takes a value of any depth now.
+- `contracts`: `deepEqual` of `helpers/guards` compares values of any depth. With such a value in the entry, a save that changed
+  nothing answered 500, because the comparison with the last version ran out of call stack.
+- `core`, `site-default`, `authz-roles`: an answer that cannot be given because a stored value nests too deep names the entry, the field, the
+  cause and the fix (`details.reason` `value-too-deep`, or `answer-too-deep` when only the JSON of the answer cannot be written).
+  Before, it was a 500 with `cause unknown` or `unexpected RangeError`.
 - `site-default`, `delivery-static`: with `allowConcurrentProcesses: true`, the process that had not saved an entry
   answered with its old path, and when it published the entry, it removed the files of the page. No restart and no
   `delivery.resumeStale` brought them back. Each process now reads the stored paths before `site.resolve` and

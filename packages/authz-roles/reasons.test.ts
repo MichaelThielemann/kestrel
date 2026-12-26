@@ -2,6 +2,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { VALUE_TOO_DEEP } from "@michaelthielemann/kestrel-contracts/helpers/json-depth";
 import { AUTHZ_REASONS } from "./module.ts";
 
 const dir = dirname(fileURLToPath(import.meta.url));
@@ -10,6 +11,7 @@ const sources = readdirSync(dir)
   .map((file) => readFileSync(join(dir, file), "utf8"))
   .join("\n");
 
+const FROM_HELPERS: readonly string[] = [VALUE_TOO_DEEP];
 const NOT_IN_DETAILS: readonly string[] = [];
 
 function written(): string[] {
@@ -22,7 +24,7 @@ describe("authz/roles: details.reason", () => {
   });
 
   it("uses every listed reason", () => {
-    expect(Object.keys(AUTHZ_REASONS).filter((reason) => reason !== "unknown" && !sources.includes(`"${reason}"`))).toEqual([]);
+    expect(Object.keys(AUTHZ_REASONS).filter((reason) => reason !== "unknown" && !FROM_HELPERS.includes(reason) && !sources.includes(`"${reason}"`))).toEqual([]);
   });
 
   it("says for every reason what happened", () => {

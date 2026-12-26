@@ -1,3 +1,4 @@
+import { JSON_DEPTH_LIMIT } from "@michaelthielemann/kestrel-contracts/helpers/json-depth";
 import { KEPT_REASONS } from "@michaelthielemann/kestrel-contracts/helpers/kept-fields";
 
 /** The values `details.reason`, and the `reason` of a refused delete, take in content/default, with the situation each one stands for. */
@@ -10,6 +11,7 @@ export const CONTENT_REASONS = {
   confirm: "an entry to restore comes back live, which the request has to confirm",
   incomplete: "a required field would hold nothing in a document that stands live",
   lastTranslation: "the translation to remove is the only one of its document",
+  "value-too-deep": `more than ${JSON_DEPTH_LIMIT} lists and objects stand inside each other in a field`,
   "invalid-filter-value": "a filter value does not parse for its field",
   "unsupported-filter-operator": "a field does not take the filter operator",
   "conflicting-filter-operators": "one field is filtered by two operators",

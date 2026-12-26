@@ -1,3 +1,5 @@
+import { JSON_DEPTH_LIMIT } from "@michaelthielemann/kestrel-contracts/helpers/json-depth";
+
 /** The values `details.reason`, the `reason` of a field error and of a refused delete take in site/default, with the situation each one stands for. */
 export const SITE_REASONS = {
   taken: "another document holds the path",
@@ -27,6 +29,7 @@ export const SITE_REASONS = {
   mount: "a collection is mounted on the page to delete",
   "site-paths-building": "the stored paths are being replaced, by this process or another one; `done` and `total` say how far this one is",
   "rebuild-outdated": "more than 500 entries were saved between site.planRebuild and site.applyRebuild; the same pipeline run again computes the paths with them",
+  "value-too-deep": `more than ${JSON_DEPTH_LIMIT} lists and objects stand inside each other in a field of a stored entry, so it cannot be read`,
   unknown: "the failure names no reason of this list",
 } as const;
 

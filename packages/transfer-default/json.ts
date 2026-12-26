@@ -1,4 +1,7 @@
-const MAX_DEPTH = 64;
+import { JSON_DEPTH_LIMIT } from "@michaelthielemann/kestrel-contracts/helpers/json-depth";
+
+const ENVELOPE = ["the file", "content", "a collection", "an entry", "locales", "a language"];
+const MAX_DEPTH = JSON_DEPTH_LIMIT + ENVELOPE.length;
 const FORBIDDEN_KEYS: ReadonlySet<string> = new Set(["__proto__", "constructor", "prototype"]);
 
 /** The outcome of reading untrusted JSON text. */
@@ -23,7 +26,11 @@ function depthProblem(text: string): string | null {
   return null;
 }
 
-/** Parses untrusted JSON text: refuses nesting deeper than 64 levels and the keys `__proto__`, `constructor` and `prototype` at any depth. A message never quotes the text. */
+/**
+ * Parses untrusted JSON text. A `json` field may nest as deep as a write takes it, `JSON_DEPTH_LIMIT` of
+ * `kestrel-contracts/helpers/json-depth`, inside the levels the format puts around it; text that nests deeper is refused,
+ * and so are the keys `__proto__`, `constructor` and `prototype` at any depth. A message never quotes the text.
+ */
 export function readJson(text: string): JsonRead {
   const deep = depthProblem(text);
   if (deep !== null) return { ok: false, message: deep };

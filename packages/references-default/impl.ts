@@ -9,12 +9,13 @@ import type { Document, Persistence } from "@michaelthielemann/kestrel-contracts
 import type { FoundRef } from "@michaelthielemann/kestrel-contracts/transferContext";
 import { isGeneratedId } from "@michaelthielemann/kestrel-contracts/helpers/transfer";
 import { mediaTypeMatches } from "@michaelthielemann/kestrel-contracts/helpers/mediaType";
-import { acceptProblems, carriesAccept, isAcceptPattern, markProblems, schemaRefPositions, walkedProjection, type ValuePath } from "./schema-refs.ts";
+import { acceptProblems, carriesAccept, isAcceptPattern, markProblems, schemaRefPositions, walkedProjection, type SchemaRefAt, type ValuePath } from "./schema-refs.ts";
 import { createPacer, type Building } from "@michaelthielemann/kestrel-contracts/helpers/background-work";
 import { createRebuild, INDEX, META, type IndexBasis, type ReadFindings, type Rebuilt, type Reconciled } from "./rebuild.ts";
 import { fieldWalk, type FieldRef } from "./walk.ts";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 import { contentFieldDefinition } from "@michaelthielemann/kestrel-contracts/helpers/content-schema";
+import { depthRefusal, unreadableDepth } from "@michaelthielemann/kestrel-contracts/helpers/json-depth";
 
 export { ACCEPT_KEYWORD, REF_KEYWORD, type ValuePath } from "./schema-refs.ts";
 
@@ -97,7 +98,7 @@ export interface IndexEntry extends Document {
   checkedAt: number | null;
 }
 
-export type ReferencesError = KestrelError<"VALIDATION" | "NOT_FOUND" | "CONFLICT" | "TRANSIENT">;
+export type ReferencesError = KestrelError<"VALIDATION" | "NOT_FOUND" | "CONFLICT" | "TRANSIENT" | "INTERNAL">;
 
 export interface References {
   missing(type: string, data: Record<string, unknown>): Promise<Result<Missing[], ReferencesError>>;
@@ -320,7 +321,13 @@ export function createReferencesDefault(config: Config, content: Content, db: Pe
         const doc = await docFor(locale);
         if (isErr(doc)) return doc;
         const via: Via = def.type === "ref" ? "field" : "body";
-        for (const ref of walkRefs(def, doc.value?.[field], schema)) out.push({ fromType: type, fromId: id, field, locale: locale ?? "", toTarget: ref.target, toId: ref.id, via, broken: false, checkedAt: null });
+        let found: FieldRef[];
+        try {
+          found = walkRefs(def, doc.value?.[field], schema);
+        } catch (thrown) {
+          return err(unreadableDepth("references/default", type, doc.value, thrown));
+        }
+        for (const ref of found) out.push({ fromType: type, fromId: id, field, locale: locale ?? "", toTarget: ref.target, toId: ref.id, via, broken: false, checkedAt: null });
       }
     }
     return ok(out);
@@ -418,7 +425,15 @@ export function createReferencesDefault(config: Config, content: Content, db: Pe
         if (!Object.hasOwn(data, field)) continue;
         const schema = await schemaOf(type, field);
         if (schema === undefined || !acceptIn(schema)) continue;
-        for (const { target, id, path, accept } of schemaRefPositions(schema, data[field], false)) if (accept !== undefined && mediaTarget(target) === true) want({ field, path, to: target, id, accept });
+        let positions: SchemaRefAt[];
+        try {
+          positions = schemaRefPositions(schema, data[field], false);
+        } catch (thrown) {
+          const tooDeep = thrown instanceof RangeError ? depthRefusal("references/default", type, { [field]: data[field] }) : undefined;
+          if (tooDeep === undefined) throw thrown;
+          return err(tooDeep);
+        }
+        for (const { target, id, path, accept } of positions) if (accept !== undefined && mediaTarget(target) === true) want({ field, path, to: target, id, accept });
       }
       if (wanted.size === 0 || media === undefined) return ok([]);
       const files = await media.files([...new Set([...wanted.values()].map((ref) => ref.id))]);

@@ -204,6 +204,34 @@ describe("references/default: ids inside json fields described by a schema", () 
   });
 });
 
+describe("a stored value with more lists and objects inside each other than a write takes", () => {
+  const nested = (levels: number): unknown[] => {
+    let body: unknown[] = [{ type: "teaser", props: { target: "p1" } }];
+    for (let level = 0; level < levels; level += 4) body = [{ type: "section", slots: { children: body } }];
+    return body;
+  };
+
+  it("keeps the links it holds in the index when no schema leads through it", async () => {
+    const { db, content, refs } = setup({});
+    let meta: unknown = { type: "internal", collection: "pages", id: "p1" };
+    for (let level = 0; level < 20_000; level += 1) meta = [meta];
+    const { id } = await create(content, { title: "x", meta });
+    expectOk(await refs.index("pages", id));
+    expect(await indexed(db, id)).toEqual(["meta->pages/p1 (body)"]);
+  });
+
+  it("names the entry and the field when the walk through its schema cannot get to the end", async () => {
+    const { db, content, refs } = setup();
+    const { id } = await create(content, { title: "x", body: nested(500) });
+    expectOk(await refs.index("pages", id));
+    expect(await indexed(db, id)).toEqual(["body->pages/p1 (body)"]);
+    const deep = await create(content, { title: "y", body: nested(8_000) });
+    const refused = expectErr(await refs.index("pages", deep.id), "INTERNAL");
+    expect(refused).toMatchObject({ details: { reason: "value-too-deep", type: "pages", id: deep.id, field: "body", limit: 512 } });
+    expect(refused.message).toBe(`references/default: pages/${deep.id} cannot be read because of its field "body": more than 512 lists and objects stand inside each other in it; save the entry with another value in this field`);
+  });
+});
+
 describe("collectSchemaRefs over hand-written schemas", () => {
   it("walks a branch whose type is a list of names", () => {
     const schema = { anyOf: [{ type: "number" }, { type: ["string", "null"], "x-kestrel-ref": "media" }] };

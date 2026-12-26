@@ -130,7 +130,8 @@ without Nuxt: [`../examples/h3`](../examples/h3).
   text can change). A step that throws (a bug) answers `INTERNAL` with
   `error: "<pipeline>/<step>: unexpected <ErrorName>"`; its message and stack are in the server log
   under the answer's `runId`. A failure outside every step answers
-  `error: "cause unknown; search the server log for <runId>"`. The status follows unambiguously from `code`:
+  `error: "cause unknown; search the server log for <runId>"`, except for an answer that
+  [nests too deep](#json-depth) to be written as JSON, which names the field. The status follows unambiguously from `code`:
 
   | Code | Status | Meaning |
   |---|---|---|
@@ -323,6 +324,20 @@ without Nuxt: [`../examples/h3`](../examples/h3).
   before, and `kestrel upgrade data` counts it (`data/deep-html`); a write that carries the text is refused, and so is one that
   puts the entry live where a rule of the field has to read it (`details.locale` names the language then). An entry in the
   trash with such a text cannot be brought back; the refusal then says that the text keeps the entry in the trash.
+- <a id="json-depth"></a>**Depth of a JSON field**: at most 512 lists and objects may stand inside each other in the value of a
+  `json` field (`JSON_DEPTH_LIMIT` of `@michaelthielemann/kestrel-contracts/helpers/json-depth`, a fixed number), the outermost
+  counted as the first. Every step that reads a stored value gets through one of that depth. A deeper value is refused
+  with 400 on every way that writes it, a working copy and a restore included, and nothing is stored:
+
+  ```json
+  { "reason": "value-too-deep", "field": "seo", "limit": 512 }
+  ```
+
+  A field with a schema in `validate-jsonschema` has the tighter `maxDepth` of that module, 32 by default. A transfer file takes
+  the same 512, so an export of any value a write takes can be imported. A value that was stored deeper before is read as long as it can be. Where one cannot, the answer
+  is a 500 with the `id` and the `field` in `details`, and with the `reason` `value-too-deep`, or `answer-too-deep` when only the
+  JSON of the answer cannot be written; saving the entry with another value in that field ends it. An export with such an
+  entry fails and names the entry and the field. `kestrel upgrade data` lists such values (`data/deep-json`).
 - **Timestamps** are milliseconds since epoch (`createdAt`, `updatedAt`). `date` fields likewise; on
   write, a string is also accepted when it is an ISO-8601 date-time ending in `Z` or `±hh:mm` (`2024-05-01T10:00:00Z`)
   or a date alone (`2024-05-01`), which is read as midnight UTC, with at most 64 characters. Every other string is 400 (`VALIDATION`), since it

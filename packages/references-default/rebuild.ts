@@ -17,7 +17,7 @@ export const INDEX_MIGRATION_PENDING = "reference-index-migration-pending";
 const EXTRACTION = "extraction";
 const UNFINISHED = "";
 
-type RebuildError = KestrelError<"VALIDATION" | "NOT_FOUND" | "CONFLICT" | "TRANSIENT">;
+type RebuildError = KestrelError<"VALIDATION" | "NOT_FOUND" | "CONFLICT" | "TRANSIENT" | "INTERNAL">;
 
 export interface Rebuilt {
   documents: number;

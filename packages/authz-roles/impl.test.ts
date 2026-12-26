@@ -184,6 +184,13 @@ describe("authz/roles steps", () => {
   it("passes when the identity has the permission", async () => {
     expectOk(await require("pages.write")(withIdentity({ id: "e", claims: { roles: ["editor"] } })));
   });
+
+  it("names the entry and the field of an answer that nests too deep to be cut", async () => {
+    const seo: unknown = JSON.parse(`${"[".repeat(100_000)}${"]".repeat(100_000)}`);
+    const cut = module.steps!(createAuthzRoles({ ...config, anonymousFields: { pages: ["id", "seo"] } })).fields;
+    const failed = expectErr(await cut("pages?shape=list")({ ...ctx(), result: { items: [{ id: "p1", seo: {} }, { id: "p2", seo }], total: 2 } }), "INTERNAL");
+    expect(failed).toMatchObject({ message: expect.stringContaining('authz/roles: pages/p2 cannot be read because of its field "seo": more than 512 lists and objects stand inside each other in it; save the entry') as unknown, details: { reason: "value-too-deep", type: "pages", id: "p2", field: "seo", limit: 512 } });
+  });
 });
 
 describe("fieldSet", () => {

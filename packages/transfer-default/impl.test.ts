@@ -194,12 +194,15 @@ describe("staging a file in the archive shape", () => {
     expect(Object.prototype).not.toHaveProperty("polluted");
   });
 
-  it("refuses JSON nested deeper than 64 levels", async () => {
-    const deep = `${"[".repeat(70)}${"]".repeat(70)}`;
-    const files = { ...members(), "content/pages.jsonl": encode(`{"id":"${PARENT}","locales":{"de":{"title":${deep}}}}\n${JSON.stringify({ id: PAGE, locales: { de: {} } })}\n`) };
-    const refusal = await refusalOf(archive(files));
-    expect(refusal).toMatchObject({ reason: "invalid-entry" });
-    expect(refusal.message).toContain("64");
+  it("reads a field as deep as a write takes it, and refuses a deeper one before it is parsed", async () => {
+    const page = (levels: number): string => `{"id":"${PARENT}","locales":{"de":{"title":${"[".repeat(levels)}${"]".repeat(levels)}}}}\n${JSON.stringify({ id: PAGE, locales: { de: {} } })}\n`;
+    const refusalAt = async (levels: number) => refusalOf(archive({ ...members(), "content/pages.jsonl": encode(page(levels)) }));
+    const { transfer, upload, rows } = await harness();
+    const jobId = await upload(archive({ ...members(), "content/pages.jsonl": encode(page(512)) }), ANNA, 4096);
+    expectOk(await transfer.stage(jobId, ANNA));
+    expect((await rows(jobId)).find((row) => row.sourceId === PARENT)?.data).toMatchObject({ title: JSON.parse(`${"[".repeat(512)}${"]".repeat(512)}`) as unknown });
+    expect(await refusalAt(513)).toMatchObject({ reason: "invalid-entry", line: 1, message: expect.stringContaining("title: more than 512 lists and objects stand inside each other in it; take out") as unknown });
+    expect(await refusalAt(600)).toMatchObject({ reason: "invalid-entry", line: 1, message: expect.stringContaining("nested deeper than 518 levels") as unknown });
   });
 
   it("refuses a line longer than maxEntryBytes", async () => {

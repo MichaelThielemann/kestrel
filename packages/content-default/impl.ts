@@ -10,6 +10,7 @@ import type { Completeness } from "@michaelthielemann/kestrel-contracts/complete
 import { contentFieldDefinition, isTextField } from "@michaelthielemann/kestrel-contracts/helpers/content-schema";
 import { storableTexts } from "@michaelthielemann/kestrel-contracts/helpers/corrections.texts";
 import { deepEqual } from "@michaelthielemann/kestrel-contracts/helpers/guards";
+import { nestsTooDeep, TOO_DEEP_SENTENCE } from "@michaelthielemann/kestrel-contracts/helpers/json-depth";
 import { heldFields, isKept } from "@michaelthielemann/kestrel-contracts/helpers/kept-fields";
 import type { KeptFields } from "@michaelthielemann/kestrel-contracts/keptFields";
 import { isGeneratedId } from "@michaelthielemann/kestrel-contracts/helpers/transfer";
@@ -17,7 +18,7 @@ import type { ImportCheck } from "@michaelthielemann/kestrel-contracts/transferC
 import { collectionIndexes, type TypeIndexes } from "./indexes.ts";
 import { check, FIELD_STORAGE } from "./check.ts";
 import { emptyTextsOf, type EmptyTexts } from "./emptyTexts.ts";
-import { fieldFailure, NOTHING_HELD, refusedFields, type Held, type KeepingOptions } from "./keeping.ts";
+import { fieldFailure, NOTHING_HELD, refusedFields, tooDeepRefusal, type Held, type KeepingOptions } from "./keeping.ts";
 import { createRows } from "./rows.ts";
 import { loadModelPlan, refuseStoredValues, settleRenames, writeModel, type Acknowledgements, type ModelFinding } from "./model.ts";
 import { SYSTEM_FIELDS, validateModel, refusesEmpty, type Presence } from "./modelRules.ts";
@@ -172,7 +173,7 @@ export async function createContentDefault(model: ContentModel, db: Persistence,
         else if (value === null) out[field] = null;
         continue;
       }
-      const result = check(def, value, stored);
+      const result = nestsTooDeep(value) ? { ok: false as const, message: TOO_DEEP_SENTENCE } : check(def, value, stored);
       if (result.ok) out[field] = result.value;
       else errors.push({ field, message: result.message });
     }
@@ -182,6 +183,13 @@ export async function createContentDefault(model: ContentModel, db: Persistence,
 
   const heldOf = (typeName: string, kept: KeptFields | undefined, row: Document | null, given: Record<string, unknown>, locale: string | undefined): Held =>
     kept === undefined ? NOTHING_HELD : heldFields(kept, Object.keys(typeOf(typeName).fields), row === null ? null : fromRow(typeName, row, locale), given);
+
+  const judgedFields = (typeName: string, data: Record<string, unknown>, presence: Presence, options: (LocaleOptions & KeepingOptions) | undefined, { held = NOTHING_HELD, row = null, stored }: { held?: Held; row?: Document | null; stored?: boolean | undefined } = {}): Result<Record<string, unknown>, ContentError> => {
+    const tooDeep = tooDeepRefusal(typeName, data, options?.keptFields, presence === "restore");
+    if (tooDeep !== undefined) return err(tooDeep);
+    const validation = judge(typeName, data, presence, options, held, row, stored);
+    return validation.ok ? ok(validation.data) : refused(typeName, validation.errors, options?.keptFields);
+  };
 
   const assertComplete = (typeName: string, merged: Record<string, unknown>, locale: string | undefined, kept: KeptFields | undefined): Result<void, ContentError> => {
     const type = typeOf(typeName);
@@ -245,9 +253,9 @@ export async function createContentDefault(model: ContentModel, db: Persistence,
     let existing = await single(typeName);
     if (isErr(existing)) return existing;
     const held = heldOf(typeName, options?.keptFields, existing.value, data, locale.value);
-    const validation = judge(typeName, data, "create", options, held, existing.value);
-    if (!validation.ok) return refused(typeName, validation.errors, options?.keptFields);
-    const fields = validation.data;
+    const validation = judgedFields(typeName, data, "create", options, { held, row: existing.value });
+    if (isErr(validation)) return validation;
+    const fields = validation.value;
     const whole = { ...held, ...fields };
     const complete = assertComplete(typeName, toRow(typeName, whole, locale.value), locale.value, options?.keptFields);
     if (isErr(complete)) return complete;
@@ -278,9 +286,9 @@ export async function createContentDefault(model: ContentModel, db: Persistence,
     const locale = localeOf(options);
     if (isErr(locale)) return locale;
     const held = heldOf(typeName, options?.keptFields, null, data, locale.value);
-    const validation = judge(typeName, data, presence, options, held, null);
-    if (!validation.ok) return refused(typeName, validation.errors, options?.keptFields);
-    const fields = validation.data;
+    const validation = judgedFields(typeName, data, presence, options, { held });
+    if (isErr(validation)) return validation;
+    const fields = validation.value;
     const unique = await assertUnique(typeName, fields, locale.value, options?.keptFields);
     if (isErr(unique)) return unique;
     const complete = presence === "restore" ? ok() : assertComplete(typeName, toRow(typeName, fields, locale.value), locale.value, options?.keptFields);
@@ -327,9 +335,9 @@ export async function createContentDefault(model: ContentModel, db: Persistence,
     const isSingle = typeOf(typeName).kind === "single";
     const before = isSingle && options?.keptFields !== undefined ? await single(typeName) : ok(null);
     if (isErr(before)) return before;
-    const validation = judge(typeName, data, isSingle ? "create" : "update", options, heldOf(typeName, options?.keptFields, before.value, data, locale.value), before.value, options?.stored);
-    if (!validation.ok) return refused(typeName, validation.errors, options?.keptFields);
-    const fields = validation.data;
+    const validation = judgedFields(typeName, data, isSingle ? "create" : "update", options, { held: heldOf(typeName, options?.keptFields, before.value, data, locale.value), row: before.value, stored: options?.stored });
+    if (isErr(validation)) return validation;
+    const fields = validation.value;
     const match = await matchingDocument(typeName, id, fields, locale.value);
     if (isErr(match)) return match;
     const { stored, clash } = match.value;
@@ -337,9 +345,9 @@ export async function createContentDefault(model: ContentModel, db: Persistence,
     const held = heldOf(typeName, options?.keptFields, stored, data, locale.value);
     const completes = (row: Document | null) => (options?.completes === true ? assertComplete(typeName, { ...(isSingle ? {} : row), ...toRow(typeName, { ...held, ...fields }, locale.value) }, locale.value, options.keptFields) : ok());
     if (stored === null) {
-      const first = options?.creates === true ? judge(typeName, data, "draft", options, held, null) : validation;
+      const first = options?.creates === true ? judgedFields(typeName, data, "draft", options, { held }) : validation;
       const complete = completes(null);
-      return !first.ok ? refused(typeName, first.errors, options?.keptFields) : isErr(complete) ? complete : ok({ status: "new" });
+      return isErr(first) ? first : isErr(complete) ? complete : ok({ status: "new" });
     }
     const current: Record<string, unknown> = fromRow(typeName, stored, locale.value);
     const same = Object.keys(fields).every((field) => deepEqual(fields[field] ?? null, emptyTexts.stored(typeName, field, current[field], locale.value) ?? null));
@@ -352,9 +360,9 @@ export async function createContentDefault(model: ContentModel, db: Persistence,
     typeOf(typeName);
     const locale = localeOf(options);
     if (isErr(locale)) return locale;
-    const validation = validate(typeName, patch, presence, options);
-    if (!validation.ok) return refused(typeName, validation.errors, options?.keptFields);
-    const fields = validation.data;
+    const validation = judgedFields(typeName, patch, presence, options);
+    if (isErr(validation)) return validation;
+    const fields = validation.value;
     const unique = await assertUnique(typeName, fields, locale.value, options?.keptFields, id);
     if (isErr(unique)) return unique;
     const existing = await db.findOne<Document>(typeName, { id });

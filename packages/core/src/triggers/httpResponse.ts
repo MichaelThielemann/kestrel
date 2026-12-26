@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { isBinaryResult } from "../context.ts";
 import { failure, type CoreCode } from "../errors.ts";
 import type { RunResult } from "../runner.ts";
+import { tooDeepAnswer } from "./deepAnswer.ts";
 
 export interface HttpResponse {
   status: number;
@@ -98,9 +99,25 @@ function notModified(response: HttpResponse, request: ConditionalRequest): HttpR
  * matches by weak comparison; every other answer is returned unchanged.
  */
 export function responseForRun(result: RunResult, extraInline: readonly string[] = [], request?: ConditionalRequest): HttpResponse {
-  const built = result.status >= 400 ? buildResponse(result.status, errorBody(result), metaOf(result), extraInline, result.headers) : buildResponse(result.status, result.result, metaOf(result), extraInline, result.headers);
+  const built = result.status >= 400 ? buildResponse(result.status, errorBody(result), metaOf(result), extraInline, result.headers) : writtenAnswer(result, extraInline);
   const response = request === undefined ? built : notModified(built, request);
   return result.cookies === undefined || result.cookies.length === 0 ? response : { ...response, cookies: result.cookies };
+}
+
+/** {@link responseForRun} with the reason for the log when a run that succeeded is answered with 500. */
+export function answerForRun(result: RunResult, extraInline?: readonly string[], request?: ConditionalRequest): { response: HttpResponse; reason?: string } {
+  const response = responseForRun(result, extraInline, request);
+  return response.status >= 500 && result.status < 400 ? { response, reason: "the answer nests too deep for JSON" } : { response };
+}
+
+function writtenAnswer(result: RunResult, extraInline: readonly string[]): HttpResponse {
+  try {
+    return buildResponse(result.status, result.result, metaOf(result), extraInline, result.headers);
+  } catch (thrown) {
+    const refusal = thrown instanceof RangeError ? tooDeepAnswer(result.result) : undefined;
+    if (refusal === undefined) throw thrown;
+    return edgeResponse(500, refusal.error, result.runId, result.requestId, refusal.details);
+  }
 }
 
 const EDGE_CODE_BY_STATUS: Readonly<Record<number, CoreCode>> = {

@@ -40,8 +40,8 @@ under generated keys. Staging refuses absolute names, `.`, `..` and empty segmen
 control characters, names that are not UTF-8 or not NFC, duplicate names (letter case ignored), members the
 manifest does not list, symbolic links, encryption, methods other than stored and deflate, ZIP64 records,
 members that overlap, a local header that disagrees with the central directory, a member that inflates past its
-declared size or a ratio of 100, JSON nested deeper than 64 levels, and the keys `__proto__`, `constructor` and
-`prototype`. Sizes are counted while inflating. A refused file fails the job; `details.reason` names why
+declared size or a ratio of 100, JSON nested deeper than a `json` field may be (512 levels) inside the six levels
+the format puts around it, and the keys `__proto__`, `constructor` and `prototype`. Sizes are counted while inflating. A refused file fails the job; `details.reason` names why
 (`archive`, `format`, `format-version`, `invalid-entry`, `duplicate-id`, `checksum`, `limit`, `unsupported`).
 
 **The job's mode in a run.** `transfer.loadEntry` writes `transferJob` (from
