@@ -3,7 +3,7 @@ import { BLOBSTORE } from "@michaelthielemann/kestrel-contracts/blobstore";
 import { CONTENT } from "@michaelthielemann/kestrel-contracts/content";
 import { EVENTS } from "@michaelthielemann/kestrel-contracts/events";
 import { PERSISTENCE } from "@michaelthielemann/kestrel-contracts/persistence2";
-import { noteCorrections, NOTES_CORRECTIONS, unmergedCorrections } from "@michaelthielemann/kestrel-contracts/helpers/corrections";
+import { noteCorrections, NOTES_CORRECTIONS, pointerTo, unmergedCorrections } from "@michaelthielemann/kestrel-contracts/helpers/corrections";
 import { ownedPersistence } from "@michaelthielemann/kestrel-contracts/helpers/persistence.owned";
 import type { Context } from "@michaelthielemann/kestrel/context";
 import { defineModule } from "@michaelthielemann/kestrel/defineModule";
@@ -106,7 +106,9 @@ export default defineModule({
         return ok({ ...noteCorrections(ctx, corrections, redirects.type), payload: { ...ctx.payload, [redirects.field]: rules } });
       } catch (e) {
         if (!(e instanceof RedirectRuleError)) throw e;
-        return ctx.fail("VALIDATION", `redirects: ${e.message}`, { ...e.toDetails() });
+        const details = e.toDetails();
+        const place = details.row === undefined ? [] : [details.row - 1, ...(details.field === undefined ? [] : [details.field])];
+        return ctx.fail("VALIDATION", `redirects: ${e.message}`, { ...details, fields: [{ field: redirects.field, path: pointerTo(redirects.field, ...place), message: e.message }] });
       }
     },
     recordMoves: async (ctx: Context) => {
@@ -193,7 +195,7 @@ export default defineModule({
       reads: [],
       writes: ["payload?", NOTES_CORRECTIONS],
       input: { type: "object", properties: { [redirects.field]: { type: "array", items: ROW_SCHEMA } }, additionalProperties: false },
-      errors: { 400: "Row N: <reason>; details carries { row, field, reason, path? }" },
+      errors: { 400: "Row N: <reason>; details carries { row, field, reason, path?, fields }, fields naming the list field and the JSON Pointer to the value refused" },
     },
     recordMoves: {
       effect: "write",

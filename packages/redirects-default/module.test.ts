@@ -84,7 +84,7 @@ describe("redirects/default module steps", () => {
     const bad = await run(["redirects.validate"], { body: { rules: [{ from: "/a", to: "/b/$1" }] } }, instance);
     expect(bad.status).toBe(400);
     expect(bad.code).toBe("VALIDATION");
-    expect(bad.details).toEqual({ row: 1, field: "to", reason: "placeholder-out-of-range" });
+    expect(bad.details).toEqual({ row: 1, field: "to", reason: "placeholder-out-of-range", fields: [{ field: "rules", path: "/rules/0/to", message: String(bad.error).replace(/^redirects: /, "") }] });
   });
 
   it("validate reports the reason, field and reserved prefix of a rejected rule", async () => {
@@ -104,7 +104,7 @@ describe("redirects/default module steps", () => {
   it("validate reports a status rejection against the status field", async () => {
     const { instance } = await boot();
     const res = await run(["redirects.validate"], { body: { rules: [{ from: "/a", to: "/b", status: "303" }] } }, instance);
-    expect(res.details).toEqual({ row: 1, field: "status", reason: "invalid-status" });
+    expect(res.details).toEqual({ row: 1, field: "status", reason: "invalid-status", fields: [{ field: "rules", path: "/rules/0/status", message: String(res.error).replace(/^redirects: /, "") }] });
   });
 
   it("validate reports a list-level rejection with its reason only", async () => {
@@ -112,6 +112,18 @@ describe("redirects/default module steps", () => {
     const rows = Array.from({ length: 1001 }, (_, i) => ({ from: `/old/${i}`, to: `/new/${i}` }));
     const res = await run(["redirects.validate"], { body: { rules: rows } }, instance);
     expect(res).toMatchObject({ status: 400, code: "VALIDATION", details: { reason: "too-many-rules" } });
+  });
+
+  it.each([
+    ["only-slashes", [{ from: "/a", to: "/b" }, { from: "/c", to: "/ /" }], { row: 2, field: "to" }, "/entries/1/to"],
+    ["reserved-path", [{ from: "/admin/x", to: "/t" }], { row: 1, field: "from", path: "/admin" }, "/entries/0/from"],
+    ["redirect-loop", [{ from: "/loop-a", to: "/loop-b" }, { from: "/loop-b", to: "/loop-a" }], { row: 2, field: "to", path: "/loop-a" }, "/entries/1/to"],
+    ["invalid-status", [{ from: "/a", to: "/b", status: "303" }], { row: 1, field: "status" }, "/entries/0/status"],
+    ["too-many-rules", Array.from({ length: 1001 }, (_, i) => ({ from: `/old/${i}`, to: `/new/${i}` })), {}, "/entries"],
+  ])("validate names the configured list and the place in it for %s", async (reason, entries, details, path) => {
+    const { instance } = await boot(undefined, { field: "entries" });
+    const res = await run(["redirects.validate"], { body: { entries } }, instance);
+    expect(res.details).toEqual({ ...details, reason, fields: [{ field: "entries", path, message: res.error?.replace(/^redirects: /, "") }] });
   });
 
   it("validate rejects a source under a reserved path, by default and as configured", async () => {

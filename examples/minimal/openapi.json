@@ -24177,7 +24177,7 @@
             }
           },
           "400": {
-            "description": "schema violation (path and message per problem, and the properties the schema does not allow); Row N: <reason>; details carries { row, field, reason, path? }; validation failed",
+            "description": "schema violation (path and message per problem, and the properties the schema does not allow); Row N: <reason>; details carries { row, field, reason, path?, fields }, fields naming the list field and the JSON Pointer to the value refused; validation failed",
             "content": {
               "application/json": {
                 "schema": {

@@ -254,7 +254,7 @@ describe("module steps", () => {
     const error = expectErr(await s.validate(ctx({}, { rules: [{ from: "/a", to: "/$1" }] })), "VALIDATION");
     expect(error.status).toBe(400);
     expect(error.message).toMatch(/^redirects: Row 1/);
-    expect(error.details).toEqual({ row: 1, field: "to", reason: "placeholder-out-of-range" });
+    expect(error.details).toEqual({ row: 1, field: "to", reason: "placeholder-out-of-range", fields: [{ field: "rules", path: "/rules/0/to", message: error.message.replace(/^redirects: /, "") }] });
     expect(expectOk(await s.validate(ctx({}, {}))).result).toBeUndefined();
   });
   it("export returns a summary and passes a blobstore TRANSIENT failure through", async () => {

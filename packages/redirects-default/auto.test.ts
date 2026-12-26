@@ -295,6 +295,14 @@ describe("redirects.recordMoves step", () => {
     expect(done.result).toEqual({ autoRedirects: { recorded: 1 } });
   });
 
+  it("names the list and the place of a rule that redirects into an automatic redirect", async () => {
+    const steps = await stepsWith();
+    expectOk(await steps.recordMoves(createContext({ trigger: { kind: "event", name: "site.pathsMoved" }, payload: { moves: [{ type: "page", id: "d1", locale: "de", from: "/a", to: "/b", seq: 1 }] } })));
+    const rules = [{ from: "/x", to: "/y" }, { from: "/z", to: "/a" }];
+    const error = expectErr(await steps.validate(createContext({ trigger: { kind: "http", name: "setRedirects" }, payload: { rules } })), "VALIDATION");
+    expect(error.details).toEqual({ row: 2, field: "to", reason: "automatic-redirect-loop", path: "/a", fields: [{ field: "rules", path: "/rules/1/to", message: error.message.replace(/^redirects: /, "") }] });
+  });
+
   it("recordMoves, listAuto and removeAuto run through the runner with their declared writes", async () => {
     const persistence = createFakePersistence();
     const deps: Deps = {

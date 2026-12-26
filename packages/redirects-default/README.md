@@ -5,8 +5,10 @@ Admin-managed redirects, plus automatic redirects for documents that moved: the 
 301 (default) | 302 | 307 | 308. Config: `type` (`redirects`), `field` (`rules`), `prefix` (blobstore prefix,
 same as delivery-static), `key` (`redirects.json`), `reservedPaths` (see below). Requires `content@1`, `blobstore@1` and `persistence@2`
 (own collections, reached through no other module's contract); optional: `events@1`, for `redirects.requestRefresh`.
-Steps: `redirects.validate` before `content.set` (`VALIDATION`, `details { row, field, reason, path? }`, message `Row N: …`, also for
-an editor rule that would redirect into an existing automatic redirect and for rules that redirect in a loop); `redirects.recordMoves` applies
+Steps: `redirects.validate` before `content.set` (`VALIDATION`, `details { row, field, reason, path?, fields }`, message `Row N: …`, also for
+an editor rule that would redirect into an existing automatic redirect and for rules that redirect in a loop;
+`fields` is `[{ field, path, message }]`: the list field (config `field`) and the JSON Pointer to the refused value,
+such as `/rules/1/to`, or to the list, `/rules`, when it is rejected as a whole); `redirects.recordMoves` applies
 `site.pathsMoved` moves to the automatic-redirect state; `redirects.lookup` in the site pipeline before
 `site.resolve` – on a hit (editor or automatic) the pipeline ends with `{ redirect: { to, status } }`;
 `redirects.export` after save and in publish-all writes `<prefix>redirects.json` (`[{ from, pattern,
@@ -51,7 +53,7 @@ and a rule with a control character is skipped and logged. They are stored corre
 
 A rejected rule is answered with `400`, `code: "VALIDATION"` and the English message
 `redirects: Row N: …`. `details` repeats the facts in a form a client can switch on, so it can show a
-localized message: `{ row, field, reason, path? }`. `row` is the 1-based position in the list, `field` is
+localized message: `{ row, field, reason, path? }`, to which the step adds `fields`. `row` is the 1-based position in the list, `field` is
 `from`, `to` or `status`, `reason` is one of the values below and `path` the offending path where there is one.
 
 | Field | `reason` | Rejected when | `path` |
@@ -113,7 +115,7 @@ targets, is refused as a whole with `too-complex`. A list of 1000 wildcard rules
 of 20 redirects stays well below that limit and is checked in a fraction of a second.
 
 A list that is not a list (`not-a-list`), holds more than 1000 rules (`too-many-rules`) or is too complex
-to check for redirect loops (`too-complex`) is rejected as a whole: `details` is `{ reason }` without `row` and `field`. Duplicate rules are not rejected: the first
+to check for redirect loops (`too-complex`) is rejected as a whole: `details` is `{ reason, fields }` without `row` and `field`. Duplicate rules are not rejected: the first
 match wins. The first failing check of a row is reported. The rows are looked through for `only-slashes` before anything else. A row is checked in this order: `from` blank, the form of `to` and its placeholders, the other checks of `from` including reserved paths, then the status; a rule that fails more than one check is reported with the field of the first one in that order.
 
 `redirects.export` reports each row it leaves out when publishing: as a line in `skipped` and as an
@@ -279,7 +281,7 @@ on every request.
 | Step | Summary | Reads | Writes | Input | Output | Errors | Portable | Atomic-safe |
 |---|---|---|---|---|---|---|---|---|
 | `redirects.correct` | Correct the from and to of the redirect rules in the payload as redirects.validate does, except those the stored list holds at the same place as sent, so that a comparison with the stored list finds a real change only; refuses nothing and notes nothing. For the check pass of an import | – | `payload?` | object | – | 503 the stored list could not be read | – | no |
-| `redirects.validate` | Correct the from and to of the redirect rules in the payload (control characters, white space at the edges, the slash at the start and at the end), note each correction for the answer of the write, and compile the rules; VALIDATION names the offending row, also for a rule that redirects into an active automatic redirect and for rules that redirect in a loop | – | `payload?`, `corrections?` | { rules?: object[] } | – | 400 Row N: <reason>; details carries { row, field, reason, path? } | – | no |
+| `redirects.validate` | Correct the from and to of the redirect rules in the payload (control characters, white space at the edges, the slash at the start and at the end), note each correction for the answer of the write, and compile the rules; VALIDATION names the offending row, also for a rule that redirects into an active automatic redirect and for rules that redirect in a loop | – | `payload?`, `corrections?` | { rules?: object[] } | – | 400 Row N: <reason>; details carries { row, field, reason, path?, fields }, fields naming the list field and the JSON Pointer to the value refused | – | no |
 | `redirects.recordMoves` | Apply site.pathsMoved moves to the automatic-redirect state: per document the highest seq wins, a tie inside one run favours the destination path | `payload` | `result.autoRedirects` | { moves?: object[], … } | { autoRedirects: object, … } | 400 payload.moves is missing or malformed | – | no |
 | `redirects.lookup` | End the pipeline with { redirect: { to, status } } on an editor rule or an automatic redirect (a moved document's old path); pass through otherwise | `params.path` | `result?` | – | – (ends: { redirect: object }) | – | – | no |
 | `redirects.match` | Answer { matches, skippedRules }: per path in payload.paths the editor rule that redirects it, or null; tests the rules in the payload when it carries them, the stored rules otherwise, and applies the reserved paths, the skipped rows and the matching of redirects.lookup | `payload` | `result` | { paths: string[], rules?: object[] } | { matches: object[], skippedRules: object[], … } | 400 payload.paths is missing, not a list of strings or longer than 1000; the rules in the payload are not a list | – | no |

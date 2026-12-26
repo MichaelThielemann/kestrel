@@ -22758,7 +22758,7 @@
           "additionalProperties": false
         },
         "errors": {
-          "400": "Row N: <reason>; details carries { row, field, reason, path? }"
+          "400": "Row N: <reason>; details carries { row, field, reason, path?, fields }, fields naming the list field and the JSON Pointer to the value refused"
         }
       }
     },
@@ -51861,7 +51861,7 @@
               "additionalProperties": false
             },
             "errors": {
-              "400": "Row N: <reason>; details carries { row, field, reason, path? }"
+              "400": "Row N: <reason>; details carries { row, field, reason, path?, fields }, fields naming the list field and the JSON Pointer to the value refused"
             }
           }
         },

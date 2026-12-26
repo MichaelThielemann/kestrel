@@ -165,7 +165,7 @@ describe("examples/minimal: a write that corrects a name or an address says so",
     for (const address of ["/ /", " // ", "/\u0007/", "/ "]) {
       for (const field of ["from", "to"] as const) {
         const answer = await request("PUT", "/redirects", { rules: [{ from: "/a", to: "/b" }, { from: "/c", to: "/d", [field]: address }] });
-        expect([answer.status, answer.json.details], JSON.stringify([address, field])).toEqual(address === "/ " ? [200, undefined] : [400, { row: 2, field, reason: "only-slashes" }]);
+        expect([answer.status, answer.json.details], JSON.stringify([address, field])).toEqual(address === "/ " ? [200, undefined] : [400, { row: 2, field, reason: "only-slashes", fields: [{ field: "rules", path: `/rules/1/${field}`, message: String(answer.json.error).replace(/^redirects: /, "") }] }]);
         if (answer.status === 400) expect(answer.json.error).toBe(`redirects: Row 2: "${field === "from" ? "From" : "To"}" consists of slashes and white space only, so it names no page; write / for the home page, or the address of another page`);
       }
     }
@@ -175,7 +175,7 @@ describe("examples/minimal: a write that corrects a name or an address says so",
     for (const [to, reason] of [["/\u0007/evil.org", "protocol-relative"], ["java\u0007script:alert(1)", "unsupported-scheme"], ["\u0007 ", "blank"]] as const) {
       const refused = await request("PUT", "/redirects", { rules: [{ from: "/a", to }] });
       expect(refused.status, to).toBe(400);
-      expect(refused.json.details).toEqual({ row: 1, field: "to", reason });
+      expect(refused.json.details).toEqual({ row: 1, field: "to", reason, fields: [{ field: "rules", path: "/rules/0/to", message: String(refused.json.error).replace(/^redirects: /, "") }] });
     }
   });
 

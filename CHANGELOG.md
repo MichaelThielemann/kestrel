@@ -812,6 +812,9 @@ section and later are checked against the rule reference.
 
 ### Added
 
+- `redirects-default`: a refusal of `redirects.validate` carries `details.fields`, `[{ field, path, message }]`, with the
+  list field of its `field` config and the JSON Pointer to the refused value, such as `/rules/1/to`, or `/rules` for a
+  list refused as a whole. The other members of `details` are unchanged.
 - `contracts`: `helpers/identifiers`, `helpers/corrections` and `helpers/text-characters`, with which a step of your own
   corrects a name and says so in the answer. `redirects-default`, `authn-multi`, `media-default` and `bulk-default` warn at
   boot about a pipeline that corrects a value and does not say so (`corrections-not-answered`, `corrections-cut`,
