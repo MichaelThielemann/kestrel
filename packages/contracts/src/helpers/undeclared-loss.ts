@@ -8,6 +8,9 @@ const PLACES_NAMED = 20;
 type Node = Record<string, unknown>;
 type Place = Pick<UndeclaredPart, "path" | "kind" | "name">;
 
+/** The part of `completeness@1` that finds undeclared parts; {@link undeclaredLoss} needs no more of it. */
+export type UndeclaredSearch = Pick<Completeness, "targets" | "undeclared">;
+
 interface FieldLoss {
   parts: LostPart[];
   hidden: Node[];
@@ -40,7 +43,7 @@ function hiddenAt(stored: unknown, place: Place): Node[] {
   return [...(marked === undefined ? [] : [marked]), ...nodesIn(valueAtPointer(stored, place.path)).filter(isHidden)];
 }
 
-function lostIn(completeness: Completeness, target: string, field: string, stored: unknown, written: unknown): FieldLoss {
+function lostIn(completeness: UndeclaredSearch, target: string, field: string, stored: unknown, written: unknown): FieldLoss {
   const all = Number.MAX_SAFE_INTEGER;
   const before = completeness.undeclared(target, stored, all);
   if ("unread" in before) return { parts: [{ path: pointerTo(field), kind: "value", name: field, cause: before.unread.cause }], hidden: nodesIn(stored).filter(isHidden) };
@@ -92,7 +95,7 @@ function shownOf(hidden: ReadonlySet<Node>, stored: readonly unknown[], written:
  * the `id` of another stored block, one lifted out of a hidden block without its `id`, and one lifted out beside the block
  * that held it are not recognised.
  */
-export function undeclaredLoss(completeness: Completeness | undefined, type: string, stored: Readonly<Record<string, unknown>> | null, written: Readonly<Record<string, unknown>>): UndeclaredLoss | null {
+export function undeclaredLoss(completeness: UndeclaredSearch | undefined, type: string, stored: Readonly<Record<string, unknown>> | null, written: Readonly<Record<string, unknown>>): UndeclaredLoss | null {
   if (completeness === undefined || stored === null) return null;
   const targets = new Set(completeness.targets());
   const changed = Object.entries(written).filter(([field, value]) => !deepEqual(stored[field] ?? null, value ?? null));
