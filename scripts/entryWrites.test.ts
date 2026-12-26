@@ -54,6 +54,7 @@ const ANSWERS_WITHOUT_IT: Readonly<Record<string, string>> = {
   "media.upload": "answers media items, which the check of authz-roles asks to be cut as a read",
   "media.uploadWithId": "answers a media item, which the check of authz-roles asks to be cut as a read",
   "authn.createUser": "answers an account, which the check of authz-roles asks to be cut as a read",
+  "authn.createUserWithRoles": "answers an account, which the check of authz-roles asks to be cut as a read",
   "authn.importUser": "runs for an import, whose run answers nobody",
   "authn.updateUser": "answers an account, which the check of authz-roles asks to be cut as a read",
   "images.importFraming": "runs for an import, whose run answers nobody",
@@ -66,7 +67,7 @@ const ANSWERS_WITHOUT_IT: Readonly<Record<string, string>> = {
   "workflow.unschedule": "answers how many plans it took back",
 };
 
-const HELD_AS_ITEMS: Readonly<Record<string, readonly string[]>> = { media: ["images.importFraming", "images.setFraming", "media.importTexts", "media.replace", "media.update", "media.upload", "media.uploadWithId"], users: ["authn.createUser", "authn.importUser", "authn.updateUser"] };
+const HELD_AS_ITEMS: Readonly<Record<string, readonly string[]>> = { media: ["images.importFraming", "images.setFraming", "media.importTexts", "media.replace", "media.update", "media.upload", "media.uploadWithId"], users: ["authn.createUser", "authn.createUserWithRoles", "authn.importUser", "authn.updateUser"] };
 
 const GRANTS: Config = { roles: { editor: ["pages.*"] }, roleClaim: "roles", anonymous: [], fields: { editor: { pages: ["id", "title"], media: ["id"], users: ["id"] } } };
 

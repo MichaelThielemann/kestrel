@@ -11,11 +11,10 @@ export const NOT_RUN: Readonly<Record<string, string>> = {
   "bulk/default bulk.start:<arg>": "no example configures the module; packages/bulk-default/media.test.ts starts a move to a longer folder",
 };
 
-const ADMIN = { id: "declared-lengths-admin", claims: { roles: ["admin"] } };
 const FILE = { field: "file", filename: "a.pdf", contentType: "application/pdf", data: new TextEncoder().encode("%PDF-1.7") };
 
-function send(kestrel: Kestrel, spec: string, body: unknown, id = ""): Promise<StepResult> {
-  return kestrel.steps.resolve(spec).fn({ ...createContext({ trigger: { kind: "http", name: "declared lengths" }, body: boundaryCast<Record<string, unknown>>(body, "host"), params: { id, path: "folder" }, files: [FILE] }), identity: ADMIN });
+function send(kestrel: Kestrel, spec: string, body: unknown, id = "", caller?: string): Promise<StepResult> {
+  return kestrel.steps.resolve(spec).fn({ ...createContext({ trigger: { kind: caller === undefined ? "event" : "http", name: "declared lengths" }, body: boundaryCast<Record<string, unknown>>(body, "host"), params: { id, path: "folder" }, files: [FILE] }), ...(caller === undefined ? {} : { identity: { id: caller, claims: {} } }) });
 }
 
 async function storedBy(kestrel: Kestrel, spec: string, body: Record<string, unknown>): Promise<string> {
@@ -31,6 +30,7 @@ async function storedBy(kestrel: Kestrel, spec: string, body: Record<string, unk
  * that are stored. Answers one line per field whose step does not refuse it with `too-long`, and per entry of `notRun` no field needs.
  */
 export async function lengthsNotJudged(kestrel: Kestrel, register: InputRegister, notRun: Readonly<Record<string, string>> = NOT_RUN): Promise<string[]> {
+  const caller = await storedBy(kestrel, "authn.createUser", { username: "declared-lengths-admin", password: "a long password 1", roles: ["admin"] });
   const ids: Readonly<Record<string, string>> = {
     "authn/multi": await storedBy(kestrel, "authn.createUser", { username: "declared-lengths", password: "a long password 1" }),
     "media/default": await storedBy(kestrel, "media.upload", {}),
@@ -45,7 +45,7 @@ export async function lengthsNotJudged(kestrel: Kestrel, register: InputRegister
       continue;
     }
     const [module = "", spec = ""] = input.step.split(" ");
-    const answer = await send(kestrel, spec, place.whole("x".repeat(limit + 1)), ids[module]);
+    const answer = await send(kestrel, spec, place.whole("x".repeat(limit + 1)), ids[module], caller);
     if (answer.ok) lines.push(`${field.id} takes ${limit + 1} characters`);
     else if (answer.error.details?.reason !== "too-long") lines.push(`${field.id}: ${answer.error.message}`);
   }

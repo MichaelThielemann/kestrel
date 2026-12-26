@@ -25,6 +25,7 @@ export const USERNAME = textOfAtMost(LENGTH_LIMITS.accountName);
 export const ROLES: JsonSchema = { type: "array", items: textOfAtMost(LENGTH_LIMITS.roleName) };
 export const TOO_LONG = `a name of more than ${LENGTH_LIMITS.accountName} characters or a role of more than ${LENGTH_LIMITS.roleName} (\`details.reason\` \`too-long\`)`;
 
+export const NO_ACCOUNT = "the caller has no active account any more";
 export const BEYOND_ACCOUNT = "the user has rights the caller does not have (`details.reason` `account-beyond-rights`)";
 export const BEYOND_ROLES = "a role grants rights the caller does not have (`details.reason` `role-beyond-rights`, `details.roles` names each)";
 

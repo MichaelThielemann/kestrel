@@ -106,7 +106,7 @@ session steps every authn module registers the same way (`identifyUser`, `requir
 `ACCOUNT_HEADER`), `OTHER_ACCOUNT_REASON` and `accountHeaderValue`; the file has no imports, so a browser client takes
 them from there, and `helpers/session` re-exports them.
 `helpers/account-rights` refuses a change of an account whose rights the caller does not have: a step that changes something of an account
-calls `refusedAccountChange(ctx, accounts, id, module)` with the `accounts@1` provider before it writes and fails with what it
+calls `refusedAccountChange(ctx, accounts, id, module)` with the `accounts@1` provider right before it writes, after anything that takes time, and fails with what it
 answers. `accountBeyondRights` and `roleBeyondRights` are the refusals, `AccountRightsReason` their `details.reason`, and
 `actsForCaller` tells a run for a caller from the site's own work.
 `helpers/password` holds the scrypt password hashes the authn modules share: `hashPassword` and

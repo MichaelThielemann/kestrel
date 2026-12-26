@@ -1484,8 +1484,8 @@ describe("the last-admin guard holds under concurrent requests", () => {
         kestrel.run("deactivateUser", { trigger, headers: bearer(first.token), params: { id: second.id } }),
         kestrel.run("deactivateUser", { trigger, headers: bearer(second.session.token), params: { id: first.identity.id } }),
       ]);
-      expect([a.status, b.status].sort()).toEqual([200, 409]);
-      expect([a.code, b.code].filter((code) => code !== undefined)).toEqual(["LAST_ADMIN"]);
+      expect([a.status, b.status].sort()).toEqual([200, 401]);
+      expect([a.code, b.code].filter((code) => code !== undefined)).toEqual(["UNAUTHENTICATED"]);
       const users = boundaryCast<{ active: boolean }[]>((await kestrel.run("listUsers", { trigger, headers: bearer(a.status === 200 ? first.token : second.session.token) })).result, "json");
       expect(users.filter((user) => user.active)).toHaveLength(1);
     } finally {
@@ -1503,8 +1503,8 @@ describe("the last-admin guard holds under concurrent requests", () => {
         kestrel.run("updateUser", { trigger, headers: bearer(first.token), params: { id: second.id }, payload: strip, body: strip }),
         kestrel.run("updateUser", { trigger, headers: bearer(second.session.token), params: { id: first.identity.id }, payload: strip, body: strip }),
       ]);
-      expect([a.status, b.status].sort()).toEqual([200, 409]);
-      expect([a.code, b.code].filter((code) => code !== undefined)).toEqual(["LAST_ADMIN"]);
+      expect([a.status, b.status].sort()).toEqual([200, 403]);
+      expect([a.code, b.code].filter((code) => code !== undefined)).toEqual(["FORBIDDEN"]);
     } finally {
       await dispose();
     }
@@ -1519,7 +1519,7 @@ describe("the last-admin guard holds under concurrent requests", () => {
         kestrel.run("deleteUser", { trigger, headers: bearer(first.token), params: { id: second.id } }),
         kestrel.run("deleteUser", { trigger, headers: bearer(second.session.token), params: { id: first.identity.id } }),
       ]);
-      expect([a.status, b.status].sort()).toEqual([200, 409]);
+      expect([a.status, b.status].sort()).toEqual([200, 401]);
     } finally {
       await dispose();
     }

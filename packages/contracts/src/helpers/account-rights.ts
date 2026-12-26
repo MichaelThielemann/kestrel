@@ -7,9 +7,14 @@ import "../authn.ts";
 /** Why a change of an account or of its roles is refused, as `details.reason` says it. */
 export type AccountRightsReason = "account-beyond-rights" | "role-beyond-rights";
 
+/** Why a step does not change an account: the rights compared, a caller without an active account, or a store that does not answer. */
+export type AccountRefusal = KestrelError<"FORBIDDEN" | "UNAUTHENTICATED" | "TRANSIENT">;
+
 /**
  * Whether a run acts for a caller whose rights limit it: one with an identity, such as an entry of a job, and one a
- * request started. An event or a schedule without an identity runs the site's own work.
+ * request started. An event or a schedule without an identity runs the site's own work, and so does the rest of a request
+ * whose identity-less caller a step of the site has proved, such as by the token of a mailed link, once that step hands on
+ * an event as `trigger`.
  */
 export function actsForCaller(ctx: Context): boolean {
   return ctx.identity !== undefined || ctx.trigger.kind === "http";
@@ -28,9 +33,9 @@ export function roleBeyondRights(module: string, roles: readonly string[]): Kest
 
 /**
  * Why the run may not change the account `id`, `undefined` when it may. A step that changes something of an account asks it
- * before it writes; without an `accounts@1` provider nothing is refused.
+ * right before it writes, after anything that takes time; without an `accounts@1` provider nothing is refused.
  */
-export async function refusedAccountChange(ctx: Context, accounts: Accounts | undefined, id: string, module: string): Promise<KestrelError | undefined> {
+export async function refusedAccountChange(ctx: Context, accounts: Accounts | undefined, id: string, module: string): Promise<AccountRefusal | undefined> {
   if (accounts === undefined || !actsForCaller(ctx)) return undefined;
   const allowed = await accounts.mayChange(ctx.identity, id);
   if (isErr(allowed)) return allowed.error;

@@ -20,7 +20,8 @@ opens them; which accounts its holder may change depends on what the role grants
 a permission or sees a field they do not, and nobody gives a role, to their own account included, that grants more
 than they have. A wildcard counts as it is written, so `pages.*` is covered by `pages.*` and `*`, not by a list of
 the permissions below it. A field grant of the caller counts for every resource a pipeline of the other account cuts
-or keeps fields of. The rights of `anonymous` everybody has, and a role the config does not declare grants nothing.
+or keeps fields of. The rights of `anonymous` everybody has. A role the config does not declare grants its holder nothing, and nobody knows
+what it granted before or will grant again, for example while it is being renamed: only a caller with `*` changes an account that holds one, or gives it.
 
 To build a role that looks after accounts, give it the permission of the user pipelines and everything the roles of
 those accounts grant:

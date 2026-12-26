@@ -27,7 +27,7 @@ import { answerRead, answerUser, createUser, refusedChange, refusedGift, refused
 import { bootstrapWarning } from "./corrections.ts";
 import { accountFindings, type AccountStanding } from "./findings.ts";
 import { createAuthnMulti, sessionId, RECOVERIES, type AuthnMulti } from "./impl.ts";
-import { BEYOND_ACCOUNT, BEYOND_ROLES, fixedRoles, IMPORTED_FIELDS, IMPORTED_USER_INPUT, importedUser, KEPT_FIELD, NO_GRANTOR, READ_USER_OUTPUT, ROLES, TOO_LONG, USERNAME, WRITABLE_FIELDS, WRITTEN_USER_OUTPUT } from "./inputs.ts";
+import { BEYOND_ACCOUNT, BEYOND_ROLES, fixedRoles, IMPORTED_FIELDS, IMPORTED_USER_INPUT, importedUser, KEPT_FIELD, NO_ACCOUNT, NO_GRANTOR, READ_USER_OUTPUT, ROLES, TOO_LONG, USERNAME, WRITABLE_FIELDS, WRITTEN_USER_OUTPUT } from "./inputs.ts";
 import type { AuthnReason } from "./reasons.ts";
 import { isRolesRow } from "./recovery.ts";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
@@ -131,7 +131,7 @@ export default defineModule({
     const adminRoles = await authn.adminRoles();
     if (isErr(ungrantable)) throw new Error(`authn/multi: setup failed: ${ungrantable.error.message}`);
     if (isErr(adminRoles)) throw new Error(`authn/multi: setup failed: ${adminRoles.error.message}`);
-    const standing: AccountStanding = { adminPermission: config.adminPermission, compared: rights !== undefined || deps.find(AUTHZ) === undefined, ungrantable: ungrantable.value, adminRoles: adminRoles.value };
+    const standing: AccountStanding = { adminPermission: config.adminPermission, compared: rights !== undefined || deps.find(AUTHZ) === undefined, ungrantable: ungrantable.value, adminRoles: adminRoles.value, rolesWith: (permissions) => rights?.rolesWith(permissions) ?? [] };
     const instance: Instance = { ...authn, declaredRoles: rights?.listRoles(), standing, recoveryFor: config.recovery === undefined ? null : correctName(config.recovery.username).value, logger: deps.logger, authz: deps.find(AUTHZ), bootstrapWarning: bootstrapWarning(config.bootstrap) };
     const db = deps.get(PERSISTENCE);
     const events = deps.find(EVENTS);
@@ -200,8 +200,7 @@ export default defineModule({
       const refusal = refusedSentFields(ctx, "users", WRITABLE_FIELDS);
       if (refusal !== undefined) return ctx.fail(refusal);
       const roles = Array.isArray(ctx.payload.roles) ? ctx.payload.roles.filter((r): r is string => typeof r === "string") : [];
-      const beyond = await refusedRoles(authn, ctx, roles);
-      return beyond === undefined ? createUser(authn, ctx, roles) : ctx.fail(beyond);
+      return createUser(authn, ctx, roles, () => refusedRoles(authn, ctx, roles));
     },
     createUserWithRoles: stepFactory((arg: string) => {
       const roles = fixedRoles(arg, authn.declaredRoles);
@@ -219,9 +218,10 @@ export default defineModule({
       if (refusal !== undefined) return ctx.fail(refusal);
       const user = importedUser(ctx);
       if (typeof user === "string") return ctx.fail("VALIDATION", `authn.importUser: ${user}`);
-      const beyond = await refusedGift(authn, ctx, user.roles);
+      const check = () => refusedGift(authn, ctx, user.roles);
+      const beyond = await check();
       if (beyond !== undefined) return ctx.fail(beyond);
-      const created = await authn.importUser(user);
+      const created = await authn.importUser(user, check);
       if (isErr(created)) return ctx.fail(created.error);
       return ok(answerUser(ctx, user, created.value));
     },
@@ -257,10 +257,8 @@ export default defineModule({
       const username = str(ctx.payload.username);
       const roles = Array.isArray(ctx.payload.roles) ? ctx.payload.roles.filter((r): r is string => typeof r === "string") : undefined;
       if (username === undefined && roles === undefined) return ctx.fail("VALIDATION", "username or roles is required");
-      const beyond = (await refusedChange(authn, ctx, id)) ?? (await refusedRoles(authn, ctx, roles ?? [], id));
-      if (beyond !== undefined) return ctx.fail(beyond);
       const patch = { ...(username === undefined ? {} : { username }), ...(roles === undefined ? {} : { roles }) };
-      const updated = await authn.updateUser(id, patch);
+      const updated = await authn.updateUser(id, patch, async () => (await refusedChange(authn, ctx, id)) ?? refusedRoles(authn, ctx, roles ?? [], id));
       if (isErr(updated)) return ctx.fail(updated.error);
       return ok(answerUser(ctx, patch, updated.value));
     },
@@ -291,11 +289,12 @@ export default defineModule({
       const id = ctx.params.id;
       if (id === undefined) throw new Error("authn.setPassword: no params.id (boot's dataflow check already proved this route always provides it)");
       if (ctx.identity?.id === id) return ctx.fail("VALIDATION", "change your own password with changePassword, which needs the current one");
-      const beyond = await refusedChange(authn, ctx, id);
+      const check = () => refusedChange(authn, ctx, id);
+      const beyond = await check();
       if (beyond !== undefined) return ctx.fail(beyond);
       const password = str(ctx.payload.password);
       if (!password) return ctx.fail("VALIDATION", "password is required");
-      const result = await authn.setPassword(id, password);
+      const result = await authn.setPassword(id, password, check);
       if (isErr(result)) return ctx.fail(result.error);
       return ok({ ...ctx, result: { ok: true } });
     },
@@ -312,18 +311,14 @@ export default defineModule({
       const id = ctx.params.id;
       if (id === undefined) throw new Error("authn.deactivateUser: no params.id (boot's dataflow check already proved this route always provides it)");
       if (ctx.identity?.id === id) return ctx.fail("VALIDATION", "you cannot deactivate yourself");
-      const beyond = await refusedChange(authn, ctx, id);
-      if (beyond !== undefined) return ctx.fail(beyond);
-      const result = await authn.setActive(id, false);
+      const result = await authn.setActive(id, false, () => refusedChange(authn, ctx, id));
       if (isErr(result)) return ctx.fail(result.error);
       return ok({ ...ctx, result: { ok: true } });
     },
     activateUser: async (ctx: Context) => {
       const id = ctx.params.id;
       if (id === undefined) throw new Error("authn.activateUser: no params.id (boot's dataflow check already proved this route always provides it)");
-      const beyond = await refusedChange(authn, ctx, id);
-      if (beyond !== undefined) return ctx.fail(beyond);
-      const result = await authn.setActive(id, true);
+      const result = await authn.setActive(id, true, () => refusedChange(authn, ctx, id));
       if (isErr(result)) return ctx.fail(result.error);
       return ok({ ...ctx, result: { ok: true } });
     },
@@ -429,14 +424,14 @@ export default defineModule({
       writes: ["result", NOTES_CORRECTIONS],
       input: { type: "object", properties: { username: USERNAME, password: { type: "string" }, roles: ROLES }, required: ["username", "password"], additionalProperties: false },
       output: WRITTEN_USER_OUTPUT,
-      errors: { 400: `invalid input, ${KEPT_FIELD}, or ${TOO_LONG}`, 403: BEYOND_ROLES, 409: NAME_TAKEN },
+      errors: { 400: `invalid input, ${KEPT_FIELD}, or ${TOO_LONG}`, 401: NO_ACCOUNT, 403: BEYOND_ROLES, 409: NAME_TAKEN },
     },
     createUserWithRoles: (arg: string) => ({
       effect: "write" as const,
       summary: `Create a user with the roles ${arg.split(",").join(", ")}, which the pipeline declares, so they are not compared with the rights of the caller, such as one who signs up; a request that names roles is refused`,
       reads: [],
       writes: ["result", NOTES_CORRECTIONS],
-      input: { type: "object", properties: { username: USERNAME, password: { type: "string" } }, required: ["username", "password"] },
+      input: { type: "object", properties: { username: USERNAME, password: { type: "string" } }, required: ["username", "password"], additionalProperties: true },
       output: WRITTEN_USER_OUTPUT,
       errors: { 400: `invalid input, ${KEPT_FIELD}, a name of more than ${LENGTH_LIMITS.accountName} characters, or roles in the request (\`details.reason\` \`roles-fixed\`)`, 409: NAME_TAKEN },
     }),
@@ -449,7 +444,7 @@ export default defineModule({
       writes: ["result", NOTES_CORRECTIONS],
       input: IMPORTED_USER_INPUT,
       output: WRITTEN_USER_OUTPUT,
-      errors: { 400: `the id is not a lower-case UUID, the name or a role is empty, ${KEPT_FIELD}, or ${TOO_LONG}`, 403: BEYOND_ROLES, 409: "the id is taken (`details.reason` `exists`) or another user has the name, trimmed, in NFC and ignoring letter case (`username`)" },
+      errors: { 400: `the id is not a lower-case UUID, the name or a role is empty, ${KEPT_FIELD}, or ${TOO_LONG}`, 401: NO_ACCOUNT, 403: BEYOND_ROLES, 409: "the id is taken (`details.reason` `exists`) or another user has the name, trimmed, in NFC and ignoring letter case (`username`)" },
     },
     planImport: {
       effect: "read",
@@ -457,7 +452,7 @@ export default defineModule({
       reads: ["params.id", "identity?"],
       writes: ["importCheck"],
       input: IMPORTED_USER_INPUT,
-      errors: { 400: `the id is not a lower-case UUID, the name or a role is empty, or ${KEPT_FIELD}`, 403: BEYOND_ROLES },
+      errors: { 400: `the id is not a lower-case UUID, the name or a role is empty, or ${KEPT_FIELD}`, 401: NO_ACCOUNT, 403: BEYOND_ROLES },
     },
     listUsers: {
       effect: "read",
@@ -481,7 +476,7 @@ export default defineModule({
       writes: ["result", NOTES_CORRECTIONS],
       input: { type: "object", properties: { username: USERNAME, roles: ROLES }, additionalProperties: false },
       output: WRITTEN_USER_OUTPUT,
-      errors: { 400: `neither username nor roles given, an empty one, ${KEPT_FIELD}, or ${TOO_LONG}`, 403: `${BEYOND_ACCOUNT}, or ${BEYOND_ROLES}`, 404: "user not found", 409: `another user holds the username, trimmed, in NFC and ignoring letter case (\`CONFLICT\`, \`details.field\` \`username\`), the last active admin would lose the admin permission (\`LAST_ADMIN\`), or ${NO_GRANTOR}` },
+      errors: { 400: `neither username nor roles given, an empty one, ${KEPT_FIELD}, or ${TOO_LONG}`, 401: NO_ACCOUNT, 403: `${BEYOND_ACCOUNT}, or ${BEYOND_ROLES}`, 404: "user not found", 409: `another user holds the username, trimmed, in NFC and ignoring letter case (\`CONFLICT\`, \`details.field\` \`username\`), the last active admin would lose the admin permission (\`LAST_ADMIN\`), or ${NO_GRANTOR}` },
       atomicSafe: true,
     },
     deleteUser: {
@@ -497,6 +492,7 @@ export default defineModule({
       },
       errors: {
         400: "cannot delete yourself, or a `reassignTo` that is the deleted user, inactive or not a user id",
+        401: NO_ACCOUNT,
         403: BEYOND_ACCOUNT,
         404: "user not found, or `reassignTo` names no user",
         409: `the last active admin cannot be deleted (\`LAST_ADMIN\`), or ${NO_GRANTOR}`,
@@ -510,7 +506,7 @@ export default defineModule({
       writes: ["result"],
       input: { type: "object", properties: { password: { type: "string" } }, required: ["password"], additionalProperties: false },
       output: { type: "object", properties: { ok: { type: "boolean" } }, required: ["ok"] },
-      errors: { 400: "password missing or too short, or the caller's own account", 403: BEYOND_ACCOUNT, 404: "user not found" },
+      errors: { 400: "password missing or too short, or the caller's own account", 401: NO_ACCOUNT, 403: BEYOND_ACCOUNT, 404: "user not found" },
     },
     changePassword: {
       effect: "write",
@@ -527,7 +523,7 @@ export default defineModule({
       reads: ["identity?", "params.id"],
       writes: ["result"],
       output: { type: "object", properties: { ok: { type: "boolean" } }, required: ["ok"] },
-      errors: { 400: "cannot deactivate yourself", 403: BEYOND_ACCOUNT, 404: "user not found", 409: `the last active admin cannot be deactivated (\`LAST_ADMIN\`), or ${NO_GRANTOR}` },
+      errors: { 400: "cannot deactivate yourself", 401: NO_ACCOUNT, 403: BEYOND_ACCOUNT, 404: "user not found", 409: `the last active admin cannot be deactivated (\`LAST_ADMIN\`), or ${NO_GRANTOR}` },
       atomicSafe: true,
     },
     activateUser: {
@@ -536,7 +532,7 @@ export default defineModule({
       reads: ["params.id", "identity?"],
       writes: ["result"],
       output: { type: "object", properties: { ok: { type: "boolean" } }, required: ["ok"] },
-      errors: { 403: BEYOND_ACCOUNT, 404: "user not found" },
+      errors: { 401: NO_ACCOUNT, 403: BEYOND_ACCOUNT, 404: "user not found" },
     },
     cleanupSessions: { effect: "write", summary: "Remove expired sessions", reads: [], writes: ["result"], output: { type: "object", properties: { removed: { type: "number" } }, required: ["removed"] } },
     endSessions: {
@@ -545,7 +541,7 @@ export default defineModule({
       reads: ["identity?", "params.id"],
       writes: ["result"],
       output: { type: "object", properties: { ok: { type: "boolean" } }, required: ["ok"] },
-      errors: { 400: "the caller's own id", 403: BEYOND_ACCOUNT },
+      errors: { 400: "the caller's own id", 401: NO_ACCOUNT, 403: BEYOND_ACCOUNT },
     },
     listSessions: {
       effect: "read",

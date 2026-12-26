@@ -1661,8 +1661,16 @@ a permission or a field.
   With `users.manage` alone it looks after accounts without further rights.
 - `updateUser`, `deactivateUser` and `deleteUser` answer 409 `LAST_GRANTOR` when afterwards no active account could give one of
   the roles any more. Keep an account with all rights, in practice one with `*`, and better two.
+  Run these steps in an atomic group, `{ atomic: ["authn.deactivateUser"] }`: outside one, two requests at the same moment can each
+  remove the account the other one relied on.
 - A client offers what `_changeable` of an account and `grantableRoles` of `authz.listRoles` allow. Behind `authz.fields:users` the grants
   have to name `_changeable`.
+- A reset with a mailed link, a pipeline without sign-in whose own step checks a token before `authn.setPassword`, `authn.activateUser` or `mfa.reset`,
+  answers 403 too. Let that step hand on `trigger: { kind: "event", name: "password-reset" }` and name `trigger` in its `writes`; the rest of the
+  run then counts as the site's own work. See "A reset with a mailed link" in the `authn-multi` README. `kestrel upgrade check` names each such pipeline.
+- The rights that count are those the caller's stored account has when the step writes. An `identity` that a step of the site writes for something that is no
+  account, such as a service, changes no account any more (401): let that step hand on an event as the trigger as well, and no identity.
+- An account with a role the configuration does not declare is changed only by a caller with `*`. Before you rename a role, give its accounts the new one.
 - A sign-up without an identity takes `authn.createUserWithRoles:<role>` in place of `authn.createUser` when the accounts are to get a role.
 - An `authz@1` module of your own provides `rights@1` as well. Until it does, only accounts with `adminPermission` change others and
   give roles, and `kestrel check` reports `rights-not-compared`.
@@ -2048,7 +2056,7 @@ old entry's `defaults`, because they belong to the module being removed.
 | [`validate/schema-mark`](#validate-schema-mark) | load | manual (error) | `format: "html"`, `x-kestrel-filled` or `x-kestrel-filled-unless` in a `validate-jsonschema` schema, or `x-kestrel-ref` or `x-kestrel-accept` in a `references-default` one, at a place 7.0 refuses to start with |
 | [`validate/raw-html`](#validate-raw-html) | boot | manual (error / warning) | a pipeline that stores a field with `format: "html"` in its `validate-jsonschema` schema without `validate.sanitize` and `validate.check` for it (error), or whose steps leave open whether they do (warning) |
 | [`authn/password-hash`](#authn-password-hash) | load | manual | a three-part `scrypt$` hash in authn-single's `passwordHash` or authn-multi's `bootstrap.passwordHash` that checks no password or has further parts |
-| [`authn/account-rights`](#authn-account-rights) | boot | manual (info) | with authn-multi and authz-roles, a role that may run a pipeline which changes accounts and lacks a right or a field of another configured role, whose accounts it can no longer change |
+| [`authn/account-rights`](#authn-account-rights) | boot | manual (info / warning) | with authn-multi and authz-roles, a role that may run a pipeline which changes accounts and lacks a right or a field of another configured role, whose accounts it can no longer change; a routed pipeline that changes an account without a sign-in, such as a reset with a mailed link (warning) |
 | [`authn/hash-format`](#authn-hash-format) | load | none (info) | authn-multi without `hashFormat`, which writes `scrypt2` from 7.0.0 on |
 | [`runtime/bus-subscriber-queue`](#runtime-bus-subscriber-queue) | source | none (info) | a local `events.on` subscriber under `events-queue` |
 | [`data/queue-unfanned`](#cutover), [`data/queue-dead-unassigned`](#cutover) | data | none (warning / info) | stored queue rows the `data` command finds |
@@ -2228,6 +2236,13 @@ run a pipeline with `authn.createUser`, `authn.importUser`, `authn.updateUser`, 
 grant a permission or a field the role does not have. It is a note: nothing refuses to boot. Give the role what it
 lacks if its holders are to look after those accounts. Otherwise make sure that somebody who has all these rights can
 sign in, since only such an account gives those roles from now on.
+
+It also warns about each routed pipeline that changes an existing account without a sign-in before it, such as a password
+reset whose own step checks the token of a mailed link (`authn/account-rights:no-sign-in:<pipeline>`). From 7.0.0 on such a
+request has the rights of a caller who is not signed in, and the step answers 403 for every account that has more. The step
+that proves the request says that the rest of the run is the site's own: it answers
+`{ ...ctx, params: { ...ctx.params, id }, trigger: { kind: "event", name: "password-reset" } }` and names `params.id` and
+`trigger` in its `writes`. The rule finds nothing for a pipeline with such a step in front.
 
 #### authn-hash-format
 From 7.0.0 on `hashPassword` writes `scrypt2$<N>$<r>$<p>$<salt>$<hash>` by default, and authn-multi's `hashFormat`

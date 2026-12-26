@@ -299,6 +299,7 @@ function exceptions(reason: string, key: string, steps: readonly string[]): [str
 
 const CORRECTING_STEPS = [
   "authn-multi/createUser",
+  "authn-multi/createUserWithRoles",
   "authn-multi/importUser",
   "authn-multi/updateUser",
   "bulk-default/start",

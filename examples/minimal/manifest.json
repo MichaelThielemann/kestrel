@@ -16472,6 +16472,7 @@
         },
         "errors": {
           "400": "invalid input, a field its caller must not change (`details.reason` `kept-field`), or a name of more than 200 characters or a role of more than 200 (`details.reason` `too-long`)",
+          "401": "the caller has no active account any more",
           "403": "a role grants rights the caller does not have (`details.reason` `role-beyond-rights`, `details.roles` names each)",
           "409": "another user holds the username, trimmed, in NFC and ignoring letter case (`details.field` `username`)"
         }
@@ -16503,7 +16504,8 @@
           "required": [
             "username",
             "password"
-          ]
+          ],
+          "additionalProperties": true
         },
         "output": {
           "type": "object",
@@ -16863,6 +16865,7 @@
         },
         "errors": {
           "400": "the id is not a lower-case UUID, the name or a role is empty, a field its caller must not change (`details.reason` `kept-field`), or a name of more than 200 characters or a role of more than 200 (`details.reason` `too-long`)",
+          "401": "the caller has no active account any more",
           "403": "a role grants rights the caller does not have (`details.reason` `role-beyond-rights`, `details.roles` names each)",
           "409": "the id is taken (`details.reason` `exists`) or another user has the name, trimmed, in NFC and ignoring letter case (`username`)"
         }
@@ -16907,6 +16910,7 @@
         },
         "errors": {
           "400": "the id is not a lower-case UUID, the name or a role is empty, or a field its caller must not change (`details.reason` `kept-field`)",
+          "401": "the caller has no active account any more",
           "403": "a role grants rights the caller does not have (`details.reason` `role-beyond-rights`, `details.roles` names each)"
         }
       }
@@ -17179,6 +17183,7 @@
         },
         "errors": {
           "400": "neither username nor roles given, an empty one, a field its caller must not change (`details.reason` `kept-field`), or a name of more than 200 characters or a role of more than 200 (`details.reason` `too-long`)",
+          "401": "the caller has no active account any more",
           "403": "the user has rights the caller does not have (`details.reason` `account-beyond-rights`), or a role grants rights the caller does not have (`details.reason` `role-beyond-rights`, `details.roles` names each)",
           "404": "user not found",
           "409": "another user holds the username, trimmed, in NFC and ignoring letter case (`CONFLICT`, `details.field` `username`), the last active admin would lose the admin permission (`LAST_ADMIN`), or afterwards no active user could give some role to an account (`LAST_GRANTOR`, `details.roles`)"
@@ -17249,6 +17254,7 @@
         },
         "errors": {
           "400": "cannot delete yourself, or a `reassignTo` that is the deleted user, inactive or not a user id",
+          "401": "the caller has no active account any more",
           "403": "the user has rights the caller does not have (`details.reason` `account-beyond-rights`)",
           "404": "user not found, or `reassignTo` names no user",
           "409": "the last active admin cannot be deleted (`LAST_ADMIN`), or afterwards no active user could give some role to an account (`LAST_GRANTOR`, `details.roles`)"
@@ -17295,6 +17301,7 @@
         },
         "errors": {
           "400": "password missing or too short, or the caller's own account",
+          "401": "the caller has no active account any more",
           "403": "the user has rights the caller does not have (`details.reason` `account-beyond-rights`)",
           "404": "user not found"
         }
@@ -17374,6 +17381,7 @@
         },
         "errors": {
           "400": "cannot deactivate yourself",
+          "401": "the caller has no active account any more",
           "403": "the user has rights the caller does not have (`details.reason` `account-beyond-rights`)",
           "404": "user not found",
           "409": "the last active admin cannot be deactivated (`LAST_ADMIN`), or afterwards no active user could give some role to an account (`LAST_GRANTOR`, `details.roles`)"
@@ -17407,6 +17415,7 @@
           ]
         },
         "errors": {
+          "401": "the caller has no active account any more",
           "403": "the user has rights the caller does not have (`details.reason` `account-beyond-rights`)",
           "404": "user not found"
         }
@@ -17463,6 +17472,7 @@
         },
         "errors": {
           "400": "the caller's own id",
+          "401": "the caller has no active account any more",
           "403": "the user has rights the caller does not have (`details.reason` `account-beyond-rights`)"
         }
       }
@@ -28873,6 +28883,7 @@
               ]
             },
             "errors": {
+              "401": "the caller has no active account any more",
               "403": "the user has rights the caller does not have (`details.reason` `account-beyond-rights`)",
               "404": "user not found"
             }
@@ -31546,6 +31557,7 @@
             },
             "errors": {
               "400": "invalid input, a field its caller must not change (`details.reason` `kept-field`), or a name of more than 200 characters or a role of more than 200 (`details.reason` `too-long`)",
+              "401": "the caller has no active account any more",
               "403": "a role grants rights the caller does not have (`details.reason` `role-beyond-rights`, `details.roles` names each)",
               "409": "another user holds the username, trimmed, in NFC and ignoring letter case (`details.field` `username`)"
             }
@@ -31753,6 +31765,7 @@
             },
             "errors": {
               "400": "cannot deactivate yourself",
+              "401": "the caller has no active account any more",
               "403": "the user has rights the caller does not have (`details.reason` `account-beyond-rights`)",
               "404": "user not found",
               "409": "the last active admin cannot be deactivated (`LAST_ADMIN`), or afterwards no active user could give some role to an account (`LAST_GRANTOR`, `details.roles`)"
@@ -33757,6 +33770,7 @@
             },
             "errors": {
               "400": "cannot delete yourself, or a `reassignTo` that is the deleted user, inactive or not a user id",
+              "401": "the caller has no active account any more",
               "403": "the user has rights the caller does not have (`details.reason` `account-beyond-rights`)",
               "404": "user not found, or `reassignTo` names no user",
               "409": "the last active admin cannot be deleted (`LAST_ADMIN`), or afterwards no active user could give some role to an account (`LAST_GRANTOR`, `details.roles`)"
@@ -55281,6 +55295,7 @@
             },
             "errors": {
               "400": "password missing or too short, or the caller's own account",
+              "401": "the caller has no active account any more",
               "403": "the user has rights the caller does not have (`details.reason` `account-beyond-rights`)",
               "404": "user not found"
             }
@@ -60734,6 +60749,7 @@
             },
             "errors": {
               "400": "neither username nor roles given, an empty one, a field its caller must not change (`details.reason` `kept-field`), or a name of more than 200 characters or a role of more than 200 (`details.reason` `too-long`)",
+              "401": "the caller has no active account any more",
               "403": "the user has rights the caller does not have (`details.reason` `account-beyond-rights`), or a role grants rights the caller does not have (`details.reason` `role-beyond-rights`, `details.roles` names each)",
               "404": "user not found",
               "409": "another user holds the username, trimmed, in NFC and ignoring letter case (`CONFLICT`, `details.field` `username`), the last active admin would lose the admin permission (`LAST_ADMIN`), or afterwards no active user could give some role to an account (`LAST_GRANTOR`, `details.roles`)"

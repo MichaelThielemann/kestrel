@@ -9,25 +9,45 @@ export interface AccountStanding {
   compared: boolean;
   /** The declared roles no active account may give to another one. */
   ungrantable: readonly string[];
-  /** The declared roles that hold `adminPermission`. */
-  adminRoles: readonly string[];
+  /** The declared roles that hold `adminPermission`, each with the declared ones that lack a right of it. */
+  adminRoles: ReadonlyMap<string, readonly string[]>;
+  /** The declared roles that grant all of `permissions`. */
+  rolesWith: (permissions: readonly string[]) => readonly string[];
 }
 
 const FIXED = "authn.createUserWithRoles:";
+const PERMISSION = "authz.require:";
 
-function openSignUps(adminRoles: readonly string[], { pipelines, triggers }: Pick<Manifest, "pipelines" | "triggers">): ModuleWarningInput[] {
-  return pipelines.flatMap(({ name, steps }) => {
+const quoted = (names: readonly string[]): string => names.map((name) => `"${name}"`).join(", ");
+
+function fixedAdmins({ adminRoles, rolesWith }: AccountStanding, { pipelines, triggers }: Pick<Manifest, "pipelines" | "triggers">): ModuleWarningInput[] {
+  return pipelines.flatMap(({ name, steps }): ModuleWarningInput[] => {
     const at = steps.findIndex((step) => step.spec.startsWith(FIXED));
-    if (at === -1 || !triggers.http.some((route) => route.pipeline === name) || steps.slice(0, at).some((step) => step.description.security === "required" && !step.name.startsWith("authz."))) return [];
-    const admins = correctNames(steps[at]!.spec.slice(FIXED.length).split(",")).filter((role) => adminRoles.includes(role));
+    if (at === -1 || !triggers.http.some((route) => route.pipeline === name)) return [];
+    const admins = correctNames(steps[at]!.spec.slice(FIXED.length).split(",")).filter((role) => adminRoles.has(role));
+    const before = steps.slice(0, at);
     if (admins.length === 0) return [];
-    const roles = admins.map((role) => `"${role}"`).join(", ");
-    return [{ check: "open-admin-sign-up", pipeline: name, message: `authn/multi: pipeline "${name}" gives anyone who calls it without signing in an account with ${roles}, which may manage users`, hint: `run authn.requireUser and authz.requireRole first, or name a role without that permission in ${FIXED}<role>` }];
+    if (!before.some((step) => step.description.security === "required" && !step.name.startsWith("authz."))) {
+      return [{ check: "open-admin-sign-up", pipeline: name, message: `authn/multi: pipeline "${name}" gives anyone who calls it without signing in an account with ${quoted(admins)}, which may manage users`, hint: `run authn.requireUser and authz.requireRole first, or name a role without that permission in ${FIXED}<role>` }];
+    }
+    const callers = rolesWith(before.flatMap(({ spec }) => (spec.startsWith(PERMISSION) ? [spec.slice(PERMISSION.length)] : [])));
+    const lacking = callers.filter((role) => admins.some((admin) => adminRoles.get(admin)?.includes(role)));
+    const gated = before.some((step) => step.name === "authz.require" || step.name === "authz.requireRole");
+    if (gated && lacking.length === 0) return [];
+    return [
+      {
+        check: "fixed-role-beyond-caller",
+        pipeline: name,
+        message: `authn/multi: pipeline "${name}" creates accounts with ${quoted(admins)} for ${gated ? `callers with ${quoted(lacking)}, who` : "everyone who is signed in, who may"} lack some of these rights and can take them by signing in with such an account`,
+        hint: `ask with authz.require for a permission that only a role with every right of ${quoted(admins)} has, or name a role in ${FIXED}<role> whose rights all callers have`,
+      },
+    ];
   });
 }
 
-/** What `kestrel check` says about the accounts: rights that cannot be compared, roles nobody can give to an account, and a sign-up that makes administrators. */
-export function accountFindings({ adminPermission, compared, ungrantable, adminRoles }: AccountStanding, manifest: Pick<Manifest, "pipelines" | "triggers">): ModuleWarningInput[] {
+/** What `kestrel check` says about the accounts: rights that cannot be compared, roles nobody can give to an account, and a pipeline that makes administrators of callers who are none. */
+export function accountFindings(standing: AccountStanding, manifest: Pick<Manifest, "pipelines" | "triggers">): ModuleWarningInput[] {
+  const { adminPermission, compared, ungrantable } = standing;
   return [
     ...(compared
       ? []
@@ -43,6 +63,6 @@ export function accountFindings({ adminPermission, compared, ungrantable, adminR
       message: `authn/multi: no active account can give the role "${role}" to an account, because none has "${adminPermission}" and every right of the role`,
       hint: `declare the missing rights for a role that manages users, or give one account the role with recovery: { username, passwordHash, roles }`,
     })),
-    ...openSignUps(adminRoles, manifest),
+    ...fixedAdmins(standing, manifest),
   ];
 }

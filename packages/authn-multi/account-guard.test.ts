@@ -13,7 +13,7 @@ import { createAuthnMulti, type AuthnMulti } from "./impl.ts";
 const ROLES: Readonly<Record<string, readonly string[]>> = { admin: ["manage", "write", "read"], manager: ["manage", "read"], editor: ["write", "read"], member: [] };
 const granted = (identity: Identity | undefined): string[] => (Array.isArray(identity?.claims.roles) ? identity.claims.roles : []).flatMap((role) => ROLES[String(role)] ?? []);
 const authz: Authz = { can: async (identity, permission) => ok(granted(identity).includes(permission)) };
-const rights: Rights = { covers: async (identity, other) => ok(granted(other).every((right) => granted(identity).includes(right))), listRoles: () => Object.keys(ROLES) };
+const rights: Rights = { covers: async (identity, other) => ok(granted(other).every((right) => granted(identity).includes(right))), listRoles: () => Object.keys(ROLES), rolesWith: (permissions) => Object.keys(ROLES).filter((role) => permissions.every((permission) => ROLES[role]?.includes(permission))) };
 const config = { identifier: "username", minPasswordLength: 8, sessionTtlSeconds: 100, adminPermission: "manage", hashFormat: "scrypt" } as const;
 
 const store = (withRights: Rights | undefined = rights, withAuthz: Authz | undefined = authz) => createAuthnMulti(config, createFakePersistence(), Date.now, withAuthz, undefined, withRights);
@@ -51,14 +51,14 @@ describe("the rights an account needs to change another one", () => {
 
   it("are not judged when they cannot be read", async () => {
     const failing: Rights = { ...rights, covers: async () => err(failure("TRANSIENT", "unreachable")) };
-    const authn = await store();
-    const [admin, manager] = [await account(authn, "admin"), await account(authn, "manager")];
     const broken = await store(failing);
-    const target = await account(broken, "admin");
+    const [manager, target] = [await account(broken, "manager"), await account(broken, "admin")];
     expectErr(await broken.mayChange(manager, target.id), "TRANSIENT");
     expectErr(await broken.rolesBeyond(manager, ["member"]), "TRANSIENT");
-    expectErr(await broken.changeable(admin, expectOk(await broken.listUsers())), "TRANSIENT");
-    expectErr(await broken.deleteUser(target.id), "LAST_ADMIN");
+    expectErr(await broken.changeable(manager, expectOk(await broken.listUsers())), "TRANSIENT");
+    expectErr(await broken.deleteUser(target.id), "TRANSIENT");
+    const alone = await store(failing);
+    expectErr(await alone.deleteUser((await account(alone, "admin")).id), "LAST_ADMIN");
   });
 
   it("are none without a module that grants rights", async () => {

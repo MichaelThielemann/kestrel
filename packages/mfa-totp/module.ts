@@ -97,6 +97,7 @@ async function accountIds(authn: Authn): Promise<Result<ReadonlySet<string>, Kes
   return ok(new Set(listed.value.flatMap((user) => (isRecord(user) && typeof user.id === "string" ? [user.id] : []))));
 }
 
+const NO_ACCOUNT = "the caller has no active account any more";
 const BEYOND_ACCOUNT = "the user has rights the caller does not have (`details.reason` `account-beyond-rights`)";
 
 const CREDENTIALS_INPUT = { type: "object", properties: { username: { type: "string", maxLength: SIGN_IN_NAME_MAX_LENGTH }, email: { type: "string", maxLength: SIGN_IN_NAME_MAX_LENGTH }, password: { type: "string" }, enrollmentCode: { type: "string", maxLength: LENGTH_LIMITS.oneTimeCode } }, required: ["password"], additionalProperties: false } as const;
@@ -234,7 +235,7 @@ export default defineModule({
       reads: ["identity?", "params.id"],
       writes: ["result"],
       output: { type: "object", properties: { ok: { type: "boolean" }, enrollmentCode: { type: "string" } }, required: ["ok", "enrollmentCode"] },
-      errors: { 400: "the caller's own account", 403: BEYOND_ACCOUNT },
+      errors: { 400: "the caller's own account", 401: NO_ACCOUNT, 403: BEYOND_ACCOUNT },
     },
     forget: {
       effect: "write",
@@ -242,7 +243,7 @@ export default defineModule({
       reads: ["params.id?", "payload.id?", "identity?"],
       writes: [],
       input: { type: "object", properties: { id: { type: ["string", "null"] } }, additionalProperties: true },
-      errors: { 400: "no user id", 403: BEYOND_ACCOUNT },
+      errors: { 400: "no user id", 401: NO_ACCOUNT, 403: BEYOND_ACCOUNT },
     },
     listEnrolled: {
       effect: "read",

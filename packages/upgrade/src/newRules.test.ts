@@ -359,7 +359,7 @@ describe("pipelines/public-write", () => {
   describe("authn/account-rights", () => {
     const users = { use: "@michaelthielemann/kestrel-authn-multi", config: {} };
     const roles = { owner: ["*"], support: ["users.manage", "pages.*"], halfSighted: ["pages.read"], editor: ["pages.*", "media.write"], reader: ["pages.read"], keyholder: ["users.passwords"] };
-    const may = (permission: string) => step(`authz.require:${permission}`, { effect: "read" });
+    const may = (permission: string) => step(`authz.require:${permission}`, { effect: "read", security: "required" });
     const manifest = manifestOf([
       ["updateUser", "PATCH /users/:id", [gate, may("users.manage"), step("authn.updateUser", { effect: "write" })]],
       ["setPassword", "PUT /users/:id/password", [gate, may("users.passwords"), step("authn.setPassword", { effect: "write" })]],
@@ -376,6 +376,36 @@ describe("pipelines/public-write", () => {
       ]);
       expect(findings[0]?.message).toContain('"support" may run "updateUser", but does not have every right of the roles "owner", "editor", "reader", "keyholder"');
       expect(findings[0]?.docs).toBe(upgradingDocs("authn-account-rights"));
+    });
+
+    it("names each pipeline that changes an account without a sign-in, such as a reset with a mailed token, unless a step of it says that the site acts itself", async () => {
+      const set = step("authn.setPassword", { effect: "write" });
+      const token = (writes: string[]) => step("app.redeem", { effect: "write", writes });
+      const resets = manifestOf([
+        ["resetPassword", "POST /reset/:token", [token(["params.id"]), set, step("authn.activateUser", { effect: "write" })]],
+        ["resetFactor", "POST /factor/:token", [token(["params.id"]), may("resets.use"), step("mfa.reset", { effect: "write" })]],
+        ["byHeader", "POST /users/:id/reset", [identify, may("users.manage"), step("mfa.reset", { effect: "write" })]],
+        ["adapted", "POST /reset/adapted/:token", [token(["params.id", "trigger"]), set]],
+        ["signUp", "POST /sign-up", [step("authn.createUser", { effect: "write" })]],
+        ["setPassword", "PUT /users/:id/password", [gate, may("users.manage"), set]],
+      ]);
+      const check = { errors: [], warnings: [], notChecked: [], manifest: { ...resets, triggers: { ...resets.triggers, http: [...resets.triggers.http, { method: "PUT", path: "/reset/:token", pipeline: "resetPassword" }] } } };
+      const file = join(dir, "reset.ts");
+      await writeFile(file, "export {};\n");
+      const p = await project({ configModules: [authz({ roles: { owner: ["*"], editor: ["pages.*"] }, anonymous: ["resets.*"] }), users], pipelineFiles: { resetPassword: file } });
+      const findings = await accountRightsRule.check(contextFor(p, { check }));
+      expect(findings.map((f) => [f.id, f.severity, f.tier, f.fix.kind])).toEqual([
+        ["authn/account-rights:no-sign-in:resetPassword", "warning", "boot", "manual"],
+        ["authn/account-rights:no-sign-in:resetFactor", "warning", "boot", "manual"],
+      ]);
+      expect(findings[0]?.where).toEqual({ pipeline: "resetPassword", file });
+      expect(findings[0]?.message).toContain('pipeline "resetPassword" (POST /reset/:token, PUT /reset/:token) runs authn.setPassword, authn.activateUser without a sign-in before it');
+      expect(findings[0]?.suggestion).toContain('trigger: { kind: "event"');
+      expect(findings[0]?.docs).toBe(upgradingDocs("authn-account-rights"));
+      const own = await project({ configModules: [users] });
+      expect(await accountRightsRule.check(contextFor(own, { check }))).toEqual([]);
+      const granting = { name: "app/rights", use: "./rights.js", version: null, provides: ["authz@1"], requires: [], optional: [], config: { schema: {}, variables: [] }, steps: [], eventHook: false, atomicScope: false, emits: [] };
+      expect((await accountRightsRule.check(contextFor(own, { check: { ...check, manifest: { ...check.manifest, modules: [granting] } } }))).map((f) => f.id)).toEqual(["authn/account-rights:no-sign-in:resetPassword"]);
     });
 
     it("finds nothing when every role that changes accounts has every right, or without authn-multi", async () => {

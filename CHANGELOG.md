@@ -116,7 +116,10 @@ section and later are checked against the rule reference.
   answer 403 with `details.reason` `account-beyond-rights`; creating an account with such a role, giving it, also to the
   caller's own account, and importing one answer 403 with `role-beyond-rights` and `details.roles`. A caller's own name, password, sessions and second factor stay theirs to
   change. A sign-up without an identity that lets the request name roles gives only what `anonymous` may do: use
-  `authn.createUserWithRoles`. With an `authz@1` module that does not provide the new `rights@1`, only accounts with `adminPermission`
+  `authn.createUserWithRoles`. A reset with a mailed link, whose own step checks a token before `authn.setPassword`, is a request
+  without an identity as well: that step hands on `trigger: { kind: "event", … }`, see "A reset with a mailed link" in the `authn-multi`
+  README. The caller has the rights of its stored account at the time of the write; one that is no active account any more, and an `identity` a step of the site writes for a service without an account, gets 401. An account with a role the
+  config does not declare is left to callers with `*`. With an `authz@1` module that does not provide the new `rights@1`, only accounts with `adminPermission`
   change others and give roles. A role that is to look after accounts needs the rights of these accounts. See
   `docs/upgrading.md` § Accounts with more rights.
   Upgrade rule: `authn/account-rights`
@@ -1163,7 +1166,7 @@ section and later are checked against the rule reference.
 
 ### Added
 
-- `contracts`, `authz-roles`, `authn-multi`: the contracts `rights@1` (`covers`, `listRoles`), which compares what two identities may do, and `accounts@1`
+- `contracts`, `authz-roles`, `authn-multi`: the contracts `rights@1` (`covers`, `listRoles`, `rolesWith`), which compares what two identities may do, and `accounts@1`
   (`mayChange`), which says whether a caller may change an account. `authz-roles` provides the first beside `authz@1`, `authn-multi` the second beside `authn@1`. A module that changes
   accounts asks through `refusedAccountChange` of `kestrel-contracts/helpers/account-rights`.
 - `authn-multi`, `authz-roles`: `authn.listUsers` and `authn.getUser` answer `_changeable` per account, and `authz.listRoles` answers
@@ -1174,7 +1177,7 @@ section and later are checked against the rule reference.
   account has the rights to give a role any more. It is logged and raised as `user.rolesSet`.
 - `authn-multi`, `mfa-totp`, `workflow-default`: `kestrel check` reports a role no active account can give (`role-not-grantable`), an authz or authn module
   whose rights cannot be compared (`rights-not-compared`), a sign-up without an identity that gives a role with `adminPermission`
-  (`open-admin-sign-up`), and a route that runs `workflow.reassignActor` without `authn.requireAbsentUser` before it (`reassigns-existing-account`).
+  (`open-admin-sign-up`), one that gives such a role to signed-in callers who lack a right of it (`fixed-role-beyond-caller`), and a route that runs `workflow.reassignActor` without `authn.requireAbsentUser` before it (`reassigns-existing-account`).
 - `core`, `cli`, `insights`: a module can report a condition from `attach()` that is worth knowing and no fault: `warn({ …, note: true })`.
   It stands in `kestrel.warnings` and the manifest with `note: true`, and the log carries it as information. `kestrel check`
   prints it as `note`, has it in `--json` under `notes` instead of `warnings`, and does not fail on it with `--fail-on warning`.

@@ -11,6 +11,8 @@ export interface RightsFixture {
   some: Identity;
   /** Has no right but those of a caller who is not signed in. */
   none: Identity;
+  /** A declared role with a permission of its own, and one without it. */
+  granting: { role: string; permission: string; without: string };
 }
 
 export function rightsContractTests(make: () => Promise<RightsFixture>) {
@@ -38,6 +40,14 @@ export function rightsContractTests(make: () => Promise<RightsFixture>) {
 
     it("names every role once", () => {
       expect(new Set(f.rights.listRoles()).size).toBe(f.rights.listRoles().length);
+    });
+
+    it("names the roles that grant all of some permissions, every role for none", () => {
+      const { role, permission, without } = f.granting;
+      expect(f.rights.rolesWith([])).toEqual(f.rights.listRoles());
+      expect(f.rights.rolesWith([permission])).toContain(role);
+      expect(f.rights.rolesWith([permission])).not.toContain(without);
+      expect(f.rights.rolesWith([permission, "a permission nobody grants by name"])).not.toContain(without);
     });
   });
 }

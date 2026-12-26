@@ -1,124 +1,15 @@
 import { randomUUID } from "node:crypto";
-import { rmSync } from "node:fs";
-import { join } from "node:path";
-import { inspect } from "node:util";
-import { afterAll, afterEach, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import { z } from "zod";
-import { boot, defineModule, silentLogger, type Kestrel, type Logger, type ModuleDefinition } from "@michaelthielemann/kestrel";
+import { defineModule } from "@michaelthielemann/kestrel";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
-import type { Context } from "@michaelthielemann/kestrel/context";
-import { definePipeline, type PipelineDefinition } from "@michaelthielemann/kestrel/definePipeline";
 import { ok } from "@michaelthielemann/kestrel/result";
-import authn from "@michaelthielemann/kestrel-authn-multi";
-import authz from "@michaelthielemann/kestrel-authz-roles";
 import { AUTHZ } from "@michaelthielemann/kestrel-contracts/authz";
 import { hashPassword } from "@michaelthielemann/kestrel-contracts/helpers/password";
-import eventsDirect from "@michaelthielemann/kestrel-events-direct";
-import events from "@michaelthielemann/kestrel-events-inmemory";
-import persistence from "@michaelthielemann/kestrel-persistence-sqlite";
 import { tempDir } from "../../test-fixtures/tempDir.ts";
+import { BOOTSTRAP, found, idOf, MAY, PASSWORD, site, stopSites, type Json } from "./accountSite.fixture.ts";
 
-type Json = Record<string, unknown>;
-
-const PASSWORD = "a-long-enough-password";
 const RECOVERED = "a-password-set-by-the-operator";
-const ROLES = { owner: ["*"], manager: ["users.manage", "pages.*"], member: ["pages.read"] };
-const BOOTSTRAP = { username: "first", passwordHash: hashPassword(PASSWORD), roles: ["owner"] };
-const MAY = ["authn.requireUser", "authz.requireRole", "authz.require:users.manage"];
-
-const PIPELINES: Record<string, PipelineDefinition["steps"]> = {
-  login: ["authn.login"],
-  signUp: ["authn.createUser", "authz.fields:signUps?shape=item"],
-  me: ["authn.requireUser", "authn.loadIdentity"],
-  createUser: [...MAY, "authn.createUser"],
-  updateUser: [...MAY, { atomic: ["authn.updateUser"] }],
-  setPassword: [...MAY, "authn.setPassword"],
-  siteDeactivates: [{ atomic: ["authn.deactivateUser"] }],
-};
-
-const dirs: string[] = [];
-const running: Kestrel[] = [];
-
-interface Site {
-  kestrel: Kestrel;
-  lines: string[];
-  raised: Json[];
-  run(name: string, input?: { token?: string | undefined; id?: string; body?: Json; kind?: "http" | "cron" }): Promise<{ status: number; code?: string; details: Json; result: Json }>;
-  login(username: string, password?: string): Promise<string | undefined>;
-  add(token: string | undefined, username: string, roles: string[]): Promise<string>;
-}
-
-interface Options {
-  dir?: string;
-  authnConfig?: Json;
-  pipelines?: Record<string, PipelineDefinition["steps"]>;
-  rights?: [string, ModuleDefinition, Json];
-}
-
-async function site({ dir = tempDir("kestrel-account-grantors-"), authnConfig = { bootstrap: BOOTSTRAP }, pipelines = {}, rights }: Options = {}): Promise<Site> {
-  dirs.push(dir);
-  const lines: string[] = [];
-  const raised: Json[] = [];
-  const note = (...args: unknown[]) => void lines.push(inspect(args, { depth: 6 }));
-  const logger: Logger = { ...silentLogger, info: note, warn: note, error: note };
-  const recorder = defineModule({
-    name: "custom/recorder",
-    provides: [],
-    requires: [],
-    configSchema: z.object({}).strict(),
-    setup: async () => ({}),
-    steps: () => ({ event: async (ctx: Context) => (raised.push(boundaryCast<Json>(ctx.payload, "json")), ok(ctx)) }),
-    describe: () => ({ event: { effect: "none", summary: "notes an event", reads: ["payload"], writes: [], input: { type: "object", additionalProperties: true } } }),
-  });
-  const all = { ...PIPELINES, ...pipelines, record: ["custom.event"] };
-  const routed = Object.keys(all).filter((name) => name !== "record" && !name.startsWith("site"));
-  const modules: Array<[string, ModuleDefinition, Json]> = [
-    ["store", persistence, { file: join(dir, "site.db") }],
-    ["events", events, {}],
-    ["direct", eventsDirect, {}],
-    rights ?? ["authz", authz, { roles: ROLES, publicWrites: ["login", "signUp"], permissionlessPipelines: ["me"], anonymousFields: { signUps: ["id", "roles"] } }],
-    ["authn", authn, { minPasswordLength: 8, ...authnConfig }],
-    ["recorder", recorder, {}],
-  ];
-  const kestrel = await boot({
-    config: { modules: modules.map(([use, , config]) => ({ use, config })), triggers: [...routed.map((name) => ({ http: `POST /${name}/:id`, pipeline: name })), ...["user.passwordSet", "user.rolesSet"].map((event) => ({ event, pipeline: "record" }))], http: null },
-    modules: Object.fromEntries(modules.map(([use, module]) => [use, module])),
-    pipelines: Object.entries(all).map(([name, steps]) => definePipeline({ name, steps })),
-    logger,
-  });
-  running.push(kestrel);
-  await kestrel.start();
-  const run: Site["run"] = async (name, { token, id, body, kind = "http" } = {}) => {
-    const answer = await kestrel.run(name, { trigger: { kind, name: "test" }, ...(token === undefined ? {} : { headers: { authorization: `Bearer ${token}` } }), ...(id === undefined ? {} : { params: { id } }), ...(body === undefined ? {} : { body, payload: body }) });
-    return { status: answer.status, ...(answer.code === undefined ? {} : { code: answer.code }), details: boundaryCast<Json>(answer.details ?? {}, "json"), result: boundaryCast<Json>(answer.result ?? {}, "json") };
-  };
-  return {
-    kestrel,
-    lines,
-    raised,
-    run,
-    async login(username, password = PASSWORD) {
-      const { result } = await run("login", { body: { username, password } });
-      return typeof result.token === "string" ? result.token : undefined;
-    },
-    async add(token, username, roles) {
-      const created = await run("createUser", { token, body: { username, password: PASSWORD, roles } });
-      expect(created.status, JSON.stringify(created)).toBe(200);
-      return String(created.result.id);
-    },
-  };
-}
-
-const idOf = async (at: Site, token: string | undefined) => String((await at.run("me", { token })).result.id);
-const found = (at: Site, check: string) => at.kestrel.warnings.flatMap((warning) => ("check" in warning && warning.check === check ? [warning] : []));
-
-afterEach(async () => {
-  for (const kestrel of running.splice(0)) await kestrel.stop();
-});
-
-afterAll(() => {
-  for (const dir of dirs) rmSync(dir, { recursive: true, force: true });
-});
 
 describe("the last account that can give a role to another one", () => {
   it("is neither stripped of its role nor deactivated, although another account still manages users", async () => {
@@ -145,9 +36,8 @@ describe("the last account that can give a role to another one", () => {
 
 describe("a role no active account can give", () => {
   const stranded = async (dir: string) => {
-    const at = await site({ dir, authnConfig: { bootstrap: { ...BOOTSTRAP, roles: ["manager"] } } });
-    await at.kestrel.stop();
-    running.splice(0);
+    await site({ dir, authnConfig: { bootstrap: { ...BOOTSTRAP, roles: ["manager"] } } });
+    await stopSites();
   };
 
   it("is named by a finding, and none is while there is an account that can", async () => {
@@ -175,8 +65,7 @@ describe("a role no active account can give", () => {
 
     await at.add(token, "second", ["owner"]);
     expect((await at.run("updateUser", { token, id, body: { roles: ["member"] } })).status).toBe(200);
-    await at.kestrel.stop();
-    running.splice(0);
+    await stopSites();
     const again = await site({ dir, authnConfig });
     expect((await again.run("me", { token: await again.login("first", RECOVERED) })).result).toMatchObject({ claims: { roles: ["member"] } });
     expect(again.raised).toEqual([]);

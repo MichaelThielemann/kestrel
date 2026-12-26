@@ -457,6 +457,7 @@ export interface AuthzRoles extends Authz, Rights {
   grantableRoles(identity: Identity | undefined): string[];
   /** The configured role names, corrected as {@link namedRoles} says, in config order. */
   listRoles(): string[];
+  rolesWith(permissions: readonly string[]): string[];
 }
 
 /** `can` grants a permission to a signed-in caller whose roles grant it, and to every signed-in caller when `anonymous` grants it: what an anonymous caller may do, a signed-in one may do too. The role names of `given` count in the form {@link namedRoles} gives them. `covers` counts the fields of the answers the pipelines of `manifest` cut, or of those `attach` gives; before either is known, of every answer a grant names. */
@@ -467,6 +468,7 @@ export function createAuthzRoles(given: Config, manifest?: Pick<Manifest, "pipel
   let gates: ReadonlyMap<string, readonly string[]> | undefined;
   let reach: FieldReach | undefined = manifest === undefined ? undefined : fieldReach(manifest);
 
+  const holderOf = (role: string): Identity => ({ id: "", claims: { [config.roleClaim]: [role] } });
   const named = (identity: Identity): Identity =>
     aliases.size === 0 ? identity : { ...identity, claims: { ...identity.claims, [config.roleClaim]: rolesOf(identity, config.roleClaim).map((role) => aliases.get(role) ?? role) } };
 
@@ -494,7 +496,8 @@ export function createAuthzRoles(given: Config, manifest?: Pick<Manifest, "pipel
   }
 
   function coversAll(identity: Identity | undefined, other: Identity): boolean {
-    const wanted = grantedTo(other);
+    const undeclared = rolesOf(named(other), config.roleClaim).some((role) => !roles.has(role));
+    const wanted = undeclared ? ["*", ...grantedTo(other)] : grantedTo(other);
     return coversPermissions(grantedTo(identity), wanted) && narrowedResources(wanted).every((resource) => coversFields(fieldsFor(identity, resource), fieldsFor(other, resource)));
   }
 
@@ -506,7 +509,7 @@ export function createAuthzRoles(given: Config, manifest?: Pick<Manifest, "pipel
       return ok(coversAll(identity, other));
     },
     grantableRoles(identity) {
-      return [...roles.keys()].filter((role) => coversAll(identity, { id: "", claims: { [config.roleClaim]: [role] } }));
+      return [...roles.keys()].filter((role) => coversAll(identity, holderOf(role)));
     },
     canAnonymous(permission) {
       return anonymousCan(config, permission);
@@ -545,5 +548,6 @@ export function createAuthzRoles(given: Config, manifest?: Pick<Manifest, "pipel
     listRoles(): string[] {
       return [...roles.keys()];
     },
+    rolesWith: (permissions) => [...roles.keys()].filter((role) => permissions.every((permission) => holds(holderOf(role), permission))),
   };
 }

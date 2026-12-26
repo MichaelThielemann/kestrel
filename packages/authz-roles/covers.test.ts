@@ -9,7 +9,7 @@ import { createAuthzRoles, type Config } from "./impl.ts";
 const holder = (...roles: string[]): Identity => ({ id: roles.join("+"), claims: { roles } });
 const CONFIG: Config = { roleClaim: "roles", anonymous: ["news.read"], roles: { all: ["*"], pages: ["pages.*"], listed: ["pages.read", "pages.write"], deep: ["pages.archive.*"], reader: ["pages.read"], public: ["news.read"], none: [] } };
 
-rightsContractTests(async () => ({ rights: createAuthzRoles(CONFIG), all: holder("all"), some: holder("pages"), none: holder("public") }));
+rightsContractTests(async () => ({ rights: createAuthzRoles(CONFIG), all: holder("all"), some: holder("pages"), none: holder("public"), granting: { role: "listed", permission: "pages.write", without: "reader" } }));
 
 const pipelines = (...entries: Array<[string, string[]]>) => boundaryCast<Pick<Manifest, "pipelines">>({ pipelines: entries.map(([name, steps]) => ({ name, steps: steps.map((spec) => ({ spec, name: spec.split(":")[0] })) })) }, "host");
 const BOOTED = pipelines(["readPage", ["authz.require:pages.read", "authz.fields:pages?shape=item"]], ["savePage", ["authz.require:pages.write", "authz.keepFields:pages"]], ["listUsers", ["authz.require:users.read", "authz.fields:users?shape=array"]]);
@@ -35,9 +35,17 @@ describe("comparing the permissions of two identities", () => {
     expect(await covers(undefined, holder("reader"))).toBe(false);
   });
 
-  it("gives nothing for a role the configuration does not declare", async () => {
-    expect(await covers(undefined, holder("gone"))).toBe(true);
+  it("counts a role the configuration does not declare as nothing for its holder and as everything against others", async () => {
     expect(await covers(holder("gone"), holder("reader"))).toBe(false);
+    expect(await covers(holder("gone", "pages"), holder("reader"))).toBe(true);
+    for (const own of [undefined, holder("pages"), holder("gone"), holder("gone", "pages")]) expect(await covers(own, holder("reader", "gone"))).toBe(false);
+    expect(await covers(holder("all"), holder("reader", "gone"))).toBe(true);
+  });
+
+  it("names the roles that grant some permissions, by themselves or together with what every caller may do", () => {
+    expect(authz.rolesWith(["pages.write"])).toEqual(["all", "pages", "listed"]);
+    expect(authz.rolesWith(["pages.write", "pages.archive.read"])).toEqual(["all", "pages"]);
+    expect(authz.rolesWith(["news.read"])).toEqual(authz.listRoles());
   });
 
   it("names the roles an identity covers", () => {

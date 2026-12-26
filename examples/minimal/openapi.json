@@ -26791,7 +26791,7 @@
             }
           },
           "401": {
-            "description": "not authenticated",
+            "description": "not authenticated; the caller has no active account any more",
             "content": {
               "application/json": {
                 "schema": {
@@ -27029,7 +27029,7 @@
             }
           },
           "401": {
-            "description": "not authenticated",
+            "description": "not authenticated; the caller has no active account any more",
             "content": {
               "application/json": {
                 "schema": {
@@ -27499,7 +27499,7 @@
             }
           },
           "401": {
-            "description": "not authenticated",
+            "description": "not authenticated; the caller has no active account any more",
             "content": {
               "application/json": {
                 "schema": {
@@ -27653,7 +27653,7 @@
             }
           },
           "401": {
-            "description": "not authenticated",
+            "description": "not authenticated; the caller has no active account any more",
             "content": {
               "application/json": {
                 "schema": {
@@ -27847,7 +27847,7 @@
             }
           },
           "401": {
-            "description": "not authenticated",
+            "description": "not authenticated; the caller has no active account any more",
             "content": {
               "application/json": {
                 "schema": {
@@ -27977,7 +27977,7 @@
             }
           },
           "401": {
-            "description": "not authenticated",
+            "description": "not authenticated; the caller has no active account any more",
             "content": {
               "application/json": {
                 "schema": {

@@ -1,7 +1,7 @@
-import type { Accounts } from "@michaelthielemann/kestrel-contracts/accounts";
+import type { Accounts, AccountsError } from "@michaelthielemann/kestrel-contracts/accounts";
 import type { AuthnError, Identity } from "@michaelthielemann/kestrel-contracts/authn";
 import type { Authz } from "@michaelthielemann/kestrel-contracts/authz";
-import { customFailure, err, isErr, ok, type Result } from "@michaelthielemann/kestrel-contracts/errors";
+import { customFailure, err, failure, isErr, ok, type Result } from "@michaelthielemann/kestrel-contracts/errors";
 import type { Persistence } from "@michaelthielemann/kestrel-contracts/persistence2";
 import type { Rights } from "@michaelthielemann/kestrel-contracts/rights";
 import type { User } from "./impl.ts";
@@ -13,9 +13,9 @@ export const LAST_ADMIN_STATUS = 409;
 type Judged = Pick<User, "id" | "username" | "roles">;
 
 export interface AccountGuard extends Accounts {
-  /** {@link Accounts.mayChange} for accounts at hand, in their order. */
-  changeable(identity: Identity | undefined, users: readonly Judged[]): Promise<Result<boolean[], AuthnError>>;
-  /** Those of `roles` with rights the caller does not have, so that it may not give them to an account; roles the account `id` holds already are no gift. */
+  /** {@link Accounts.mayChange} for accounts at hand, in their order; none for a caller without an active account. */
+  changeable(identity: Identity | undefined, users: readonly Judged[]): Promise<Result<boolean[], AccountsError>>;
+  /** Those of `roles` with rights the caller does not have, so that it may not give them to an account; roles the account `id` holds already are no gift. The caller counts as {@link Accounts.mayChange} says. */
   rolesBeyond(identity: Identity | undefined, roles: readonly string[], id?: string): Promise<Result<string[], AuthnMultiError>>;
   /** Whether `user` is active and holds `adminPermission`. */
   isAdmin: (user: User) => Promise<Result<boolean, AuthnError>>;
@@ -23,8 +23,8 @@ export interface AccountGuard extends Accounts {
   keepLast: (user: User, next: { roles: string[]; active: boolean }) => Promise<Result<void, AuthnMultiError>>;
   /** The declared roles no active account may give to another one; empty while there is no active account. */
   ungrantableRoles(): Promise<Result<string[], AuthnMultiError>>;
-  /** The declared roles that hold `adminPermission`. */
-  adminRoles(): Promise<Result<string[], AuthnError>>;
+  /** The declared roles that hold `adminPermission`, each with the declared ones that lack a right of it. */
+  adminRoles(): Promise<Result<Map<string, string[]>, AuthnError>>;
 }
 
 export function identityOf(user: Judged): Identity {
@@ -47,14 +47,24 @@ export function accountGuard(adminPermission: string, db: Persistence, authz: Au
     return identity === undefined ? ok(false) : authz.can(identity, adminPermission);
   };
 
+  const asStored = async (identity: Identity | undefined): Promise<Result<Identity | undefined, AccountsError>> => {
+    if (identity === undefined) return ok(undefined);
+    const found = await db.findOne<User>(USERS, { id: identity.id });
+    if (isErr(found)) return err(transientOnly(found.error));
+    if (found.value?.active === true) return ok(identityOf(found.value));
+    return err(failure("UNAUTHENTICATED", "authn/multi: the caller has no active account any more, so it changes no account and gives no role", { hint: "sign in with an active account" }));
+  };
+
   const changeable: AccountGuard["changeable"] = async (identity, users) => {
+    const caller = await asStored(identity);
+    if (isErr(caller)) return caller.error.code === "TRANSIENT" ? caller : ok(users.map(() => false));
     const judged = new Map<string, boolean>();
     const verdicts: boolean[] = [];
     for (const user of users) {
       const key = JSON.stringify([...user.roles].sort());
-      let verdict = identity?.id === user.id ? true : judged.get(key);
+      let verdict = caller.value?.id === user.id ? true : judged.get(key);
       if (verdict === undefined) {
-        const covered = await covers(identity, identityOf(user));
+        const covered = await covers(caller.value, identityOf(user));
         if (isErr(covered)) return covered;
         verdict = covered.value;
         judged.set(key, verdict);
@@ -123,24 +133,28 @@ export function accountGuard(adminPermission: string, db: Persistence, authz: Au
     changeable,
     isAdmin,
     async mayChange(identity, id) {
-      if (identity?.id === id) return ok(true);
+      const caller = await asStored(identity);
+      if (isErr(caller)) return caller;
+      if (caller.value?.id === id) return ok(true);
       const found = await db.findOne<User>(USERS, { id });
       if (isErr(found)) return err(transientOnly(found.error));
       if (!found.value) return ok(true);
-      return covers(identity, identityOf(found.value));
+      return covers(caller.value, identityOf(found.value));
     },
     async rolesBeyond(identity, roles, id) {
+      const caller = await asStored(identity);
+      if (isErr(caller)) return caller;
       const held = id === undefined ? ok(null) : await db.findOne<User>(USERS, { id });
       if (isErr(held)) return held;
       const holds = held.value?.roles ?? [];
       const given = roles.filter((role) => !holds.includes(role));
       if (given.length === 0) return ok([]);
-      const covered = await covers(identity, holderOf(roles));
+      const covered = await covers(caller.value, holderOf(roles));
       if (isErr(covered)) return covered;
       if (covered.value) return ok([]);
       const beyond: string[] = [];
       for (const role of given) {
-        const alone = await covers(identity, holderOf([role]));
+        const alone = await covers(caller.value, holderOf([role]));
         if (isErr(alone)) return alone;
         if (!alone.value) beyond.push(role);
       }
@@ -162,11 +176,15 @@ export function accountGuard(adminPermission: string, db: Persistence, authz: Au
       return active.value.length === 0 ? ok([]) : withoutGrantor(rights.listRoles(), active.value);
     },
     async adminRoles() {
-      const admins: string[] = [];
-      for (const role of rights?.listRoles() ?? []) {
-        const admin = authz === undefined ? ok(false) : await authz.can(holderOf([role]), adminPermission);
-        if (isErr(admin)) return admin;
-        if (admin.value) admins.push(role);
+      const admins = new Map<string, string[]>();
+      for (const role of rights?.rolesWith([adminPermission]) ?? []) {
+        const lacking: string[] = [];
+        for (const other of rights?.listRoles() ?? []) {
+          const covered = await covers(holderOf([other]), holderOf([role]));
+          if (isErr(covered)) return covered;
+          if (!covered.value) lacking.push(other);
+        }
+        admins.set(role, lacking);
       }
       return ok(admins);
     },
