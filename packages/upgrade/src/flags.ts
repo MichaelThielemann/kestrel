@@ -16,7 +16,7 @@ export const FLAGS: Record<string, FlagTable> = {
     value: [...CHECK_FLAGS.value, "answers", "save-answers"],
     bool: [...CHECK_FLAGS.bool, "write", "yes", "allow-dirty"],
   },
-  data: { value: ["db", "root", "out"], bool: ["json"] },
+  data: { value: ["db", "root", "out"], bool: ["json", "all"] },
   migrate: { value: ["db", "blobs-dir", "root", "answers", "media-prefix"], bool: ["plan", "originals-gone", "json"] },
 };
 

@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
+import { printable } from "@michaelthielemann/kestrel/logger";
 import { localizedColumn } from "@michaelthielemann/kestrel-contracts/helpers/content-locale";
 import { isSchemaNode, type SchemaNode } from "@michaelthielemann/kestrel-contracts/helpers/json-schema";
 import { uncleanTexts } from "@michaelthielemann/kestrel-validate-jsonschema/impl";
@@ -13,6 +14,8 @@ import { upgradingDocs } from "./ruleHelpers.ts";
 
 const RULE = "data/unclean-html";
 const SHOWN = 10;
+const SHOWN_PARTS = 5;
+const LONGEST_NAME = 60;
 
 function parsed(text: string): unknown {
   try {
@@ -22,14 +25,19 @@ function parsed(text: string): unknown {
   }
 }
 
-function uncleanIn(db: DatabaseSync, table: string, column: string, isJson: boolean, schema: SchemaNode): string[] {
+function shortened(name: string): string {
+  return printable(name.length > LONGEST_NAME ? `${name.slice(0, LONGEST_NAME)}…` : name);
+}
+
+function* uncleanIn(db: DatabaseSync, table: string, column: string, isJson: boolean, schema: SchemaNode): Generator<string> {
   const rows = db.prepare(`SELECT id, "${column}" AS value FROM "${table}" WHERE typeof("${column}") = 'text' ORDER BY id`).iterate();
-  const found: string[] = [];
   for (const row of rows) {
     const { id, value } = boundaryCast<{ id: unknown; value: string }>(row, "host");
-    for (const { path, removed } of uncleanTexts(schema, isJson ? parsed(value) : value)) found.push(`${String(id)} (${[column, ...path].join("/")}: ${removed.join(", ")})`);
+    for (const { path, removed } of uncleanTexts(schema, isJson ? parsed(value) : value)) {
+      const more = removed.length > SHOWN_PARTS ? [`and ${removed.length - SHOWN_PARTS} more parts`] : [];
+      yield `${shortened(String(id))} (${[column, ...path].map((key) => shortened(String(key))).join("/")}: ${[...removed.slice(0, SHOWN_PARTS).map(shortened), ...more].join(", ")})`;
+    }
   }
-  return found;
 }
 
 function schemaOf(root: string, source: unknown): SchemaNode {
@@ -41,9 +49,10 @@ function schemaOf(root: string, source: unknown): SchemaNode {
 /**
  * `data/unclean-html`: stored texts at a place a schema of the `validate-jsonschema` config marks with `format: "html"`
  * that lose something when they are cleaned, such as a script. A write cleans them; until then they are read as they
- * are stored. One finding per field, naming entry, place and what cleaning takes out.
+ * are stored. One finding per field, naming entry, place and what cleaning takes out: for the first ten texts, or for
+ * each one with `isComplete`.
  */
-export function uncleanHtmlFindings(file: string, root: string, config: unknown, model: DataContentModel | undefined): Finding[] {
+export function uncleanHtmlFindings(file: string, root: string, config: unknown, model: DataContentModel | undefined, isComplete = false): Finding[] {
   const schemas = isRecord(config) && isRecord(config.schemas) ? Object.entries(config.schemas) : [];
   const findings: Finding[] = [];
   const db = new DatabaseSync(file, { readOnly: true });
@@ -60,10 +69,17 @@ export function uncleanHtmlFindings(file: string, root: string, config: unknown,
       };
       try {
         const schema = schemaOf(root, source);
-        const found = columns.flatMap((column) => uncleanIn(db, typeName, column, declared?.type === undefined || declared.type === "json", schema));
-        if (found.length === 0) continue;
-        const more = found.length > SHOWN ? `, and ${found.length - SHOWN} more` : "";
-        report(target, `${found.length} stored text(s) of "${target}" lose markup when they are cleaned, and are read uncleaned until then: ${found.slice(0, SHOWN).join(", ")}${more}`, "look at each text, then save the entry through a pipeline that runs validate.sanitize for the field, which stores the cleaned text");
+        const named: string[] = [];
+        let count = 0;
+        for (const column of columns) {
+          for (const text of uncleanIn(db, typeName, column, declared?.type === undefined || declared.type === "json", schema)) {
+            count += 1;
+            if (isComplete || count <= SHOWN) named.push(text);
+          }
+        }
+        if (count === 0) continue;
+        const more = count > named.length ? `, and ${count - named.length} more, which --all names` : "";
+        report(target, `${count} stored text(s) of "${target}" lose markup when they are cleaned, and are read uncleaned until then: ${named.join(", ")}${more}`, "look at each text, then save the entry through a pipeline that runs validate.sanitize for the field, which stores the cleaned text");
       } catch (thrown) {
         report(`${target}:unread`, `the stored HTML of "${target}" was not checked, because its schema cannot be used: ${errorText(thrown)}`, "correct the schema, then run data again");
       }

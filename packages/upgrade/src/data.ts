@@ -634,7 +634,7 @@ async function blobstoreFindings(root: string, configs: ModuleConfigs, mediaIds:
 }
 
 /** Copies `dbFile` (and any `-wal`/`-shm` siblings), verifies the copy with `PRAGMA quick_check`, then reads it through the project's own persistence-sqlite; the given file is never opened after the copy. The copy directory is always removed before returning, whether the step succeeds or refuses. */
-export async function runDataStep(dbFile: string, root: string, plugins: readonly UpgradePlugin[] = []): Promise<DataStepResult> {
+export async function runDataStep(dbFile: string, root: string, plugins: readonly UpgradePlugin[] = [], isComplete = false): Promise<DataStepResult> {
   const dir = await mkdtemp(join(tmpdir(), "kestrel-upgrade-data-"));
   trackTempDir(dir);
   try {
@@ -654,7 +654,6 @@ export async function runDataStep(dbFile: string, root: string, plugins: readonl
     let counts: Record<string, Record<string, number | null>>;
     let reservedFields: Record<string, Record<string, number | null>>;
     let columns: Finding[];
-    let accounts: Finding[];
     let mediaLayout: Finding[];
     let dataModelIssues: Finding[];
     let fromPlugin: Finding[];
@@ -672,8 +671,7 @@ export async function runDataStep(dbFile: string, root: string, plugins: readonl
       dataModelIssues = [...loadIssuesAsFindings(detectIssues), ...(configs.problem === undefined ? [] : [configLoadFailedFinding(configs.problem, plugin)]), ...issues];
       counts = contentModel === undefined ? {} : await underscoreFieldCounts(copy, db, contentModel);
       reservedFields = contentModel === undefined ? {} : await reservedFieldCounts(copy, db, contentModel);
-      columns = [...jsonBodyLimitFindings(copy, contentModel, configs.bodyLimits), ...slugLengthFindings(copy, contentModel), ...mediaLengthFindings(copy), ...columnTypeFindings(copy, contentModel), ...unstorableCharacterFindings(copy, contentModel), ...uncleanHtmlFindings(copy, root, configs.configs.get("validate-jsonschema"), contentModel)];
-      accounts = accountFindings(copy);
+      columns = [...jsonBodyLimitFindings(copy, contentModel, configs.bodyLimits), ...slugLengthFindings(copy, contentModel), ...mediaLengthFindings(copy), ...columnTypeFindings(copy, contentModel), ...unstorableCharacterFindings(copy, contentModel), ...uncleanHtmlFindings(copy, root, configs.configs.get("validate-jsonschema"), contentModel, isComplete), ...accountFindings(copy)];
       mediaLayout = await storageFindings(root, copy, db, plugins, configs);
       translationSlugs = await translationSlugFindings(db, contentModel);
       redirectRules = await redirectReservedPathFindings(db, configs.configs.get("redirects-default"));
@@ -684,7 +682,7 @@ export async function runDataStep(dbFile: string, root: string, plugins: readonl
       db.close();
     }
     const blobs = await blobstoreFindings(root, configs, mediaIds);
-    const findings = [...queued.findings, ...underscoreFieldFindings(counts), ...reservedFieldFindings(reservedFields), ...columns, ...accounts, ...mediaLayout, ...translationSlugs, ...redirectRules, ...undelivered, ...blobs, ...dataModelIssues, ...fromPlugin];
+    const findings = [...queued.findings, ...underscoreFieldFindings(counts), ...reservedFieldFindings(reservedFields), ...columns, ...mediaLayout, ...translationSlugs, ...redirectRules, ...undelivered, ...blobs, ...dataModelIssues, ...fromPlugin];
     const report: UpgradeReport = {
       schema: 1,
       tool: { name: "kestrel-upgrade", version: toolVersion() },

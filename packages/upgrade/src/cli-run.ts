@@ -1017,7 +1017,7 @@ async function runData(args: ParsedArgs, stdout: (line: string) => void, stderr:
     stderr("data refuses to run while a dependency is not built for this version or its kestrel field is refused");
     return 2;
   }
-  const result = await runDataStep(resolve(db), root, options.plugins ?? []);
+  const result = await runDataStep(resolve(db), root, options.plugins ?? [], boolFlag(args, "all"));
   if (result.error !== undefined) {
     stderr(result.error);
     return result.exitCode;

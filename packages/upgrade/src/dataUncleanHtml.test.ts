@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createPersistenceSqlite } from "@michaelthielemann/kestrel-persistence-sqlite/impl";
 import { runDataStep } from "./data.ts";
+import { runUpgradeCli } from "./plugin.ts";
 import { uncleanHtmlFindings } from "./dataUncleanHtml.ts";
 import { upgradingDocs } from "./ruleHelpers.ts";
 import { tempDir } from "../../../test-fixtures/tempDir.ts";
@@ -57,16 +58,49 @@ describe("data/unclean-html", () => {
     expect(result.exitCode).toBe(0);
   });
 
-  it("names at most ten, and says when a schema cannot be used", async () => {
+  it("names ten and how to see the rest, or every one with all, and says when a schema cannot be used", async () => {
     const db = createPersistenceSqlite({ file });
     await db.ensureCollection("notes", { body: "json" });
     for (let i = 0; i < 12; i++) await db.createOne("notes", { id: `n${String(i).padStart(2, "0")}`, body: [{ text: EVIL }] });
     db.close();
-    const [found] = uncleanHtmlFindings(file, dir, { schemas: { "notes.body": body, "ghosts.body": body } }, undefined);
-    expect(found?.message).toMatch(/^12 stored text\(s\) .*n09 \(body\/0\/text: [^)]*\), and 2 more$/);
+    const schemas = { "notes.body": body, "ghosts.body": body };
+    const [found] = uncleanHtmlFindings(file, dir, { schemas }, undefined);
+    expect(found?.message).toMatch(/^12 stored text\(s\) .*n09 \(body\/0\/text: [^)]*\), and 2 more, which --all names$/);
+    const [whole] = uncleanHtmlFindings(file, dir, { schemas }, undefined, true);
+    expect(whole?.message).toMatch(/^12 stored text\(s\) .*n11 \(body\/0\/text: [^)]*\)$/);
     const [unread] = uncleanHtmlFindings(file, dir, { schemas: { "notes.body": "gone.json" } }, undefined);
     expect(unread).toMatchObject({ id: "data/unclean-html:notes.body:unread", severity: "warning" });
     expect(unread?.message).toContain('the stored HTML of "notes.body" was not checked');
     expect(uncleanHtmlFindings(file, dir, undefined, undefined)).toEqual([]);
+  });
+
+  it("prints stored names without a character a terminal acts on, and cuts them", async () => {
+    const attributes = Array.from({ length: 3000 }, (_, index) => `x\u001b[2J${index}="1"`).join(" ");
+    const db = createPersistenceSqlite({ file });
+    await db.ensureCollection("notes", { body: "json" });
+    await db.createOne("notes", { id: `n\u001b]0;x\u0007${"y".repeat(500)}`, body: { [`k\u001b[31m\n${"z".repeat(500)}`]: `<p ${attributes}>a</p>` } });
+    db.close();
+    const [found] = uncleanHtmlFindings(file, dir, { schemas: { "notes.body": { additionalProperties: html } } }, undefined, true);
+    expect(found?.message).not.toMatch(/\p{Cc}/u);
+    expect(found?.message).toContain("n\\u001b]0;x\\u0007yyy");
+    expect(found?.message).toContain("body/k\\u001b[31m\\u000azzz");
+    expect(found?.message).toContain("x\\u001b[2j0 on <p>");
+    expect(found?.message).toMatch(/, and 2995 more parts\)$/);
+    expect(found?.message.length).toBeLessThan(900);
+  });
+
+  it("reads --all from the command", async () => {
+    const root = await projectRoot({ "notes.teaser": html });
+    const db = createPersistenceSqlite({ file });
+    await db.ensureCollection("notes", { body__de: "json", body__en: "json", teaser: "string" });
+    for (let i = 0; i < 12; i++) await db.createOne("notes", { id: `n${String(i).padStart(2, "0")}`, teaser: EVIL });
+    db.close();
+    const printed = async (...flags: string[]): Promise<string> => {
+      const lines: string[] = [];
+      expect(await runUpgradeCli(["data", "--db", file, "--root", root, ...flags], { stdout: (line) => void lines.push(line), stderr: (line) => void lines.push(line) })).toBe(0);
+      return lines.join("\n");
+    };
+    expect(await printed()).toContain("and 2 more, which --all names");
+    expect(await printed("--all")).toContain("n11 (teaser: ");
   });
 });

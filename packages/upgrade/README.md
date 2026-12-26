@@ -23,7 +23,7 @@ kestrel upgrade check [--root <dir>] [--entry <file>] [--json] [--fail-on error|
                       [--run-setup <use>]... [--data-report <file>]
 kestrel upgrade fix   [--write] [--yes] [--answers <file>] [--save-answers <file>] [--allow-dirty]
                       [--data-report <file>] (+ the check flags)
-kestrel upgrade data  --db <sqlite file> --root <dir> [--json] [--out <file>]
+kestrel upgrade data  --db <sqlite file> --root <dir> [--all] [--json] [--out <file>]
 kestrel upgrade migrate --db <sqlite file> --blobs-dir <dir> [--root <dir>] [--plan] [--answers <file>] [--originals-gone] [--media-prefix <prefix>] [--json]
 ```
 
@@ -36,7 +36,7 @@ JSON the `data` command's own `--out <file>` writes, read back through `RuleCont
 (kept separate from a plugin's own `LoadedProject.data` so a report never overwrites it). `data` copies the given SQLite
 file (and any `-wal`/`-shm` siblings), verifies the copy with `PRAGMA quick_check`, then reads it
 through the project's own installed `persistence-sqlite`, so the storage layout stays that module's
-knowledge. Besides `PRAGMA quick_check`, the tool itself only reads the table list from
+knowledge. `--all` names every text of `data/unclean-html`, not only the first ten of a field. Besides `PRAGMA quick_check`, the tool itself only reads the table list from
 `sqlite_master`, the columns of a table through `PRAGMA table_info` and, for `data/json-body-limit`, the `id` and the
 stored size of every column of each row of a content collection (one `SELECT` with `length`), for `data/slug-length`, the `id` and the length of each slug above the bound, for the rules on accounts, the `id`, name, roles and password hash of each account of `authn-multi`, for `data/media-length`, the `id`, folder, file name and provenance of each item of `media-default`, for `data/unclean-html`, the `id` and the value of each field with a schema in the `validate-jsonschema` config, for `data/unstorable-characters`, the `id` and
 the value of each text that holds U+0000, U+FFFD or one of the two escapes in JSON (one `SELECT` per column) and, for `data/undelivered-outputs`, the count of the `delivery-static` status rows outside the delivered types and locales (one grouped `SELECT`), all read-only. Its `data/storage-shape` check runs the detection

@@ -826,7 +826,7 @@ column work on 6.x as well, so you can change them before the update.
 | a branch with a `const` under `properties.type`, for a value without a `type` | not read | not read | read |
 | `properties` or `items` beside `oneOf` or `anyOf` | not read | read | read |
 | `properties` at the target of a `$ref` that has `properties` beside it | not read | not read | read |
-| `if`, `then`, `else`, `not`, `contains`, `dependentSchemas`, `propertyNames`, `unevaluatedProperties`, `unevaluatedItems`, an unknown keyword, a `$ref` by address | not read | not read | stops the start |
+| `if`, `then`, `else`, `not`, `contains`, `dependentSchemas`, `propertyNames`, `unevaluatedProperties`, `unevaluatedItems`, an unknown keyword, a `$ref` by address, a `$ref` in a part with an `$id` that is named `properties`, `patternProperties`, `enum`, `dependencies` or `definitions` | not read | not read | stops the start |
 
 [`validate/schema-mark`](#validate-schema-mark) lists the places of the last row before the update. State the mark beside
 the condition, which then only says what else holds. This form works on 6.x as well:
@@ -845,9 +845,10 @@ describes, although only the more specific schema counts for them; a plain text 
 [`data/unclean-html`](#data-unclean-html) lists stored HTML that 7.0 would clean. The first start rebuilds the reference
 index once, so an id at a place 6.x did not read keeps its target from being deleted from then on.
 
-A string that one branch of a union takes as HTML and another as plain text is cleaned, which changes plain text such as
-`a <b`. `kestrel check` reports such a union as `html-or-plain-text`: tell the branches apart by a `const` under
-`properties.type` that both require, or give the plain text a property of its own.
+A string that one branch of a union takes as HTML is cleaned as well when the value matches another branch, for which it is
+plain text, and that changes plain text such as `a <b`. `kestrel check` reports such a union as `html-or-plain-text`: tell the
+branches apart by a `const` or an `enum` under one property, such as `type`, that they require, or give the plain text a
+property of its own.
 
 ### Time zone of cron expressions
 
@@ -2255,8 +2256,9 @@ fields of its content; one without a `type` is read as text and as JSON. The too
 #### data-unclean-html
 `data/unclean-html` reads, for every field with a schema in the `validate-jsonschema` config, the stored values, one column
 per locale for a localized field, and cleans each text at a `format: "html"` place as `validate.sanitize` does in 7.0. One
-finding per field names the number of texts that lose something and the first ten with their entry `id`, place and what is
-taken out, such as `<script>` or `onclick on <p>`. 6.x stored HTML at some places of a composed schema as it was sent, see
+finding per field names the number of texts that lose something and the first ten with their entry `id`, place and the first
+five parts that are taken out, such as `<script>` or `onclick on <p>`; `kestrel upgrade data --all` names every text. 50,000
+entries with five texts each take 6 to 20 seconds. 6.x stored HTML at some places of a composed schema as it was sent, see
 [HTML and references in composed schemas](#html-and-references-in-composed-schemas). Look at each entry, then save it once
 under 7.0, which stores the cleaned text; until then a page shows what is stored. Older versions of an entry are not read:
 restoring one runs `validate.sanitize` where the restore pipeline has it. A field whose schema cannot be used is named as
