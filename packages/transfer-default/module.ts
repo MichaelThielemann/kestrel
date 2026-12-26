@@ -83,9 +83,8 @@ function readReport(transfer: TransferDefault, step: string, kind?: JobKind): St
     const offset = first(ctx.query.offset) ?? "0";
     const outcome = first(ctx.query.outcome);
     if (!COUNT.test(limit) || !COUNT.test(offset) || Number(limit) < 1 || Number(limit) > 500) return ctx.fail("VALIDATION", `transfer.${step}: limit must be 1 to 500 and offset a whole number`);
-    const found = await transfer.job(ctx.params.id, kind);
-    if (isErr(found)) return ctx.fail(found.error);
-    if (found.value === null) return ctx.fail("NOT_FOUND", "transfer/default: no such job");
+    const refused = await transfer.reportRefusal(ctx.params.id, ctx.identity?.id, kind);
+    if (refused !== null) return ctx.fail(refused);
     const report = await transfer.control.report(ctx.params.id, Number(limit), Number(offset), outcome);
     if (isErr(report)) return ctx.fail(report.error);
     return ok({ ...ctx, result: report.value });
@@ -451,11 +450,11 @@ export default defineModule({
     report: {
       effect: "read",
       summary: "One page of the report of job params.id, in entry order, for an export only the entries it failed at: per entry its area, ids, a label, the check verdict, the outcome and why, the passes it ran, its attempts, the failure and, after the check pass of an import, what an import with conflictMode overwrite does with it",
-      reads: ["params.id", "query"],
+      reads: ["params.id", "query", "identity?"],
       writes: ["result"],
       query: { limit: { type: "integer", minimum: 1, maximum: 500 }, offset: { type: "integer", minimum: 0 }, outcome: { type: "string" } },
       output: REPORT,
-      errors: { 400: "missing id, or an invalid limit or offset", 404: "no such job" },
+      errors: { 400: "missing id, or an invalid limit or offset", 403: "the caller did not start the export (`details.reason` `creator`)", 404: "no such job" },
     },
     readJob: (kind: string) => ({
       effect: "read" as const,
@@ -476,11 +475,11 @@ export default defineModule({
     readReport: (kind: string) => ({
       effect: "read" as const,
       summary: `One page of the report of job params.id of kind ${kind}, as transfer.report answers it; a job of the other kind answers like an unknown id`,
-      reads: ["params.id", "query"],
+      reads: ["params.id", "query", "identity?"],
       writes: ["result"],
       query: { limit: { type: "integer", minimum: 1, maximum: 500 }, offset: { type: "integer", minimum: 0 }, outcome: { type: "string" } },
       output: REPORT,
-      errors: { 400: "missing id, or an invalid limit or offset", 404: `no such job, or a job that is not of kind ${kind}` },
+      errors: { 400: "missing id, or an invalid limit or offset", ...(kind === "export" ? { 403: "the caller did not start the export (`details.reason` `creator`)" } : {}), 404: `no such job, or a job that is not of kind ${kind}` },
     }),
     readRunning: (kind: string) => ({
       effect: "read" as const,

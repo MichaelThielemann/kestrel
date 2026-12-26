@@ -107,6 +107,8 @@ export interface TransferDefault {
   stage(jobId: string, userId: string): Promise<Result<JobView, KestrelError>>;
   /** The job, or `null`; with `kind`, also `null` for a job of the other kind. */
   job(jobId: string, kind?: JobKind): Promise<Result<JobView | null, KestrelError>>;
+  /** Why `userId` may not read the report of `jobId`, or `null`: anyone may for an import, only the user who started it for an export, whose report names accounts and files. */
+  reportRefusal(jobId: string, userId: string | undefined, kind?: JobKind): Promise<KestrelError | null>;
   /** The jobs that have not ended yet (every phase but finished, failed and cancelled), oldest first, at most {@link RUNNING_LIMIT}; with `kind`, only jobs of that kind; `mine` marks those created by `userId`. */
   running(userId: string, kind?: JobKind): Promise<Result<{ items: RunningJob[]; total: number }, KestrelError>>;
   /** Removes uploads past `uploadTtlSeconds`, exports past `exportTtlSeconds` and jobs past `jobRetentionDays`, with their parts and staged files. */
@@ -419,6 +421,14 @@ export async function createTransferDefault(config: TransferConfig, deps: Omit<S
       }
       const failed = await fail(row, "staging", outcome.refused);
       return err(failed ?? refused(outcome.refused, outcome.refused.reason === "unsupported" ? "UNSUPPORTED" : "VALIDATION"));
+    },
+
+    async reportRefusal(jobId, userId, kind) {
+      const row = await db.findOne<JobRow>(JOBS, { id: jobId });
+      if (isErr(row)) return row.error;
+      if (row.value === null || (kind !== undefined && row.value.kind !== kind)) return failure("NOT_FOUND", "transfer/default: no such job");
+      if (row.value.kind === "export" && row.value.userId !== userId) return failure("FORBIDDEN", "transfer/default: only the user who started the export can read its report", { details: { reason: "creator" } });
+      return null;
     },
 
     async job(jobId, kind) {

@@ -135,6 +135,19 @@ describe("transfer/default kind-scoped steps", () => {
     }
   });
 
+  it("answer the report of an export only to the user who started it, and of an import to anyone the route admits", async () => {
+    const { run, instance } = await boot();
+    const imported = await stagedImport(run);
+    const exported = await runningExport(instance);
+    for (const step of ["transfer.readReport:export", "transfer.report"]) {
+      expect((await run(step, { params: { id: exported } })).status).toBe(200);
+      const refused = await run(step, { params: { id: exported } }, "user-ben");
+      expect(refused).toMatchObject({ status: 403, code: "FORBIDDEN", details: { reason: "creator" } });
+      expect(refused.result).toBeUndefined();
+    }
+    for (const step of ["transfer.readReport:import", "transfer.report"]) expect((await run(step, { params: { id: imported } }, "user-ben")).status).toBe(200);
+  });
+
   it("leave a job of the other kind in its phase when cancelling is refused", async () => {
     const { run, instance } = await boot();
     const imported = await stagedImport(run);

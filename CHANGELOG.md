@@ -905,6 +905,11 @@ section and later are checked against the rule reference.
   more than the 2000 allowed` instead of `media/default: alt must be plain text (max 2000 chars)`. The number has not
   changed.
   Upgrade rule: none, by hand
+- `transfer-default`: only the user who started an export can read its report. `transfer.report` and
+  `transfer.readReport:export` answer anyone else `403` with `details.reason` `creator`, as the download does, because the
+  report now names the accounts, files and entries an export failed at. The job itself and the report of an import stay
+  open to every caller the route's permission admits.
+  Upgrade rule: none, by hand
 - `media-default`: `media.upload`, `media.uploadWithId` and `media.update` name in `_corrected` a file name that is stored in
   another form than it was sent, with one or more of the changes `address-form`, `control-characters` and, when a part of
   it was lost, `shortened`; before, only the stored `filename` told. Most uploads have one. An upload points at the file
