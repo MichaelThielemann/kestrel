@@ -70,6 +70,7 @@ const ID_OR_IDS: Paths = { "$.id": "reference", ...IDS };
 const MOVES: Paths = { "$.moves[].type": "content type name", "$.moves[].id": "reference", "$.moves[].locale": "language code", "$.moves[].from": "site path", "$.moves[].to": "site path" };
 const REDIRECTS: Paths = { "$.rules[].from": "site path", "$.rules[].to": "link target", "$.rules[].status": "redirect status" };
 const UPLOAD: Paths = { "$.folder": "media folder", "$.provenance": "origin as text" };
+const TAKEN_OVER: Paths = { ...UPLOAD, "$.filename": "file name" };
 const COMMENT: Paths = { "$.comment": "multi-line text" };
 const EXPORT: Paths = { "$.content[]": "content type name", "$.locales[]": "language code" };
 const COUNTED_LOGIN: Paths = { "$.username": "account name", "$.email": "email address" };
@@ -129,7 +130,7 @@ export const FIELD_KINDS: Readonly<Record<string, Paths>> = {
   "inbox/default inbox.remove": IDS,
   "media/default media.createFolder": { "$.path": "media folder" },
   "media/default media.importTexts": { "$.locale": "language code", ...mediaTexts("$") },
-  "media/default media.planImport": UPLOAD,
+  "media/default media.planImport": TAKEN_OVER,
   "media/default media.purge": IDS,
   "media/default media.renameFolder": { "$.path": "media folder" },
   "media/default media.replace": { "$.provenance": "origin as text" },
@@ -146,7 +147,7 @@ export const FIELD_KINDS: Readonly<Record<string, Paths>> = {
     ...mediaTexts("$"),
   },
   "media/default media.upload": UPLOAD,
-  "media/default media.uploadWithId": UPLOAD,
+  "media/default media.uploadWithId": TAKEN_OVER,
   "mfa/totp mfa.check": { "$.code": "one-time code" },
   "mfa/totp mfa.forget": { "$.id": "reference" },
   "mfa/totp mfa.startSetup": { ...CREDENTIALS, "$.enrollmentCode": "one-time code" },

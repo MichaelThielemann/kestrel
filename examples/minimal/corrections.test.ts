@@ -103,6 +103,15 @@ describe("examples/minimal: a write that corrects a name or an address says so",
     expect((await request("POST", "/login", { username: "Max", password: PASSWORD })).status).toBe(200);
   });
 
+  it("serves a file and hands it over under letters outside Latin, by the address it answers", async () => {
+    const item = await saved("POST", "/media", undefined, upload("scripts", "\u0444\u043e\u0442\u043e.pdf"));
+    expect(item).toMatchObject({ filename: "\u0444\u043e\u0442\u043e.pdf", path: `/media/${String(item.id)}/%D1%84%D0%BE%D1%82%D0%BE.pdf` });
+    const headers = { authorization: `Bearer ${token}` };
+    expect((await fetch(`${base}${String(item.path)}`, { headers })).status).toBe(200);
+    const downloaded = await fetch(`${base}/media/${String(item.id)}/file`, { headers });
+    expect([downloaded.status, downloaded.headers.get("content-disposition")]).toEqual([200, expect.stringContaining("filename*=UTF-8''%D1%84%D0%BE%D1%82%D0%BE.pdf")]);
+  });
+
   it("answers a new user without the member when nothing was corrected", async () => {
     expect(await saved("POST", "/users", { username: "Clean Name", password: PASSWORD, roles: ["editor"] })).not.toHaveProperty("_corrected");
   });

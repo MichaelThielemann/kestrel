@@ -306,7 +306,7 @@ describe("media-default storage: converting 5.x items to the id key layout", () 
     const outcome = expectOk(await migrate(db, blobs)).modules[0]!.migrations[0]!.outcome!;
     expect(outcome.counts).toMatchObject({ typeDemoted: 2, svgDemoted: 0 });
     expect(outcome.notes.map((n) => n.item)).toEqual(["t1", "t2"]);
-    expect((await rowsOf(db)).map((r) => [r.id, r.key])).toEqual([["t1", "media/t1/spin-apng.bin"], ["t2", "media/t2/photo-jpg.bin"], ["t3", "media/t3/ok.jpg"], ["t4", "media/t4/blob-bin.bin"]]);
+    expect((await rowsOf(db)).map((r) => [r.id, r.key])).toEqual([["t1", "media/t1/spin-apng.bin"], ["t2", "media/t2/photo-jpg.bin"], ["t3", "media/t3/ok.jpg"], ["t4", "media/t4/blob.bin"]]);
   });
 
   it("plans on data that needs nothing without writing the version row", async () => {

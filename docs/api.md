@@ -228,9 +228,9 @@ without Nuxt: [`../examples/h3`](../examples/h3).
   document in the answer then holds it. `changes` holds one or more of
   `edge-white-space`, `control-characters`, `unicode-form` (a name was put in Unicode NFC), `address-form` (a slash
   added at the start or removed at the end of an address inside the site, an empty part of a folder name removed, or a
-  file name put in ASCII letters, digits, `.`, `_` and `-` with the extension of its type) and `shortened` (a part of a
-  file name was lost: what it has over 200 characters in that form was cut off in front of its extension, or a letter
-  has no form in ASCII, as in a name in Chinese or Cyrillic) and `disallowed-markup` (cleaning took something out of HTML or
+  file name put in letters, marks and digits, `.`, `_` and `-`, its Latin letters spelled in ASCII, with the extension of
+  its type) and `shortened` (a part of a file name was lost: what it has over 200 bytes in that form was cut off in front
+  of its extension) and `disallowed-markup` (cleaning took something out of HTML or
   SVG, see [below](#removed-markup)). Most uploads have an `address-form`; an upload of several
   files names those that lost markup first and the shortened ones after them. `removed` names the control characters that were removed, each once and at most
   16, and is there exactly when `changes` holds `control-characters`. In a name, a file name or an address these are
@@ -739,7 +739,7 @@ replication snapshots, the site export and `redirects.json`), so on disk e.g.
 an empty type answers 415 (`UNSUPPORTED`). Only the lower-cased `type/subtype` is stored, plus the
 `charset` of a `text/*` type when it is a token (`IMAGE/PNG; x=1` is stored as `image/png`,
 `text/plain; Charset=UTF-8` as `text/plain; charset=utf-8`); a static host that types by extension
-picks its own charset. `<name>` is `filename` transliterated (`ä` becomes `ae`, `ß` becomes `ss`, `é` becomes `e`) and reduced to `[A-Za-z0-9_-]`, with
+picks its own charset. `<name>` is `filename` transliterated (`ä` becomes `ae`, `ß` becomes `ss`, `é` becomes `e`) and reduced to letters, marks and digits of any script, `_` and `-`, with
 one extension, taken from that stored type and never from the uploaded name (`Photo 1.JPG` sent as
 `image/jpeg` becomes `Photo-1.jpg`; what stands behind the last dot and is no known file extension stays in the name, so
 `Protokoll 12.03.2026` sent as `application/pdf` becomes `Protokoll-12-03-2026.pdf`), so that a static host deriving `Content-Type` from the extension

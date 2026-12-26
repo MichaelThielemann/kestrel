@@ -4,7 +4,16 @@ const MAX_NAME_BYTES = 200;
 
 const bytesOf = (text: string): Uint8Array => new TextEncoder().encode(text);
 
-const firstBytes = (text: string, count: number): string => String.fromCharCode(...bytesOf(text).subarray(0, count));
+function firstBytes(text: string, count: number): string {
+  let used = 0;
+  let end = 0;
+  for (const character of text) {
+    used += bytesOf(character).length;
+    if (used > count) break;
+    end += character.length;
+  }
+  return text.slice(0, end);
+}
 
 /** `name`, cut in front of its extension to the name length limit. */
 export function capName(name: string): string {

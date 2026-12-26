@@ -179,8 +179,8 @@ const FOCUS = { x: 0.1, y: 0.2, w: 0.3, h: 0.3 };
 
 const TEXTS = { de: { alt: "Garten" }, en: { alt: "Garden" } };
 
-function transferFile(locales: Record<string, Record<string, string>> = TEXTS): Uint8Array {
-  const entry = { id: IMAGE, file: "files/0", filename: "garden.png", folder: "photos", contentType: "image/png", checksum: sha(PNG), provenance: { origin: "human" }, locales, framing: { focus: FOCUS, crops: {} } };
+function transferFile(locales: Record<string, Record<string, string>> = TEXTS, filename = "garden.png"): Uint8Array {
+  const entry = { id: IMAGE, file: "files/0", filename, folder: "photos", contentType: "image/png", checksum: sha(PNG), provenance: { origin: "human" }, locales, framing: { focus: FOCUS, crops: {} } };
   const files: Record<string, Uint8Array> = { "media.jsonl": encode(JSON.stringify(entry) + "\n"), "files/0": PNG };
   const members = Object.fromEntries(Object.entries(files).map(([name, data]) => [name, { sha256: sha(data), bytes: data.length }]));
   const manifest = { format: "kestrel-transfer", formatVersion: 1, kestrelVersion: "6.1.0", createdAt: "2026-12-01T10:00:00.000Z", areas: { media: { count: 1 } }, members };
@@ -203,10 +203,10 @@ async function reportOf(kestrel: Kestrel, as: Record<string, string>, id: string
   return boundaryCast<{ items: ReportEntry[] }>((await kestrel.run("readReport", { trigger: http, headers: as, params: { id }, query: { limit: "50" } })).result, "json").items;
 }
 
-async function stageFile(kestrel: Kestrel, locales?: Record<string, Record<string, string>>): Promise<{ as: Record<string, string>; id: string }> {
+async function stageFile(kestrel: Kestrel, locales?: Record<string, Record<string, string>>, filename?: string): Promise<{ as: Record<string, string>; id: string }> {
   const seeded = await kestrel.run("seedUser", { trigger: http, body: { username: "admin", password: "a long enough password", roles: ["admin"] } });
   const as = { "x-user-id": String(record(seeded.result).id) };
-  const file = transferFile(locales);
+  const file = transferFile(locales, filename);
   const created = await kestrel.run("createUpload", { trigger: http, headers: as, body: { size: file.length, sha256: sha(file) } });
   const id = String(record(created.result).id);
   expect((await kestrel.run("uploadPart", { trigger: http, headers: as, params: { id }, payload: { part: "0" }, files: [{ field: "file", filename: "site.zip", contentType: "application/zip", data: file }] })).status).toBe(200);
@@ -214,15 +214,15 @@ async function stageFile(kestrel: Kestrel, locales?: Record<string, Record<strin
   return { as, id };
 }
 
-async function prepareFile(kestrel: Kestrel, locales?: Record<string, Record<string, string>>): Promise<{ as: Record<string, string>; id: string }> {
-  const { as, id } = await stageFile(kestrel, locales);
+async function prepareFile(kestrel: Kestrel, locales?: Record<string, Record<string, string>>, filename?: string): Promise<{ as: Record<string, string>; id: string }> {
+  const { as, id } = await stageFile(kestrel, locales, filename);
   expect((await kestrel.run("checkTransfer", { trigger: http, headers: as, params: { id }, body: { mode: "migration" } })).status).toBe(200);
   await until(kestrel, as, id, "checked");
   return { as, id };
 }
 
-async function importFile(kestrel: Kestrel, locales?: Record<string, Record<string, string>>): Promise<{ report: ReportEntry[]; as: Record<string, string>; id: string }> {
-  const { as, id } = await prepareFile(kestrel, locales);
+async function importFile(kestrel: Kestrel, locales?: Record<string, Record<string, string>>, filename?: string): Promise<{ report: ReportEntry[]; as: Record<string, string>; id: string }> {
+  const { as, id } = await prepareFile(kestrel, locales, filename);
   expect((await kestrel.run("confirmTransfer", { trigger: http, headers: as, params: { id }, body: {} })).status).toBe(200);
   await until(kestrel, as, id, "finished");
   return { report: await reportOf(kestrel, as, id), as, id };
@@ -239,6 +239,13 @@ describe("transfer/default media import", () => {
     const en = record((await kestrel.run("readMedia", { trigger: http, params: { id: IMAGE }, query: { locale: "en" } })).result);
     expect(de).toMatchObject({ id: IMAGE, alt: "Garten", folder: "photos", provenance: { origin: "human" } });
     expect(en).toMatchObject({ alt: "Garden" });
+  });
+
+  it.each(["report.v2.png", "Garten-фото", "x-html.bin"])("gives a medium the name %j it has in the file, so that it keeps it over export and import", async (filename) => {
+    const kestrel = await boot();
+    const { report } = await importFile(kestrel, undefined, filename);
+    expect(report.find((entry) => entry.area === "media")).toMatchObject({ outcome: "created", failure: null, notes: [] });
+    expect(record((await kestrel.run("readMedia", { trigger: http, params: { id: IMAGE }, query: { locale: "de" } })).result)).toMatchObject({ filename });
   });
 
   it("keeps a text somebody typed before the texts of the file are written again, and says so in the report", async () => {

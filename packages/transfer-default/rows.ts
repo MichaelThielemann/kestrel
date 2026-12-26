@@ -99,6 +99,7 @@ export async function requestOf(blobs: Blobstore, route: TransferRoute, row: Ent
       if (isErr(bytes)) return bytes;
       const body: Record<string, unknown> = { folder: data.folder ?? "" };
       if (data.provenance !== null && data.provenance !== undefined) body.provenance = JSON.stringify(data.provenance);
+      if (typeof data.filename === "string") body.filename = data.filename;
       const filename = typeof data.filename === "string" ? data.filename : "file";
       const contentType = typeof data.contentType === "string" ? data.contentType : "application/octet-stream";
       return ok({ params: id, body, query: {}, payload: { ...body }, files: [{ field: "file", filename, contentType, data: bytes.value }] });

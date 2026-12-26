@@ -46,8 +46,9 @@ export function publicTreeOf(config: Pick<Config, "publicPath" | "publicCopy">):
   return `${config.publicCopy?.prefix ?? ""}${config.publicPath.slice(1)}/`;
 }
 
+/** The public URL of a file, `name` percent-encoded. */
 export function publicUrlOf(config: Pick<Config, "publicPath">, id: string, name: string): string {
-  return `${config.publicPath}/${id}/${name}`;
+  return `${config.publicPath}/${id}/${encodeURIComponent(name)}`;
 }
 
 export function copyKeyOf(config: Pick<Config, "publicPath" | "publicCopy">, id: string, name: string): string {

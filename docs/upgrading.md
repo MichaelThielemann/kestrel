@@ -964,6 +964,13 @@ The files at the old path of a moved page are deleted 120 seconds after the page
 move, and are public until then. A script or a check of yours that expects the old address to be gone at once waits that long, or set
 `movedFilesSeconds: 0`.
 
+### media-default: file names keep every script
+
+A file name keeps the letters, marks and digits of every script; 6.x replaced every other than an ASCII one. An upload
+of `фото.jpg` is stored and published as `фото.jpg`, and the `path` of the item holds it percent-encoded. A check of yours
+that expects file names of `[A-Za-z0-9._-]` accepts other letters now. Stored names and addresses do not change. An item
+a 5.x release stored is renamed by the storage migration by the same rule.
+
 ### delivery-static: outputs of removed types and locales go offline
 
 The first `delivery.resumeStale` on 7.0 unpublishes every status row of `delivery-static` that is not `deleted`

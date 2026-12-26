@@ -27,7 +27,7 @@ describe("correctFileName", () => {
     ["photo-1.jpg", { value: "photo-1.jpg", changes: [] }],
     ["Müller & Söhne.pdf", { value: "Mueller-Soehne.pdf", changes: ["address-form"] }],
     ["a\u0007b.txt", { value: "a-b.txt", changes: ["control-characters", "address-form"], removed: ["U+0007"] }],
-    ["会议 2026.txt", { value: "2026.txt", changes: ["address-form", "shortened"] }],
+    ["会议 2026.txt", { value: "会议-2026.txt", changes: ["address-form"] }],
     [`${"n".repeat(300)}.txt`, { value: `${"n".repeat(196)}.txt`, changes: ["shortened"] }],
   ])("says how %j is stored and what changed", (sent, corrected) => {
     expect(correctFileName(sent)).toEqual(corrected);

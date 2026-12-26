@@ -9,7 +9,7 @@ export const CORRECTION_CHANGES = ["edge-white-space", "control-characters", "un
  * were put in Unicode NFC. `address-form`: a slash was added at the start or removed at the end of an address inside
  * the site, an empty part of a folder name was removed, the `#` in front of an anchor was removed, or a file name was put
  * in the form its address takes.
- * `shortened`: a part of a file name is lost, because it was cut off in front of the extension or has no form in ASCII.
+ * `shortened`: a part of a file name is lost, because it was cut off in front of the extension.
  * `disallowed-markup`: cleaning took an element, an attribute or an address out of HTML or SVG.
  */
 export type CorrectionChange = (typeof CORRECTION_CHANGES)[number];

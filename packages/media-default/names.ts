@@ -9,8 +9,14 @@ import { transliterate } from "./transliterate.ts";
 type Cap = (name: string) => string;
 const whole: Cap = (name) => name;
 
+const NOT_TAKEN = /(?:[^\p{L}\p{M}\p{N}._-]|\p{Default_Ignorable_Code_Point})+/gu;
+const LOOSE_MARKS = /(?<![\p{L}\p{M}\p{N}])\p{M}+/gu;
+
 function formed(filename: string, cap: Cap): string {
-  const cleaned = transliterate(fileNameOf(filename)).replace(/[^A-Za-z0-9._-]+/g, "-").replace(/^[.-]+/, "");
+  const spelled = transliterate(fileNameOf(filename)).trim().replace(NOT_TAKEN, "-").replace(LOOSE_MARKS, "");
+  const named = spelled.replace(/^[.-]+/, "");
+  const extension = extensionIn(spelled);
+  const cleaned = extension !== "" && named === extension.slice(1) ? `file${extension}` : named;
   return cap(cleaned === "" ? "file" : cleaned).replace(/\.meta\.json$/i, "-meta.json");
 }
 
@@ -18,22 +24,23 @@ function formedFor(filename: string, contentType: string, svgSanitized: boolean,
   const base = formed(filename, cap);
   const { extension } = publicFormOf(contentType, svgSanitized);
   const uploadedExt = extensionIn(base);
-  const stem = (extension !== NEUTRAL_EXTENSION && uploadedExt !== "" ? base.slice(0, -uploadedExt.length) : base).replace(/\./g, "-").replace(/^-+|-+$/g, "");
+  const replaced = extension !== NEUTRAL_EXTENSION || uploadedExt.toLowerCase() === `.${NEUTRAL_EXTENSION}`;
+  const stem = (replaced && uploadedExt !== "" ? base.slice(0, -uploadedExt.length) : base).replace(/\./g, "-").replace(/^-+|-+$/g, "");
   return cap(`${stem === "" ? "file" : stem}.${extension}`);
 }
 
-const losesLetters = (filename: string): boolean => /[^\P{L}A-Za-z]|[^\P{N}0-9]/u.test(transliterate(fileNameOf(filename)));
-
 function corrected(sent: string, uncut: string, stored: string): CorrectedValue {
   const removed = removedCharacters(controlCharactersIn(sent));
+  const readable = withoutControlCharacters(sent);
   const changes: CorrectionChange[] = [];
+  if (readable !== readable.trim()) changes.push("edge-white-space");
   if (removed.length > 0) changes.push("control-characters");
-  if (uncut !== withoutControlCharacters(sent)) changes.push("address-form");
-  if (stored !== uncut || losesLetters(sent)) changes.push("shortened");
+  if (uncut !== readable.trim()) changes.push("address-form");
+  if (stored !== uncut) changes.push("shortened");
   return { value: stored, changes, ...(removed.length === 0 ? {} : { removed }) };
 }
 
-/** The `filename` a rename stores: its letters spelled in ASCII, every other character but `.`, `_` and `-` as `-`, cut in front of its extension to 200 bytes. */
+/** The `filename` a rename stores: white space at its edges gone, letters, marks and digits of every script kept (those of Latin as `transliterate` spells them), every other character but `.`, `_` and `-` as `-`, and cut in front of its extension to 200 bytes. A name of which only the extension is left is `file` with that extension. */
 export function safeName(filename: string): string {
   return formed(filename, capName);
 }

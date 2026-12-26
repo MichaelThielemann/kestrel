@@ -40,7 +40,7 @@ describe("media/default: a file name stored in another form than it was sent", (
     ["its dots, when what stands behind the last one is no file extension", "Protokoll 12.03.2026", "image/png", "Protokoll-12-03-2026.png", ["address-form"]],
     ["the extension of another type", "Protokoll 12.03.2026.PDF", "image/png", "Protokoll-12-03-2026.png", ["address-form"]],
     ["its length, without an extension", `a.${"b".repeat(240)}`, "text/plain", `a-${"b".repeat(194)}.txt`, ["address-form", "shortened"]],
-    ["letters no address takes", "\u4f1a\u8bae 2026.txt", "text/plain", "2026.txt", ["address-form", "shortened"]],
+    ["letters of another script, which stay", "\u4f1a\u8bae 2026.txt", "text/plain", "\u4f1a\u8bae-2026.txt", ["address-form"]],
     ["signs no address takes", "Fest \u{1F389} (1).txt", "text/plain", "Fest-1.txt", ["address-form"]],
     ["its length", `${LONG}.txt`, "text/plain", `${CUT}.txt`, ["shortened"]],
     ["its characters and its length", `\u00e4 ${LONG}.txt`, "text/plain", `ae-${"n".repeat(193)}.txt`, ["address-form", "shortened"]],
@@ -108,7 +108,7 @@ describe("media/default: a file name stored in another form than it was sent", (
     });
     expect(await rename(id, { filename: "Protokoll 12.03.2026" })).toMatchObject({ filename: "Protokoll-12.03.2026", _corrected: { corrections: [{ path: "/filename", written: "Protokoll-12.03.2026", changes: ["address-form"] }], total: 1 } });
     expect(await rename(id, { filename: `${"n".repeat(100)}.${"x".repeat(150)}` })).toMatchObject({ filename: `${"n".repeat(100)}.${"x".repeat(99)}`, _corrected: { corrections: [{ changes: ["shortened"] }] } });
-    expect(await rename(id, { filename: "\u4f1a\u8bae.txt" })).toMatchObject({ _corrected: { corrections: [{ changes: ["address-form", "shortened"] }] } });
+    expect(await rename(id, { filename: "\u4f1a\u8bae\u2603.txt" })).toMatchObject({ filename: "\u4f1a\u8bae-.txt", _corrected: { corrections: [{ changes: ["address-form"] }] } });
     expect(await rename(id, { filename: `${"n".repeat(230)}.txt` })).toMatchObject({ _corrected: { corrections: [{ path: "/filename", written: `${CUT}.txt`, changes: ["shortened"] }], total: 1 } });
   });
 });

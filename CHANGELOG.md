@@ -986,6 +986,12 @@ section and later are checked against the rule reference.
   withdrawal and a deletion remove them at once. A site that needs the old text gone with the move sets the new option
   `movedFilesSeconds: 0`; a front server that fetches the list less often than every 120 seconds raises it.
   Upgrade rule: none, by hand
+- `media-default`: a file name keeps the letters, marks and digits of every script, so `фото.jpg` is stored as it is and
+  no longer as `jpg`; Latin letters are still spelled in ASCII. The `path` of an item holds such a name percent-encoded, a
+  name is cut at 200 bytes between two characters, and `media.uploadWithId` and `media.planImport` take `body.filename`,
+  the name of the item. A host or a check of yours that expects ASCII names has to accept these. Names already stored do
+  not change.
+  Upgrade rule: none, by hand
 
 ### Added
 
@@ -2272,6 +2278,10 @@ section and later are checked against the rule reference.
 - `transfer-default`, `cli`: an export that a stored value of a `ref` field keeps from being written, such as a text a script
   wrote into the logo of the settings, fails with the reason `not-a-reference` and names every such entry and field with the
   value and the fix. In 6.1.0 it named the first one and said only that it would not be read back (`invalid-entry`).
+- `media-default`: a rename no longer stores white space at the edges of a name as `-` (`a.jpg ` became `a.jpg-`), an
+  unlisted type keeps its name ending in `.bin` when it is uploaded again (`x-html.bin` became `x-html-bin.bin`), and a
+  name in another script is no longer reduced to its extension.
+- `transfer-default`: an import gives a medium the file name the transfer file holds, such as one somebody renamed it to.
 - `site-default`, `delivery-static`: with `allowConcurrentProcesses: true`, the process that had not saved an entry
   answered with its old path, and when it published the entry, it removed the files of the page. No restart and no
   `delivery.resumeStale` brought them back. Each process now reads the stored paths before `site.resolve` and

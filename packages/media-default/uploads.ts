@@ -11,7 +11,7 @@ import { isReady, keyFor, metadataStateOf, nextUpdatedAt, parseProvenance, safeF
 import { imageSize } from "./imageSize.ts";
 import { namedFolder } from "./limits.ts";
 import { stripImageMetadata } from "./stripMetadata.ts";
-import { correctUploadName, nameFor, safeName } from "./names.ts";
+import { correctFileName, correctUploadName, nameFor, safeName } from "./names.ts";
 import { isShortened } from "./uploadedNames.ts";
 
 export function createUploads(rt: Runtime) {
@@ -63,7 +63,7 @@ export function createUploads(rt: Runtime) {
     logger.error(`media/default: ${list === "failed" ? "could not move" : "could not update the public copy of"} ${id}: ${error.message}`, { id, ...errorData(error) });
   };
 
-  const prepareUpload = (file: UploadedFile, folder: string, svgSanitized: boolean): Result<PreparedUpload, MediaError> => {
+  const prepareUpload = (file: UploadedFile, folder: string, svgSanitized: boolean, taken?: string): Result<PreparedUpload, MediaError> => {
     const verified = verifiedMediaType(file.contentType, file.data);
     const contentType = canonicalMediaType(verified);
     const essence = contentType === null ? null : mediaTypeEssence(contentType);
@@ -81,8 +81,9 @@ export function createUploads(rt: Runtime) {
     const data = stripping && stripped.kind === "stripped" ? stripped.data : file.data;
     const checksum = createHash("sha256").update(data).digest("hex");
     const sent = data === file.data ? checksum : createHash("sha256").update(file.data).digest("hex");
-    const shortened = isShortened(correctUploadName(file.filename, contentType, sanitized));
-    return ok({ file, contentType, essence, folder: folderPath.value, name, shortened, location: keyFor(folderPath.value, name), stripped, stripping, sanitized, data, checksum, sent });
+    const filename = taken === undefined ? name : safeName(taken);
+    const shortened = isShortened(taken === undefined ? correctUploadName(file.filename, contentType, sanitized) : correctFileName(taken));
+    return ok({ file, contentType, essence, folder: folderPath.value, name, filename, shortened, location: keyFor(folderPath.value, filename), stripped, stripping, sanitized, data, checksum, sent });
   };
 
   const sameBytes = (item: MediaItem, prepared: PreparedUpload): boolean => (item.checksum !== null && [prepared.checksum, prepared.sent].includes(item.checksum)) || item.sourceChecksum === prepared.sent;
@@ -94,7 +95,7 @@ export function createUploads(rt: Runtime) {
   const idTaken = (id: string): MediaError => failure("CONFLICT", `media/default: ${id} already exists`, { details: { collection: COLLECTION, reason: "exists" } });
 
   const storeUpload = async (prepared: PreparedUpload, provenance: unknown, givenId: string | undefined): Promise<Result<Upload, MediaError>> => {
-    const { file, contentType, essence, name, shortened, location, stripped, stripping, sanitized, data, checksum, sent } = prepared;
+    const { file, contentType, essence, name, filename, shortened, location, stripped, stripping, sanitized, data, checksum, sent } = prepared;
     const released = await rt.locations.releaseFailed(location);
     if (isErr(released)) return released;
     if (givenId !== undefined) {
@@ -127,7 +128,7 @@ export function createUploads(rt: Runtime) {
     if (isErr(folderReady)) return folderReady;
     const metadataState = metadataStateOf(stripping, stripped, essence, file.data);
     const created = await db.createOne<Document>(COLLECTION, {
-      id, filename: name, folder: prepared.folder, location, contentType, size: data.byteLength, key,
+      id, filename, folder: prepared.folder, location, contentType, size: data.byteLength, key,
       checksum, sourceChecksum: sent === checksum ? null : sent, status: "uploading", createdAt: at, updatedAt: at,
       provenance: parsedProvenance.value, width: size?.width ?? null, height: size?.height ?? null, alt: {}, title: {}, description: {}, textOrigin: {}, svgSanitized: sanitized, metadataState,
     });
@@ -164,9 +165,9 @@ export function createUploads(rt: Runtime) {
     return ok({ item: rt.rows.resolveWith({ ...created.value, status: "ready", updatedAt: readyAt }, fallbackLocale), created: true });
   };
 
-  const prepareNew = async (file: UploadedFile, folder: string, svgSanitized: boolean): Promise<Result<PreparedUpload, MediaError>> => {
+  const prepareNew = async (file: UploadedFile, folder: string, svgSanitized: boolean, taken?: string): Promise<Result<PreparedUpload, MediaError>> => {
     const path = await namedFolder(rt, folder, "folder");
-    return isErr(path) ? path : prepareUpload(file, path.value, svgSanitized);
+    return isErr(path) ? path : prepareUpload(file, path.value, svgSanitized, taken);
   };
 
   const upload: Media["upload"] = async (file, folder = "", provenance, svgSanitized = false) => {
@@ -174,15 +175,15 @@ export function createUploads(rt: Runtime) {
     return isErr(prepared) ? prepared : storeUpload(prepared.value, provenance, undefined);
   };
 
-  const uploadWithId: Media["uploadWithId"] = async (id, file, folder = "", provenance, svgSanitized = false) => {
+  const uploadWithId: Media["uploadWithId"] = async (id, file, folder = "", provenance, svgSanitized = false, filename) => {
     if (!isGeneratedId(id)) return err(failure("VALIDATION", "media/default: an item id taken from outside must be a lower-case UUID"));
-    const prepared = await prepareNew(file, folder, svgSanitized);
+    const prepared = await prepareNew(file, folder, svgSanitized, filename);
     return isErr(prepared) ? prepared : storeUpload(prepared.value, provenance, id);
   };
 
-  const planImport: Media["planImport"] = async (id, file, folder = "", provenance, svgSanitized = false) => {
+  const planImport: Media["planImport"] = async (id, file, folder = "", provenance, svgSanitized = false, filename) => {
     if (!isGeneratedId(id)) return err(failure("VALIDATION", "media/default: an item id taken from outside must be a lower-case UUID"));
-    const prepared = await prepareNew(file, folder, svgSanitized);
+    const prepared = await prepareNew(file, folder, svgSanitized, filename);
     if (isErr(prepared)) return prepared;
     const parsedProvenance = parseProvenance(provenance);
     if (isErr(parsedProvenance)) return parsedProvenance;

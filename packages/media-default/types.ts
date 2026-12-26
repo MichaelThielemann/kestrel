@@ -301,8 +301,11 @@ export interface PreparedUpload {
   contentType: string;
   essence: string;
   folder: string;
+  /** The name the file is stored and published under, the last segment of its key. */
   name: string;
-  /** Whether `name` lacks a part of the name that was sent. */
+  /** The name of the item: `name`, or for an item taken over the name that was sent, as a rename stores it. */
+  filename: string;
+  /** Whether `filename` lacks a part of the name that was sent. */
   shortened: boolean;
   location: string;
   stripped: StripResult;
@@ -318,12 +321,12 @@ export interface Media extends MediaFiles, MediaView {
   upload(file: { filename: string; contentType: string; data: Uint8Array }, folder?: string, provenance?: unknown, svgSanitized?: boolean): Promise<Result<Upload, MediaError>>;
   /** Writes the log line of a file `media.upload` left out of a request with several files: the answer names the refusal, the line also its cause and the fix. */
   logLeftOut(filename: string, error: MediaError, run: { runId: string; requestId?: string | undefined }): void;
-  /** `upload` with the item id given, which must be a lower-case UUID, except that `maxPixels` is not checked. The same id with the same folder, name and bytes is the item already there (`created: false`); the id taken otherwise is `CONFLICT` with `details.reason: "exists"`; the folder and name taken under another id stay `CONFLICT` on `location`; an upload under the id still under way is `TRANSIENT`. */
-  uploadWithId(id: string, file: UploadedFile, folder?: string, provenance?: unknown, svgSanitized?: boolean): Promise<Result<Upload, MediaError>>;
+  /** `upload` with the item id given, which must be a lower-case UUID, except that `maxPixels` is not checked and that the item takes `filename`, where it is given, as `update` stores it, while its URL keeps the form `upload` gives the file. The same id with the same folder, name and bytes is the item already there (`created: false`); the id taken otherwise is `CONFLICT` with `details.reason: "exists"`; the folder and name taken under another id stay `CONFLICT` on `location`; an upload under the id still under way is `TRANSIENT`. */
+  uploadWithId(id: string, file: UploadedFile, folder?: string, provenance?: unknown, svgSanitized?: boolean, filename?: string): Promise<Result<Upload, MediaError>>;
   /** Puts the bytes of `file` under the ready item `id`, keeping its id, key, public URL, name, folder and texts, and records the new `size`, `checksum`, `width`, `height` and `updatedAt`; the public copy is written again. `null` for an id that is not a ready item. Only with `replaceOriginals`, `CONFLICT` (`details.reason: "replace-disabled"`) otherwise. The new file must be published as the same type as the stored one, else `UNSUPPORTED` with `details.reason: "type-mismatch"` and `details.expected`; the type, size, metadata and `maxPixels` checks are those of `upload`. The same bytes again change nothing (`replaced: false`). The earlier bytes are gone for good; the variants of an image are not touched, `images.refresh` renders them again. `provenance` describes the new file; omitted means unknown. */
   replace(id: string, file: UploadedFile, provenance?: unknown, svgSanitized?: boolean): Promise<Result<Replacement | null, MediaError>>;
   /** What `uploadWithId` would meet, without writing: `new`; `unchanged` for the same id and bytes, or with `reason: "same-file"` for the same folder, name and bytes under another item; `conflict` with `reason` `"exists"` (the id holds something else) or `"location"` (the name is taken by other bytes). */
-  planImport(id: string, file: UploadedFile, folder?: string, provenance?: unknown, svgSanitized?: boolean): Promise<Result<ImportCheck, MediaError>>;
+  planImport(id: string, file: UploadedFile, folder?: string, provenance?: unknown, svgSanitized?: boolean, filename?: string): Promise<Result<ImportCheck, MediaError>>;
   get(id: string, locale?: string): Promise<Result<MediaItem | null, MediaError>>;
   /** A text query (`q`) or a `mediaKind: "other"` filter scans every ready item in scope, in batches, since neither can be expressed as a store filter; `image`/`video` and an unfiltered list filter and count at the store directly. */
   list(options?: ListOptions & { locale?: string }): Promise<Result<{ items: MediaItem[]; total: number }, MediaError>>;

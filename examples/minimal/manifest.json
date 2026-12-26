@@ -8464,7 +8464,7 @@
       "factory": false,
       "description": {
         "effect": "write",
-        "summary": "Upload one file as the item params.id, which must be a lower-case UUID; otherwise media.upload with one file, except that maxPixels is not checked. The same id with the same folder, name and bytes is the item already there, and the step then ends the pipeline itself (200)",
+        "summary": "Upload one file as the item params.id, which must be a lower-case UUID; otherwise media.upload with one file, except that maxPixels is not checked and that the item takes body.filename, where it is sent, as media.update stores it, while the URL keeps the form media.upload gives the file. The same id with the same folder, name and bytes is the item already there, and the step then ends the pipeline itself (200)",
         "reads": [
           "params.id",
           "files"
@@ -8481,6 +8481,10 @@
             "folder": {
               "type": "string",
               "x-kestrel-max-length": 1024
+            },
+            "filename": {
+              "type": "string",
+              "description": "the name the item takes; by default the one the upload gives the file"
             },
             "provenance": {
               "type": "string",
@@ -9851,6 +9855,10 @@
             "folder": {
               "type": "string",
               "x-kestrel-max-length": 1024
+            },
+            "filename": {
+              "type": "string",
+              "description": "the name the item takes; by default the one the upload gives the file"
             },
             "provenance": {
               "type": "string",

@@ -19,7 +19,7 @@ import { AI_TOOL_TOO_LONG, FOLDER_INPUT, FOLDER_TOO_LONG, MEDIA_ITEM_SCHEMA, PRO
 import { SEARCHED_TEXT_FIELDS } from "./searchTexts.ts";
 import { storage } from "./storage.ts";
 import { createFolder, renameFolder, sentFolder } from "./folders.steps.ts";
-import { uploadedFile, uploadedNames } from "./uploadedNames.ts";
+import { takenFile, uploadedFile, uploadedNames } from "./uploadedNames.ts";
 import { removeItem } from "./removal.steps.ts";
 import { expectTexts, importTexts, localeOf, sentTexts, updateItem } from "./texts.steps.ts";
 import { areasOf, type BlobArea } from "./blobAreas.ts";
@@ -303,9 +303,10 @@ export default defineModule({
       const [file, ...more] = ctx.files;
       if (file === undefined || more.length > 0) return ctx.fail("VALIDATION", "media.uploadWithId takes exactly one file");
       const { noted, folder } = sentFolder(ctx, "folder");
-      const uploaded = await media.uploadWithId(ctx.params.id, file, folder ?? "", ctx.payload.provenance, media.sanitizesSvg(ctx.runId));
+      const taken = first(ctx.payload.filename);
+      const uploaded = await media.uploadWithId(ctx.params.id, file, folder ?? "", ctx.payload.provenance, media.sanitizesSvg(ctx.runId), taken);
       if (isErr(uploaded)) return ctx.fail(uploaded.error);
-      const named = uploadedNames(noted, [uploadedFile(file.filename, 0, uploaded.value.item)]);
+      const named = uploadedNames(noted, [taken === undefined ? uploadedFile(file.filename, 0, uploaded.value.item) : takenFile(taken)]);
       const item = withCorrections(named, media.toPublicItem(uploaded.value.item));
       return uploaded.value.created ? ok({ ...named, result: item }) : named.done(item);
     },
@@ -324,7 +325,7 @@ export default defineModule({
       if (!ctx.params.id) return ctx.fail("VALIDATION", "missing id");
       const [file, ...more] = ctx.files;
       if (file === undefined || more.length > 0) return ctx.fail("VALIDATION", "media.planImport takes exactly one file");
-      const planned = await media.planImport(ctx.params.id, file, correctFolder(first(ctx.payload.folder) ?? "").value, ctx.payload.provenance, media.sanitizesSvg(ctx.runId));
+      const planned = await media.planImport(ctx.params.id, file, correctFolder(first(ctx.payload.folder) ?? "").value, ctx.payload.provenance, media.sanitizesSvg(ctx.runId), first(ctx.payload.filename));
       if (isErr(planned)) return ctx.fail(planned.error);
       return ok({ ...ctx, importCheck: planned.value });
     },
@@ -498,11 +499,11 @@ export default defineModule({
     },
     uploadWithId: {
       effect: "write",
-      summary: "Upload one file as the item params.id, which must be a lower-case UUID; otherwise media.upload with one file, except that maxPixels is not checked. The same id with the same folder, name and bytes is the item already there, and the step then ends the pipeline itself (200)",
+      summary: "Upload one file as the item params.id, which must be a lower-case UUID; otherwise media.upload with one file, except that maxPixels is not checked and that the item takes body.filename, where it is sent, as media.update stores it, while the URL keeps the form media.upload gives the file. The same id with the same folder, name and bytes is the item already there, and the step then ends the pipeline itself (200)",
       reads: ["params.id", "files"],
       writes: ["result", "payload?", NOTES_CORRECTIONS],
       multipart: true,
-      input: { type: "object", properties: { folder: FOLDER_INPUT, provenance: { type: "string", description: "origin (human|ai|mixed|unknown) or JSON of the provenance object; omitted means unknown" } }, additionalProperties: false },
+      input: { type: "object", properties: { folder: FOLDER_INPUT, filename: { type: "string", description: "the name the item takes; by default the one the upload gives the file" }, provenance: { type: "string", description: "origin (human|ai|mixed|unknown) or JSON of the provenance object; omitted means unknown" } }, additionalProperties: false },
       output: WRITTEN_ITEM_SCHEMA,
       terminalOutput: WRITTEN_ITEM_SCHEMA,
       errors: { 400: `not exactly one file, params.id not a lower-case UUID, an invalid folder or provenance, or ${UPLOAD_TOO_LONG}`, 409: "the id holds another file (`details.reason` `exists`), or the folder already has a file with that name under another id (`details.field` `location`)", 413: "file exceeds maxBytes", 415: "type not allowed, or an image whose metadata cannot be removed while stripImageMetadata is on and unstrippableImages is \"reject\"", 503: "an upload under params.id is still under way" },
@@ -524,7 +525,7 @@ export default defineModule({
       reads: ["params.id", "files"],
       writes: ["importCheck"],
       multipart: true,
-      input: { type: "object", properties: { folder: FOLDER_INPUT, provenance: { type: "string", description: "origin (human|ai|mixed|unknown) or JSON of the provenance object; omitted means unknown" } }, additionalProperties: false },
+      input: { type: "object", properties: { folder: FOLDER_INPUT, filename: { type: "string", description: "the name the item takes; by default the one the upload gives the file" }, provenance: { type: "string", description: "origin (human|ai|mixed|unknown) or JSON of the provenance object; omitted means unknown" } }, additionalProperties: false },
       errors: { 400: `not exactly one file, params.id not a lower-case UUID, an invalid folder or provenance, or ${UPLOAD_TOO_LONG}`, 413: "file exceeds maxBytes", 415: "type not allowed", 503: "an upload under params.id is still under way" },
     },
     get: { effect: "read", summary: "Media metadata", reads: ["params.id"], writes: ["result"], query: { locale: { type: "string" } }, output: MEDIA_ITEM_SCHEMA, errors: { 400: "unknown locale", 404: "not found" } },

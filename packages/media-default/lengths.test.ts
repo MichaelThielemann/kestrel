@@ -121,7 +121,7 @@ describe("media/default: the length of a file name", () => {
     const { id, filename: stored } = expectOk(await media.upload(file(filename), "f".repeat(FOLDER))).item;
     const [key = ""] = expectOk(await blobs.list("")).map((blob) => blob.key);
     expect(key).toBe(`${CONFIG.prefix}${id}/${stored}`);
-    expect(stored).toMatch(/^[\w.-]+$/);
+    expect(stored).toMatch(/^[\p{L}\p{N}_.-]+$/u);
     expect(Buffer.byteLength(key)).toBeLessThanOrEqual(CONFIG.prefix.length + 36 + 1 + 200);
   });
 });
