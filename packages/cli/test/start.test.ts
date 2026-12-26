@@ -48,7 +48,9 @@ describe("kestrel start loads the project's core and nothing else", { timeout: 1
     const report = join(dir, "out", "boot-report.json");
     const result = await startAndStop([], { cwd: dir, env: { KESTREL_BOOT_REPORT: report } });
     expect(result.started, result.stderr).toBe(true);
-    expect(boundaryCast<{ schema: number; warnings: unknown[] }>(JSON.parse(readFileSync(report, "utf8")), "json")).toEqual({ schema: 1, localStart: false, warnings: [] });
+    const written = boundaryCast<{ schema: number; instanceStateTables: string[]; warnings: unknown[] }>(JSON.parse(readFileSync(report, "utf8")), "json");
+    expect(written).toEqual({ schema: 1, localStart: false, instanceStateTables: written.instanceStateTables, warnings: [] });
+    expect(written.instanceStateTables).toContain("content_model");
   });
 
   it("starts no scheduler and no event consumer and says so when KESTREL_LOCAL_START is 1", async () => {

@@ -294,6 +294,12 @@ export interface ModuleDefinition<N extends string = string, T extends StepMap =
   setup(config: unknown, deps: Deps): Promise<unknown>;
   steps?(instance: unknown): T;
   describe?(instance: unknown): StepDescriptions<T>;
+  /**
+   * The tables of the module's store that hold only instance state, with what is in them: each row comes from other
+   * stored data, the configuration or the build, and the module writes it again after a start on an earlier state. A
+   * rollback of an update discards them without a question. A table with a row that a person entered or decided is none.
+   */
+  instanceState?: Readonly<Record<string, string>>;
   /** Events the module raises on its own through `events@1`, outside any `events.emit` step. */
   emits?: readonly string[];
   /**
@@ -305,6 +311,12 @@ export interface ModuleDefinition<N extends string = string, T extends StepMap =
   triggers?: ModuleTriggers<unknown>;
   /** Runs once at the end of boot, after every module is set up and every pipeline resolved; a returned function runs on `stop()`. */
   attach?(instance: unknown, kestrel: AttachContext): Detach | void;
+  /**
+   * Resolves once the work on the stored data that the module goes on with beside the running server is done, such as a
+   * conversion, and rejects when it failed. Only a local start waits for it before `boot()` resolves, so that the copy of
+   * the data it runs on holds the whole result; any other start answers requests meanwhile.
+   */
+  settled?(instance: unknown): Promise<void>;
   /**
    * Runs once at the start of `stop()`, synchronously, before the in-flight runs drain, in reverse
    * boot order. A module stops starting new work of its own here (claiming queued jobs, polling) and
@@ -332,10 +344,12 @@ export type ModuleInput<N extends string, S extends ZodTypeAny, P, T extends Ste
   before?: readonly Contract<unknown>[];
   configSchema: S;
   setup(config: output<S>, deps: Deps): Promise<P>;
+  instanceState?: Readonly<Record<string, string>>;
   emits?: readonly string[];
   emitsFromConfig?(config: output<S>): readonly string[];
   triggers?: ModuleTriggers<P>;
   attach?(instance: P, kestrel: AttachContext): Detach | void;
+  settled?(instance: P): Promise<void>;
   quiesce?(instance: P): void;
   teardown?(instance: P): void | Promise<void>;
   atomicScope?(instance: P, info: AtomicScopeInfo, body: () => Promise<AtomicVerdict>): Promise<AtomicOutcome>;

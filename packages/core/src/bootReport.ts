@@ -5,11 +5,13 @@ import type { Kestrel } from "./boot.ts";
 /** The environment variable that makes a host write the report of its boot into the file it names. */
 export const BOOT_REPORT_ENV = "KESTREL_BOOT_REPORT";
 
-/** What a host writes into the file {@link BOOT_REPORT_ENV} names: whether the start is a local one, and the module warnings of its boot. */
+/** What a host writes into the file {@link BOOT_REPORT_ENV} names: whether the start is a local one, the tables that hold only instance state, and the module warnings of its boot. */
 export interface BootReport {
   schema: 1;
   /** Whether `boot()` was told that this is a local start; a tool that asked for one goes on only when it is true. */
   localStart: boolean;
+  /** The tables that hold only instance state, as the modules name them; a tool that rolls the release back counts no other table as such. */
+  instanceStateTables: string[];
   warnings: Array<{ module: string; check: string; message: string; hint?: string; stopsDeploy: boolean }>;
 }
 
@@ -18,12 +20,13 @@ export interface BootReport {
  * the variable it does nothing. A host calls it after `boot()` and before it answers its readiness check. The report holds
  * an empty `warnings` list when the boot warned of nothing, and a failure to write throws.
  */
-export function writeBootReport(kestrel: Pick<Kestrel, "localStart" | "warnings">, env: NodeJS.ProcessEnv = process.env): void {
+export function writeBootReport(kestrel: Pick<Kestrel, "localStart" | "warnings"> & Partial<Pick<Kestrel, "instanceStateTables">>, env: NodeJS.ProcessEnv = process.env): void {
   const file = env[BOOT_REPORT_ENV];
   if (file === undefined || file === "") return;
   const report: BootReport = {
     schema: 1,
     localStart: kestrel.localStart,
+    instanceStateTables: [...(kestrel.instanceStateTables ?? [])],
     warnings: kestrel.warnings.flatMap((warning) => (warning.code === "module-warning" ? [{ module: warning.module, check: warning.check, message: warning.message, ...(warning.hint === undefined ? {} : { hint: warning.hint }), stopsDeploy: warning.stopsDeploy === true }] : [])),
   };
   mkdirSync(dirname(file), { recursive: true });

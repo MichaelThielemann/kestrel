@@ -23,6 +23,7 @@ import type { TranslationBlockers } from "./translationRemoval.ts";
 import { progressText } from "@michaelthielemann/kestrel-contracts/helpers/background-work";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 import { checkHiddenBlockOrder, hiddenBlockFields, omitHiddenBlocksFromResult } from "./hidden-blocks.ts";
+import { SITE_INSTANCE_STATE } from "./instanceState.ts";
 import type { SiteReason } from "./reasons.ts";
 export { SITE_REASONS, type SiteReason } from "./reasons.ts";
 export { SITE_INSTANCE_STATE } from "./instanceState.ts";
@@ -279,6 +280,7 @@ export default defineModule({
   provides: [SITE],
   requires: [CONTENT],
   optional: [PERSISTENCE, EVENTS],
+  instanceState: SITE_INSTANCE_STATE,
   emits: [PATHS_MOVED],
   configSchema,
 

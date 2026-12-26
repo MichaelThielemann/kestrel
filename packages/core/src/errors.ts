@@ -61,6 +61,7 @@ export type BootErrorCode =
   | "terminal-output-misplaced"
   | "unsupported-schema-keyword"
   | "attach-failed"
+  | "settle-failed"
   | "listen-failed"
   | "load-failed"
   | "no-default-export"

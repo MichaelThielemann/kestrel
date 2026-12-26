@@ -366,7 +366,7 @@ export interface OpsFacts {
   storedDataSecretEnvNames?: readonly string[];
   /** Ids of the content migrations the project's release brings; an update rehearses and applies those the database's ledger does not hold. */
   contentMigrations?: readonly string[];
-  /** Tables that hold only instance state, collected from the lists the project's modules export (`Object.keys(DELIVERY_INSTANCE_STATE)` of `kestrel-delivery-static`, for example). A rollback of an update discards them without a question; a table that is not listed counts as stored content and holds the automatic rollback. */
+  /** Tables that hold only instance state and that no module of the project declares in `instanceState` of its definition, as the modules of Kestrel do. A rollback of an update discards them without a question; a table that nobody names counts as stored content and holds the automatic rollback. */
   instanceStateTables?: readonly string[];
   /** The parts of the blob store the project's modules write to, collected from the `blobAreas` functions the module packages export, called with the effective configuration of each. Files in none of them count as stored content: a backup holds them, and no command deletes them. */
   blobAreas?: readonly OpsBlobArea[];

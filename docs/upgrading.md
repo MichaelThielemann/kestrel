@@ -1166,33 +1166,26 @@ differing key is only a warning, and without `storedDataSecretEnvNames` every di
 
 An update whose verification fails goes back on its own only when the new release wrote no stored content since its start.
 A release also writes for itself, such as the outcome of a render, and without more knowledge the tool has to count that as
-content too. A host plugin names the tables that hold nothing else in the new `instanceStateTables` of its `ops` hook, from
-the lists its modules export:
+content too. The modules of Kestrel name their tables that hold nothing else themselves, so a project that uses only these
+has nothing to do.
+
+A module of your own names its tables in `instanceState` of its definition:
 
 ```ts
-import { CONTENT_INSTANCE_STATE } from "@michaelthielemann/kestrel-content-default";
-import { DELIVERY_INSTANCE_STATE } from "@michaelthielemann/kestrel-delivery-static";
-
-ops: () => ({
-  instanceStateTables: [CONTENT_INSTANCE_STATE, DELIVERY_INSTANCE_STATE].flatMap((tables) => Object.keys(tables)),
+export default defineModule({
+  name: "search/words",
+  instanceState: { search_index: "the words of the stored documents, built again from them" },
+  // …
 });
 ```
 
-| Module | Export |
-|---|---|
-| `content-default` | `CONTENT_INSTANCE_STATE` |
-| `delivery-static` | `DELIVERY_INSTANCE_STATE` |
-| `images-default` | `IMAGES_INSTANCE_STATE` |
-| `links-default` | `LINKS_INSTANCE_STATE` |
-| `references-default` | `REFERENCES_INSTANCE_STATE` |
-| `site-default` | `SITE_INSTANCE_STATE` |
-
-A module of your own belongs in the list only when every row of the table comes from other stored data, the configuration
-or the build and the module writes it again after a start on an earlier state. A table in which one row is there because a
-person entered or decided something does not: a rollback discards named tables without a question. `update prepare` and the
-gate of a deploy refuse the media library, the accounts, the second factors, the audit log and every content type that is
-recorded in the database; a release before 7 records none. They cannot check a table of your own module. A host that names
-nothing changes nothing: every table but the login sessions and added audit entries holds the rollback.
+For a module you cannot change, the host plugin names them in the new `instanceStateTables` of its `ops` hook, a list of
+table names. Name a table only when every row comes from other stored data, the configuration or the build and the module
+writes it again after a start on an earlier state. A table in which one row is there because a person entered or decided
+something does not qualify: a rollback discards named tables without a question. `update prepare` and the gate of a deploy
+refuse the media library, the accounts, the second factors, the audit log and every content type that is recorded in the
+database in that list; a release before 7 records none. They cannot check a table of your own module. A table that nobody
+names holds the rollback, and the message lists it.
 
 ### kestrel-ops: the modules name where their files are
 

@@ -30,6 +30,7 @@ import { assertNoFallbackWithFilter, emptyDocument } from "./stepDefaults.ts";
 import { TRANSLATION_REFUSALS_STEP, translationRefusalsArgument, translationRefusalsStep } from "./translationRefusals.ts";
 import { acknowledgementProblems, acknowledgementShape } from "./model.ts";
 import { indexConfigProblems } from "./indexes.ts";
+import { CONTENT_INSTANCE_STATE } from "./instanceState.ts";
 import { assertSortableFields, filterNames, filterQuery, filterSpec, readFilter, sortValues, type FilterSpec } from "./list-filter.ts";
 import { checkLiveWhenWiring, liveWhenConfigProblems, type LiveWhenConfig } from "./live-when.ts";
 import { IDS_INPUT, IDS_REFUSAL, ITEM_SCHEMA, PURGED_SCHEMA, SELECTION_SCHEMA, trashStep, trashTranslationStep, listTrashStep, loadTrashStep, requireRestorableStep, dropTrashStep, anonymizeTrashActorStep, selectTrashStep, selectAllTrashStep, selectExpiredTrashStep, purgeTrashStep } from "./trash.steps.ts";
@@ -397,6 +398,7 @@ export default defineModule({
   provides: [CONTENT],
   requires: [PERSISTENCE],
   optional: [COMPLETENESS],
+  instanceState: CONTENT_INSTANCE_STATE,
   configSchema,
 
   async setup(config, deps): Promise<ContentInstance> {

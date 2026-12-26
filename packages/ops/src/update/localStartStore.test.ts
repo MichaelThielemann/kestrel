@@ -51,7 +51,7 @@ describe("the local start of a release whose configuration names the store of th
     ["belongs to the deployed site", '{"siteId":"deployed-site"}'],
   ])("checks the copy and leaves the store as it is when it %s", async (_state, marker) => {
     const { store, markerFile, check } = await release(marker);
-    expect(await check()).toEqual({ problems: [], refusal: null });
+    expect(await check()).toMatchObject({ problems: [], refusal: null });
     expect(readdirSync(store, { recursive: true })).toEqual(marker === null ? ["replica"] : ["replica", join("replica", "replica.json")]);
     expect(existsSync(markerFile) ? readFileSync(markerFile, "utf8") : null).toBe(marker);
   });

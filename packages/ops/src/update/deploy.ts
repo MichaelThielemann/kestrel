@@ -223,18 +223,20 @@ async function afterStop(ctx: UpdateContext, flow: Flow, entry: Entry): Promise<
       const plan = flow.plan ?? (await computePlan(ctx, planCopy(ctx, start.file)));
       flow.plan = plan;
       const accepted = gateAccepted((await readUpdateRun(ctx, ctx.run.id)).records.find((r) => r.phase === "deploy" && r.step === "gate" && r.state === "done")?.data);
-      const checkCopyAt = async (file: string): Promise<void> => {
+      const checkCopyAt = async (file: string): Promise<string | undefined> => {
         step = "database-check";
         const open = (await readUpdateRun(ctx, ctx.run.id)).records.filter((r) => r.phase === "deploy" && r.step === "database-check").at(-1)?.state === "started";
         if (!open) await record(ctx, "database-check", "started", { cutoverBackup: cutover });
-        await record(ctx, "database-check", "done", { ...(await checkAtCutover(ctx, accepted, file)) });
+        const { verdict, instanceState, wrote, started } = await checkAtCutover(ctx, accepted, file);
+        await record(ctx, "database-check", "done", { ...verdict, instanceStateTables: instanceState, wrote });
         step = "migrate";
+        return started;
       };
-      if (plan.storage.length === 0) await checkCopyAt(start.file);
+      const started = plan.storage.length === 0 ? await checkCopyAt(start.file) : undefined;
       await record(ctx, "migrate", "started", { cutoverBackup: cutover });
       let database = start.file;
-      if (plan.storage.length > 0 || plan.content.length > 0) {
-        const migrated = await ctx.steps.migrateCopy(ctx, { cutoverBackup: cutover, plan, outFile: ctx.workspace.path("migrated.db"), checkStorageCopy: checkCopyAt });
+      if (plan.storage.length > 0 || plan.content.length > 0 || started !== undefined) {
+        const migrated = await ctx.steps.migrateCopy(ctx, { cutoverBackup: cutover, plan, outFile: ctx.workspace.path("migrated.db"), checkStorageCopy: checkCopyAt, started });
         database = ctx.workspace.path("migrated.db");
         await record(ctx, "migrate", "done", { migrated: true, sha256: migrated.sha256, storage: migrated.storage.map((m) => m.module), content: migrated.content, changedTables: migrated.changedTables });
       } else await record(ctx, "migrate", "done", { migrated: false });

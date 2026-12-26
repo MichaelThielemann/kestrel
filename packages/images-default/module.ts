@@ -23,6 +23,7 @@ import { guardStorage } from "@michaelthielemann/kestrel-contracts/helpers/shape
 import { storage } from "./storage.ts";
 import { COLLECTIONS, DEFAULT_MAX_ATTEMPTS, DEFAULT_RENDER_TIMEOUT_MS, createImages, type Images, type RunOptions, type Variant, type VariantCounts } from "./impl.ts";
 import { IMAGE_FAILURE_CODES, type ImageFailureCode } from "./failureCodes.ts";
+import { IMAGES_INSTANCE_STATE } from "./instanceState.ts";
 import { sizeSchema } from "./sizes.ts";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 
@@ -184,6 +185,7 @@ export default defineModule({
   provides: [IMAGES],
   requires: [BLOBSTORE, PERSISTENCE, MEDIA],
   optional: [EVENTS],
+  instanceState: IMAGES_INSTANCE_STATE,
   emits: ["images.variantsChanged"],
   configSchema,
 

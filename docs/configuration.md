@@ -540,6 +540,7 @@ code it does not recognize rather than assume this list is complete.
 | Output declarations | `undeclared-output`, `undeclared-required`, `output-fold-contradiction`, `terminal-output-misplaced` |
 | Schema keywords | `unsupported-schema-keyword` |
 | Attach | `attach-failed` |
+| Local start (`boot({ localStart: true })`) | `settle-failed`: the work a module goes on with beside the running server failed on the copy of the data; the reason names the cause |
 | Start (`start()`, not `boot()`) | `listen-failed`: the HTTP server cannot open `http.host` and `http.port`; the reason names the address, the cause and the setting |
 | Loading (`loadConfig`/`loadModule`/`loadPipelineFile`) | `load-failed`, `no-default-export`, `not-a-module`, `not-a-pipeline`, `module-unresolved`, `config-not-object`, `pipelines-not-directory` |
 

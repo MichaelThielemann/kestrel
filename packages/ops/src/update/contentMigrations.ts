@@ -86,7 +86,7 @@ const saysTaken = (stderr: string, port: number): boolean => stderr.split("\n").
 function lastOutput(stderr: string): string {
   const lines = stderr.split("\n").map((line) => line.trim()).filter((line) => !/^(?:}?|Node\.js v\S+)$/.test(line));
   const last = lines.slice(-3);
-  const error = lines.filter((line) => /\b\w*Error(?: \[\w+\])?: /.test(line)).at(-1);
+  const error = lines.filter((line) => /\b\w*Error(?: \[\w+\])?: /.test(line) && !line.startsWith("[cause]: ")).at(-1);
   return (error === undefined || last.includes(error) ? last : [error, ...last]).join(" | ");
 }
 
@@ -116,7 +116,7 @@ async function ready(url: string, started: number, timeoutSeconds: number, local
     const ended = local.ended();
     if (ended !== null) await Promise.race([local.outputRead, wait(1000)]);
     if (local.portTaken()) return false;
-    if (ended !== null) throw new OpsError(`the local start of the release ended before it was ready (${ended})`, 1, element);
+    if (ended !== null) throw new OpsError(`the local start of the release ended before it was ready (${ended})`, 1, element, { hint: fixedText`its last output names the cause; the command of update.localBoot on a copy of the data shows all of it` });
     const status = await statusOf(url);
     const late = Date.now() > started + timeoutSeconds * 1000;
     if (status === 200 && (late || local.booted())) return !local.portTaken();
@@ -233,7 +233,7 @@ async function startOn(port: number, url: string, report: string, ctx: UpdateCon
     return listens ? Date.now() - started : null;
   } catch (error) {
     const last = lastOutput(masked(stderr));
-    if (last !== "" && error instanceof OpsError) throw new OpsError(`${error.message}; its last output: ${last}`, error.exitCode, error.element, { cause: error });
+    if (last !== "" && error instanceof OpsError) throw new OpsError(`${error.message}; its last output: ${last}`, error.exitCode, error.element, { cause: error, ...(error.hint === undefined ? {} : { hint: error.hint }) });
     throw error;
   } finally {
     if (holder.connected) holder.disconnect();

@@ -9,6 +9,7 @@ import { first, stepFactory, type Context } from "@michaelthielemann/kestrel/con
 import { defineModule } from "@michaelthielemann/kestrel/defineModule";
 import { isErr, ok, type Result } from "@michaelthielemann/kestrel/result";
 import { createLinksDefault, type LinkEntry, type Links } from "./impl.ts";
+import { LINKS_INSTANCE_STATE } from "./instanceState.ts";
 import { missingWriteCompanions } from "@michaelthielemann/kestrel-contracts/helpers/content-writes";
 export { LINKS_INSTANCE_STATE } from "./instanceState.ts";
 
@@ -63,6 +64,7 @@ export default defineModule({
   provides: [],
   requires: [CONTENT, PERSISTENCE],
   optional: [AUTHZ],
+  instanceState: LINKS_INSTANCE_STATE,
   configSchema,
 
   async setup(config, deps): Promise<Instance> {

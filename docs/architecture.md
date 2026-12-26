@@ -159,7 +159,13 @@ If any step fails: abort with `KestrelBootError { module, reason }`.
 A module registers with `defineModule`, which accepts a fixed set of lifecycle hooks next to
 `setup`: `steps`/`describe` for pipeline steps, `triggers.event` for the event bus,
 `atomicScope` for the transaction boundary, `attach`/`quiesce`/`teardown` around the instance's
-lifetime, `health` for its own state, and `usage` for what it has spent.
+lifetime, `settled` for work that goes on beside the running server, `health` for its own state, and
+`usage` for what it has spent.
+
+`settled(instance)` resolves once that work is done and rejects when it failed. The core knows nothing
+about the work. Only a [local start](operations.md#migrating-the-cutover-copy) waits for it before
+`boot()` resolves, and fails with `settle-failed` when it rejects; any other start answers requests
+meanwhile.
 
 `quiesce(instance)` is synchronous and runs once, at the very start of `stop()`, before the
 in-flight runs drain, in reverse boot order. It is where a module stops starting work of its own:

@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
@@ -18,7 +18,7 @@ import { updateKeys } from "./layout.ts";
 import { planHash, versionSet } from "./plan.ts";
 import { resume } from "./resume.ts";
 import { rollbackCommand } from "./rollback.ts";
-import { UPDATE_EXIT, type MigrateInput, type MigrateResult, type UpdateContext, type UpdateOutcome, type UpdatePlan, type UpdateReceipt, type UpdateRun, type VerifyResult } from "./types.ts";
+import { UPDATE_EXIT, type DatabaseCheckResult, type MigrateInput, type MigrateResult, type UpdateContext, type UpdateOutcome, type UpdatePlan, type UpdateReceipt, type UpdateRun, type VerifyResult } from "./types.ts";
 
 useVirtualTime();
 
@@ -43,7 +43,7 @@ interface Case {
   ctx: UpdateContext;
 }
 
-async function deploying(writes: readonly string[], options: { tables?: readonly string[]; before?: readonly string[]; verdict?: VerifyResult; previousReady?: "ready" | "forbidden" } = {}): Promise<Case> {
+async function deploying(writes: readonly string[], options: { tables?: readonly string[]; declared?: readonly string[]; atStart?: readonly string[]; before?: readonly string[]; verdict?: VerifyResult; previousReady?: "ready" | "forbidden" } = {}): Promise<Case> {
   const h = createUpdateHarness({ from: { renders: false, ready: options.previousReady ?? "ready" }, to: { renders: false }, update: { syncWindowSeconds: 30 } });
   harnesses.push(h);
   await h.target.start();
@@ -61,7 +61,15 @@ async function deploying(writes: readonly string[], options: { tables?: readonly
     await h.target.app?.sync();
     return options.verdict ?? FAILED;
   };
-  const ctx = await h.context({ steps: { migrateCopy, verify } });
+  const checkDatabase = async (database: string): Promise<DatabaseCheckResult> => {
+    const file = `${database}.started`;
+    copyFileSync(database, file);
+    const db = new DatabaseSync(file);
+    for (const sql of options.atStart ?? []) db.exec(sql);
+    db.close();
+    return { problems: [], refusal: null, started: { file, instanceState: options.declared ?? [], bootMs: 1 } };
+  };
+  const ctx = await h.context({ steps: { ...(options.atStart === undefined ? { migrateCopy } : {}), verify }, checkDatabase });
   if (options.tables !== undefined) ctx.host = { instanceStateTables: options.tables };
   const plan: UpdatePlan = { versions: { from: null, to: versionSet(ctx.release.versions) }, storage: [], content: [], questions: [] };
   const hash = planHash(plan);
@@ -190,8 +198,39 @@ describe("the automatic rollback of a release that wrote its own bookkeeping", {
     expect(outcome.message).toContain("; it discarded nothing but login sessions, and the pre-restore backup");
   });
 
-  it("reads the tables of a later command from the journal of the deploy", async () => {
-    const run = await deploying([RENDERED], { tables: NAMED, verdict: UNVERIFIABLE });
+  it("goes back when the modules of the release name the changed tables themselves and the host names none", async () => {
+    const { h, ctx } = await deploying([RENDERED], { declared: NAMED });
+    expectBack(h, await deploy(ctx), UPDATE_EXIT.rolledBack);
+  });
+
+  it("holds the run when a module names stored content as its state and a person saved there", async () => {
+    const { h, ctx } = await deploying([PAGE], { declared: ["pages"], before: modelOf("pages") });
+    expectHeld(h, await deploy(ctx), "pages (1 added)");
+  });
+
+  it("promotes what the release changed at its start on the copy, so only what is written after its start counts", async () => {
+    const converted = `UPDATE pages SET "title" = 'Converted' WHERE "id" = 'home'`;
+    const { h, ctx } = await deploying([converted, RENDERED], { declared: NAMED, atStart: [converted, `CREATE TABLE search_index ("id" TEXT PRIMARY KEY)`] });
+    const outcome = await deploy(ctx);
+    expectBack(h, outcome, UPDATE_EXIT.rolledBack);
+    const steps = (await readUpdateRun(ctx, ctx.run.id)).records.filter((r) => r.state === "done");
+    expect(steps.find((r) => r.step === "database-check")?.data).toMatchObject({ wrote: ["pages"], instanceStateTables: NAMED });
+    expect(steps.find((r) => r.step === "migrate")?.data).toMatchObject({ migrated: true, changedTables: ["kestrel_storage_versions", "pages", "search_index"] });
+  });
+
+  it("promotes the cutover database as it is when the release changed only its own state at its start", async () => {
+    const { h, ctx } = await deploying([], { declared: NAMED, atStart: [RENDERED] });
+    await deploy(ctx);
+    const steps = (await readUpdateRun(ctx, ctx.run.id)).records.filter((r) => r.state === "done");
+    expect(steps.find((r) => r.step === "migrate")?.data).toMatchObject({ migrated: false });
+    expect(h.target.release.runtime).toBe("6.0.0");
+  });
+
+  it.each([
+    ["the host names", { tables: NAMED }],
+    ["a module names", { declared: NAMED }],
+  ])("reads the tables %s of a later command from the journal of the deploy", async (_who, named) => {
+    const run = await deploying([RENDERED], { ...named, verdict: UNVERIFIABLE });
     expect((await deploy(run.ctx)).state).toBe("halted");
     expectBack(run.h, await later(run, resume), UPDATE_EXIT.rolledBack);
   });

@@ -94,6 +94,13 @@ export default defineModule({
   // function runs on stop(). For modules that watch the instance (insights), never for wiring.
   // attach: (instance, kestrel) => kestrel.observe(instance.observer),
 
+  // Optional: for a submodule that goes on with work on the stored data beside the running server, such as a
+  // conversion. Resolves once that work is done, rejects when it failed; only a local start waits for it.
+  // settled: (instance) => instance.converted,
+
+  // Optional: the tables of the submodule that hold only instance state, with what is in them, see § Instance state.
+  // instanceState: { search_index: "the words of the stored documents, built again from them" },
+
   // Optional: for a submodule that runs its calls one after another. Returns counters since setup() that only
   // grow, synchronously and with no I/O: busyMs and waits { count, over10Ms, timedOut, totalMs, maxMs }.
   // usage: (instance) => instance.usage(),
@@ -149,6 +156,13 @@ module providing the event trigger hook (unless it already depends on it), so th
 subscribed once the module's own `setup()` raises its event. Skipping the declaration is not just a
 missed warning — with `events-queue` as the delivery module, an event raised during a `setup()`
 that runs before the queue exists is lost, since nothing is subscribed yet to store it.
+
+## Instance state
+
+A table belongs in `instanceState` only when every row comes from other stored data, the configuration or the build and
+the submodule writes it again after a start on an earlier state: the rollback of an update discards its rows without a
+question. A table with one row that is there because a person entered or decided something is none. Test it for each table:
+empty the tables the submodule names, start, and compare the stored content and the rows.
 
 ## Local starts
 

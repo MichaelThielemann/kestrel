@@ -105,6 +105,18 @@ export function sha256(data: Uint8Array | string): string {
   return createHash("sha256").update(data).digest("hex");
 }
 
+/** Writes the write-ahead log of `file` into it and leaves one file without `-wal` and `-shm` beside it. */
+export function settleDatabase(file: string): void {
+  const db = new DatabaseSync(file);
+  try {
+    db.exec("PRAGMA wal_checkpoint(TRUNCATE)");
+    db.exec("PRAGMA journal_mode = DELETE");
+  } finally {
+    db.close();
+  }
+  for (const suffix of ["-wal", "-shm"]) rmSync(file + suffix, { force: true });
+}
+
 /** Deletes every login session; returns how many there were. */
 export function deleteSessions(file: string): number {
   return withDb(file, false, (db) => {

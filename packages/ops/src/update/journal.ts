@@ -140,6 +140,9 @@ function summarize(runId: string, env: string, firstCommand: string | null, reco
         run.versions = versionChange(field(r.data, "versions"));
         run.instanceState = names(field(r.data, "instanceStateTables"));
         break;
+      case "database-check":
+        run.instanceState = [...new Set([...run.instanceState, ...names(field(r.data, "instanceStateTables"))])];
+        break;
       case "stage":
         run.stagedDroplet = text(r.data, "droplet");
         break;

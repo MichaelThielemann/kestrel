@@ -21,6 +21,7 @@ import { mediaFieldsOf } from "./datamedia.ts";
 import { planData } from "./dataplan.ts";
 import { transient, unlistedPathProblem } from "./helpers.ts";
 import { createDeliveryStatic, DATA_STALE, INDEX_FILE_NAMES, INDEXES_STALE, isIndexFileName, LLMS_STALE, normalizeSiteUrl, OUTPUT_STALE, PATHS_CHANGED, SEARCH_STALE, type Delivery, type MovedPath, type SearchIndexFile, type WithheldReason } from "./impl.ts";
+import { DELIVERY_INSTANCE_STATE } from "./instanceState.ts";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 import { ENTRIES, MARKED, STALE_STATUS_SCHEMA, STATUS_SCHEMA, TYPE_STATUS_SCHEMA, UNDELIVERED_COUNTS } from "./schemas.ts";
 import { searchCollectionsSchema } from "./searchplan.ts";
@@ -202,6 +203,7 @@ export default defineModule({
   provides: [],
   requires: [CONTENT, RENDERER, BLOBSTORE, PERSISTENCE, SITE],
   optional: [EVENTS, MEDIA, MEDIA_VIEW, IMAGES],
+  instanceState: DELIVERY_INSTANCE_STATE,
   emits: [OUTPUT_STALE, INDEXES_STALE, LLMS_STALE, SEARCH_STALE, DATA_STALE, PATHS_CHANGED],
   configSchema,
 

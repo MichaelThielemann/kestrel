@@ -1,6 +1,9 @@
 import { OpsError } from "../errors.ts";
 import { confirm } from "../questions.ts";
 import { fixedText, literal } from "../redact.ts";
+import { settleDatabase } from "../sqlite.ts";
+import { instanceStateOf } from "./instanceStateTables.ts";
+import { compareWritten } from "./written.ts";
 import type { DatabaseCheckResult, DatabaseProblem, RehearsalCheck, UpdateContext, UpdatePlan, UpdateReceipt } from "./types.ts";
 
 /** What a check of the database found and what was accepted of it, as the journal records it. */
@@ -21,7 +24,7 @@ const contains = (list: readonly DatabaseProblem[], problem: DatabaseProblem): b
 
 async function checkCopy(ctx: UpdateContext, database: string): Promise<DatabaseCheckResult> {
   const result = await ctx.checkDatabase(database);
-  if (result.refusal !== null) throw new OpsError(fixedText`the start of the release on a copy of the stored data did not pass: ${literal(result.refusal)}`, 1, "database-check");
+  if (result.refusal !== null) throw new OpsError(fixedText`the start of the release on a copy of the stored data did not pass: ${literal(result.refusal)}`, 1, "database-check", result.hint === undefined ? {} : { hint: result.hint });
   return result;
 }
 
@@ -59,15 +62,30 @@ export async function checkAtGate(ctx: UpdateContext, database: string, plan: Up
   return { problems: problems.map(recorded), accepted };
 }
 
+/** What the check after the stop found, and what the release did to the copy it was started on. */
+export interface CutoverCheck {
+  verdict: DatabaseVerdict;
+  /** The tables of the release that hold only instance state ({@link instanceStateOf}). */
+  instanceState: string[];
+  /** The tables with stored content the release changed at its start, by the rule every rollback judges with ({@link compareWritten}). */
+  wrote: string[];
+  /** The copy the release was started on when `wrote` names a table, so that the release promoted with it finds that work done. */
+  started: string | undefined;
+}
+
 /**
  * Starts the release on a copy after the stop and fails when it finds a problem the gate did not accept or when it
  * refuses to start: a hard failure that rolls back. `accepted` is what the gate recorded.
  */
-export async function checkAtCutover(ctx: UpdateContext, accepted: readonly DatabaseProblem[], database: string): Promise<DatabaseVerdict> {
-  const problems = (await checkCopy(ctx, database)).problems;
+export async function checkAtCutover(ctx: UpdateContext, accepted: readonly DatabaseProblem[], database: string): Promise<CutoverCheck> {
+  const { problems, started } = await checkCopy(ctx, database);
   const unaccepted = problems.filter((problem) => !contains(accepted, problem));
   if (unaccepted.length > 0) throw new OpsError(fixedText`the stored data of the cutover copy differs from what the release declares in a way the gate did not accept: ${literal(unaccepted.map(describeProblem).join("; "))}`, 1, "database-check", { hint: fixedText`change what the release declares, or deploy again and accept the differences with the answer "database-check"` });
-  return { problems: problems.map(recorded), accepted: [...accepted] };
+  const verdict: DatabaseVerdict = { problems: problems.map(recorded), accepted: [...accepted] };
+  const instanceState = instanceStateOf(ctx, database, started?.instanceState ?? []);
+  if (started !== undefined) settleDatabase(started.file);
+  const wrote = started === undefined ? [] : compareWritten(started.file, database, 0, instanceState).content;
+  return { verdict, instanceState, wrote, started: wrote.length === 0 ? undefined : started?.file };
 }
 
 /** The findings the gate recorded as accepted, from its journal record. */
@@ -91,7 +109,8 @@ export function gateAccepted(data: Record<string, unknown> | undefined): Databas
  */
 export async function rehearseDatabase(ctx: UpdateContext, database: string): Promise<RehearsalCheck> {
   const result = await ctx.checkDatabase(database);
-  if (result.refusal !== null) return { name: "database-check", ok: false, detail: `the start of the release on the migrated copy did not pass: ${result.refusal}` };
+  if (result.refusal !== null) return { name: "database-check", ok: false, detail: `the start of the release on the migrated copy did not pass: ${result.refusal}${result.hint === undefined ? "" : `; ${result.hint}`}` };
+  if (result.started !== undefined) ctx.out.info(fixedText`the release was ready on the copy after ${(result.started.bootMs / 1000).toFixed(1)} s, with everything it changes in the stored data at its first start; a deploy waits for the same start while the app is stopped`);
   const problems = result.problems;
   if (problems.length === 0) return { name: "database-check", ok: true, detail: "no problem found", accepted: [] };
   await confirm(ctx.answers, "database-check", question(problems), fixes(problems));

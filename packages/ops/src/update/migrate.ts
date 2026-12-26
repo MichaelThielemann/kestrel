@@ -11,7 +11,7 @@ import { readManifest } from "../backup.ts";
 import { OpsError } from "../errors.ts";
 import { fixedText } from "../redact.ts";
 import { keys } from "../layout.ts";
-import { sha256, sha256File, tables } from "../sqlite.ts";
+import { settleDatabase, sha256, sha256File, tables } from "../sqlite.ts";
 import { headOf, storeResult } from "../replica.ts";
 import type { ObjectStore } from "../store.ts";
 import { runContentMigrations } from "./contentMigrations.ts";
@@ -59,17 +59,6 @@ export function expandOnlyStore(store: ObjectStore): { blobs: Blobstore; blobOps
     head: (key) => headOf(store, key),
   };
   return { blobs, blobOps };
-}
-
-function settle(file: string): void {
-  const db = new DatabaseSync(file);
-  try {
-    db.exec("PRAGMA wal_checkpoint(TRUNCATE)");
-    db.exec("PRAGMA journal_mode = DELETE");
-  } finally {
-    db.close();
-  }
-  for (const suffix of ["-wal", "-shm"]) rmSync(file + suffix, { force: true });
 }
 
 const quote = (name: string): string => `"${name.replaceAll('"', '""')}"`;
@@ -135,7 +124,8 @@ const pendingIds = (modules: readonly ModuleRun[]): string[] => modules.flatMap(
  * `content-migrations`, `migrate-check`): always starts from a fresh download of the cutover `db.sqlite`, so a run
  * killed in the middle of a migration that is not idempotent starts again from the same state; applies the planned
  * storage-shape migrations with blob writes going expand-only into the app's store through server-side copies while
- * the app is stopped; applies the content migrations through `runContentMigrations`; then checks that no storage
+ * the app is stopped; applies the content migrations through `runContentMigrations`, or, when none is pending, goes on with
+ * the copy the check started the release on when that start wrote stored content; then checks that no storage
  * migration is pending and that the storage phase changed no table besides the storage versions unless a module
  * converted something, and records the tables that differ from the cutover copy. Refuses a migration the plan does
  * not name.
@@ -167,21 +157,23 @@ export async function migrateCopy(ctx: UpdateContext, input: MigrateInput): Prom
   const storage = await shapeRun(ctx, storages, outFile, true);
   const unfinished = storage.filter((m) => !FINISHED.has(m.state));
   if (unfinished.length > 0) throw new OpsError(`storage migrations still wait on the copy: ${unfinished.map((m) => `${m.module} ${m.state}`).join(", ")}`, 1, "storage-migrations");
-  settle(outFile);
+  settleDatabase(outFile);
   const afterStorage = `${outFile}.storage`;
   copyFileSync(outFile, afterStorage);
   await record("storage-migrations", "done", { modules: storage.map((m) => ({ module: m.module, state: m.state, applied: m.migrations.filter((r) => r.state === "applied").map((r) => r.id) })) });
 
-  if (input.plan.storage.length > 0) await input.checkStorageCopy(outFile);
+  const started = input.plan.storage.length > 0 ? await input.checkStorageCopy(outFile) : input.started;
 
   await record("content-migrations", "started", { expected: input.plan.content });
   const content = await runContentMigrations(ctx, { database: outFile, blobsDir: ctx.workspace.path("local-blobs"), expected: input.plan.content });
-  settle(outFile);
-  await record("content-migrations", "done", { ran: content.ran, applied: content.applied, bootMs: content.bootMs });
+  const taken = !content.ran && started !== undefined;
+  if (taken) copyFileSync(started, outFile);
+  settleDatabase(outFile);
+  await record("content-migrations", "done", { ran: content.ran, applied: content.applied, bootMs: content.bootMs, ...(taken ? { fromCheck: true } : {}) });
 
   await record("migrate-check", "started", {});
   const still = pendingIds(await shapeRun(ctx, storages, outFile, false));
-  settle(outFile);
+  settleDatabase(outFile);
   if (still.length > 0) throw new OpsError(`storage migrations are still pending on the migrated copy: ${still.join(", ")}`, 1, "migrate-check");
   const byStorage = new Set(changedTables(cutover, afterStorage));
   const strayStorage = [...byStorage].filter((table) => table !== STORAGE_VERSIONS && !storage.some((m) => m.state === "migrated"));

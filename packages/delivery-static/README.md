@@ -1374,8 +1374,8 @@ the addresses of the pages were not up to date. A failure of the storage carries
 ## Instance state
 The module keeps nothing but instance state in its tables: every row comes from other stored data, the configuration
 or the build, and is written again after a start on an earlier state. `DELIVERY_INSTANCE_STATE` names the tables with
-what is in them. A host passes the names on in `instanceStateTables` of its `ops` hook, so the rollback of an update
-discards such rows without a question.
+what is in them. The definition of the module declares the same list, so the rollback of an update discards such rows
+without a question.
 
 ## Blob areas
 

@@ -38,12 +38,17 @@ function problemsOf(report: string): DatabaseProblem[] | "not-local" | null {
   return out;
 }
 
+function statesOf(report: string): string[] {
+  const named: unknown = Reflect.get(Object(JSON.parse(report)), "instanceStateTables");
+  return Array.isArray(named) ? named.filter((table) => typeof table === "string") : [];
+}
+
 /**
  * The check of a database copy by the release itself: starts the release through `update.localBoot` on a throw-away
  * copy of `database`, with the variable {@link BOOT_REPORT_ENV} naming the file its host writes the warnings of its
- * boot into, and reads that file once the start is ready. The copy that is promoted is never started. A start that
- * ends before it is ready, a release that wrote no report, or a report that does not say that the start is a local one
- * is the refusal.
+ * boot into, and reads that file once the start is ready. `database` stays as it is, and the result names the started
+ * copy, which holds until the next check of the run. A start that ends before it is ready, a release that wrote no
+ * report, or a report that does not say that the start is a local one is the refusal.
  */
 export function localBootCheck(context: () => UpdateContext): DatabaseCheck {
   return async (database): Promise<DatabaseCheckResult> => {
@@ -59,7 +64,7 @@ export function localBootCheck(context: () => UpdateContext): DatabaseCheck {
     try {
       start = await startLocally(ctx, boot, { database: copy, blobsDir: join(dir, "blobs"), element: "database-check" });
     } catch (error) {
-      if (error instanceof OpsError && error.exitCode === 1) return { problems: [], refusal: error.message };
+      if (error instanceof OpsError && error.exitCode === 1) return { problems: [], refusal: error.message, ...(error.hint === undefined ? {} : { hint: error.hint }) };
       throw error;
     }
     let written: string;
@@ -72,6 +77,7 @@ export function localBootCheck(context: () => UpdateContext): DatabaseCheck {
     }
     const problems = problemsOf(written);
     if (problems === "not-local") return { problems: [], refusal: NOT_LOCAL };
-    return problems === null ? { problems: [], refusal: `the boot report of the release is not a report of schema 1` } : { problems, refusal: null };
+    if (problems === null) return { problems: [], refusal: `the boot report of the release is not a report of schema 1` };
+    return { problems, refusal: null, started: { file: copy, instanceState: statesOf(written), bootMs: start.bootMs } };
   };
 }

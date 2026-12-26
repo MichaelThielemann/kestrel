@@ -17,6 +17,7 @@ import { resolveEntries } from "./resolveEntries.ts";
 import { errorData, thrownMessage } from "./errorData.ts";
 import { KestrelBootError, isKestrelBootError } from "./errors.ts";
 import { isRecord } from "./guards.ts";
+import { startFacts, untilSettled, type StartFacts } from "./localStart.ts";
 import { consoleLogger, logWarn, type Logger } from "./logger.ts";
 import { createObserverHub } from "./observer.ts";
 import { StepRegistry, type ResolvedStep, type Steps } from "./registry.ts";
@@ -66,7 +67,7 @@ export interface StopResult {
   drained: boolean;
 }
 
-export interface Kestrel extends Introspection {
+export interface Kestrel extends Introspection, StartFacts {
   config: KestrelConfig;
   contracts: ContractLookup & { names(): string[] };
   steps: Steps;
@@ -75,8 +76,6 @@ export interface Kestrel extends Introspection {
   warnings: readonly BootWarning[];
   /** What {@link Introspection.usage} answers; always present here. */
   usage: NonNullable<Introspection["usage"]>;
-  /** Whether this is a local start: `boot()` got {@link BootInput.localStart}. */
-  localStart: boolean;
   run(pipeline: string, input: ContextInput): Promise<RunResult>;
   start(): Promise<{ http?: AddressInfo }>;
   stop(options?: StopOptions): Promise<StopResult>;
@@ -673,6 +672,7 @@ export async function boot(input: BootInput): Promise<Kestrel> {
   let core: EngineCore | undefined;
   try {
     core = await runEngine(input, throwSink(), "all", [], state);
+    if (input.localStart === true) await untilSettled(state.ordered, state.instances, logger);
   } catch (err) {
     detachAll(state.stoppers, logger);
     await teardownAll(state.ordered, state.instances, logger);
@@ -703,7 +703,7 @@ export async function boot(input: BootInput): Promise<Kestrel> {
     pipelines,
     triggers,
     warnings,
-    localStart: input.localStart === true,
+    ...startFacts(input.localStart, ordered),
     describe: introspection.describe,
     observe: introspection.observe,
     health: introspection.health,

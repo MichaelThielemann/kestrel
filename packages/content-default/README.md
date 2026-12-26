@@ -469,5 +469,5 @@ storage reason in `details.reason`, which is none of these.
 ## Instance state
 The module keeps nothing but instance state in `content_model`: every row comes from other stored data, the
 configuration or the build, and is written again after a start on an earlier state. `CONTENT_INSTANCE_STATE` names the
-table with what is in it. A host passes the names on in `instanceStateTables` of its `ops` hook, so the rollback of an
-update discards such rows without a question.
+table with what is in it. The definition of the module declares the same list, so the rollback of an update discards
+such rows without a question.

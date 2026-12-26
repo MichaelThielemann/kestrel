@@ -1,24 +1,25 @@
-import { copyFileSync } from "node:fs";
+import { copyFileSync, cpSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 import { boundaryCast } from "../packages/core/src/cast.ts";
-import { loadConfig } from "../packages/core/src/load.ts";
+import { loadConfig, loadModules } from "../packages/core/src/load.ts";
 import { compareWritten, type Written } from "../packages/ops/src/update/written.ts";
 import { tempDir } from "../test-fixtures/tempDir.ts";
-import { bootCurrent, cli, copyFixture, exportSettled, PROJECT, readManifest, ROOT, trigger, type FixtureCopy, type FixtureManifest } from "./upgradeFixtureCopy.ts";
+import { bootCurrent, cli, copyFixture, exportSettled, hashes, PROJECT, query, readManifest, ROOT, trigger, type FixtureCopy, type FixtureManifest } from "./upgradeFixtureCopy.ts";
 
 const BACKGROUND_WORK_MS = 2000;
 const EVERY_FEW_MINUTES = /^\*(\/5)? \* \* \* \*$/;
 
-async function composition(): Promise<{ instanceState: string[]; frequent: string[] }> {
-  const { modules, triggers } = await loadConfig(join(PROJECT, "kestrel.config.ts"));
-  const instanceState: string[] = [];
-  for (const { use } of modules) {
-    const exported = boundaryCast<Record<string, unknown>>(await import(join(ROOT, "packages", use.replace("@michaelthielemann/kestrel-", ""), "module.ts")), "host");
-    for (const [name, value] of Object.entries(exported)) if (name.endsWith("_INSTANCE_STATE")) instanceState.push(...Object.keys(boundaryCast<Record<string, string>>(value, "host")));
+async function composition(): Promise<{ instanceState: string[]; modules: string[][]; exported: string[]; frequent: string[] }> {
+  const config = await loadConfig(join(PROJECT, "kestrel.config.ts"));
+  const exported: string[] = [];
+  for (const { use } of config.modules) {
+    const members = boundaryCast<Record<string, unknown>>(await import(join(ROOT, "packages", use.replace("@michaelthielemann/kestrel-", ""), "module.ts")), "host");
+    for (const [name, value] of Object.entries(members)) if (name.endsWith("_INSTANCE_STATE")) exported.push(...Object.keys(boundaryCast<Record<string, string>>(value, "host")));
   }
-  return { instanceState, frequent: triggers.flatMap((t) => ("cron" in t && EVERY_FEW_MINUTES.test(t.cron) ? [t.pipeline] : [])) };
+  const modules = Object.values(await loadModules(PROJECT, config)).flatMap((module) => (module.instanceState === undefined ? [] : [Object.keys(module.instanceState)]));
+  return { instanceState: modules.flat(), modules, exported, frequent: config.triggers.flatMap((t) => ("cron" in t && EVERY_FEW_MINUTES.test(t.cron) ? [t.pipeline] : [])) };
 }
 
 function stateOf(copy: FixtureCopy, to: string): string {
@@ -32,15 +33,16 @@ function stateOf(copy: FixtureCopy, to: string): string {
   return to;
 }
 
-async function startOnce(copy: FixtureCopy, manifest: FixtureManifest, frequent: readonly string[]): Promise<void> {
+async function startOnce(copy: FixtureCopy, manifest: FixtureManifest, frequent: readonly string[], done: () => void = () => undefined): Promise<void> {
   const { kestrel } = await bootCurrent(copy, manifest);
   try {
     for (const pipeline of frequent) {
       const run = await kestrel.run(pipeline, { trigger, payload: {} });
       expect(run.status, `${pipeline}: ${JSON.stringify(run.result)}`).toBe(200);
     }
-    await new Promise((done) => setTimeout(done, BACKGROUND_WORK_MS));
+    await new Promise((waited) => setTimeout(waited, BACKGROUND_WORK_MS));
     await exportSettled(copy, []);
+    await vi.waitFor(done, { timeout: 30_000, interval: 250 });
   } finally {
     await kestrel.stop();
   }
@@ -68,4 +70,72 @@ describe.each(["6.0.1", "6.1.0"] as const)("a start of the reference instance on
     await startOnce(copy, manifest, frequent);
     expect(compareWritten(stateOf(copy, join(work, "second.db")), first, 0, instanceState).content).toEqual([]);
   }, 60_000);
+});
+
+const ROWS_A_START_WRITES_AGAIN: Readonly<Record<string, string | null>> = {
+  content_model: `SELECT "type", "format", "fields", "locales" FROM content_model ORDER BY "type"`,
+  site_docs: `SELECT "id", "parent", "own", "tail", "strong", "live", "valid" FROM site_docs ORDER BY "id"`,
+  site_paths: `SELECT * FROM site_paths ORDER BY "id"`,
+  site_runs: null,
+  site_meta: `SELECT "hash", "ref" FROM site_meta WHERE "id" = 'routes'`,
+  references_index: `SELECT "fromType", "fromId", "field", "locale", "toTarget", "toId", "via", "broken" FROM references_index ORDER BY "fromId", "field", "locale", "toId"`,
+  references_meta: `SELECT * FROM references_meta ORDER BY "id"`,
+  links_index: `SELECT "url", "fromType", "fromId", "field", "locale" FROM links_index ORDER BY "url", "fromId"`,
+  images_items: null,
+  delivery_publish_status: `SELECT "id", "path", "writtenKeys" FROM delivery_publish_status WHERE "state" = 'live' ORDER BY "id"`,
+  delivery_dependencies: null,
+  delivery_dependency_sets: `SELECT "output", "keys", "state" FROM delivery_dependency_sets ORDER BY "output"`,
+  delivery_state: null,
+  delivery_changes: null,
+};
+
+describe("the tables that modules name as instance state", () => {
+  const work = tempDir("kestrel-instance-state-table-");
+  const manifest = readManifest("6.1.0");
+  const settledFile = join(work, "settled.db");
+  const before: FixtureCopy = { db: join(work, "kestrel.db"), blobs: join(work, "blobs") };
+  const lost = new Map<string, Promise<{ rows: Record<string, unknown>; content: string[] }>>();
+  let frequent: string[] = [];
+  let modules: string[][] = [];
+
+  const rowsAgain = (db: string, tables: readonly string[]): Record<string, unknown> => Object.fromEntries(tables.flatMap((table) => (ROWS_A_START_WRITES_AGAIN[table] == null ? [] : [[table, query(db, ROWS_A_START_WRITES_AGAIN[table])]])));
+
+  async function afterLosing(tables: readonly string[]): Promise<{ rows: Record<string, unknown>; content: string[] }> {
+    const own = join(work, tables.join("-"));
+    mkdirSync(own);
+    const copy: FixtureCopy = { db: join(own, "kestrel.db"), blobs: join(own, "blobs") };
+    copyFileSync(settledFile, copy.db);
+    cpSync(before.blobs, copy.blobs, { recursive: true });
+    const db = new DatabaseSync(copy.db);
+    for (const table of tables) db.exec(`DELETE FROM "${table}"`);
+    db.close();
+    await startOnce(copy, manifest, [...frequent, "rebuildLinksForUpgradeCheck"], () => expect(hashes(join(copy.blobs, "site"))).toEqual(hashes(join(before.blobs, "site"))));
+    return { rows: rowsAgain(copy.db, tables), content: compareWritten(stateOf(copy, join(own, "after.db")), settledFile, 0, modules.flat()).content };
+  }
+
+  beforeAll(async () => {
+    copyFixture("6.1.0", work);
+    ({ frequent, modules } = await composition());
+    expect((await cli(["migrate", "--root", PROJECT, "--db", before.db, "--blobs-dir", before.blobs, "--json"])).code).toBe(0);
+    await startOnce(before, manifest, [...frequent, "rebuildLinksForUpgradeCheck"]);
+    stateOf(before, settledFile);
+  }, 60_000);
+
+  it("are those the definitions of the modules and the lists of their packages name alike", async () => {
+    const { exported } = await composition();
+    expect(modules.flat().sort()).toEqual([...exported].sort());
+    expect(modules.flat().sort()).toEqual(Object.keys(ROWS_A_START_WRITES_AGAIN).sort());
+  });
+
+  it.concurrent.each(Object.keys(ROWS_A_START_WRITES_AGAIN))("cost no stored content and no file of the site when the module loses them, and the next start writes them again: %s", async (table) => {
+    const tables = modules.find((names) => names.includes(table)) ?? [];
+    const key = tables.join();
+    const loss = lost.get(key) ?? afterLosing(tables);
+    lost.set(key, loss);
+    const { rows, content } = await loss;
+    expect(content).toEqual([]);
+    const kept = rowsAgain(settledFile, [table]);
+    expect(kept[table]).not.toEqual([]);
+    expect(rows[table]).toEqual(kept[table]);
+  }, 120_000);
 });

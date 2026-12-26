@@ -108,7 +108,7 @@ export interface UpdateRun {
   cutoverBackup: string | null;
   promoted: { generation: string; nonce: string } | null;
   versions: VersionChange | null;
-  /** The tables that hold only instance state, as the gate recorded them from {@link HostFacts.instanceStateTables}; empty when the host names none. */
+  /** The tables that hold only instance state, as the host names them ({@link HostFacts.instanceStateTables}, recorded by the gate) and the modules of the release do ({@link StartedCopy.instanceState}, recorded by the check of the cutover database). */
   instanceState: readonly string[];
   /** Where the site keeps its files, as the gate recorded it; null for a run of a release before 7. */
   areas: SiteAreas | null;
@@ -243,6 +243,20 @@ export interface DatabaseProblem {
 export interface DatabaseCheckResult {
   problems: readonly DatabaseProblem[];
   refusal: string | null;
+  /** What to do about the refusal, when the check knows it. */
+  hint?: string;
+  /** The start that passed, left out by a check that keeps no copy. */
+  started?: StartedCopy;
+}
+
+/** A copy of the database the release was started on, ready and stopped again. */
+export interface StartedCopy {
+  /** The copy with everything the release wrote during that start. */
+  file: string;
+  /** The tables that hold only instance state, as the modules of the release name them. */
+  instanceState: readonly string[];
+  /** Milliseconds from the start of the process until it was ready. */
+  bootMs: number;
 }
 
 /** Checks a copy of the database by starting the release on it; supplied by the command line, which can load the project. */
@@ -297,8 +311,10 @@ export interface MigrateInput {
   plan: UpdatePlan;
   /** A working file the migrated copy is written to. */
   outFile: string;
-  /** Called with the copy after its storage migrations and before its content migrations; a rejection ends the migration. A plan without storage migrations never calls it. */
-  checkStorageCopy: (file: string) => Promise<void>;
+  /** Called with the copy after its storage migrations and before its content migrations; a rejection ends the migration. It answers what {@link MigrateInput.started} holds. A plan without storage migrations never calls it. */
+  checkStorageCopy: (file: string) => Promise<string | undefined>;
+  /** The copy the check of the cutover database started the release on, when that start wrote stored content. Left out otherwise, and for a plan with storage migrations. */
+  started?: string | undefined;
 }
 
 /** What the migration of the cutover copy did. */

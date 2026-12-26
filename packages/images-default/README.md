@@ -918,9 +918,9 @@ Used by 24 of 150 pipelines in `examples/minimal`.
 ## Instance state
 The module keeps nothing but instance state in `images_items`: every row comes from other stored data, the
 configuration or the build, and is written again after a start on an earlier state. `IMAGES_INSTANCE_STATE` names the
-table with what is in it. A host passes the names on in `instanceStateTables` of its `ops` hook, so the rollback of an
-update discards such rows without a question. The other tables, which hold framings, hidden files, sizes, variants and
-jobs, count as stored content.
+table with what is in it. The definition of the module declares the same list, so the rollback of an update discards
+such rows without a question. The other tables, which hold framings, hidden files, sizes, variants and jobs, count as
+stored content.
 
 ## Blob areas
 

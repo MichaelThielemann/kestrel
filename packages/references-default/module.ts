@@ -15,6 +15,7 @@ import { logWarn } from "@michaelthielemann/kestrel/logger";
 import { isErr, ok, type Result } from "@michaelthielemann/kestrel/result";
 import { customFailure } from "@michaelthielemann/kestrel/errors";
 import { createReferencesDefault, INDEX_BUILDING, MEDIA_TYPE_NOT_ACCEPTED, MEDIA_TYPE_NOT_ACCEPTED_STATUS, readSchemaFile, type IndexEntry, type References, type Referrer, type Refused, type SchemaSource } from "./impl.ts";
+import { REFERENCES_INSTANCE_STATE } from "./instanceState.ts";
 import { INDEX_MIGRATION_PENDING, keepBuilt, pendingText, type Upkeep } from "./rebuild.ts";
 import { progressText } from "@michaelthielemann/kestrel-contracts/helpers/background-work";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
@@ -104,6 +105,7 @@ export default defineModule({
   provides: [],
   requires: [CONTENT, PERSISTENCE],
   optional: [MEDIA, AUTHZ, MIGRATIONS],
+  instanceState: REFERENCES_INSTANCE_STATE,
   configSchema,
 
   async setup(config, deps): Promise<Instance> {
