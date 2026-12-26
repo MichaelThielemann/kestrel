@@ -89,6 +89,7 @@ still published. The same holds for an asset path that is missing, empty or cont
 | `delivery.markPaths` | `result.paths` | `result._markedPaths` | VALIDATION, TRANSIENT |
 | `delivery.markWithheld:<reason>` | – | – | TRANSIENT |
 | `delivery.servedPaths` | – | `result` (`{ paths }`) | TRANSIENT |
+| `delivery.deliveredPaths` | – | `deliveredPaths` | – |
 | `delivery.readStaleStatus` | – | `result` | TRANSIENT |
 | `delivery.readTypeStatus:<type>` | – | `result` | TRANSIENT |
 | `delivery.readIndexFile:<file>` | – | `result` (the file) | NOT_FOUND (not exported), TRANSIENT |
@@ -102,7 +103,8 @@ says why `error` came about and `staleReason` why `staleError` did, each as one 
 out when its error is `null` or its cause is not known. The two can differ: `staleError` is that of the last attempt.
 `failedPath` is the address the failed render was for. It differs from `path`, which names what is served, when the address
 of the page changed or nothing of it was delivered yet, and is left out without a failed render and for one that had no
-address. `failedAsset` is there when the file that could not be stored is an asset of the renderer, with the path the
+address. When another page is rendered at the address a failed page is still served at, `path` of the failed one becomes `null`,
+because its files are gone. `failedAsset` is there when the file that could not be stored is an asset of the renderer, with the path the
 renderer gave it; `failedPath` is the address of the page all the same. So `storage-name-too-long` is about the asset
 when `failedAsset` is there, and about the address of the page when it is not. A render that failed with
 it is repeated up to `maxAttempts` times like any other, and the files of an earlier address stay.
@@ -811,6 +813,24 @@ triggers: [{ event: "site.pathsMoved", pipeline: "pathsMovedDelivery" }],
 definePipeline({ name: "pathsMovedDelivery", steps: ["delivery.markMoved"] });
 ```
 
+**Where a page is served.** `delivery.deliveredPaths` lets the steps after it ask, at the moment they need it, at which
+address the last stored files of a document lie: `{ delivered: true, path }`, with `path` `null` while there are none, and
+`{ delivered: false }` for a type or a language this module does not deliver. While the render at a new address fails, that
+is still the old one. A step that publishes addresses, such as `redirects.export` with `waitForDelivery`, leaves out what is not
+served yet. The function answers `TRANSIENT` when the status rows cannot be read.
+
+`delivery.pathsChanged` (`coalesceKey: "paths"`) is raised after renders that changed at which address a page is served:
+delivered for the first time, moved, or withdrawn. With `dependencies.render: "background"` the loop raises it once per
+window of `dependencies.indexesDelayMs`, again after `dependencies.backoffSeconds` when that failed; with `"events"` every such render raises
+it, and `events-queue` makes one run of them. A process that ends in between loses it, so a pipeline on this event also
+belongs on a cron. Boot fails when a pipeline stores what a step after `delivery.deliveredPaths` answers and no trigger runs
+on the event.
+
+```ts
+triggers: [{ event: "delivery.pathsChanged", pipeline: "refreshRedirects" }, { cron: "*/5 * * * *", pipeline: "refreshRedirects" }],
+definePipeline({ name: "refreshRedirects", steps: ["delivery.deliveredPaths", "redirects.skipCurrent", "redirects.export"] });
+```
+
 **Re-rendering dependents, never inside the request.** `dependencies.render` chooses who renders an output marked because something it depends on changed (the saved document itself is published by `delivery.publish`, see "Publishing on save"):
 
 - `"background"` (default): the process that marked it, in a background loop of its own that starts with the first
@@ -1258,6 +1278,7 @@ Not included: CDN invalidation, a sitemap index for more than 50 000 URLs.
 | `delivery.markPaths` | Mark the live, failed and gone outputs at the paths in result.paths for a re-render (redirected ones are the job of delivery.markWithheld:redirected), and start it outside the request (adds `_markedPaths: { marked }` to the result) | `result.paths` | `result._markedPaths` | – | { _markedPaths: object, … } | 400 result.paths is missing or not a list of strings; 503 the marks or their jobs could not be written | – | no |
 | `delivery.markWithheld:<arg>` | Mark every output withheld as <arg> for a re-render, also one a render still under way stores, start it outside the request and log how many it marked | – | – | – | – | 503 the marks or their jobs could not be written | – | no |
 | `delivery.servedPaths` | The paths of every live, failed and withheld output of a delivered type and locale, as result.paths | – | `result` | – | { paths: string[], … } | – | – | no |
+| `delivery.deliveredPaths` | Let the steps after it ask where the files of a page are stored at that moment, so that a redirect is published only once its target is delivered; run it in front of them, and trigger their pipeline on delivery.pathsChanged | – | `deliveredPaths` | – | – | – | – | no |
 | `delivery.publish:<arg>` | Render and store published locales of a <arg> (adds `_delivery` to the result) | `result.id?`, `payload` | `result._delivery` | object | { _delivery: object[], … } | 400 no document id in the result or the event payload | – | no |
 | `delivery.unpublish:<arg>` | Remove rendered output of a <arg> | `params.id`, `payload` | – | object | – | 400 no document id in params or the event payload | – | no |
 | `delivery.readStatus:<arg>` | Publish status per locale of a <arg> | `params.id` | `result` | – | object[] | 400 missing id | – | yes |
@@ -1280,7 +1301,7 @@ Not included: CDN invalidation, a sitemap index for more than 50 000 URLs.
 | `delivery.readSearchIndex` | Answer the search index file params.file, `<locale>.json` of a delivered locale, as the last export stored it, as application/json with its sha256 as ETag and `cache-control: no-cache`; no permission check (the file is public) and it never starts an export | `params.file` | `result` | – | – | 404 the name is not the file of a delivered locale, the search is off or no export has written the file; 503 the blob store could not be read | – | no |
 | `delivery.readData` | Answer the data file params.file (`<locale>.json` or `<locale>.<part>.json`) of the collection params.collection as an export would write it now, built from the stored documents, as application/json with its sha256 as ETag and `cache-control: no-cache`; no permission check (the file is public) | `params.collection`, `params.file` | `result` | – | – | 404 the collection is not in `data.collections`, or it has no part of this name; 503 the documents could not be read | – | no |
 
-Used by 14 of 150 pipelines in `examples/minimal`.
+Used by 18 of 150 pipelines in `examples/minimal`.
 
 <!-- kestrel-docs:end -->
 

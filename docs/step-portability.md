@@ -203,6 +203,7 @@ prefix).
 | `delivery.markPaths` | none |
 | `delivery.markWithheld` | none |
 | `delivery.servedPaths` | none |
+| `delivery.deliveredPaths` | none |
 | `delivery.publish` | none |
 | `delivery.unpublish` | none |
 | `delivery.readStatus` | none |

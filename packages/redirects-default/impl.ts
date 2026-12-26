@@ -1,5 +1,6 @@
 import type { Blobstore, BlobstoreError } from "@michaelthielemann/kestrel-contracts/blobstore";
 import type { Content, ContentError } from "@michaelthielemann/kestrel-contracts/content";
+import type { DeliveredPath, DocumentLocale } from "@michaelthielemann/kestrel-contracts/deliveredPaths";
 import { err, failure, isErr, ok, type KestrelError, type Result } from "@michaelthielemann/kestrel-contracts/errors";
 import type { Events } from "@michaelthielemann/kestrel-contracts/events";
 import type { Document, IndexDeclaration, Persistence, PersistenceError, Schema } from "@michaelthielemann/kestrel-contracts/persistence2";
@@ -18,6 +19,8 @@ export interface Config {
   prefix: string;
   key: string;
   reservedPaths: readonly string[];
+  /** Publishes an automatic redirect only once the delivery serves its page at the target. */
+  waitForDelivery?: boolean;
 }
 
 export type RedirectsError = KestrelError<"TRANSIENT">;
@@ -50,6 +53,9 @@ export interface RedirectMatch {
   status: number;
 }
 
+/** Asks where the delivery serves documents, as the context field `deliveredPaths` does. */
+export type DeliveredPaths = (documents: readonly DocumentLocale[]) => Promise<Result<DeliveredPath[], RedirectsError>>;
+
 export interface Redirects {
   /** `rules` with every `from` and `to` in the form a save stores, except those the stored list holds at the same place exactly as given; a comparison of the two then finds a list unchanged that no save would change. Refuses no rule. */
   correct(rules: unknown): Promise<Result<unknown, RedirectsError>>;
@@ -61,7 +67,13 @@ export interface Redirects {
    * that list of rows instead. Automatic redirects are not considered. Throws `RedirectRuleError` when `draft` is not a list.
    */
   match(paths: readonly string[], draft?: unknown): Promise<Result<{ matches: Array<{ path: string; rule: RedirectMatch | null }>; skippedRules: RedirectRuleDetails[] }, RedirectsError>>;
-  export(run?: string): Promise<Result<{ rules: number; skipped: string[]; skippedRules: RedirectRuleDetails[] }, RedirectsError>>;
+  /**
+   * Writes the list. With `waitForDelivery` an automatic redirect stays out while the delivery does not serve its
+   * document at the target, so that what lies at the old address goes on answering; when `delivered` cannot say,
+   * nothing is written, and without `delivered` the call throws. The same holds for the list `isCurrent` compares and
+   * `render` answers.
+   */
+  export(run?: string, delivered?: DeliveredPaths): Promise<Result<{ rules: number; skipped: string[]; skippedRules: RedirectRuleDetails[] }, RedirectsError>>;
   /** Raises `redirects.stale`, for a pipeline that exports the list. A queue makes one run of the requests that wait in it. */
   requestRefresh(): Promise<Result<void, RedirectsError>>;
   /**
@@ -70,8 +82,8 @@ export interface Redirects {
    * first call of a process, after a run that ended between the two, for a change that another run exported, and for a
    * redirect that came and went in between.
    */
-  isCurrent(run: string): Promise<Result<boolean, RedirectsError>>;
-  render(): Promise<Result<RedirectRule[], RedirectsError>>;
+  isCurrent(run: string, delivered?: DeliveredPaths): Promise<Result<boolean, RedirectsError>>;
+  render(delivered?: DeliveredPaths): Promise<Result<RedirectRule[], RedirectsError>>;
   listAuto(): Promise<Result<AutoRedirect[], RedirectsError>>;
   removeAuto(path: string): Promise<Result<void, RedirectsError | KestrelError<"NOT_FOUND">>>;
 }
@@ -101,6 +113,7 @@ interface TargetRow extends Document {
 }
 
 const PAGE = 200;
+const WAITING_LISTED = 20;
 
 export function requestPath(raw: string): string {
   const withoutQuery = raw.split("?")[0] ?? "";
@@ -221,11 +234,34 @@ export async function createRedirects(config: Config, deps: { content: Content; 
     return ok({ to: target.value.path });
   }
 
-  async function autoRules(editorRules: RedirectRule[], report: (message: string, details: { from: string; to: string }) => void): Promise<Result<RedirectRule[], RedirectsError>> {
+  async function answering(redirects: AutoRedirect[], delivered: DeliveredPaths): Promise<Result<{ served: AutoRedirect[]; waiting: AutoRedirect[] }, RedirectsError>> {
+    const served: AutoRedirect[] = [];
+    const waiting: AutoRedirect[] = [];
+    for (let i = 0; i < redirects.length; i += PAGE) {
+      const part = redirects.slice(i, i + PAGE);
+      const answers = await delivered(part.map(({ type, docId, locale }) => ({ type, docId, locale })));
+      if (isErr(answers)) {
+        const { message } = answers.error;
+        return err(failure("TRANSIENT", `redirects/default: could not find out which automatic redirects lead to a delivered page, so ${config.key} is neither written nor answered: ${message}`, { cause: answers.error, hint: "look up the cause in the error of the delivery; the next run writes the list" }));
+      }
+      part.forEach((auto, at) => {
+        const answer = answers.value[at];
+        (answer === undefined || (answer.delivered && answer.path !== auto.to) ? waiting : served).push(auto);
+      });
+    }
+    return ok({ served, waiting });
+  }
+
+  async function autoRules(editorRules: RedirectRule[], delivered: DeliveredPaths | undefined, report: (message: string, details: Record<string, unknown>) => void): Promise<Result<RedirectRule[], RedirectsError>> {
     const effective = await effectiveAutoRedirects();
     if (isErr(effective)) return effective;
+    if (config.waitForDelivery === true && delivered === undefined) throw new Error("redirects/default: waitForDelivery is on, but no step in front of this one wrote deliveredPaths in this run, so the list is neither written nor answered");
+    const split = config.waitForDelivery !== true || delivered === undefined ? ok({ served: effective.value, waiting: [] }) : await answering(effective.value, delivered);
+    if (isErr(split)) return split;
+    const { served, waiting } = split.value;
+    if (waiting.length > 0) report(`redirects/default: ${waiting.length} automatic redirect(s) wait, because the delivery does not serve their pages at the new address yet`, { count: waiting.length, redirects: waiting.slice(0, WAITING_LISTED).map(({ from, to }) => ({ from, to })) });
     const rules: RedirectRule[] = [];
-    for (const auto of effective.value) {
+    for (const auto of served) {
       if (auto.from.includes("*")) {
         report(`redirects/default: skipped the automatic redirect ${auto.from} -> ${auto.to}, its path contains a wildcard character`, { from: auto.from, to: auto.to });
         continue;
@@ -245,12 +281,12 @@ export async function createRedirects(config: Config, deps: { content: Content; 
     return ok(rules);
   }
 
-  async function publishedList(quiet = false): Promise<Result<{ rules: RedirectRule[]; skipped: string[]; skippedRules: RedirectRuleDetails[] }, RedirectsError>> {
+  async function publishedList(delivered: DeliveredPaths | undefined, quiet = false): Promise<Result<{ rules: RedirectRule[]; skipped: string[]; skippedRules: RedirectRuleDetails[] }, RedirectsError>> {
     const pub = await publishable();
     if (isErr(pub)) return pub;
     const { rules, skipped, skippedRules } = pub.value;
     if (!quiet) logSkipped(skipped);
-    const auto = await autoRules(rules, quiet ? () => {} : (message, details) => logger.info(message, details));
+    const auto = await autoRules(rules, delivered, quiet ? () => {} : (message, details) => logger.info(message, details));
     if (isErr(auto)) return auto;
     return ok({ rules: [...rules, ...auto.value], skipped, skippedRules });
   }
@@ -356,9 +392,9 @@ export async function createRedirects(config: Config, deps: { content: Content; 
       });
       return ok({ matches, skippedRules: compiled.skippedRules });
     },
-    export: (run) =>
+    export: (run, delivered) =>
       serial(async () => {
-        const list = await publishedList();
+        const list = await publishedList(delivered);
         if (isErr(list)) return list;
         const { rules, skipped, skippedRules } = list.value;
         const put = await blobs.put(fileKey, new TextEncoder().encode(serializeRedirects(rules)), { contentType: "application/json" });
@@ -377,9 +413,9 @@ export async function createRedirects(config: Config, deps: { content: Content; 
       }
       return ok(undefined);
     },
-    isCurrent: (run) =>
+    isCurrent: (run, delivered) =>
       serial(async () => {
-        const list = await publishedList(true);
+        const list = await publishedList(delivered, true);
         if (isErr(list)) return list;
         const stored = await blobs.get(fileKey);
         if (isErr(stored)) return err(transientOnly(stored.error, "blobstore@1"));
@@ -388,8 +424,8 @@ export async function createRedirects(config: Config, deps: { content: Content; 
         if (!current) checked = { run, text };
         return ok(current);
       }),
-    async render() {
-      const list = await publishedList();
+    async render(delivered) {
+      const list = await publishedList(delivered);
       return isErr(list) ? list : ok(list.value.rules);
     },
     async listAuto() {

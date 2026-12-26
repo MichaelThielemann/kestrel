@@ -15,7 +15,7 @@ import { createFakePersistence } from "@michaelthielemann/kestrel-contracts/test
 import { expectErr, expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
 import { createSiteDefault } from "@michaelthielemann/kestrel-site-default/impl";
 import type { Logger } from "@michaelthielemann/kestrel/logger";
-import { INDEXES_STALE, LLMS_STALE, STATE, STATUS, createDeliveryStatic, type Delivery, type StatusRow } from "./impl.ts";
+import { INDEXES_STALE, LLMS_STALE, PATHS_CHANGED, STATE, STATUS, createDeliveryStatic, type Delivery, type StatusRow } from "./impl.ts";
 import { buildRobotsTxt, buildSitemapXml, dedupeEntries, normalizeSiteUrl, pageUrl, sitemapUrls, type IndexEntry } from "./indexes.ts";
 import { configSchema } from "./module.ts";
 import { tempDir } from "../../test-fixtures/tempDir.ts";
@@ -739,9 +739,9 @@ describe("index export requests with render \"events\"", () => {
     expect(await rerender()).toEqual([LLMS_STALE]);
     h.state.down = false;
     expectOk(await h.content.update("pages", ids.kontakt, { slug: "kontakt-neu" }, { locale: "de" }));
-    expect(await rerender()).toEqual([LLMS_STALE, INDEXES_STALE]);
+    expect(await rerender()).toEqual([PATHS_CHANGED, LLMS_STALE, INDEXES_STALE]);
     expectOk(await h.content.update("pages", ids.kontakt, { status: "draft" }, { locale: "de" }));
-    expect(await rerender()).toEqual([LLMS_STALE, INDEXES_STALE]);
+    expect(await rerender()).toEqual([PATHS_CHANGED, LLMS_STALE, INDEXES_STALE]);
   });
 
   it("the recovery pass asks for llms-full.txt until an export of it succeeded", async () => {

@@ -915,6 +915,11 @@ section and later are checked against the rule reference.
 - `authn-multi`: `minPasswordLength` counts characters, an emoji as one, where it counted it as two or more. A new password
   that reached the length only that way is refused; a stored one keeps signing in.
   Upgrade rule: none, by hand
+- `redirects-default`: with the new setting `waitForDelivery: true`, which is off by default, a pipeline of your own with
+  `redirects.export`, `redirects.skipCurrent` or `redirects.render` needs `delivery.deliveredPaths` in front of it, or the boot
+  stops and names the pipeline. Without the setting nothing changes, and a site that delivers static files boots with the
+  warning `redirects-before-delivery`. See `docs/upgrading.md` § redirects-default: a redirect waits for its page.
+  Upgrade rule: `redirects/before-delivery`
 
 ### Added
 
@@ -933,6 +938,14 @@ section and later are checked against the rule reference.
 - `upgrade`: `data/unclean-html` reads `richtext` fields as well, whether or not a schema marks them.
 - `contracts`: `helpers/schema-walk` with the walk through a JSON Schema that the sanitizer and the reference index share
   and the keywords it depends on (`WALK_KEYWORDS`), and `helpers/schema-marks` with the marks it looks for.
+- `redirects-default`: `waitForDelivery: true` leaves an automatic redirect out of `redirects.json` and `redirects.render` until
+  the page is delivered at the new address. Rules of editors, `redirects.lookup` and `redirects.listAuto` do not wait. When
+  the delivery cannot say where the pages lie, the steps answer 503 and the file stays as it is.
+- `delivery-static`: the step `delivery.deliveredPaths` lets the steps after it ask at which address the files of a page lie,
+  and the event `delivery.pathsChanged` is raised once renders changed that. `contracts` declares the context field
+  `deliveredPaths` between the two.
+- `upgrade`: `redirects/before-delivery` names a project with `delivery-static` and automatic redirects that do not wait for the
+  page, which `kestrel check` lists as the boot warning `redirects-before-delivery`.
 - `redirects-default`: a refusal of `redirects.validate` carries `details.fields`, `[{ field, path, message }]`, with the
   list field of its `field` config and the JSON Pointer to the refused value, such as `/rules/1/to`, or `/rules` for a
   list refused as a whole. The other members of `details` are unchanged.
@@ -2131,6 +2144,14 @@ section and later are checked against the rule reference.
 
 ### Fixed
 
+- `redirects-default`, `delivery-static`: a page that got a new address no longer becomes unreachable on a static host when its
+  render there fails. In 6.0.0, 6.0.1 and 6.1.0 `redirects.json` named the redirect as soon as the page was saved, so the old
+  address led to one without a page, although the last version still lay there. With `waitForDelivery: true` and
+  `delivery.deliveredPaths` in the pipelines, the redirect is published once the page is delivered at the new address; a
+  project with pipelines of its own turns it on. See `docs/upgrading.md` § redirects-default: a redirect waits for its page.
+- `delivery-static`: the publish status of a page whose render failed no longer names an address where another page is
+  delivered by now. In 6.0.0, 6.0.1 and 6.1.0 `path` kept the old address, so an editor was told that the last version was still online
+  there. `path` is `null` once the other page has replaced the files.
 - `media-default`: a file name without an extension keeps what stands behind its last dot. 6.0.0, 6.0.1 and 6.1.0 took
   whatever stands behind the last dot for the extension and dropped it at an upload and an import: a PDF named
   `Protokoll 12.03.2026` was stored as `Protokoll-12-03.pdf`, now as `Protokoll-12-03-2026.pdf`. Only a known file

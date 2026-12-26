@@ -11,7 +11,7 @@ import type { Finding } from "./report.ts";
 import { JUMP_RULES } from "./jumpRules.ts";
 import { upgradingDocs } from "./ruleHelpers.ts";
 import { readFileOrUndefined } from "./rules.ts";
-import { busSubscriberQueueRule, ctxDoneTerminalOutputRule, deliveryDependentsRule, trustedProxiesRule } from "./ruleInfo.ts";
+import { busSubscriberQueueRule, ctxDoneTerminalOutputRule, deliveryDependentsRule, redirectsBeforeDeliveryRule, trustedProxiesRule } from "./ruleInfo.ts";
 import { emitsRule, eventPayloadRule } from "./ruleEmitsEvents.ts";
 import { mfaCheckRule } from "./ruleMfaCheck.ts";
 import { hashFormatRule, passwordHashRule } from "./ruleAuthnHash.ts";
@@ -223,6 +223,14 @@ describe("info rules", () => {
     triggers: [{ event: "page.updated", pipeline: "publishPage" }],
     pipelines: [{ name: "publishPage", steps: ["delivery.publish:pages", "delivery.exportLlms"] }],
   };
+
+  it("redirects/before-delivery passes on the boot warning of redirects-default and no other", async () => {
+    const p = await project({});
+    const warning = { code: "module-warning", module: "redirects/default", check: "redirects-before-delivery", message: "the old address is redirected first", hint: "set waitForDelivery: true" } as const;
+    const findings = await redirectsBeforeDeliveryRule.check(contextFor(p, { check: bootCheck([], [{ ...warning, check: "redirects-recovery" }, warning, { ...warning, module: "redirects/own" }]) }));
+    expect(findings).toEqual([{ id: "redirects/before-delivery", rule: "redirects/before-delivery", severity: "info", tier: "boot", where: { file: p.configFile, module: "redirects/default" }, message: warning.message, suggestion: warning.hint, fix: { kind: "none" }, docs: upgradingDocs("redirects-before-delivery") }]);
+    expect(await redirectsBeforeDeliveryRule.check(contextFor(p))).toEqual([]);
+  });
 
   it("delivery/dependents stays quiet without delivery-static or without event-triggered publishing", async () => {
     expect(await deliveryDependentsRule.check(contextFor(await project(publishing)))).toEqual([]);

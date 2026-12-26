@@ -943,6 +943,7 @@ describe("when the search index is exported", () => {
   it("with render \"events\" a request and every re-render raise delivery.searchStale, and only while the search is on", async () => {
     const h = await harness({ config: { llms: { full: true } } });
     const id = await h.save({ slug: "eins" });
+    h.emitted.length = 0;
     expectOk(await h.delivery.requestIndexes());
     expect(h.emitted).toEqual([
       { name: INDEXES_STALE, data: { coalesceKey: "indexes" } },

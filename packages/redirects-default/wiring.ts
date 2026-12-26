@@ -22,3 +22,47 @@ export function checkRefreshWiring(kestrel: AttachContext): void {
     kestrel.warn?.({ check: "redirects-recovery", message: "redirects.requestRefresh asks for redirects.json, but no cron runs a pipeline with redirects.export, so a request lost with the process that held it leaves the file behind until the next moved page", hint: "run the pipeline with redirects.skipCurrent and redirects.export also on a cron, such as */5 * * * *" });
   }
 }
+
+const LIST_STEPS = ["redirects.export", "redirects.skipCurrent", "redirects.render"];
+const FIELD = "deliveredPaths";
+
+/**
+ * Throws when a step that answers the published list does not learn where the pages are delivered although
+ * `waitForDelivery` is on, or learns it although it is off: the list would change with the pipeline that wrote it
+ * last, or the setting without effect go unnoticed. Warns when a step in front writes the field in some runs only,
+ * and when it is off on a site that delivers static files.
+ */
+export function checkListWiring(kestrel: AttachContext, waitForDelivery: boolean): void {
+  const answering = kestrel.describe().pipelines.flatMap(({ name: pipeline, steps }) =>
+    steps.flatMap(({ name: step }, at) => {
+      if (!LIST_STEPS.includes(step)) return [];
+      const writes = steps.slice(0, at).flatMap(({ description }) => description.writes);
+      return [{ where: `${step} in ${pipeline}`, knows: writes.includes(FIELD), may: writes.includes(`${FIELD}?`) }];
+    }),
+  );
+  const named = (found: ReadonlyArray<{ where: string }>): string => found.map(({ where }) => where).join(", ");
+  if (!waitForDelivery) {
+    const asking = answering.filter(({ knows, may }) => knows || may);
+    if (asking.length > 0) throw new Error(`redirects/default: a step in front of ${named(asking)} writes ${FIELD}, but waitForDelivery is off, so automatic redirects to pages that are not delivered are published all the same; set waitForDelivery: true, or remove the step`);
+    return warnBeforeDelivery(kestrel, answering.length > 0);
+  }
+  const without = answering.filter(({ knows, may }) => !knows && !may);
+  if (without.length > 0) {
+    throw new Error(`redirects/default: waitForDelivery is on, but no step in front of ${named(without)} writes ${FIELD}, so it cannot tell which pages are delivered; run delivery.deliveredPaths, or another step that writes ${FIELD}, in front of it`);
+  }
+  const uncertain = answering.filter(({ knows }) => !knows);
+  if (uncertain.length > 0) {
+    kestrel.warn?.({ check: "redirects-delivered-paths", message: `waitForDelivery is on, but the steps in front of ${named(uncertain)} write ${FIELD} in some runs only, and a run without it fails`, hint: "run delivery.deliveredPaths in front of it" });
+  }
+}
+
+function warnBeforeDelivery(kestrel: AttachContext, answers: boolean): void {
+  const { modules, pipelines } = kestrel.describe();
+  const records = pipelines.some(({ steps }) => steps.some(({ name }) => name === "redirects.recordMoves"));
+  if (!answers || !records || !modules.some(({ name }) => name === "delivery/static")) return;
+  kestrel.warn?.({
+    check: "redirects-before-delivery",
+    message: "the old address of a moved page is redirected before delivery/static has stored the page at the new one, because waitForDelivery of redirects/default is off: a host that answers from the stored files and redirects.json leads visitors to an address without a page while the render runs or fails",
+    hint: "set waitForDelivery: true in the config of redirects/default, run delivery.deliveredPaths in front of redirects.export, redirects.skipCurrent and redirects.render, and trigger the pipeline that writes redirects.json on delivery.pathsChanged",
+  });
+}

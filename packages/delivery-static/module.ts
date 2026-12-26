@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { BLOBSTORE } from "@michaelthielemann/kestrel-contracts/blobstore";
 import { CONTENT } from "@michaelthielemann/kestrel-contracts/content";
+import type { DocumentLocale } from "@michaelthielemann/kestrel-contracts/deliveredPaths";
 import { EVENTS } from "@michaelthielemann/kestrel-contracts/events";
 import { IMAGES } from "@michaelthielemann/kestrel-contracts/images";
 import { MEDIA } from "@michaelthielemann/kestrel-contracts/media";
@@ -19,11 +20,11 @@ import { createAddressWait, type AddressWait } from "./addresses.ts";
 import { mediaFieldsOf } from "./datamedia.ts";
 import { planData } from "./dataplan.ts";
 import { transient, unlistedPathProblem } from "./helpers.ts";
-import { createDeliveryStatic, DATA_STALE, INDEX_FILE_NAMES, INDEXES_STALE, isIndexFileName, LLMS_STALE, normalizeSiteUrl, OUTPUT_STALE, SEARCH_STALE, type Delivery, type MovedPath, type SearchIndexFile, type WithheldReason } from "./impl.ts";
+import { createDeliveryStatic, DATA_STALE, INDEX_FILE_NAMES, INDEXES_STALE, isIndexFileName, LLMS_STALE, normalizeSiteUrl, OUTPUT_STALE, PATHS_CHANGED, SEARCH_STALE, type Delivery, type MovedPath, type SearchIndexFile, type WithheldReason } from "./impl.ts";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 import { ENTRIES, MARKED, STALE_STATUS_SCHEMA, STATUS_SCHEMA, TYPE_STATUS_SCHEMA, UNDELIVERED_COUNTS } from "./schemas.ts";
 import { searchCollectionsSchema } from "./searchplan.ts";
-import { checkDataWiring, checkEventsWiring, type Wired } from "./wiring.ts";
+import { checkDataWiring, checkEventsWiring, checkPathsWiring, type Wired } from "./wiring.ts";
 export { DELIVERY_INSTANCE_STATE } from "./instanceState.ts";
 
 export { DELIVERY_REASONS, PUBLISH_ALL_REASONS, type DeliveryReason, type PublishAllReason } from "./reasons.ts";
@@ -201,7 +202,7 @@ export default defineModule({
   provides: [],
   requires: [CONTENT, RENDERER, BLOBSTORE, PERSISTENCE, SITE],
   optional: [EVENTS, MEDIA, MEDIA_VIEW, IMAGES],
-  emits: [OUTPUT_STALE, INDEXES_STALE, LLMS_STALE, SEARCH_STALE, DATA_STALE],
+  emits: [OUTPUT_STALE, INDEXES_STALE, LLMS_STALE, SEARCH_STALE, DATA_STALE, PATHS_CHANGED],
   configSchema,
 
   async setup(config, deps): Promise<Instance> {
@@ -212,6 +213,7 @@ export default defineModule({
   attach: (instance, kestrel) => {
     instance.addresses = createAddressWait(kestrel, instance.logger);
     checkDataWiring(kestrel, instance);
+    checkPathsWiring(kestrel);
     if (instance.render === "events") checkEventsWiring(kestrel, instance);
     else instance.exportChangedOptions();
   },
@@ -243,6 +245,7 @@ export default defineModule({
       if (isErr(served)) return ctx.fail(served.error);
       return ok({ ...ctx, result: served.value });
     },
+    deliveredPaths: async (ctx: Context) => ok({ ...ctx, deliveredPaths: (documents: readonly DocumentLocale[]) => delivery.deliveredPaths(documents) }),
     publish: stepFactory((type: string) => async (ctx: Context) => {
       const id = documentId(ctx);
       if (id === null) return ctx.fail("VALIDATION", "delivery.publish: no document id in the result or the event payload");
@@ -397,6 +400,12 @@ export default defineModule({
       reads: [],
       writes: ["result"],
       output: { type: "object", properties: { paths: { type: "array", items: { type: "string" } } }, required: ["paths"] },
+    },
+    deliveredPaths: {
+      effect: "read",
+      summary: `Let the steps after it ask where the files of a page are stored at that moment, so that a redirect is published only once its target is delivered; run it in front of them, and trigger their pipeline on ${PATHS_CHANGED}`,
+      reads: [],
+      writes: ["deliveredPaths"],
     },
     publish: (type: string) => ({
       effect: "write" as const,

@@ -53,6 +53,18 @@ export const deliveryDependentsRule: Rule = {
   },
 };
 
+/** `redirects/before-delivery`: passes on the boot warning of the installed `redirects-default`, so this command and `kestrel check` go by one rule. */
+export const redirectsBeforeDeliveryRule: Rule = {
+  id: "redirects/before-delivery",
+  check(ctx) {
+    return ctx.bootCheck.warnings.flatMap((warning): Finding[] =>
+      warning.code === "module-warning" && warning.module === "redirects/default" && warning.check === "redirects-before-delivery"
+        ? [{ ...infoFinding("redirects/before-delivery", "redirects/before-delivery", warning.message, warning.hint ?? "set waitForDelivery: true in the config of redirects/default", { file: ctx.project.configFile, module: warning.module }, upgradingDocs("redirects-before-delivery")), tier: "boot" }]
+        : [],
+    );
+  },
+};
+
 /** `steps/ctx-done-terminal-output`: a local module calling `ctx.done()` needs `terminalOutput` on that step's `describe()` entry; boot cannot detect a missing one. */
 export const ctxDoneTerminalOutputRule: Rule = {
   id: "steps/ctx-done-terminal-output",
@@ -79,4 +91,4 @@ export const trustedProxiesRule: Rule = {
   },
 };
 
-export const INFO_RULES: readonly Rule[] = [busSubscriberQueueRule, deliveryDependentsRule, ctxDoneTerminalOutputRule, trustedProxiesRule];
+export const INFO_RULES: readonly Rule[] = [busSubscriberQueueRule, deliveryDependentsRule, redirectsBeforeDeliveryRule, ctxDoneTerminalOutputRule, trustedProxiesRule];

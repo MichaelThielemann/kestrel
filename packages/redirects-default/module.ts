@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { BLOBSTORE } from "@michaelthielemann/kestrel-contracts/blobstore";
 import { CONTENT } from "@michaelthielemann/kestrel-contracts/content";
+import "@michaelthielemann/kestrel-contracts/deliveredPaths";
 import { EVENTS } from "@michaelthielemann/kestrel-contracts/events";
 import { PERSISTENCE } from "@michaelthielemann/kestrel-contracts/persistence2";
 import { maskedPersistence } from "@michaelthielemann/kestrel-contracts/helpers/persistence.masked";
@@ -12,7 +13,7 @@ import { isErr, ok } from "@michaelthielemann/kestrel/result";
 import { correctedRules, refuseOnlySlashes } from "./corrections.ts";
 import { COLLECTIONS, createRedirects, REDIRECTS_STALE, requestPath, type Move, type Redirects } from "./impl.ts";
 import { DEFAULT_RESERVED_PATHS, MAX_MATCH_PATHS, REDIRECT_RULE_REASONS, RedirectRuleError } from "./rules.ts";
-import { checkRefreshWiring } from "./wiring.ts";
+import { checkListWiring, checkRefreshWiring } from "./wiring.ts";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 
 export const configSchema = z
@@ -25,6 +26,7 @@ export const configSchema = z
       .array(z.string().regex(/^(\/[A-Za-z0-9._-]+)+$/))
       .default([...DEFAULT_RESERVED_PATHS])
       .describe("Path prefixes no redirect source may match, each the path itself and everything below it; a rule already stored under one is left out of the published list with a log line"),
+    waitForDelivery: z.boolean().default(false).describe("Leaves an automatic redirect out of the published list until the delivery serves its page at the new address, so that the old address goes on answering while a render fails; needs a step that writes `deliveredPaths`, such as `delivery.deliveredPaths`, in front of `redirects.export`, `redirects.skipCurrent` and `redirects.render`"),
   })
   .strict();
 
@@ -76,14 +78,15 @@ export default defineModule({
   emits: [REDIRECTS_STALE],
   configSchema,
 
-  async setup(config, deps): Promise<Redirects & { type: string; field: string }> {
+  async setup(config, deps): Promise<Redirects & { type: string; field: string; waitForDelivery: boolean }> {
     const db = ownedPersistence(maskedPersistence(deps.get(PERSISTENCE)), "redirects/default", COLLECTIONS);
     const redirects = await createRedirects(config, { content: deps.get(CONTENT), blobs: deps.get(BLOBSTORE), db, events: deps.find(EVENTS), logger: deps.logger });
-    return { ...redirects, type: config.type, field: config.field };
+    return { ...redirects, type: config.type, field: config.field, waitForDelivery: config.waitForDelivery };
   },
 
-  attach: (_redirects, kestrel) => {
+  attach: (redirects, kestrel) => {
     for (const warning of unmergedCorrections(kestrel.describe(), "redirects/default")) kestrel.warn?.(warning);
+    checkListWiring(kestrel, redirects.waitForDelivery);
     return checkRefreshWiring(kestrel);
   },
 
@@ -149,7 +152,7 @@ export default defineModule({
     },
     export: async (ctx: Context) => {
       const previous = isRecord(ctx.result) ? ctx.result : {};
-      const exported = await redirects.export(ctx.runId);
+      const exported = await redirects.export(ctx.runId, ctx.deliveredPaths);
       if (isErr(exported)) return ctx.fail(exported.error);
       return ok({ ...ctx, result: { ...previous, redirects: exported.value } });
     },
@@ -159,12 +162,12 @@ export default defineModule({
       return ok(ctx);
     },
     skipCurrent: async (ctx: Context) => {
-      const current = await redirects.isCurrent(ctx.runId);
+      const current = await redirects.isCurrent(ctx.runId, ctx.deliveredPaths);
       if (isErr(current)) return ctx.fail(current.error);
       return current.value ? ctx.done({ skipped: "current" }) : ok(ctx);
     },
     render: async (ctx: Context) => {
-      const rendered = await redirects.render();
+      const rendered = await redirects.render(ctx.deliveredPaths);
       if (isErr(rendered)) return ctx.fail(rendered.error);
       return ok({ ...ctx, result: rendered.value });
     },
@@ -243,10 +246,11 @@ export default defineModule({
     },
     export: {
       effect: "write",
-      summary: "Write redirects.json to the blobstore: editor rules first, then automatic ones (adds `redirects: { rules, skipped, skippedRules }` to the result)",
-      reads: [],
+      summary: "Write redirects.json to the blobstore: editor rules first, then automatic ones (adds `redirects: { rules, skipped, skippedRules }` to the result); with waitForDelivery an automatic redirect stays out until its page is delivered at the target",
+      reads: redirects.waitForDelivery ? ["deliveredPaths?"] : [],
       writes: ["result.redirects"],
       extendsOutput: { type: "object", properties: { redirects: { type: "object", properties: { rules: { type: "integer" }, skipped: { type: "array", items: { type: "string" } }, skippedRules: { type: "array", items: SKIPPED_RULE_SCHEMA } }, required: ["rules", "skipped", "skippedRules"] } }, required: ["redirects"] },
+      errors: { 503: "the stored rules, the automatic redirects or the delivered addresses could not be read, or the file could not be written; the file stays as it is" },
     },
     requestRefresh: {
       effect: "write",
@@ -258,12 +262,19 @@ export default defineModule({
     skipCurrent: {
       effect: "read",
       summary: "End the pipeline with { skipped: \"current\" } while redirects.json holds the list an export would write, so no later step runs, events.emit included; goes on when the file is missing or differs, on the first check of a process, when an automatic redirect changed since the last run with redirects.export after this step, and when another run exported the change",
-      reads: [],
+      reads: redirects.waitForDelivery ? ["deliveredPaths?"] : [],
       writes: ["result?"],
       terminalOutput: { type: "object", properties: { skipped: { type: "string", enum: ["current"] } }, required: ["skipped"], additionalProperties: false },
-      errors: { 503: "redirects.json could not be read" },
+      errors: { 503: "redirects.json, the automatic redirects or the delivered addresses could not be read" },
     },
-    render: { effect: "read", summary: "The compiled redirect list (same content as redirects.json)", reads: [], writes: ["result"], output: { type: "array", items: RULE_SCHEMA } },
+    render: {
+      effect: "read",
+      summary: "The compiled redirect list (same content as redirects.json)",
+      reads: redirects.waitForDelivery ? ["deliveredPaths?"] : [],
+      writes: ["result"],
+      output: { type: "array", items: RULE_SCHEMA },
+      errors: { 503: "the stored rules, the automatic redirects or the delivered addresses could not be read" },
+    },
     listAuto: {
       effect: "read",
       summary: "Effective automatic redirects (a moved document's old path, sorted by from)",

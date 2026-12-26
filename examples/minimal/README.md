@@ -38,7 +38,8 @@ any other path change answers the old path with a 301 (`redirects-default`) and 
 exported page and every page linking to it (`delivery-static`). Every page write ends its atomic
 group with `site.indexPath:pages` and continues with `site.announcePaths`; `site.pathsMoved` feeds
 `pathsMovedRedirects` and `pathsMovedDelivery`, `resumePaths` runs every minute, `refreshRedirects`
-writes `redirects.json` when the redirects changed (on `redirects.stale` and every five minutes), and
+writes `redirects.json` when the redirects changed (on `redirects.stale`, on `delivery.pathsChanged` and every five minutes).
+An old path is listed there only once the page is exported at the new one (`waitForDelivery`), and
 `rebuildPathsAfterMigrations` recomputes every path after `migrations.applied`, and
 `rebuildIndexesAfterMigrations` rebuilds the reference index (then `references.scan` marks broken
 references again) and the link index. `events-direct` runs both only for an apply through

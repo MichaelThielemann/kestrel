@@ -251,6 +251,44 @@ A pipeline with `redirects.requestRefresh` stops the boot when no module provide
 `redirects.stale` runs a pipeline with `redirects.export`. Without a cron on such a pipeline the boot warns
 (`redirects-recovery`). Exports of one process run one after the other, so an older list never replaces a newer one.
 
+## Redirects wait for the delivered page
+
+An automatic redirect is recorded when the address changes; the static file at the new address comes with the render
+after it. A host that answers from the stored files and `redirects.json` would send visitors to an address without a page
+in between, and for as long as the render fails. With `waitForDelivery: true` the published list names an automatic
+redirect only once the delivery serves the page at the target. Until then the last stored version goes on answering at
+the old address:
+
+```ts
+{ use: "@michaelthielemann/kestrel-redirects-default", config: { waitForDelivery: true } }
+```
+
+```ts
+definePipeline({ name: "refreshRedirects", steps: ["delivery.deliveredPaths", "redirects.skipCurrent", "redirects.export"] });
+definePipeline({ name: "renderRedirects", steps: ["delivery.deliveredPaths", "redirects.render"] });
+```
+
+```ts
+{ event: "delivery.pathsChanged", pipeline: "refreshRedirects" },
+```
+
+- `delivery.deliveredPaths` of `delivery-static` writes the context field `deliveredPaths`, a function that says where the
+  files of a page lie at that moment. It runs in front of every `redirects.export`, `redirects.skipCurrent` and
+  `redirects.render`, or the boot stops: otherwise the list would change with the pipeline that wrote it last. A step of
+  your own that writes the field does as well. The boot also stops when a pipeline runs the step and the setting is off.
+- `delivery.pathsChanged` is raised once a page is served at another address, and the pipeline on it writes the file.
+  Keep the pipeline on `redirects.stale` and on the cron too.
+- The rules of editors apply at once, and so does a redirect to a page of a type or a language that is not delivered.
+- When the delivery cannot say where the pages lie, the steps answer 503 and `redirects.json` stays as it is.
+- An export and `redirects.render` log how many redirects wait, with the first 20 of them.
+- `redirects.lookup`, `redirects.validate` and `redirects.listAuto` do not wait: a server that renders on request has the
+  page at the new address as soon as it is saved.
+- The delivery removes the file at the old address with the render, and the list follows with the next run of its
+  pipeline, so a static host answers 404 at the old address in between, for about a second.
+
+A site with `delivery-static` that records moves without the setting boots with the warning `redirects-before-delivery`,
+which `kestrel check` lists as well.
+
 ## Security of a capture
 
 A capture comes from the request, not from the editor, so the checks that ran over the authored
@@ -277,6 +315,7 @@ on every request.
 | `prefix` | string | no | `""` |
 | `key` | string | no | `"redirects.json"` |
 | `reservedPaths` | array | no | `["/admin","/api","/media"]` |
+| `waitForDelivery` | boolean | no | `false` |
 
 | Step | Summary | Reads | Writes | Input | Output | Errors | Portable | Atomic-safe |
 |---|---|---|---|---|---|---|---|---|
@@ -286,10 +325,10 @@ on every request.
 | `redirects.lookup` | End the pipeline with { redirect: { to, status } } on an editor rule or an automatic redirect (a moved document's old path); pass through otherwise | `params.path` | `result?` | – | – (ends: { redirect: object }) | – | – | no |
 | `redirects.match` | Answer { matches, skippedRules }: per path in payload.paths the editor rule that redirects it, or null; tests the rules in the payload when it carries them, the stored rules otherwise, and applies the reserved paths, the skipped rows and the matching of redirects.lookup | `payload` | `result` | { paths: string[], rules?: object[] } | { matches: object[], skippedRules: object[], … } | 400 payload.paths is missing, not a list of strings or longer than 1000; the rules in the payload are not a list | – | no |
 | `redirects.coveredPaths` | Answer the paths a stored editor rule redirects, out of payload.paths or else out of result.paths, as result.paths; matches as redirects.match does | `payload`, `result.paths?` | `result` | { paths?: string[], … } | { paths: string[], … } | 400 neither payload.paths nor result.paths is a list of strings, or payload.paths is longer than 1000 | – | no |
-| `redirects.export` | Write redirects.json to the blobstore: editor rules first, then automatic ones (adds `redirects: { rules, skipped, skippedRules }` to the result) | – | `result.redirects` | – | { redirects: object, … } | – | – | no |
+| `redirects.export` | Write redirects.json to the blobstore: editor rules first, then automatic ones (adds `redirects: { rules, skipped, skippedRules }` to the result); with waitForDelivery an automatic redirect stays out until its page is delivered at the target | `deliveredPaths?` | `result.redirects` | – | { redirects: object, … } | 503 the stored rules, the automatic redirects or the delivered addresses could not be read, or the file could not be written; the file stays as it is | – | no |
 | `redirects.requestRefresh` | Ask for an export of redirects.json: raises redirects.stale; requests that wait in a queue become one run | – | – | – | – | 503 the request could not be stored | – | no |
-| `redirects.skipCurrent` | End the pipeline with { skipped: "current" } while redirects.json holds the list an export would write, so no later step runs, events.emit included; goes on when the file is missing or differs, on the first check of a process, when an automatic redirect changed since the last run with redirects.export after this step, and when another run exported the change | – | `result?` | – | – (ends: { skipped: "current" }) | 503 redirects.json could not be read | – | no |
-| `redirects.render` | The compiled redirect list (same content as redirects.json) | – | `result` | – | object[] | – | – | no |
+| `redirects.skipCurrent` | End the pipeline with { skipped: "current" } while redirects.json holds the list an export would write, so no later step runs, events.emit included; goes on when the file is missing or differs, on the first check of a process, when an automatic redirect changed since the last run with redirects.export after this step, and when another run exported the change | `deliveredPaths?` | `result?` | – | – (ends: { skipped: "current" }) | 503 redirects.json, the automatic redirects or the delivered addresses could not be read | – | no |
+| `redirects.render` | The compiled redirect list (same content as redirects.json) | `deliveredPaths?` | `result` | – | object[] | 503 the stored rules, the automatic redirects or the delivered addresses could not be read | – | no |
 | `redirects.listAuto` | Effective automatic redirects (a moved document's old path, sorted by from) | – | `result` | – | object[] | – | – | no |
 | `redirects.removeAuto` | Turn the automatic redirect at params.path into a removed tombstone; a replay of the move that created it cannot restore it | `params.path` | – | – | – | 400 missing path; 404 no automatic redirect at that path | – | no |
 
@@ -297,12 +336,12 @@ Pipelines in `examples/minimal` using these steps:
 
 - **listAutoRedirects** (GET /admin/redirects/auto): `authn.requireUser` → `authz.requireRole` → `authz.require:redirects.read` → **`redirects.listAuto`**
 - **pathsMovedRedirects** (event site.pathsMoved): **`redirects.recordMoves`** → **`redirects.requestRefresh`**
-- **publishAllPages** (POST /admin/publish-all/pages): `authn.requireUser` → `authz.requireRole` → `authz.require:pages.manage` → `delivery.publishAll:pages` → **`redirects.export`** → `delivery.requestIndexes`
-- **refreshRedirects** (event redirects.stale, cron */5 * * * *): **`redirects.skipCurrent`** → **`redirects.export`**
-- **removeAutoRedirect** (DELETE /admin/redirects/auto/*path): `authn.requireUser` → `authz.requireRole` → `authz.require:redirects.write` → **`redirects.removeAuto`** → **`redirects.export`**
-- **renderRedirects** (GET /redirects.json): **`redirects.render`** → `authz.fields:redirectRules?shape=array`
+- **publishAllPages** (POST /admin/publish-all/pages): `authn.requireUser` → `authz.requireRole` → `authz.require:pages.manage` → `delivery.publishAll:pages` → `delivery.deliveredPaths` → **`redirects.export`** → `delivery.requestIndexes`
+- **refreshRedirects** (event redirects.stale, event delivery.pathsChanged, cron */5 * * * *): `delivery.deliveredPaths` → **`redirects.skipCurrent`** → **`redirects.export`**
+- **removeAutoRedirect** (DELETE /admin/redirects/auto/*path): `authn.requireUser` → `authz.requireRole` → `authz.require:redirects.write` → **`redirects.removeAuto`** → `delivery.deliveredPaths` → **`redirects.export`**
+- **renderRedirects** (GET /redirects.json): `delivery.deliveredPaths` → **`redirects.render`** → `authz.fields:redirectRules?shape=array`
 - **resolvePage** (GET /site/*path): `authn.identifyUser` → `authz.require:pages.read` → **`redirects.lookup`** → `site.resolve:pages?home=home&status=published&fallback=true` → `site.omitHiddenBlocks:pages?field=body` → `site.resolveLinks:pages?home=home&status=published&fallback=true` → `authz.fields:pages?shape=item`
-- **setRedirects** (PUT /redirects): `authn.requireUser` → `authz.requireRole` → `authz.require:redirects.write` → `validate.check:redirects.rules` → **`redirects.validate`** → `content.set:redirects` → **`redirects.export`**
+- **setRedirects** (PUT /redirects): `authn.requireUser` → `authz.requireRole` → `authz.require:redirects.write` → `validate.check:redirects.rules` → **`redirects.validate`** → `content.set:redirects` → `delivery.deliveredPaths` → **`redirects.export`**
 
 <!-- kestrel-docs:end -->
 

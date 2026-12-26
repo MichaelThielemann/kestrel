@@ -159,7 +159,9 @@ export function createRender(rt: Runtime) {
     const path = site.pathOf(type, doc, options);
     const keptPath = before !== null && (before.state === "live" || before.state === "error" || (before.state === "withheld" && filesKept(before))) ? before.path : null;
     const failed = async (failure: Failure, work: Omit<Work, "failure" | "set">, reads: ObservedRead[], cause?: KestrelError): Promise<Result<RenderOutcome, DeliveryError>> => {
-      const outcome = await rt.commit.commit(flight, output, before, renderId, { state: "error", path: keptPath, ...failure }, { ...work, set: { kind: "failure", reads }, failure, attempted: path });
+      const replaced = before === null || keptPath === null ? ok(false) : await rt.servedat.isReplaced(before);
+      if (isErr(replaced)) return replaced;
+      const outcome = await rt.commit.commit(flight, output, before, renderId, { state: "error", path: replaced.value ? null : keptPath, ...failure }, { ...work, set: { kind: "failure", reads }, failure, attempted: path });
       return isErr(outcome) || cause === undefined ? outcome : ok({ ...outcome.value, cause });
     };
     if (path === null) return rt.commit.commit(flight, output, before, renderId, { state: "error", path: null, error: NO_PUBLIC_PATH, reason: "no-path" }, { renderPath: null, written: {}, set: { kind: "empty" }, failure: null });

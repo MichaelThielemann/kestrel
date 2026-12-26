@@ -9,7 +9,7 @@ import { Runtime } from "./runtime.ts";
 import { prepareEnv } from "./setup.ts";
 import type { Config, Delivery, DeliveryDeps, StateRow, StatusRow } from "./types.ts";
 
-export { STATUS, DEPENDENCIES, DEPENDENCY_SETS, STATE, CHANGES, OUTPUT_STALE, INDEXES_STALE, LLMS_STALE, SEARCH_STALE, DATA_STALE } from "./constants.ts";
+export { STATUS, DEPENDENCIES, DEPENDENCY_SETS, STATE, CHANGES, OUTPUT_STALE, INDEXES_STALE, LLMS_STALE, SEARCH_STALE, DATA_STALE, PATHS_CHANGED } from "./constants.ts";
 export { normalizeSiteUrl, pageUrl } from "./site-url.ts";
 export { INDEX_FILE_NAMES, INDEX_FILE_TYPES, isIndexFileName, type IndexFile, type IndexFileName, type SearchIndexFile } from "./indexes.ts";
 export type { SearchIndexEntry } from "./search.ts";
@@ -130,6 +130,7 @@ export async function createDeliveryStatic(config: Config, deps: DeliveryDeps, n
     markPaths: rt.dependents.markPaths,
     markWithheld: rt.dependents.markWithheld,
     servedPaths: rt.dependents.servedPaths,
+    deliveredPaths: rt.servedat.deliveredPaths,
     async checkBuild(build, databaseRestoredAt = null) {
       const stored = await db.findOne<StateRow>(STATE, { id: BUILD });
       if (isErr(stored)) return err(dbFailure(stored.error));

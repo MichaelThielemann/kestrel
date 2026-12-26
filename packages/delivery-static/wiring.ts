@@ -2,7 +2,7 @@ import { contentChangeOf } from "@michaelthielemann/kestrel-contracts/helpers/co
 import { parseStepArgument } from "@michaelthielemann/kestrel-contracts/helpers/step-argument";
 import type { AttachContext } from "@michaelthielemann/kestrel/defineModule";
 import { MEDIA_TYPE } from "./datamedia.ts";
-import { DATA_STALE, INDEXES_STALE, LLMS_STALE, OUTPUT_STALE, SEARCH_STALE } from "./constants.ts";
+import { DATA_STALE, INDEXES_STALE, LLMS_STALE, OUTPUT_STALE, PATHS_CHANGED, SEARCH_STALE } from "./constants.ts";
 
 /** Which exports are turned on, and so need a pipeline. */
 export interface Wired {
@@ -65,6 +65,21 @@ export function checkDataWiring(kestrel: AttachContext, { dataCollections: colle
     if (missed.length > 0) problems.push(`data.collections lists ${type}, but nothing runs delivery.markDependents:${type} after these changes: ${missed.join("; ")}`);
   }
   if (problems.length > 0) throw new Error(`delivery/static: ${problems.join(". ")}. An entry they withdraw or change would stay in the data files until the next recovery pass; raise an event after each change and trigger a pipeline with the step on it`);
+}
+
+/**
+ * Throws when a pipeline stores what a step after `delivery.deliveredPaths` answers and no trigger runs a pipeline on
+ * `delivery.pathsChanged`: what such a step leaves out, because the delivery does not serve it yet, would stay out
+ * after the render.
+ */
+export function checkPathsWiring(kestrel: AttachContext): void {
+  const { pipelines, triggers } = kestrel.describe();
+  const storing = pipelines.filter(({ steps }) => {
+    const asked = steps.findIndex(({ name }) => name === "delivery.deliveredPaths");
+    return asked !== -1 && steps.slice(asked + 1).some(({ description }) => description.effect === "write" && description.reads.some((read) => read.replace(/\?$/, "") === "deliveredPaths"));
+  });
+  if (storing.length === 0 || triggers.events.some(({ event }) => event === PATHS_CHANGED)) return;
+  throw new Error(`delivery/static: delivery.deliveredPaths runs in ${storing.map(({ name }) => name).join(", ")}, but no trigger runs a pipeline on "${PATHS_CHANGED}", so what these pipelines leave out while a page is not delivered would stay out once it is; add the trigger { event: "${PATHS_CHANGED}", pipeline: "refreshRedirects" }, or the pipeline of yours that writes the list`);
 }
 
 /** Throws when a step that `dependencies.render: "events"` relies on is not wired, and warns when nothing asks for an index export. */

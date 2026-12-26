@@ -11060,7 +11060,7 @@
     "/admin/publish-all/pages": {
       "post": {
         "operationId": "publishAllPages",
-        "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account → Requires a signed-in caller holding at least one configured role; an account without one may only run the pipelines rolelessPipelines names → Requires permission pages.manage → Re-render every pages, once the module behind site@1 has brought the addresses of the pages up to date → Write redirects.json to the blobstore: editor rules first, then automatic ones (adds `redirects: { rules, skipped, skippedRules }` to the result) → Ask for a sitemap.xml, robots.txt and llms.txt export (and an llms-full.txt export with `llms.full` and a search index export with `search.enabled`) without running it here, and for the data files that show the path of a page",
+        "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account → Requires a signed-in caller holding at least one configured role; an account without one may only run the pipelines rolelessPipelines names → Requires permission pages.manage → Re-render every pages, once the module behind site@1 has brought the addresses of the pages up to date → Let the steps after it ask where the files of a page are stored at that moment, so that a redirect is published only once its target is delivered; run it in front of them, and trigger their pipeline on delivery.pathsChanged → Write redirects.json to the blobstore: editor rules first, then automatic ones (adds `redirects: { rules, skipped, skippedRules }` to the result); with waitForDelivery an automatic redirect stays out until its page is delivered at the target → Ask for a sitemap.xml, robots.txt and llms.txt export (and an llms-full.txt export with `llms.full` and a search index export with `search.enabled`) without running it here, and for the data files that show the path of a page",
         "tags": [
           "admin"
         ],
@@ -11070,6 +11070,7 @@
           "authz.requireRole",
           "authz.require:pages.manage",
           "delivery.publishAll:pages",
+          "delivery.deliveredPaths",
           "redirects.export",
           "delivery.requestIndexes"
         ],
@@ -11231,7 +11232,7 @@
             }
           },
           "503": {
-            "description": "a dependency failed, or the addresses of the pages were not up to date in time (`details.reason` `paths-building`, `paths-failed` or `paths-stopping`); with dependencies.render \"events\": the export request could not be queued",
+            "description": "a dependency failed, or the addresses of the pages were not up to date in time (`details.reason` `paths-building`, `paths-failed` or `paths-stopping`); the stored rules, the automatic redirects or the delivered addresses could not be read, or the file could not be written; the file stays as it is; with dependencies.render \"events\": the export request could not be queued",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -12446,7 +12447,7 @@
     "/admin/redirects/auto/{path}": {
       "delete": {
         "operationId": "removeAutoRedirect",
-        "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account → Requires a signed-in caller holding at least one configured role; an account without one may only run the pipelines rolelessPipelines names → Requires permission redirects.write → Turn the automatic redirect at params.path into a removed tombstone; a replay of the move that created it cannot restore it → Write redirects.json to the blobstore: editor rules first, then automatic ones (adds `redirects: { rules, skipped, skippedRules }` to the result)",
+        "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account → Requires a signed-in caller holding at least one configured role; an account without one may only run the pipelines rolelessPipelines names → Requires permission redirects.write → Turn the automatic redirect at params.path into a removed tombstone; a replay of the move that created it cannot restore it → Let the steps after it ask where the files of a page are stored at that moment, so that a redirect is published only once its target is delivered; run it in front of them, and trigger their pipeline on delivery.pathsChanged → Write redirects.json to the blobstore: editor rules first, then automatic ones (adds `redirects: { rules, skipped, skippedRules }` to the result); with waitForDelivery an automatic redirect stays out until its page is delivered at the target",
         "tags": [
           "admin"
         ],
@@ -12456,6 +12457,7 @@
           "authz.requireRole",
           "authz.require:redirects.write",
           "redirects.removeAuto",
+          "delivery.deliveredPaths",
           "redirects.export"
         ],
         "parameters": [
@@ -12620,7 +12622,7 @@
             }
           },
           "503": {
-            "description": "could not be carried out for a reason outside the request; repeat it only when retryable is true, after the Retry-After header",
+            "description": "the stored rules, the automatic redirects or the delivered addresses could not be read, or the file could not be written; the file stays as it is",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -24234,7 +24236,7 @@
       },
       "put": {
         "operationId": "setRedirects",
-        "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account → Requires a signed-in caller holding at least one configured role; an account without one may only run the pipelines rolelessPipelines names → Requires permission redirects.write → Validate payload field redirects.rules against its JSON Schema → Correct the from and to of the redirect rules in the payload (control characters, white space at the edges, the slash at the start and at the end), note each correction for the answer of the write, and compile the rules; VALIDATION names the offending row, also for a rule that redirects into an active automatic redirect and for rules that redirect in a loop → Replace the redirects document → Write redirects.json to the blobstore: editor rules first, then automatic ones (adds `redirects: { rules, skipped, skippedRules }` to the result)",
+        "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account → Requires a signed-in caller holding at least one configured role; an account without one may only run the pipelines rolelessPipelines names → Requires permission redirects.write → Validate payload field redirects.rules against its JSON Schema → Correct the from and to of the redirect rules in the payload (control characters, white space at the edges, the slash at the start and at the end), note each correction for the answer of the write, and compile the rules; VALIDATION names the offending row, also for a rule that redirects into an active automatic redirect and for rules that redirect in a loop → Replace the redirects document → Let the steps after it ask where the files of a page are stored at that moment, so that a redirect is published only once its target is delivered; run it in front of them, and trigger their pipeline on delivery.pathsChanged → Write redirects.json to the blobstore: editor rules first, then automatic ones (adds `redirects: { rules, skipped, skippedRules }` to the result); with waitForDelivery an automatic redirect stays out until its page is delivered at the target",
         "tags": [
           "redirects"
         ],
@@ -24246,6 +24248,7 @@
           "validate.check:redirects.rules",
           "redirects.validate",
           "content.set:redirects",
+          "delivery.deliveredPaths",
           "redirects.export"
         ],
         "parameters": [
@@ -24505,7 +24508,7 @@
             }
           },
           "503": {
-            "description": "could not be carried out for a reason outside the request; repeat it only when retryable is true, after the Retry-After header; details.reason \"body-budget\": the bodies of other requests use up the memory set aside for uploads (details.pot \"files\") or for JSON and form fields (\"json\"), and nothing has run",
+            "description": "the stored rules, the automatic redirects or the delivered addresses could not be read, or the file could not be written; the file stays as it is; details.reason \"body-budget\": the bodies of other requests use up the memory set aside for uploads (details.pot \"files\") or for JSON and form fields (\"json\"), and nothing has run",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -24554,12 +24557,13 @@
     "/redirects.json": {
       "get": {
         "operationId": "renderRedirects",
-        "summary": "The compiled redirect list (same content as redirects.json) → Keep only the redirectRules fields the caller may see: anonymousFields.redirectRules without an identity or a configured role; otherwise everything when one of its roles has no field grant for redirectRules, else the union of its roles' grants and the anonymous one",
+        "summary": "Let the steps after it ask where the files of a page are stored at that moment, so that a redirect is published only once its target is delivered; run it in front of them, and trigger their pipeline on delivery.pathsChanged → The compiled redirect list (same content as redirects.json) → Keep only the redirectRules fields the caller may see: anonymousFields.redirectRules without an identity or a configured role; otherwise everything when one of its roles has no field grant for redirectRules, else the union of its roles' grants and the anonymous one",
         "tags": [
           "redirects.json"
         ],
         "x-kestrel-pipeline": "renderRedirects",
         "x-kestrel-steps": [
+          "delivery.deliveredPaths",
           "redirects.render",
           "authz.fields:redirectRules?shape=array"
         ],
@@ -24608,7 +24612,7 @@
             }
           },
           "503": {
-            "description": "could not be carried out for a reason outside the request; repeat it only when retryable is true, after the Retry-After header",
+            "description": "the stored rules, the automatic redirects or the delivered addresses could not be read",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",

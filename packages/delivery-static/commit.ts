@@ -176,6 +176,7 @@ export function createCommit(rt: Runtime) {
       await rt.datafiles.pageChanged(output.type, output.docId, rt.datafiles.servedAt(before), rt.datafiles.servedAt(target));
       const after = await db.findOne<StatusRow>(STATUS, { id: ownId });
       if (isErr(after)) return err(dbFailure(after.error));
+      await rt.servedat.settle(output, before, after.value);
       return ok({ status: after.value === null ? null : toPublic(after.value), failure: work.failure });
     }
 

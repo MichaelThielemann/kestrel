@@ -1281,10 +1281,12 @@ describe("delivery/static dependencies: the background loop", () => {
   it("starts lazily: a mark written by another process waits for a wake, which the recovery pass gives", async () => {
     const h = await harness({ render: "background" });
     const ids = await seed(h);
+    const pause = () => new Promise((resolve) => setTimeout(resolve, 50));
+    await pause();
     const row = (await h.row(ids.kontakt))!;
     const at = Date.now();
     expectOk(await h.db.updateMany<StatusRow>(STATUS, { id: row.id }, { staleToken: "elsewhere", staleAt: at, staleRetryAt: at, staleAttempts: 0 }));
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    await pause();
     expect(await h.marked()).toEqual([`${ids.kontakt}/de`]);
     h.advance(61_000);
     expect(expectOk(await h.delivery.resumeStale()).dispatched).toBe(1);

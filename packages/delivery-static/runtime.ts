@@ -27,6 +27,7 @@ import { createRemoval } from "./removal.ts";
 import { createRender } from "./render.ts";
 import { createRetries } from "./retries.ts";
 import { createScheduler } from "./scheduler.ts";
+import { createServedAt } from "./servedat.ts";
 import type { SearchCollectionPlan } from "./searchplan.ts";
 import { createUndelivered } from "./undelivered.ts";
 import { createWaitingPages } from "./waitingpages.ts";
@@ -50,6 +51,9 @@ export interface RuntimeState {
   indexesWindowAt: number | null;
   indexesRetryAt: number | null;
   indexesFailures: number;
+  /** When `delivery.pathsChanged` is due, with `dependencies.render: "background"`. */
+  pathsWindowAt: number | null;
+  pathsFailures: number;
   llmsFull: DeferredExport;
   search: DeferredExport;
   /** The collections whose data files wait for an export, with `dependencies.render: "background"`. */
@@ -77,6 +81,8 @@ export function createState(): RuntimeState {
     indexesWindowAt: null,
     indexesRetryAt: null,
     indexesFailures: 0,
+    pathsWindowAt: null,
+    pathsFailures: 0,
     llmsFull: { requested: false, retryAt: null, failures: 0 },
     search: { requested: false, retryAt: null, failures: 0 },
     dataDue: new Map(),
@@ -126,6 +132,7 @@ export interface Env extends MediaProviders {
 /** The delivery modules, wired to one another: a module reaches the others through `rt` when it runs, never while it is created. */
 export class Runtime {
   readonly base: ReturnType<typeof createBase>;
+  readonly servedat: ReturnType<typeof createServedAt>;
   readonly removal: ReturnType<typeof createRemoval>;
   readonly retries: ReturnType<typeof createRetries>;
   readonly failures: ReturnType<typeof createFailures>;
@@ -150,6 +157,7 @@ export class Runtime {
   constructor(env: Env) {
     this.env = env;
     this.base = createBase(this);
+    this.servedat = createServedAt(this);
     this.removal = createRemoval(this);
     this.retries = createRetries(this);
     this.failures = createFailures(this);

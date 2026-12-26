@@ -23,6 +23,9 @@ export const SEARCH_STALE = "delivery.searchStale";
 /** Raised through `events@1` with `dependencies.render: "events"` and `data.collections`, once per collection whose data files show a change; its data carries the collection as `type` and `coalesceKey: "data:<type>"`. */
 export const DATA_STALE = "delivery.dataStale";
 
+/** Raised through `events@1` once renders changed at which address an output is served; its data carries `coalesceKey: "paths"`. */
+export const PATHS_CHANGED = "delivery.pathsChanged";
+
 export const PAGE = 100;
 export const MARK_CHUNK = 200;
 export const ROW_PAGE = 500;
@@ -33,6 +36,7 @@ export const UNPUBLISH_TRIES = 5;
 export const LLMS_COALESCE_KEY = "llms";
 export const INDEXES_COALESCE_KEY = "indexes";
 export const SEARCH_COALESCE_KEY = "search";
+export const PATHS_COALESCE_KEY = "paths";
 export const BUILD = "build";
 export const ORPHANS = "orphans";
 export const COPIES = "precompress";

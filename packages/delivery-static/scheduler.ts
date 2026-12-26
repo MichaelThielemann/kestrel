@@ -3,7 +3,7 @@ import { errorData, type ErrorData } from "@michaelthielemann/kestrel/logger";
 import { err, isErr, ok, type KestrelError, type Result } from "@michaelthielemann/kestrel-contracts/errors";
 import { createBackgroundLoop, type PassOutcome } from "./loop.ts";
 import type { Delivery, DeliveryError, Failure, RenderOutcome, StatusRow } from "./types.ts";
-import { DATA_STALE, INDEXES_COALESCE_KEY, INDEXES_STALE, LLMS_COALESCE_KEY, LLMS_STALE, LOOP_BATCH, SEARCH_COALESCE_KEY, SEARCH_STALE, STATUS } from "./constants.ts";
+import { DATA_STALE, INDEXES_COALESCE_KEY, INDEXES_STALE, LLMS_COALESCE_KEY, LLMS_STALE, LOOP_BATCH, PATHS_CHANGED, PATHS_COALESCE_KEY, SEARCH_COALESCE_KEY, SEARCH_STALE, STATUS } from "./constants.ts";
 import { errorText, transient } from "./helpers.ts";
 import { adoption, failureOf, isRemovalMark } from "./leftfiles.ts";
 import type { DeferredExport, Runtime } from "./runtime.ts";
@@ -60,7 +60,7 @@ export function createScheduler(rt: Runtime) {
     try {
       await events?.emit(event, { ...more, coalesceKey });
     } catch (error) {
-      return err(transient(`delivery/static: could not queue the ${what} export (${errorText(error)})`));
+      return err(transient(`delivery/static: could not queue the ${what} (${errorText(error)})`));
     }
     return ok();
   };
@@ -71,7 +71,7 @@ export function createScheduler(rt: Runtime) {
       state.loop?.wake();
       return ok();
     }
-    return raise(INDEXES_STALE, INDEXES_COALESCE_KEY, "index");
+    return raise(INDEXES_STALE, INDEXES_COALESCE_KEY, "index export");
   };
 
   const requestDeferred = async (deferred: DeferredExport, event: string, coalesceKey: string, what: string): Promise<Result<void, DeliveryError>> => {
@@ -80,7 +80,29 @@ export function createScheduler(rt: Runtime) {
       state.loop?.wake();
       return ok();
     }
-    return raise(event, coalesceKey, what);
+    return raise(event, coalesceKey, `${what} export`);
+  };
+
+  const announcePaths = async (): Promise<Result<void, DeliveryError>> => {
+    if (dependencies.render === "events") return raise(PATHS_CHANGED, PATHS_COALESCE_KEY, "news of the changed addresses");
+    if (events === undefined) return ok();
+    state.pathsWindowAt ??= now() + dependencies.indexesDelayMs;
+    state.loop?.wake();
+    return ok();
+  };
+
+  const runDuePaths = async (): Promise<void> => {
+    if (state.stopping || state.pathsWindowAt === null || now() < state.pathsWindowAt) return;
+    state.pathsWindowAt = null;
+    const raised = await raise(PATHS_CHANGED, PATHS_COALESCE_KEY, "news of the changed addresses");
+    if (!isErr(raised)) {
+      state.pathsFailures = 0;
+      return;
+    }
+    state.pathsFailures += 1;
+    const retryAt = now() + exportBackoffMs(state.pathsFailures);
+    state.pathsWindowAt = Math.min(state.pathsWindowAt ?? retryAt, retryAt);
+    logger.error(`delivery/static: ${PATHS_CHANGED} could not be raised and is raised again`, { ...errorData(raised.error), attempts: state.pathsFailures, retryAt });
   };
 
   const requestLlmsFull = async (): Promise<Result<void, DeliveryError>> => (config.llms.full ? requestDeferred(state.llmsFull, LLMS_STALE, LLMS_COALESCE_KEY, "llms-full.txt") : ok());
@@ -97,7 +119,7 @@ export function createScheduler(rt: Runtime) {
       return ok();
     }
     for (const type of collections) {
-      const raised = await raise(DATA_STALE, `data:${type}`, `${type} data`, { type });
+      const raised = await raise(DATA_STALE, `data:${type}`, `${type} data export`, { type });
       if (isErr(raised)) return raised;
     }
     return ok();
@@ -192,6 +214,7 @@ export function createScheduler(rt: Runtime) {
   const runDueIndexes = async (): Promise<void> => {
     if (dependencies.render !== "background") return;
     await runDueData();
+    await runDuePaths();
     if (indexesDue()) await runIndexesWindow();
   };
 
@@ -256,7 +279,7 @@ export function createScheduler(rt: Runtime) {
     }
     const next = await db.findMany<StatusRow>(STATUS, { staleRetryAt: { gt: at }, staleAttempts: { lt: dependencies.maxAttempts } }, { sort: { staleRetryAt: "asc" }, limit: 1 });
     if (isErr(next)) throw new Error(next.error.message);
-    const wakeAts = [next.value.items[0]?.staleRetryAt ?? null, indexesDueAt(), deferredWakeAt(state.llmsFull), deferredWakeAt(state.search), dataWakeAt()].filter((v): v is number => v !== null);
+    const wakeAts = [next.value.items[0]?.staleRetryAt ?? null, indexesDueAt(), deferredWakeAt(state.llmsFull), deferredWakeAt(state.search), dataWakeAt(), state.pathsWindowAt].filter((v): v is number => v !== null);
     if (wakeAts.length === 0) return { busy: false, sleepMs: null };
     return { busy: false, sleepMs: Math.max(0, Math.min(...wakeAts) - now()) };
   };
@@ -265,5 +288,5 @@ export function createScheduler(rt: Runtime) {
     if (dependencies.render === "background" && state.loop === undefined) state.loop = createBackgroundLoop(pass, logger, "delivery/static");
   };
 
-  return { start, claim, release, recordFailure, renderMarked, raise, requestIndexFiles, requestLlmsFull, requestSearchIndex, requestData, requestDataOnce, requestIndexesNow, entryPath, requestAfterRender, releaseExpiredClaims, unwrap, exportBackoffMs, attempt, indexesDueAt, indexesDue, runIndexesWindow, runDueIndexes, pass };
+  return { start, claim, release, recordFailure, renderMarked, raise, requestIndexFiles, requestLlmsFull, requestSearchIndex, requestData, requestDataOnce, requestIndexesNow, announcePaths, entryPath, requestAfterRender, releaseExpiredClaims, unwrap, exportBackoffMs, attempt, indexesDueAt, indexesDue, runIndexesWindow, runDueIndexes, pass };
 }

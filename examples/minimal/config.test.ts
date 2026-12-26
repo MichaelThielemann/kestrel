@@ -70,11 +70,11 @@ describe("examples/minimal redirects wiring", () => {
     const resolve = pipelines.get("resolvePage")!;
     expect(resolve.indexOf("redirects.lookup")).toBeGreaterThan(-1);
     expect(resolve.indexOf("redirects.lookup")).toBeLessThan(resolve.findIndex((s) => s.startsWith("site.resolve:pages")));
-    expect(pipelines.get("setRedirects")).toEqual(["authn.requireUser", "authz.requireRole", "authz.require:redirects.write", "validate.check:redirects.rules", "redirects.validate", "content.set:redirects", "redirects.export"]);
-    expect(pipelines.get("publishAllPages")).toEqual(["authn.requireUser", "authz.requireRole", "authz.require:pages.manage", "delivery.publishAll:pages", "redirects.export", "delivery.requestIndexes"]);
+    expect(pipelines.get("setRedirects")).toEqual(["authn.requireUser", "authz.requireRole", "authz.require:redirects.write", "validate.check:redirects.rules", "redirects.validate", "content.set:redirects", "delivery.deliveredPaths", "redirects.export"]);
+    expect(pipelines.get("publishAllPages")).toEqual(["authn.requireUser", "authz.requireRole", "authz.require:pages.manage", "delivery.publishAll:pages", "delivery.deliveredPaths", "redirects.export", "delivery.requestIndexes"]);
     expect(pipelines.get("pathsMovedRedirects")).toEqual(["redirects.recordMoves", "redirects.requestRefresh"]);
-    expect(pipelines.get("refreshRedirects")).toEqual(["redirects.skipCurrent", "redirects.export"]);
-    expect(pipelines.get("renderRedirects")).toEqual(["redirects.render", "authz.fields:redirectRules?shape=array"]);
+    expect(pipelines.get("refreshRedirects")).toEqual(["delivery.deliveredPaths", "redirects.skipCurrent", "redirects.export"]);
+    expect(pipelines.get("renderRedirects")).toEqual(["delivery.deliveredPaths", "redirects.render", "authz.fields:redirectRules?shape=array"]);
   });
 });
 

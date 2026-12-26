@@ -1633,6 +1633,26 @@ column, `withheld`. After going back to 6.x, run `delivery.publishAll:<type>` fo
 withheld page. A "publish all" wired to `delivery.markAll` does not bring them back: 6.x marks no withheld row and
 creates none for a document that has one.
 
+### redirects-default: a redirect waits for its page
+
+In 6.0.0 to 6.1.0 `redirects.json` names the redirect from an old address as soon as the page is saved. While the render at the
+new address fails, a host that answers from the static files and `redirects.json` sends visitors of the old address to one
+without a page, although the last version still lies at the old one. 7.0 keeps this unless the project turns on
+`waitForDelivery`, because its pipelines need a new step. `kestrel check` and `kestrel upgrade check` name a project with
+`delivery-static` and automatic redirects without it (`redirects/before-delivery`). In a project with pipelines of its own:
+
+1. Set `waitForDelivery: true` in the config of `redirects/default`.
+2. Put `delivery.deliveredPaths` in front of every `redirects.export`, `redirects.skipCurrent` and `redirects.render`, such as
+   `["delivery.deliveredPaths", "redirects.skipCurrent", "redirects.export"]`. After `delivery.publishAll:<type>` it stands
+   between the two steps.
+3. Trigger the pipeline that writes `redirects.json` on `delivery.pathsChanged`, besides `redirects.stale` or
+   `site.pathsMoved` and a cron.
+
+Boot names each pipeline that lacks the step, and a missing trigger. Rules of editors and `redirects.lookup` stay as they
+are. A project whose pages are answered by the server alone changes nothing: the server has the page at the new address as
+soon as it is saved. `examples/minimal` is wired this way. See the README of `redirects-default` § Redirects wait for the
+delivered page.
+
 ### delivery-static: files the blob store does not delete
 
 A page counts as offline only when its files are gone. Until then its publish status names the address that is still
@@ -1753,6 +1773,7 @@ old entry's `defaults`, because they belong to the module being removed.
 | [`pipelines/query-body-member`](#pipelines-query-body-member) | source | manual (warning) / none (info) | a step reading a member of its own input schema from the query without declaring it, every undeclared input member of a step on a `GET` or `HEAD` route, and an HTTP pipeline running `migrations.apply` |
 | [`runtime/user-cleanup-guard`](#runtime-user-cleanup-guard) | load | manual (warning) | an HTTP route running `audit.anonymize` or `revisions.reassignAuthor` without `authn.requireAbsentUser` before it |
 | [`delivery/dependents`](#delivery-dependents) | source | none (info) | `delivery-static` publishing on events without marking dependent outputs |
+| [`redirects/before-delivery`](#redirects-before-delivery) | boot | none (info) | `redirects-default` without `waitForDelivery` beside `delivery-static`, with pipelines that record moves and answer the redirects |
 | [`steps/ctx-done-terminal-output`](#steps-ctx-done-terminal-output) | source | none (info) | a local module calling `ctx.done()` |
 | [`http/trusted-proxies`](#http-trusted-proxies) | source | none (info) | `http.trustProxy` or `http.trustedHeader` set without `http.trustedProxies` |
 | [`delivery/restore-check`](#delivery-restore-check) | load | none (info) | a pipeline running `delivery.checkBuild` without the `checkRestored` step of a `replication-sqlite`/`backup-blobstore` on the persistence-sqlite file directly before it |
@@ -2109,6 +2130,15 @@ wiring for both render modes. Outputs rendered before the upgrade have no record
 re-rendered on every change until they render once; run "Publish all" (`delivery.publishAll`) or
 `delivery.checkBuild` once after upgrading to record them all.
 
+#### redirects-before-delivery
+The project delivers static files and publishes automatic redirects, but `waitForDelivery` of `redirects-default` is off. The
+redirect from the old address of a page then stands in `redirects.json` before the page is stored at the new one, and stays
+there while the render fails: a static host leads visitors to an address without a page, and nobody notices, because the
+save succeeded. The rule passes on the boot warning `redirects-before-delivery` of the installed `redirects-default`, which
+`kestrel check` lists as well, so it appears once the packages are on 7.0. The steps are in
+[redirects-default: a redirect waits for its page](#redirects-default-a-redirect-waits-for-its-page). A project whose server
+answers every page itself can leave it as it is.
+
 #### steps-ctx-done-terminal-output
 A local module calls `ctx.done()`. A step that ends the run this way without declaring
 `terminalOutput` fails that run with `INTERNAL` in every mode; under `validateOutput`, one whose
@@ -2190,7 +2220,8 @@ time; the warning for a flat route names `content-default` and never hides anoth
 Routed mode needs an `events@1` provider to raise `site.pathsMoved`, and a pipeline on that event
 for anything to follow a path change: `["redirects.recordMoves", "redirects.export"]` for automatic
 redirects, or `["redirects.recordMoves", "redirects.requestRefresh"]` to write the file once for many moves (see the
-README of `redirects-default`), and `["delivery.markMoved"]` for re-rendering static outputs.
+README of `redirects-default`), and `["delivery.markMoved"]` for re-rendering static outputs. With static outputs, let the
+redirects [wait for the page](#redirects-default-a-redirect-waits-for-its-page).
 
 #### cron-syntax
 `cron/syntax` reads every `kestrel.config.*` of the project and, for each trigger object with a string `cron` and a

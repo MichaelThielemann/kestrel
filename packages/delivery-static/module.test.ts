@@ -340,6 +340,18 @@ describe("delivery/static: dependencies config and the events wiring", () => {
     expect(attach({ pipelines: [...pipelines, { name: "refreshData", steps: ["delivery.exportData"] }], events: [...events, { event: "delivery.dataStale", pipeline: "refreshData" }], hook: "events/queue" })).not.toThrow();
   });
 
+  it("refuses a pipeline that stores what a step after delivery.deliveredPaths answers when nothing runs on delivery.pathsChanged", () => {
+    const attach = (effect: "read" | "write", events: Array<{ event: string; pipeline: string }>) => () => {
+      const base = introspection({ pipelines: [{ name: "refreshList", steps: ["delivery.deliveredPaths", "list.export"] }], events, hook: "events/direct" });
+      const manifest = base.describe();
+      const pipelines = manifest.pipelines.map(({ name, steps }) => ({ name, steps: steps.map((step) => (step.name === "list.export" ? { ...step, description: { ...step.description, effect, reads: ["deliveredPaths?"] } } : step)) }));
+      module.attach!(boundaryCast<Delivery>({ render: "background", exportChangedOptions: () => {} }, "host"), { ...base, describe: () => ({ ...manifest, pipelines }) });
+    };
+    expect(attach("write", [])).toThrow('delivery/static: delivery.deliveredPaths runs in refreshList, but no trigger runs a pipeline on "delivery.pathsChanged"');
+    expect(attach("write", [{ event: "delivery.pathsChanged", pipeline: "refreshList" }])).not.toThrow();
+    expect(attach("read", [])).not.toThrow();
+  });
+
   it("refuses a collection in data.collections whose changes run no delivery.markDependents, also in background mode", () => {
     const attach = (steps: string[], events: Array<{ event: string; pipeline: string }>) => () =>
       module.attach!(boundaryCast<Delivery>({ render: "background", dataCollections: ["team", "departments"], exportChangedOptions: () => {} }, "host"), introspection({ pipelines: [{ name: "changed", steps }], events, hook: "events/direct" }));

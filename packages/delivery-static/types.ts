@@ -1,6 +1,7 @@
 import type { z } from "zod";
 import type { Blobstore } from "@michaelthielemann/kestrel-contracts/blobstore";
 import type { Content } from "@michaelthielemann/kestrel-contracts/content";
+import type { DeliveredPath, DocumentLocale } from "@michaelthielemann/kestrel-contracts/deliveredPaths";
 import type { KestrelError, Result } from "@michaelthielemann/kestrel-contracts/errors";
 import type { Events } from "@michaelthielemann/kestrel-contracts/events";
 import type { ImageVariants } from "@michaelthielemann/kestrel-contracts/images";
@@ -241,6 +242,8 @@ export interface Delivery {
   markWithheld(reason: WithheldReason): Promise<Result<{ marked: number }, DeliveryError>>;
   /** The paths of every `live`, `error` and `withheld` output of a delivered type and locale, each once. */
   servedPaths(): Promise<Result<{ paths: string[] }, DeliveryError>>;
+  /** Where the files of each of `documents` lie at this moment, in their order; `delivered: false` for a type or a language that is not delivered. */
+  deliveredPaths(documents: readonly DocumentLocale[]): Promise<Result<DeliveredPath[], DeliveryError>>;
   /** Marks every output of a delivered type, creating a marked `draft` row for each document and locale without one. */
   markAll(type: string): Promise<Result<{ marked: number }, DeliveryError>>;
   /** Marks every output of every delivered type when `build` differs from the stored one or `databaseRestoredAt` names a restore not handled yet, then stores both. */

@@ -4576,6 +4576,7 @@
         "delivery.markPaths",
         "delivery.markWithheld",
         "delivery.servedPaths",
+        "delivery.deliveredPaths",
         "delivery.publish",
         "delivery.unpublish",
         "delivery.readStatus",
@@ -4605,7 +4606,8 @@
         "delivery.indexesStale",
         "delivery.llmsStale",
         "delivery.searchStale",
-        "delivery.dataStale"
+        "delivery.dataStale",
+        "delivery.pathsChanged"
       ]
     },
     {
@@ -4656,6 +4658,11 @@
                 "/media"
               ],
               "description": "Path prefixes no redirect source may match, each the path itself and everything below it; a rule already stored under one is left out of the published list with a log line"
+            },
+            "waitForDelivery": {
+              "type": "boolean",
+              "default": false,
+              "description": "Leaves an automatic redirect out of the published list until the delivery serves its page at the new address, so that the old address goes on answering while a render fails; needs a step that writes `deliveredPaths`, such as `delivery.deliveredPaths`, in front of `redirects.export`, `redirects.skipCurrent` and `redirects.render`"
             }
           },
           "additionalProperties": false
@@ -4723,6 +4730,17 @@
               "/api",
               "/media"
             ]
+          },
+          {
+            "path": "waitForDelivery",
+            "type": "boolean",
+            "required": false,
+            "secret": false,
+            "set": true,
+            "status": "set",
+            "value": true,
+            "redacted": false,
+            "default": false
           }
         ]
       },
@@ -21602,6 +21620,19 @@
       }
     },
     {
+      "name": "delivery.deliveredPaths",
+      "module": "delivery/static",
+      "factory": false,
+      "description": {
+        "effect": "read",
+        "summary": "Let the steps after it ask where the files of a page are stored at that moment, so that a redirect is published only once its target is delivered; run it in front of them, and trigger their pipeline on delivery.pathsChanged",
+        "reads": [],
+        "writes": [
+          "deliveredPaths"
+        ]
+      }
+    },
+    {
       "name": "delivery.publish",
       "module": "delivery/static",
       "factory": true,
@@ -23710,8 +23741,10 @@
       "factory": false,
       "description": {
         "effect": "write",
-        "summary": "Write redirects.json to the blobstore: editor rules first, then automatic ones (adds `redirects: { rules, skipped, skippedRules }` to the result)",
-        "reads": [],
+        "summary": "Write redirects.json to the blobstore: editor rules first, then automatic ones (adds `redirects: { rules, skipped, skippedRules }` to the result); with waitForDelivery an automatic redirect stays out until its page is delivered at the target",
+        "reads": [
+          "deliveredPaths?"
+        ],
         "writes": [
           "result.redirects"
         ],
@@ -23796,6 +23829,9 @@
           "required": [
             "redirects"
           ]
+        },
+        "errors": {
+          "503": "the stored rules, the automatic redirects or the delivered addresses could not be read, or the file could not be written; the file stays as it is"
         }
       }
     },
@@ -23820,7 +23856,9 @@
       "description": {
         "effect": "read",
         "summary": "End the pipeline with { skipped: \"current\" } while redirects.json holds the list an export would write, so no later step runs, events.emit included; goes on when the file is missing or differs, on the first check of a process, when an automatic redirect changed since the last run with redirects.export after this step, and when another run exported the change",
-        "reads": [],
+        "reads": [
+          "deliveredPaths?"
+        ],
         "writes": [
           "result?"
         ],
@@ -23840,7 +23878,7 @@
           "additionalProperties": false
         },
         "errors": {
-          "503": "redirects.json could not be read"
+          "503": "redirects.json, the automatic redirects or the delivered addresses could not be read"
         }
       }
     },
@@ -23851,7 +23889,9 @@
       "description": {
         "effect": "read",
         "summary": "The compiled redirect list (same content as redirects.json)",
-        "reads": [],
+        "reads": [
+          "deliveredPaths?"
+        ],
         "writes": [
           "result"
         ],
@@ -23886,6 +23926,9 @@
               "status"
             ]
           }
+        },
+        "errors": {
+          "503": "the stored rules, the automatic redirects or the delivered addresses could not be read"
         }
       }
     },
@@ -43282,13 +43325,28 @@
           }
         },
         {
+          "spec": "delivery.deliveredPaths",
+          "name": "delivery.deliveredPaths",
+          "module": "delivery/static",
+          "description": {
+            "effect": "read",
+            "summary": "Let the steps after it ask where the files of a page are stored at that moment, so that a redirect is published only once its target is delivered; run it in front of them, and trigger their pipeline on delivery.pathsChanged",
+            "reads": [],
+            "writes": [
+              "deliveredPaths"
+            ]
+          }
+        },
+        {
           "spec": "redirects.export",
           "name": "redirects.export",
           "module": "redirects/default",
           "description": {
             "effect": "write",
-            "summary": "Write redirects.json to the blobstore: editor rules first, then automatic ones (adds `redirects: { rules, skipped, skippedRules }` to the result)",
-            "reads": [],
+            "summary": "Write redirects.json to the blobstore: editor rules first, then automatic ones (adds `redirects: { rules, skipped, skippedRules }` to the result); with waitForDelivery an automatic redirect stays out until its page is delivered at the target",
+            "reads": [
+              "deliveredPaths?"
+            ],
             "writes": [
               "result.redirects"
             ],
@@ -43373,6 +43431,9 @@
               "required": [
                 "redirects"
               ]
+            },
+            "errors": {
+              "503": "the stored rules, the automatic redirects or the delivered addresses could not be read, or the file could not be written; the file stays as it is"
             }
           }
         },
@@ -45712,13 +45773,28 @@
       "name": "refreshRedirects",
       "steps": [
         {
+          "spec": "delivery.deliveredPaths",
+          "name": "delivery.deliveredPaths",
+          "module": "delivery/static",
+          "description": {
+            "effect": "read",
+            "summary": "Let the steps after it ask where the files of a page are stored at that moment, so that a redirect is published only once its target is delivered; run it in front of them, and trigger their pipeline on delivery.pathsChanged",
+            "reads": [],
+            "writes": [
+              "deliveredPaths"
+            ]
+          }
+        },
+        {
           "spec": "redirects.skipCurrent",
           "name": "redirects.skipCurrent",
           "module": "redirects/default",
           "description": {
             "effect": "read",
             "summary": "End the pipeline with { skipped: \"current\" } while redirects.json holds the list an export would write, so no later step runs, events.emit included; goes on when the file is missing or differs, on the first check of a process, when an automatic redirect changed since the last run with redirects.export after this step, and when another run exported the change",
-            "reads": [],
+            "reads": [
+              "deliveredPaths?"
+            ],
             "writes": [
               "result?"
             ],
@@ -45738,7 +45814,7 @@
               "additionalProperties": false
             },
             "errors": {
-              "503": "redirects.json could not be read"
+              "503": "redirects.json, the automatic redirects or the delivered addresses could not be read"
             }
           }
         },
@@ -45748,8 +45824,10 @@
           "module": "redirects/default",
           "description": {
             "effect": "write",
-            "summary": "Write redirects.json to the blobstore: editor rules first, then automatic ones (adds `redirects: { rules, skipped, skippedRules }` to the result)",
-            "reads": [],
+            "summary": "Write redirects.json to the blobstore: editor rules first, then automatic ones (adds `redirects: { rules, skipped, skippedRules }` to the result); with waitForDelivery an automatic redirect stays out until its page is delivered at the target",
+            "reads": [
+              "deliveredPaths?"
+            ],
             "writes": [
               "result.redirects"
             ],
@@ -45834,6 +45912,9 @@
               "required": [
                 "redirects"
               ]
+            },
+            "errors": {
+              "503": "the stored rules, the automatic redirects or the delivered addresses could not be read, or the file could not be written; the file stays as it is"
             }
           }
         }
@@ -46236,13 +46317,28 @@
           }
         },
         {
+          "spec": "delivery.deliveredPaths",
+          "name": "delivery.deliveredPaths",
+          "module": "delivery/static",
+          "description": {
+            "effect": "read",
+            "summary": "Let the steps after it ask where the files of a page are stored at that moment, so that a redirect is published only once its target is delivered; run it in front of them, and trigger their pipeline on delivery.pathsChanged",
+            "reads": [],
+            "writes": [
+              "deliveredPaths"
+            ]
+          }
+        },
+        {
           "spec": "redirects.export",
           "name": "redirects.export",
           "module": "redirects/default",
           "description": {
             "effect": "write",
-            "summary": "Write redirects.json to the blobstore: editor rules first, then automatic ones (adds `redirects: { rules, skipped, skippedRules }` to the result)",
-            "reads": [],
+            "summary": "Write redirects.json to the blobstore: editor rules first, then automatic ones (adds `redirects: { rules, skipped, skippedRules }` to the result); with waitForDelivery an automatic redirect stays out until its page is delivered at the target",
+            "reads": [
+              "deliveredPaths?"
+            ],
             "writes": [
               "result.redirects"
             ],
@@ -46327,6 +46423,9 @@
               "required": [
                 "redirects"
               ]
+            },
+            "errors": {
+              "503": "the stored rules, the automatic redirects or the delivered addresses could not be read, or the file could not be written; the file stays as it is"
             }
           }
         }
@@ -46639,13 +46738,28 @@
       "name": "renderRedirects",
       "steps": [
         {
+          "spec": "delivery.deliveredPaths",
+          "name": "delivery.deliveredPaths",
+          "module": "delivery/static",
+          "description": {
+            "effect": "read",
+            "summary": "Let the steps after it ask where the files of a page are stored at that moment, so that a redirect is published only once its target is delivered; run it in front of them, and trigger their pipeline on delivery.pathsChanged",
+            "reads": [],
+            "writes": [
+              "deliveredPaths"
+            ]
+          }
+        },
+        {
           "spec": "redirects.render",
           "name": "redirects.render",
           "module": "redirects/default",
           "description": {
             "effect": "read",
             "summary": "The compiled redirect list (same content as redirects.json)",
-            "reads": [],
+            "reads": [
+              "deliveredPaths?"
+            ],
             "writes": [
               "result"
             ],
@@ -46680,6 +46794,9 @@
                   "status"
                 ]
               }
+            },
+            "errors": {
+              "503": "the stored rules, the automatic redirects or the delivered addresses could not be read"
             }
           }
         },
@@ -52877,13 +52994,28 @@
           }
         },
         {
+          "spec": "delivery.deliveredPaths",
+          "name": "delivery.deliveredPaths",
+          "module": "delivery/static",
+          "description": {
+            "effect": "read",
+            "summary": "Let the steps after it ask where the files of a page are stored at that moment, so that a redirect is published only once its target is delivered; run it in front of them, and trigger their pipeline on delivery.pathsChanged",
+            "reads": [],
+            "writes": [
+              "deliveredPaths"
+            ]
+          }
+        },
+        {
           "spec": "redirects.export",
           "name": "redirects.export",
           "module": "redirects/default",
           "description": {
             "effect": "write",
-            "summary": "Write redirects.json to the blobstore: editor rules first, then automatic ones (adds `redirects: { rules, skipped, skippedRules }` to the result)",
-            "reads": [],
+            "summary": "Write redirects.json to the blobstore: editor rules first, then automatic ones (adds `redirects: { rules, skipped, skippedRules }` to the result); with waitForDelivery an automatic redirect stays out until its page is delivered at the target",
+            "reads": [
+              "deliveredPaths?"
+            ],
             "writes": [
               "result.redirects"
             ],
@@ -52968,6 +53100,9 @@
               "required": [
                 "redirects"
               ]
+            },
+            "errors": {
+              "503": "the stored rules, the automatic redirects or the delivered addresses could not be read, or the file could not be written; the file stays as it is"
             }
           }
         }
@@ -59783,6 +59918,10 @@
       },
       {
         "event": "redirects.stale",
+        "pipeline": "refreshRedirects"
+      },
+      {
+        "event": "delivery.pathsChanged",
         "pipeline": "refreshRedirects"
       },
       {

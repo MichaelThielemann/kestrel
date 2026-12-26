@@ -2,5 +2,5 @@ import { definePipeline } from "../modules.ts";
 
 export default definePipeline({
   name: "refreshRedirects",
-  steps: ["redirects.skipCurrent", "redirects.export"],
+  steps: ["delivery.deliveredPaths", "redirects.skipCurrent", "redirects.export"],
 });

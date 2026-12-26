@@ -265,7 +265,7 @@ describe("examples/minimal: pipelines whose steps correct a name or an address",
 
   it("are named at boot when a site leaves the answer out, once each", async () => {
     const kestrel = await bootWith(
-      definePipeline({ name: "setRedirects", steps: ["authn.requireUser", "authz.requireRole", "authz.require:redirects.write", "redirects.validate", "redirects.export"] }),
+      definePipeline({ name: "setRedirects", steps: ["authn.requireUser", "authz.requireRole", "authz.require:redirects.write", "redirects.validate", "delivery.deliveredPaths", "redirects.export"] }),
       definePipeline({ name: "createUser", steps: ["authn.requireUser", "authz.requireRole", "authz.require:users.manage", "authz.validateRoles:roles", "authn.createUser", "content.get:redirects"] }),
     );
     expect(found(kestrel).map(({ check, pipeline, message }) => [check, pipeline, message.slice(0, message.indexOf(","))])).toEqual([

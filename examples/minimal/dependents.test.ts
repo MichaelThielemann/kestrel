@@ -372,8 +372,8 @@ for (const mode of ["direct", "queue"] as const) {
           const res = await example.kestrel.run("resolvePage", { trigger, params: { path: "programm" } });
           return JSON.stringify(res.result) === JSON.stringify({ redirect: { to: "/festival", status: 301 } });
         });
-        const exported = boundaryCast<Array<{ target: string }>>(JSON.parse(readFileSync(join(example.site, "redirects.json"), "utf8")), "json");
-        expect(exported.map((r) => r.target)).toContain("/festival");
+        const exported = () => boundaryCast<Array<{ target: string }>>(JSON.parse(readFileSync(join(example.site, "redirects.json"), "utf8")), "json");
+        await pollUntil(() => exported().some(({ target }) => target === "/festival"));
         await settled(example);
       } finally {
         await example.dispose();
