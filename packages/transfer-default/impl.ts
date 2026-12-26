@@ -396,7 +396,8 @@ export async function createTransferDefault(config: TransferConfig, deps: Omit<S
       const found = await own(jobId, userId);
       if (isErr(found)) return found;
       const row = found.value;
-      const claimed = await db.updateMany<JobRow>(JOBS, { id: jobId, phase: "uploaded" }, { phase: "staging", updatedAt: now() });
+      const claimedAt = now();
+      const claimed = await db.updateMany<JobRow>(JOBS, { id: jobId, phase: "uploaded" }, { phase: "staging", updatedAt: claimedAt, expiresAt: claimedAt + config.uploadTtlSeconds * 1000 });
       if (isErr(claimed)) return claimed;
       if (claimed.value !== 1) return row.phase === "uploaded" ? changedMeanwhile(db, jobId, "this request changed nothing") : err(notStageable(row));
       const source = partSource(blobs, row.parts);

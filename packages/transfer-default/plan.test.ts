@@ -1,9 +1,14 @@
 import { describe, expect, it } from "vitest";
+import { runAtOnce } from "@michaelthielemann/kestrel-contracts/helpers/background-work";
 import type { FoundRef } from "@michaelthielemann/kestrel-contracts/transferContext";
 import type { TransferRoute } from "./derive.ts";
 import { holdSharedOffline, refusedGaps } from "./incomplete.ts";
-import { completeChecks, outsideRefs, planImport, planOverwrite, planOverwriteParts, completeChecksParts, type BrokenCounts, type IncompleteCounts, type OverwriteOption, type PlanRow } from "./plan.ts";
+import { planImportParts, outsideRefs, planOverwriteParts, completeChecksParts, type BrokenCounts, type IncompleteCounts, type OverwriteOption, type PlanRow } from "./plan.ts";
 import type { ConflictMode, EntryCheck } from "./store.ts";
+
+const completeChecks = (...input: Parameters<typeof completeChecksParts>) => runAtOnce(completeChecksParts(...input));
+const planImport = (...input: Parameters<typeof planImportParts>) => runAtOnce(planImportParts(...input));
+const planOverwrite = (...input: Parameters<typeof planOverwriteParts>) => runAtOnce(planOverwriteParts(...input));
 
 const id = (n: number): string => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const field = (to: number, name: string, required = false): FoundRef => ({ target: "pages", id: id(to), field: name, via: "field", required });
@@ -82,7 +87,7 @@ describe("the parts of the check verdict", () => {
     }
   };
 
-  it("lets many entries be interrupted and answers as the whole does", () => {
+  it("lets many entries be interrupted and answers as an uninterrupted run does", () => {
     const overwrite = parts(planOverwriteParts(rows, ROUTES));
     expect(overwrite.pauses).toBeGreaterThanOrEqual(60);
     expect(overwrite.value).toEqual(planOverwrite(rows, ROUTES));

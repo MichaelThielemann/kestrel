@@ -468,6 +468,23 @@ describe("an open upload that is cancelled", () => {
 });
 
 describe("transfer sweep", () => {
+  it.each([
+    ["archive", () => archive(members())],
+    ["JSON", () => encode(JSON.stringify({ manifest: baseManifest({ areas: { users: { count: 1 } } }), users: [{ id: USER, username: "clara", roles: ["editor"], active: true }] }))],
+  ])("keeps an expired upload in the %s shape that is being staged while it runs", async (_shape, file) => {
+    const { transfer, upload, db, advance } = await harness({ uploadTtlSeconds: 60 });
+    const id = await upload(file());
+    advance(61_000);
+    const createMany = db.createMany.bind(db);
+    const sweeps: number[] = [];
+    db.createMany = async (...args) => {
+      if (sweeps.length === 0) sweeps.push(expectOk(await transfer.sweep()).removed);
+      return createMany(...args);
+    };
+    expect(expectOk(await transfer.stage(id, ANNA)).phase).toBe("staged");
+    expect(sweeps).toEqual([0]);
+  });
+
   it("removes part blobs that no job row records, after a failed checksum and on expiry", async () => {
     const { transfer, blobs, keys, advance } = await harness({ uploadTtlSeconds: 60 });
     const failing = expectOk(await transfer.createUpload(ANNA, 4, sha(encode("abcd"))));

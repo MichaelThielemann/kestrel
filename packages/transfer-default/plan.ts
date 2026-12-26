@@ -1,4 +1,3 @@
-import { runAtOnce } from "@michaelthielemann/kestrel-contracts/helpers/background-work";
 import type { FoundRef } from "@michaelthielemann/kestrel-contracts/transferContext";
 import type { TransferRoute } from "./derive.ts";
 import type { Area, ConflictMode, EntryCheck, MissingRef, Outcome, Summary } from "./store.ts";
@@ -127,11 +126,6 @@ function sccs(nodes: readonly string[], edges: ReadonlyMap<string, readonly stri
  * outside the file that the target system holds; `canRelink` tells whether a collection has a route the relink pass can
  * run. Returns the rows whose verdict changed.
  */
-export function completeChecks(rows: readonly PlanRow[], stored: ReadonlySet<string>, canRelink: (collection: string) => boolean): Map<number, EntryCheck> {
-  return runAtOnce(completeChecksParts(rows, stored, canRelink));
-}
-
-/** {@link completeChecks} as a computation that yields between its parts, for {@link runPaced}. */
 export function* completeChecksParts(rows: readonly PlanRow[], stored: ReadonlySet<string>, canRelink: (collection: string) => boolean): Generator<void, Map<number, EntryCheck>, void> {
   const changed = new Map<number, EntryCheck>();
   const checkOf = (row: PlanRow): EntryCheck | null => changed.get(row.n) ?? row.check;
@@ -324,7 +318,7 @@ function addCounts<K extends string>(found: Record<K, number>, total: Record<K, 
 }
 
 /**
- * What an import with `conflictMode` `overwrite` does with every entry, decided by {@link planImport} itself under
+ * What an import with `conflictMode` `overwrite` does with every entry, decided by {@link planImportParts} itself under
  * each choice of `includeBroken` and `removeHiddenBlocks`, so the plan of a confirmed import and this answer cannot
  * differ. `broken` counts the entries skipped with reason `broken-reference` without `includeBroken` the same way, per
  * conflict mode, and `incomplete` the entries with empty required fields, per choice and conflict mode. Under one choice
@@ -332,11 +326,6 @@ function addCounts<K extends string>(found: Record<K, number>, total: Record<K, 
  * of a type share the state, an entry is not counted when its gap is filled only by a language this choice leaves out: the
  * import writes it offline and its report names it.
  */
-export function planOverwrite(rows: readonly PlanRow[], routes: readonly TransferRoute[]): { entries: Map<number, OverwritePlan>; summary: OverwriteSummary; broken: BrokenSummary; incomplete: IncompleteSummary } {
-  return runAtOnce(planOverwriteParts(rows, routes));
-}
-
-/** {@link planOverwrite} as a computation that yields between its parts, for {@link runPaced}. */
 export function* planOverwriteParts(rows: readonly PlanRow[], routes: readonly TransferRoute[]): Generator<void, { entries: Map<number, OverwritePlan>; summary: OverwriteSummary; broken: BrokenSummary; incomplete: IncompleteSummary }, void> {
   function* under(includeBroken: boolean, removeHiddenBlocks: boolean): Generator<void, ReadonlyMap<number, Decision>, void> {
     return (yield* planImportParts(rows, routes, { conflictMode: "overwrite", includeBroken, removeHiddenBlocks })).decisions;
@@ -404,11 +393,6 @@ export function* planOverwriteParts(rows: readonly PlanRow[], routes: readonly T
  * reasons `incomplete`, `broken-reference` and `hidden-blocks`, in this order, stand only at an entry that would run
  * without the gap and with every option on; any other keeps the reason that leaves it out either way.
  */
-export function planImport(rows: readonly PlanRow[], routes: readonly TransferRoute[], choices: PlanChoices): { decisions: Map<number, Decision>; added: AddedRow[] } {
-  return runAtOnce(planImportParts(rows, routes, choices));
-}
-
-/** {@link planImport} as a computation that yields between its parts, for {@link runPaced}. */
 export function* planImportParts(rows: readonly PlanRow[], routes: readonly TransferRoute[], choices: PlanChoices): Generator<void, { decisions: Map<number, Decision>; added: AddedRow[] }, void> {
   const decisions = new Map<number, Decision>();
   const added: AddedRow[] = [];

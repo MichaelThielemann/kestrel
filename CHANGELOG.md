@@ -2338,11 +2338,13 @@ section and later are checked against the rule reference.
   included. Affected: 6.1.0. The passes over all entries of a file (staging, the verdict of the check and the planning
   of the import) pause every 10 ms in the same way. `delivery.publishAll` gives the server its turn between two
   documents as well.
-- `workflow-default`: `workflow.emitDue`, `workflow.emitMissed` and `runDue` let the server answer between two schedules,
-  so that many that are due at once, as after an outage, do not hold up every request. Affected: 6.0.0 to 6.1.0.
+- `workflow-default`: `workflow.emitDue` and `runDue` let the server answer between two schedules,
+  so that many that are due at once, as after an outage, do not hold up every request. Affected: 6.1.0.
 - `transfer-default`, `cli`: an export that a stored value of a `ref` field keeps from being written, such as a text a script
   wrote into the logo of the settings, fails with the reason `not-a-reference` and names every such entry and field with the
   value and the fix. In 6.1.0 it named the first one and said only that it would not be read back (`invalid-entry`).
+- `transfer-default`: `transfer.sweep` no longer removes an expired upload while `transfer.stage` reads it, which answered
+  `404` and left the entries already staged without a job. Affected: 6.1.0.
 - `media-default`: a rename no longer stores white space at the edges of a name as `-` (`a.jpg ` became `a.jpg-`), an
   unlisted type keeps its name ending in `.bin` when it is uploaded again (`x-html.bin` became `x-html-bin.bin`), and a
   name in another script is no longer reduced to its extension.

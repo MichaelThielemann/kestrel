@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { strFromU8, unzipSync } from "fflate";
 import { afterEach, describe, expect, it } from "vitest";
 import { z } from "zod";
+import { runAtOnce } from "@michaelthielemann/kestrel-contracts/helpers/background-work";
 import { boot as bootKestrel, defineModule, type Kestrel } from "@michaelthielemann/kestrel";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import { stepFactory, type Context } from "@michaelthielemann/kestrel/context";
@@ -26,12 +27,14 @@ import persistenceModule from "@michaelthielemann/kestrel-persistence-sqlite";
 import referencesModule from "@michaelthielemann/kestrel-references-default";
 import { configSchema } from "./config.ts";
 import { chosenBlockFields, omittedFields, storedHiddenBlocks } from "./hidden-blocks.ts";
-import { planImport } from "./plan.ts";
+import { planImportParts } from "./plan.ts";
 import type { CompactRow } from "./rows.ts";
 import type { ReportEntry } from "./control.ts";
 import { deriveTransferPipelines, moduleOfSteps, type ExportRoute, type TransferRoute } from "./derive.ts";
 import module from "./module.ts";
 import { tempDir } from "../../test-fixtures/tempDir.ts";
+
+const planImport = (...input: Parameters<typeof planImportParts>) => runAtOnce(planImportParts(...input));
 
 const blobstore = defineModule({
   name: "blobstore/test",
