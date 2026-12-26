@@ -118,7 +118,7 @@ export default defineModule({
   describe: (v) => ({
     sanitize: (arg: string) => {
       const { target, field, stored } = checkArgument(arg, "validate.sanitize");
-      return { errors: REFUSED, effect: "none" as const, summary: `Sanitize HTML at format:"html" positions of payload field ${target}${stored ? KEEPS_ADDRESSES : ""}`, reads: [], writes: [`payload.${field}?`, NOTES_CORRECTIONS], input: { type: "object", additionalProperties: true }, atomicSafe: true };
+      return { errors: REFUSED, effect: "none" as const, summary: `Sanitize HTML at format:"html" positions of payload field ${target}${stored ? `${KEEPS_ADDRESSES}, and leaving alone what the schema does not declare any more` : ""}`, reads: [], writes: [`payload.${field}?`, NOTES_CORRECTIONS], input: { type: "object", additionalProperties: true }, atomicSafe: true };
     },
     sanitizeHtml: (arg: string) => {
       const { target: field, stored } = checkArgument(arg, "validate.sanitizeHtml");

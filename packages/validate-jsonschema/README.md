@@ -164,7 +164,9 @@ The place is behind the step that brings the entry. When that step is in an atom
 `atomicSafe`. Everywhere else they belong in front of the group, since a group holds the write lock of the store while it runs.
 In a restore from the trash the check is `validate.check:<type>.<field>?origin=trash`, and the step is
 `validate.sanitize:<type>.<field>?origin=trash` or `validate.sanitizeHtml:<field>?origin=trash`, which clean as ever and
-keep the addresses of links as the trash holds them. Boot refuses `origin=trash` without `content.loadTrash` before it,
+keep the addresses of links as the trash holds them. A part of the value the schema does not declare any more, such as a block
+whose type is gone, also stays as the trash holds it: only the schemas of its neighbours could say which of its texts are
+HTML, and a plain text such as `a <b` would lose its end. Boot refuses `origin=trash` without `content.loadTrash` before it,
 and warns (`stored-addresses-corrected`) about a step that cleans what the trash holds without it.
 
 Where the HTML comes from a system you trust, or a step of your own cleans it, state the field with the reason:

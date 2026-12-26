@@ -78,8 +78,9 @@ section and later are checked against the rule reference.
 - `validate-jsonschema`: `validate.sanitize` and `validate.sanitizeHtml` store the `href` of a link in a text without
   control characters and without white space at its edges, drop one that nothing is left of, and name the text in
   `_corrected`, so the stored HTML can differ from the sent one. A text stored before keeps its form until it is saved
-  again. Write `?origin=trash` behind the step in a restore from the trash, which then keeps what the trash holds; the
-  boot warns about one without it (`stored-addresses-corrected`).
+  again. Write `?origin=trash` behind the step in a restore from the trash, which then keeps what the trash holds,
+  also in a block or field the schema does not declare any more; the boot warns about one without it
+  (`stored-addresses-corrected`).
   Upgrade rule: none, by hand
 - `validate-jsonschema`: the boot refuses a schema with `format: "html"` at a place `validate.sanitize` does not read
   (`if`, `then`, `else`, `not`, `contains`, `dependentSchemas`, `propertyNames`, `unevaluatedProperties`, `unevaluatedItems`

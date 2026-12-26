@@ -142,20 +142,27 @@ const isHtml = (judges: readonly Judge[]): boolean => judges.some((judge) => jud
  * match included. Cleaning a member that tells branches apart can make the value match another one, so it is walked
  * until nothing changes; a cleaned string is not cleaned again, which ends it. `onChange` gets each string it changes, as it was, with what became of it.
  * `isStored` reads the value as `mapStrings` of `kestrel-contracts/helpers/schema-walk` reads one that breaks its schema.
- * `keepsAddresses` is for {@link cleanHtml}.
- * The limits of {@link cleanHtml} hold for all texts of `value` together. For a text it refuses this throws `MarkupRefused`
- * with the path, or leaves the text as it is and calls `onRefused`.
+ * `isRestored` is for a value that comes back as the trash holds it: the addresses of links stay, and so does every part
+ * the schema does not declare, which is cleaned otherwise by whatever the schemas for its place say.
+ * The limits of {@link cleanHtml} hold for all texts of `value` together, those `isRestored` leaves alone aside. For a text
+ * it refuses this throws `MarkupRefused` with the path, or leaves the text as it is and calls `onRefused`.
  */
-export function sanitizeBySchema(schema: SchemaNode, value: unknown, onChange?: (path: ValuePath, cleaned: CleanedHtml, text: string) => void, isStored = false, keepsAddresses = false, onRefused?: (path: ValuePath, reason: MarkupReason) => void): unknown {
+export function sanitizeBySchema(schema: SchemaNode, value: unknown, onChange?: (path: ValuePath, cleaned: CleanedHtml, text: string) => void, isStored = false, isRestored = false, onRefused?: (path: ValuePath, reason: MarkupReason) => void): unknown {
   const walk = schemaWalk(schema, matchesPattern);
   const done = new Set<string>();
   const refused = new Set<string>();
   const read: FrameCount = { frames: 0 };
   let isChanged = true;
+  let current = value;
+  let undeclared: ReadonlySet<string> | undefined;
+  const isUndeclared = (path: ValuePath): boolean => {
+    undeclared ??= new Set(walk.undeclared(current).map((place) => pointerTo(...place.path)));
+    return undeclared.size > 0 && path.some((_, index) => undeclared?.has(pointerTo(...path.slice(0, index + 1))));
+  };
   const cleanedAt = (path: ValuePath, text: string): CleanedHtml | null => {
     if (refused.size > 0 && refused.has(pointerTo(...path))) return null;
     try {
-      return cleanHtml(text, keepsAddresses, read);
+      return cleanHtml(text, isRestored, read);
     } catch (thrown) {
       if (!(thrown instanceof MarkupRefused)) throw thrown;
       const pointer = pointerTo(...path);
@@ -166,7 +173,7 @@ export function sanitizeBySchema(schema: SchemaNode, value: unknown, onChange?: 
     }
   };
   const clean = (text: string, judges: readonly Judge[], path: ValuePath): string => {
-    if (done.has(text) || !isHtml(judges)) return text;
+    if (done.has(text) || !isHtml(judges) || (isRestored && isUndeclared(path))) return text;
     const cleaned = cleanedAt(path, text);
     if (cleaned === null) return text;
     done.add(cleaned.html);
@@ -175,9 +182,9 @@ export function sanitizeBySchema(schema: SchemaNode, value: unknown, onChange?: 
     onChange?.(path, cleaned, text);
     return cleaned.html;
   };
-  let current = value;
   while (isChanged) {
     isChanged = false;
+    undeclared = undefined;
     current = walk.mapStrings(current, clean, isStored);
   }
   return current;

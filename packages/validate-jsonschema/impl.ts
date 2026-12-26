@@ -56,7 +56,7 @@ export interface Validator extends Validate, Completeness {
   /** The check of a value that is stored already, such as one the trash brings back: `inspect`, but a bound of the schema and the options of a choice refuse nothing; `unoffered` names the values that are not offered. Throws when the schema does not compile without them. */
   storedInspector(target: string): (value: unknown) => Inspection;
   /** `value` cleaned where its schema marks HTML. Throws `MarkupRefused` of `kestrel-contracts/helpers/markup`, as `sanitizeHtml` does. */
-  sanitize(target: string, value: unknown, onChange?: (path: ValuePath, cleaned: CleanedHtml) => void, keepsAddresses?: boolean): unknown;
+  sanitize(target: string, value: unknown, onChange?: (path: ValuePath, cleaned: CleanedHtml) => void, isRestored?: boolean): unknown;
   sanitizeHtml(html: string, keepsAddresses?: boolean): CleanedHtml;
   /** Whether the schema of `target` marks an address with `x-kestrel-address`. */
   marksAddresses(target: string): boolean;
@@ -503,9 +503,9 @@ export async function createValidator(config: Config, root: string, logger: Logg
 
   return {
     targets: () => [...compiled.keys()],
-    sanitize(target, value, onChange, keepsAddresses) {
+    sanitize(target, value, onChange, isRestored) {
       const { schema } = compiledFor(target);
-      return sanitizeBySchema(schema, value, onChange, false, keepsAddresses);
+      return sanitizeBySchema(schema, value, onChange, false, isRestored);
     },
     sanitizeHtml: cleanHtml,
     marksAddresses: (target) => marksAddresses(compiledFor(target).schema),
