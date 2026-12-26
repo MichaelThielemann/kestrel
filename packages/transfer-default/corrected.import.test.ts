@@ -257,6 +257,16 @@ describe("transfer/default importing names and addresses that are stored in anot
     expect(await run("getNote", { params: { id: NOTE } })).toMatchObject({ title: "A", body: [{ text: "<p>fine<br /></p>" }, { text: "<p>a</p>" }] });
   });
 
+  it("corrects the address of a link in a text and names it, and again from a file that has it as sent", async () => {
+    const booted = await boot();
+    const user = await seededUser(booted);
+    const file = transferFile({ note: { title: "A", body: [{ text: '<p><a href=" /a ">x</a></p>' }] } });
+    const { run, report, confirm } = await checked(booted, user, file);
+    await confirm();
+    expect((await report()).find(({ collection }) => collection === "notes")?.notes).toEqual([{ reason: "corrected", document: NOTE, field: "body", value: '<p><a href=" /a ">x</a></p>', written: '<p><a href="/a">x</a></p>', path: "/body/0/text", changes: ["edge-white-space"] }]);
+    expect(await run("getNote", { params: { id: NOTE } })).toMatchObject({ body: [{ text: '<p><a href="/a">x</a></p>' }] });
+  });
+
   it("finds nothing changed in a file whose corrected values are the stored ones, in every area", async () => {
     const booted = await boot();
     const user = await seededUser(booted);

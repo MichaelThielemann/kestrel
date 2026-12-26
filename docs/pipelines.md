@@ -211,7 +211,8 @@ give the store to such code as `maskedPersistence(db)` of `helpers/persistence.m
 
 HTML and SVG are cleaned by an allowlist. `validate.sanitize`, `validate.sanitizeHtml` and `sanitize.svg` note each text and
 file they took an element, an attribute or an address out of, with the change `disallowed-markup` and the names of what is
-gone, and nothing while the markup is only written another way. A cleaning step of your own passes the names it took out as
+gone, and nothing while the markup is only written another way. The two `validate` steps also correct the `href` of each
+link in such a text, without control characters and white space at its edges, and note that for the text. A cleaning step of your own passes the names it took out as
 `markup`, `[{ element, attribute?, count }]`; `noteCorrections` bounds them, since they come from what was sent, and never
 repeats the text.
 

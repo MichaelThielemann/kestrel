@@ -241,7 +241,9 @@ without Nuxt: [`../examples/h3`](../examples/h3).
   (`address-form`), and nothing else. A part that is then empty is left out of the link, an object with a `type`, and
   answered with `"written": ""`; a part that was sent as `""` is left out without an entry, since nothing typed is lost;
   a link of which only `type` stays is `null`. A link sent without any address is accepted as it is, as far as the schema
-  of the field allows it. A password is never corrected. No read answers the member, and a client does not send it
+  of the field allows it. In a text with HTML, the `href` of a link loses control characters and white space at its edges
+  the same way, and one that nothing is left of is dropped with the text kept; the correction of the text then has these
+  changes, with `written` unless cleaning also took something out. A password is never corrected. No read answers the member, and a client does not send it
   back: a closed body schema refuses it with 400. The report of an import names the same first 50 per entry and then the
   number of all, see [Corrected names and addresses](../packages/transfer-default/README.md#corrected-names). A bulk job
   answers nobody while it runs: `bulk.job` names per entry in `corrected` the place and the kind of what its run corrected,

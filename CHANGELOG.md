@@ -36,6 +36,11 @@ section and later are checked against the rule reference.
   is the job of whatever builds the `mailto:` link. A pipeline of your own that runs the step on such a field and does not
   answer `_corrected` gets the boot warning `corrections-not-answered`. A schema without the mark is judged as before.
   Upgrade rule: none, by hand
+- `validate-jsonschema`: `validate.sanitize` and `validate.sanitizeHtml` store the `href` of a link in a text without
+  control characters and without white space at its edges, drop one that nothing is left of, and name the text in
+  `_corrected`, so the stored HTML can differ from the sent one. A text stored before keeps its form until it is saved
+  again.
+  Upgrade rule: none, by hand
 - `validate-jsonschema`: the boot refuses a schema with `format: "html"` at a place `validate.sanitize` does not read
   (`if`, `then`, `else`, `not`, `contains`, `dependentSchemas`, `propertyNames`, `unevaluatedProperties`, `unevaluatedItems`
   and every keyword the module does not know), or with a `$ref` in it that is not by JSON Pointer or `$anchor`, or that

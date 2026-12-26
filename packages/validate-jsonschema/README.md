@@ -74,6 +74,10 @@ through an allowlist (`HTML_ALLOWLIST` in `sanitize.ts`: text/list/table tags, `
 `img[src|alt|…]`, `ol[start|type]` with a whole number and one of `1`, `a`, `A`, `i`, `I`, `id`/`class`/`lang`/`dir` on every element, schemes http/https/mailto/tel/kestrel,
 `data-kestrel-broken` on links; everything else is dropped; the lists and the rules below live in
 `@michaelthielemann/kestrel-contracts/helpers/html-allowlist`, which a renderer in a browser can use as well).
+The `href` of each `a` is corrected as the `url` part of a link field is: control characters and white space at its
+edges go, everything else stays as typed, and an `href` nothing is left of is dropped while the text stays. The entry of
+the text in `_corrected` names that with `edge-white-space` or `control-characters`, one entry for a text however many of
+its links were corrected.
 A link `target` other than `_self` (any case) gets `rel="noopener noreferrer"`, `opener` is removed from `rel`,
 `data:` is kept only in `img[src]`, and an `href` or `src` starting with `//` or a backslash pair is dropped. An `id` is kept only when it starts with an
 ASCII letter and holds at most 64 ASCII letters, digits, `-` and `_`, so stored content never takes an id

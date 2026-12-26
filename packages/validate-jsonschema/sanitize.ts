@@ -1,6 +1,8 @@
-import type { CorrectedAt } from "@michaelthielemann/kestrel-contracts/helpers/corrections";
+import { CORRECTION_CHANGES, type CorrectedAt, type CorrectionChange } from "@michaelthielemann/kestrel-contracts/helpers/corrections";
 import { HTML_ALLOWED_ATTRIBUTES, HTML_ALLOWED_SCHEMES, HTML_ALLOWED_TAGS, HTML_ID_PATTERN, HTML_IMG_SCHEMES, normalizeHtmlAttributes } from "@michaelthielemann/kestrel-contracts/helpers/html-allowlist";
+import { correctLinkAddress } from "@michaelthielemann/kestrel-contracts/helpers/identifiers";
 import type { SchemaNode } from "@michaelthielemann/kestrel-contracts/helpers/json-schema";
+import { REMOVED_LIMIT } from "@michaelthielemann/kestrel-contracts/helpers/text-characters";
 import { cutOffElement, tallyMarkup, type MarkupPart } from "@michaelthielemann/kestrel-contracts/helpers/markup";
 import { HTML_MARK } from "@michaelthielemann/kestrel-contracts/helpers/schema-marks";
 import { schemaWalk, type Judge, type ValuePath } from "@michaelthielemann/kestrel-contracts/helpers/schema-walk";
@@ -27,6 +29,8 @@ export interface CleanedHtml {
   html: string;
   /** The elements and attributes that were taken out, in the order the elements first stand in the text. Another spelling, a comment and an allowed attribute without a value are no loss. */
   removed: MarkupPart[];
+  /** What was corrected in the addresses of its links, over all of them; there when something was. */
+  addresses?: { changes: CorrectionChange[]; removed: string[] };
   /** The element whose tag is cut off at the end of the text, where everything from it on is dropped; not among `removed`. */
   cutOff?: string;
 }
@@ -40,9 +44,25 @@ function opensIn(html: string): string[] {
   return opened;
 }
 
+interface Corrections {
+  changes: Set<CorrectionChange>;
+  removed: Set<string>;
+}
+
+function withAddress(attribs: Record<string, string>, { changes, removed }: Corrections): Record<string, string> {
+  const { href, ...others } = attribs;
+  if (href === undefined) return attribs;
+  const found = correctLinkAddress(href, "url");
+  if (found.changes.length === 0) return attribs;
+  for (const change of found.changes) changes.add(change);
+  for (const character of found.removed ?? []) removed.add(character);
+  return found.value === "" ? others : { ...others, href: found.value };
+}
+
 /** `html` cleaned by {@link HTML_ALLOWLIST}. */
 export function cleanHtml(html: string): CleanedHtml {
   const tally = tallyMarkup();
+  const addresses: Corrections = { changes: new Set(), removed: new Set() };
   let opened = 0;
   const cleaned = sanitizeHtml(html, {
     ...HTML_ALLOWLIST,
@@ -51,7 +71,8 @@ export function cleanHtml(html: string): CleanedHtml {
       tally.opened(tagName);
     },
     transformTags: {
-      "*": (tagName, attribs) => {
+      "*": (tagName, sent) => {
+        const attribs = tagName === "a" ? withAddress(sent, addresses) : sent;
         const stored = HTML_ALLOWLIST.transformTags["*"](tagName, attribs);
         const allowed = ALLOWED_ON.get(tagName);
         if (allowed !== undefined) tally.kept(tagName, Object.keys(attribs).filter((name) => attribs[name] !== "" || !allowed.has(name)), stored.attribs);
@@ -60,7 +81,9 @@ export function cleanHtml(html: string): CleanedHtml {
     },
   });
   const cutOff = cutOffElement(html, opened, opensIn);
-  return { html: cleaned, removed: tally.parts(), ...(cutOff === undefined ? {} : { cutOff }) };
+  const { changes, removed } = addresses;
+  const corrected = changes.size === 0 ? undefined : { changes: CORRECTION_CHANGES.filter((change) => changes.has(change)), removed: [...removed].slice(0, REMOVED_LIMIT) };
+  return { html: cleaned, removed: tally.parts(), ...(corrected === undefined ? {} : { addresses: corrected }), ...(cutOff === undefined ? {} : { cutOff }) };
 }
 
 export function sanitize(html: string): string {
@@ -103,9 +126,13 @@ export interface UncleanText {
 }
 
 /** What the answer of the write says about the text at `path` that was `cleaned`: nothing while it only has another spelling. */
-export function correctedHtml(path: string, { html, removed, cutOff }: CleanedHtml): CorrectedAt[] {
+export function correctedHtml(path: string, { html, removed, addresses, cutOff }: CleanedHtml): CorrectedAt[] {
   const markup = cutOff === undefined ? removed : [...removed, { element: cutOff, count: 1 }];
-  return markup.length === 0 ? [] : [{ path, value: html, changes: ["disallowed-markup"], markup }];
+  const found = new Set<CorrectionChange>(addresses?.changes);
+  if (markup.length > 0) found.add("disallowed-markup");
+  if (found.size === 0) return [];
+  const characters = addresses?.removed ?? [];
+  return [{ path, value: html, changes: CORRECTION_CHANGES.filter((change) => found.has(change)), ...(characters.length === 0 ? {} : { removed: characters }), ...(markup.length === 0 ? {} : { markup }) }];
 }
 
 const EVERYTHING = { allowedTags: false, allowedAttributes: false, allowVulnerableTags: true } as const;
