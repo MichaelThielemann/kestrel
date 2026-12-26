@@ -2531,6 +2531,10 @@ section and later are checked against the rule reference.
   `database-locked`, which names the file, the cause and the fix. Affected: 5.0.0 to 6.1.0.
 - `persistence-sqlite`: of two processes that start at the same moment after an update with a new field, the second no longer
   fails with "duplicate column name". Affected: 5.0.0 to 6.1.0.
+- `links-default`: `links.rebuild` keeps the links another process saves at the same moment. Links that save had removed
+  could stay in the report, and new ones could be stored twice, until the entry was saved again or the index was rebuilt.
+  The next call of `links.rebuild` removes what is left of that. Affected: 5.0.0 to 6.1.0 with several processes on one
+  database.
 - `references-default`: the index notices what a process with another configuration or release has saved. After an update
   without a stop the earlier process went on storing references by its own rules, and neither the new one nor its next
   start noticed, so a file only a new rule finds counted as unused and could be deleted. Such a process now leaves a note

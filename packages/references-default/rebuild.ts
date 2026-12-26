@@ -3,9 +3,9 @@ import { err, failure, isErr, ok, type KestrelError, type Result } from "@michae
 import { createBesideWork, createEntryTurns, createPacer, dropRowsOfMissing, eachEntryPage, progressText, RETRY_AFTER_SECONDS, type Building, type Pace } from "@michaelthielemann/kestrel-contracts/helpers/background-work";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 import type { PendingMigration } from "@michaelthielemann/kestrel-contracts/migrations";
+import { isShared, type Store, type Written } from "@michaelthielemann/kestrel-contracts/helpers/entry-rows";
 import { logWarn, type Logger } from "@michaelthielemann/kestrel/logger";
 import type { Doubt, IndexOwner } from "./owner.ts";
-import { isShared, type Store, type Written } from "./rows.ts";
 
 export const INDEX = "references_index";
 

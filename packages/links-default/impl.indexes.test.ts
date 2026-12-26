@@ -40,7 +40,7 @@ describe("links/default indexes", () => {
   it("rewrites the links of one document through the owner index", async () => {
     const links = await extractedLinks();
     expectOk(await links.extract("pages", "p1"));
-    for (const statement of probe.serving(INDEX, "DELETE", '"fromType" = ?', '"fromId" = ?')) expect(statement.indexes).toContain(OWNER_INDEX);
+    for (const statement of probe.serving(INDEX, "SELECT", '"fromType" = ?', '"fromId" = ?')) expect(statement.indexes).toContain(OWNER_INDEX);
   });
 
   it("drops the links of one document through the owner index", async () => {

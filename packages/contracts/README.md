@@ -379,6 +379,8 @@ group too where the folder around them lets it write),
 `createBesideWork`, `progressText`, `RETRY_AFTER_SECONDS`, `Building`, `Pace` — a walk over every entry beside the server: it gives
 requests their turn every 10 ms, reads all entries or those of a `filter` page by page in `id` order, lets a save win over what
 it read earlier, goes on after a start that waited one second, and is tried again after a failure),
+`helpers/entry-rows` (`replaceRows`, `isShared`, `EntryRows`, `Store`, `Written` — replaces the rows of one entry in an index
+derived from the content, also while another process on the same store writes the rows of that entry),
 `helpers/wal-database` (`openWalDatabase` — opens an SQLite file in WAL mode and waits for another process that holds it;
 after that time it throws `database-locked`),
 `helpers/paging` (`eachPage` — visits the rows of a collection page by page in `id` order, with an optional

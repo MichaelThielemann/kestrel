@@ -1,7 +1,8 @@
 import type { Content, ContentDocument, FieldDefinition, FieldType } from "@michaelthielemann/kestrel-contracts/content";
 import { err, failure, isErr, ok, type KestrelError, type Result } from "@michaelthielemann/kestrel-contracts/errors";
 import { createEntryTurns, createPacer, dropRowsOfMissing, eachEntryPage } from "@michaelthielemann/kestrel-contracts/helpers/background-work";
-import type { Document, Filter, Persistence } from "@michaelthielemann/kestrel-contracts/persistence2";
+import { replaceRows, type EntryRows, type Store } from "@michaelthielemann/kestrel-contracts/helpers/entry-rows";
+import type { Document, Filter } from "@michaelthielemann/kestrel-contracts/persistence2";
 import { isIP } from "node:net";
 import { isPrivateAddress, isPrivateHost, normalizeHostname } from "./address.ts";
 import { httpFetcher, systemResolver, type Fetcher, type Resolver } from "./outbound.ts";
@@ -105,7 +106,7 @@ function untilAborted<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
 export async function createLinksDefault(
   config: Config,
   content: Content,
-  db: Persistence,
+  db: Store,
   fetcher: Fetcher = httpFetcher,
   now: () => number = Date.now,
   resolve: Resolver = systemResolver,
@@ -147,49 +148,30 @@ export async function createLinksDefault(
 
   const turns = createEntryTurns();
 
-  const rowsOf = async (type: string, id: string): Promise<Result<{ rows: Array<Omit<LinkEntry, "id">>; links: number }, LinksError>> => {
-    const found = await entriesOf(type, id);
-    if (isErr(found)) return found;
-    const { entries, overflow } = found.value;
-    return ok({ rows: overflow === null ? entries : [...entries, overflow], links: entries.length });
+  const write = async (type: string, id: string, keyOf?: EntryRows<LinkEntry, LinksError>["keyOf"]): Promise<Result<number, LinksError>> => {
+    let links = 0;
+    const written = await replaceRows<LinkEntry, LinksError>(db, INDEX, {
+      type,
+      id,
+      read: async () => {
+        const found = await entriesOf(type, id);
+        if (isErr(found)) return found;
+        const { entries, overflow } = found.value;
+        links = entries.length;
+        return ok(overflow === null ? entries : [...entries, overflow]);
+      },
+      ...(keyOf === undefined ? {} : { keyOf }),
+    });
+    return isErr(written) ? written : ok(links);
   };
 
   const extract: Links["extract"] = async (type, id) => {
     knownType(type);
-    return turns.saving(type, id, async () => {
-      const deleted = await db.deleteMany(INDEX, { fromType: type, fromId: id });
-      if (isErr(deleted)) return deleted;
-      const found = await rowsOf(type, id);
-      if (isErr(found)) return found;
-      const { rows, links } = found.value;
-      if (rows.length > 0) {
-        const created = await db.createMany<LinkEntry>(INDEX, rows);
-        if (isErr(created)) return created;
-      }
-      return ok(links);
-    });
+    return turns.saving(type, id, () => write(type, id));
   };
 
-  const compare = async (type: string, id: string): Promise<Result<number, LinksError>> => {
-    const found = await rowsOf(type, id);
-    if (isErr(found)) return found;
-    const stored = await db.findMany<LinkEntry>(INDEX, { fromType: type, fromId: id });
-    if (isErr(stored)) return stored;
-    const linkOf = ({ url, field, locale, error }: Omit<LinkEntry, "id">): string => JSON.stringify([url, field, locale, error === LINK_LIMIT_ERROR]);
-    const kept = new Map(stored.value.items.map((row) => [linkOf(row), row.id]));
-    const missing = found.value.rows.filter((row) => !kept.has(linkOf(row)));
-    const current = new Set(found.value.rows.flatMap((row) => kept.get(linkOf(row)) ?? []));
-    const gone = stored.value.items.filter((row) => !current.has(row.id)).map((row) => row.id);
-    if (missing.length > 0) {
-      const created = await db.createMany<LinkEntry>(INDEX, missing);
-      if (isErr(created)) return created;
-    }
-    if (gone.length > 0) {
-      const deleted = await db.deleteMany(INDEX, { id: { in: gone } });
-      if (isErr(deleted)) return deleted;
-    }
-    return ok(found.value.links);
-  };
+  const linkOf = ({ url, field, locale, error }: Omit<LinkEntry, "id">): string => JSON.stringify([url, field, locale, error === LINK_LIMIT_ERROR]);
+  const compare = (type: string, id: string): Promise<Result<number, LinksError>> => write(type, id, linkOf);
 
   const rebuildIndex: Links["rebuild"] = async () => {
     const pace = createPacer();

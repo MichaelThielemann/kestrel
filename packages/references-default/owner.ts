@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { isErr, ok, type Result } from "@michaelthielemann/kestrel-contracts/errors";
 import type { Pace } from "@michaelthielemann/kestrel-contracts/helpers/background-work";
 import type { Document, PersistenceError } from "@michaelthielemann/kestrel-contracts/persistence2";
-import { isShared, type Store } from "./rows.ts";
+import { isShared, type Store } from "@michaelthielemann/kestrel-contracts/helpers/entry-rows";
 
 export const META = "references_meta";
 export const OUTDATED = "references_outdated";

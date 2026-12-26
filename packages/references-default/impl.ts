@@ -13,11 +13,11 @@ import { acceptProblems, carriesAccept, isAcceptPattern, markProblems, schemaRef
 import { createPacer, type Building } from "@michaelthielemann/kestrel-contracts/helpers/background-work";
 import { createIndexOwner } from "./owner.ts";
 import { createRebuild, INDEX, type IndexBasis, type ReadFindings, type Rebuilt, type Reconciled } from "./rebuild.ts";
-import { replaceRows, type Store, type Written } from "./rows.ts";
 import { fieldWalk, type FieldRef } from "./walk.ts";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 import { contentFieldDefinition } from "@michaelthielemann/kestrel-contracts/helpers/content-schema";
 import { depthRefusal, unreadableDepth } from "@michaelthielemann/kestrel-contracts/helpers/json-depth";
+import { replaceRows, type Store, type Written } from "@michaelthielemann/kestrel-contracts/helpers/entry-rows";
 
 export { ACCEPT_KEYWORD, REF_KEYWORD, type ValuePath } from "./schema-refs.ts";
 

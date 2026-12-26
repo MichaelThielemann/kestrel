@@ -48,7 +48,11 @@ wiring bugs throw (unknown type).
 `links.rebuild` compares the index with every document while the server answers, and gives requests their turn about every
 10 ms. The index is never empty meanwhile: the rows of a document stay until it is compared, a link that is still in it keeps
 the result of its last check, and what a save writes at the same moment wins. At the end the rows of documents that no longer
-exist are removed. Two calls run one after the other. A call that fails or a process that ends halfway leaves every row
+exist are removed. Several processes on one store may rebuild and save at the same time: each removes only rows older than
+the content it has read and looks again until its own are the only ones, so no link is missing, outdated or stored twice.
+This does not hold beside a process of an earlier release: its rebuild removes the links of content types it does not know.
+Run `links.rebuild` once after the last of them has ended.
+A save has to run its content write and `links.extract` in one atomic group. Two calls run one after the other. A call that fails or a process that ends halfway leaves every row
 it did not reach as it was; call the step again. On a busy machine it took about 2 s
 with 2,000 entries, 5 to 8 s with 10,000 and 10 s with 50,000.
 
