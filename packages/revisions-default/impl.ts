@@ -120,13 +120,13 @@ export function survivingParent(parentId: string | null, kept: ReadonlySet<strin
   return current;
 }
 
-/** Whether two snapshots hold the same content: an empty text is the same as `null`, but for the fields `kept` names. */
 export function withoutSize<T extends { bytes: number }>(sized: T): Omit<T, "bytes"> {
   const shown: Omit<T, "bytes"> & { bytes?: number } = { ...sized };
   delete shown.bytes;
   return shown;
 }
 
+/** Whether two snapshots hold the same content: an empty text is the same as `null`, but for the fields `kept` names. */
 export function isSameSnapshot(fields: Record<string, unknown>, before: Record<string, unknown> | null, kept: readonly string[]): boolean {
   return deepEqual(fields, before, areBothEmptyText) && kept.every((field) => fields[field] === before?.[field] || !areBothEmptyText(fields[field], before?.[field]));
 }
