@@ -18384,7 +18384,7 @@
             }
           },
           "413": {
-            "description": "svg too large; file exceeds maxBytes (per-file for a multi-file request)",
+            "description": "svg too large, or its styles once they are copied to the elements (`details.reason` `copied-styles-too-large`); file exceeds maxBytes (per-file for a multi-file request)",
             "content": {
               "application/json": {
                 "schema": {

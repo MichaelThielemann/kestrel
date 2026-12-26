@@ -1,6 +1,11 @@
 import sanitizeHtml from "sanitize-html";
+import { failure } from "@michaelthielemann/kestrel/errors";
 import { cutOffElement, tallyMarkup, type MarkupPart, type MarkupTally } from "@michaelthielemann/kestrel-contracts/helpers/markup";
 import { parseClassRules, parseStyleAttribute, type CssDeclaration } from "./css.ts";
+import { SvgRefused } from "./refusal.ts";
+
+/** How many bytes a file may have, and how many its styles may take once they are copied to the elements, where no other limit is given. */
+export const DEFAULT_MAX_BYTES = 2 * 1024 * 1024;
 
 const FILTER_PRIMITIVES = [
   "feBlend",
@@ -285,7 +290,7 @@ interface Declared {
 type Declarations = Map<string, Declared>;
 
 interface StyleSheet {
-  readonly byClass: ReadonlyMap<string, Declarations>;
+  readonly rulesOf: ReadonlyMap<string, readonly Declarations[]>;
   readonly size: number;
   readonly incomplete: number;
 }
@@ -321,7 +326,7 @@ function styleElements(svg: string): Array<{ text: string; type: string | undefi
 }
 
 function collectStyleSheet(svg: string): StyleSheet {
-  const byClass = new Map<string, Declarations>();
+  const rulesOf = new Map<string, Declarations[]>();
   let order = 0;
   let incomplete = 0;
   for (const { text, type } of styleElements(svg)) {
@@ -338,27 +343,69 @@ function collectStyleSheet(svg: string): StyleSheet {
       }
       if (winners.size === 0) continue;
       for (const name of new Set(rule.classes)) {
-        let declarations = byClass.get(name);
-        if (declarations === undefined) {
-          declarations = new Map();
-          byClass.set(name, declarations);
-        }
-        for (const [property, declared] of winners) declare(declarations, property, declared);
+        const rules = rulesOf.get(name);
+        if (rules === undefined) rulesOf.set(name, [winners]);
+        else rules.push(winners);
       }
     }
   }
-  return { byClass, size: order, incomplete };
+  return { rulesOf, size: order, incomplete };
 }
 
-function withDeclaredStyles(attribs: sanitizeHtml.Attributes, sheet: StyleSheet): sanitizeHtml.Attributes {
+function attributeBytes(declarations: Declarations): number {
+  let bytes = 0;
+  for (const [property, { value }] of declarations) bytes += Buffer.byteLength(` ${property}="${value}"`);
+  return bytes;
+}
+
+interface ClassStyles {
+  readonly declarations: Declarations;
+  readonly bytes: number;
+}
+
+function styleCopies({ rulesOf }: StyleSheet, limit: number) {
+  const merged = new Map<string, ClassStyles>();
+  let copied = 0;
+  const mergedOf = (name: string): ClassStyles | undefined => {
+    const known = merged.get(name);
+    const rules = rulesOf.get(name);
+    if (known !== undefined || rules === undefined) return known;
+    const declarations: Declarations = new Map();
+    for (const rule of rules) for (const [property, declared] of rule) declare(declarations, property, declared);
+    const bytes = attributeBytes(declarations);
+    const styles = { declarations: copied + bytes > limit ? new Map<string, Declared>() : declarations, bytes };
+    merged.set(name, styles);
+    return styles;
+  };
+  return {
+    of(classes: string): Declarations {
+      const declarations: Declarations = new Map();
+      if (rulesOf.size === 0) return declarations;
+      for (const name of new Set(classes.split(XML_WHITESPACE))) {
+        const styles = mergedOf(name);
+        copied += styles?.bytes ?? 0;
+        if (styles === undefined || copied > limit) continue;
+        for (const [property, declared] of styles.declarations) declare(declarations, property, declared);
+      }
+      return declarations;
+    },
+    settle(): void {
+      if (copied <= limit) return;
+      throw new SvgRefused(
+        failure("PAYLOAD_TOO_LARGE", `sanitize/svg: the file is refused, because its styles take ${copied} bytes once they are copied to the elements that use them, and at most ${limit} are allowed; the file itself is not too large`, {
+          details: { reason: "copied-styles-too-large", bytes: copied, limit },
+          hint: "set the style on a group instead of on each element in it, or raise maxBytes of sanitize/svg",
+        }),
+      );
+    },
+  };
+}
+
+type StyleCopies = ReturnType<typeof styleCopies>;
+
+function withDeclaredStyles(attribs: sanitizeHtml.Attributes, sheet: StyleSheet, copies: StyleCopies): sanitizeHtml.Attributes {
   const { style, ...rest } = attribs;
-  const declarations: Declarations = new Map();
-  const classes = attribs["class"];
-  if (classes !== undefined && sheet.byClass.size > 0) {
-    for (const name of new Set(classes.split(XML_WHITESPACE))) {
-      for (const [property, declared] of sheet.byClass.get(name) ?? []) declare(declarations, property, declared);
-    }
-  }
+  const declarations = copies.of(attribs["class"] ?? "");
   if (style !== undefined) {
     let order = sheet.size;
     for (const declaration of parseStyleAttribute(style).read) {
@@ -380,7 +427,7 @@ function namesOf(attribs: sanitizeHtml.Attributes): string[] {
 
 const PARSER = { lowerCaseTags: false, lowerCaseAttributeNames: false };
 
-function options(sheet: StyleSheet, tally: MarkupTally): sanitizeHtml.IOptions {
+function options(sheet: StyleSheet, tally: MarkupTally, copies: StyleCopies): sanitizeHtml.IOptions {
   let hasRoot = false;
   return {
     allowedTags: ALLOWED_TAGS,
@@ -389,7 +436,7 @@ function options(sheet: StyleSheet, tally: MarkupTally): sanitizeHtml.IOptions {
     nonTextTags: ["script", "style", "textarea", "option", "xmp", "foreignObject"],
     transformTags: {
       "*": (tagName, attribs) => {
-        const stored = dropExternalReferences(tagName, withDeclaredStyles(attribs, sheet));
+        const stored = dropExternalReferences(tagName, withDeclaredStyles(attribs, sheet, copies));
         hasRoot ||= tagName === "svg";
         if (hasRoot && KEPT_TAGS.has(tagName)) tally.kept(tagName, namesOf(attribs), stored.attribs);
         return stored;
@@ -410,22 +457,24 @@ function opensIn(svg: string): string[] {
  * `style` counts only when a part of it was not carried over to the elements as attributes, a tag that is cut off at the
  * end of the file counts as an element, and comments, declarations and allowed attributes without a value count as nothing.
  * The text of a CDATA section is kept as escaped text. Throws `SvgRefused` for a file whose styles hold too many
- * rules.
+ * rules, or take more than `maxBytes` once they are copied to the elements.
  */
-export function cleanSvg(file: string): { svg: string; removed: MarkupPart[] } {
+export function cleanSvg(file: string, maxBytes = DEFAULT_MAX_BYTES): { svg: string; removed: MarkupPart[] } {
   const svg = sectionsAsText(file);
   const sheet = collectStyleSheet(svg);
   const tally = tallyMarkup();
+  const copies = styleCopies(sheet, maxBytes);
   let opened = 0;
   let unreadStyles = sheet.incomplete;
   const cleaned = sanitizeHtml(svg, {
-    ...options(sheet, tally),
+    ...options(sheet, tally, copies),
     onOpenTag: (tagName) => {
       opened += 1;
       if (tagName !== "style" || unreadStyles > 0) tally.opened(tagName);
       if (tagName === "style") unreadStyles -= 1;
     },
   }).trim();
+  copies.settle();
   const start = cleaned.indexOf("<svg");
   if (start === -1) throw new Error("sanitize/svg: no svg root element");
   const cutOff = cutOffElement(svg, opened, opensIn);

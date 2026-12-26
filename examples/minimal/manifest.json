@@ -6877,7 +6877,7 @@
         ],
         "errors": {
           "400": "invalid svg, or one whose style holds too many rules (`details.reason` `style-too-complex`)",
-          "413": "svg too large"
+          "413": "svg too large, or its styles once they are copied to the elements (`details.reason` `copied-styles-too-large`)"
         }
       }
     },
@@ -59678,7 +59678,7 @@
             ],
             "errors": {
               "400": "invalid svg, or one whose style holds too many rules (`details.reason` `style-too-complex`)",
-              "413": "svg too large"
+              "413": "svg too large, or its styles once they are copied to the elements (`details.reason` `copied-styles-too-large`)"
             }
           }
         },

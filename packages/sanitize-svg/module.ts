@@ -4,12 +4,12 @@ import { defineModule } from "@michaelthielemann/kestrel/defineModule";
 import { ok } from "@michaelthielemann/kestrel/result";
 import { NOTES_CORRECTIONS, noteCorrections, pointerTo, unmergedCorrections, type CorrectedAt } from "@michaelthielemann/kestrel-contracts/helpers/corrections";
 import { verifiedMediaType } from "@michaelthielemann/kestrel-contracts/helpers/mediaType";
-import { cleanSvg, isSvg } from "./impl.ts";
+import { cleanSvg, DEFAULT_MAX_BYTES, isSvg } from "./impl.ts";
 import { SvgRefused } from "./refusal.ts";
 
 export const configSchema = z
   .object({
-    maxBytes: z.number().int().positive().default(2 * 1024 * 1024),
+    maxBytes: z.number().int().positive().default(DEFAULT_MAX_BYTES),
   })
   .strict();
 
@@ -39,7 +39,7 @@ export default defineModule({
         if (file.data.byteLength > config.maxBytes) return ctx.fail("PAYLOAD_TOO_LARGE", `svg exceeds ${config.maxBytes} bytes`);
         let cleaned: ReturnType<typeof cleanSvg>;
         try {
-          cleaned = cleanSvg(new TextDecoder("utf-8").decode(file.data));
+          cleaned = cleanSvg(new TextDecoder("utf-8").decode(file.data), config.maxBytes);
         } catch (err) {
           if (err instanceof SvgRefused) return ctx.fail({ ...err.failure, details: { ...err.failure.details, field: file.field, path: pointerTo("files", n) } });
           return ctx.fail("VALIDATION", `invalid svg: ${err instanceof Error ? err.message : String(err)}`);
@@ -57,7 +57,7 @@ export default defineModule({
       summary: "Sanitize uploaded SVG files, also SVG content declared as another image type (scripts, handlers, external references removed)",
       reads: ["files"],
       writes: ["files", NOTES_CORRECTIONS],
-      errors: { 413: "svg too large", 400: "invalid svg, or one whose style holds too many rules (`details.reason` `style-too-complex`)" },
+      errors: { 413: "svg too large, or its styles once they are copied to the elements (`details.reason` `copied-styles-too-large`)", 400: "invalid svg, or one whose style holds too many rules (`details.reason` `style-too-complex`)" },
     },
   }),
 });

@@ -28,6 +28,9 @@ section and later are checked against the rule reference.
   comments is refused with 400 and `details.reason` `style-too-complex`. In 6.1.0 a file of 2 MiB made of opening braces kept the server
   busy for about 6 seconds and took up to 2 GB of memory, enough to end the process in a small container. Whoever may upload an
   SVG could do that.
+- `sanitize-svg`: an SVG upload is refused with 413 and `details.reason` `copied-styles-too-large` when its class rules take more than
+  `maxBytes` once they are copied to the elements. In 6.1.0 a file of 512 KiB grew to almost 300 MB that way, and the check of the size
+  saw only the small file. Whoever may upload an SVG could use up the memory of the server.
 
 ### Breaking
 
