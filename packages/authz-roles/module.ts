@@ -2,11 +2,12 @@ import { z } from "zod";
 import { NOT_AUTHENTICATED } from "@michaelthielemann/kestrel-contracts/helpers/session";
 import "@michaelthielemann/kestrel-contracts/authn";
 import "@michaelthielemann/kestrel-contracts/searchedFields";
+import "@michaelthielemann/kestrel-contracts/keptFields";
 import { AUTHZ } from "@michaelthielemann/kestrel-contracts/authz";
 import { stepFactory, type Context } from "@michaelthielemann/kestrel/context";
 import { defineModule } from "@michaelthielemann/kestrel/defineModule";
 import { isErr, ok } from "@michaelthielemann/kestrel/result";
-import { cutAnswer, deepFreeze, FIELD_PATH, parseFieldsArgument, RESOURCE, unsearchableField, unsortableField } from "./fields.ts";
+import { cutAnswer, deepFreeze, FIELD_PATH, parseFieldsArgument, RESOURCE, unsearchableField, unsortableField, wholeMembers } from "./fields.ts";
 import { createAuthzRoles, DEFAULT_ROLELESS_PIPELINES, type AuthzRoles } from "./impl.ts";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 import { correctName } from "@michaelthielemann/kestrel-contracts/helpers/identifiers";
@@ -46,6 +47,8 @@ function fieldsTarget(arg: string) {
   if (target === undefined) throw new Error(`authz/roles: authz.fields:${arg} – write authz.fields:<resource>?shape=<item|list|array|file>, e.g. authz.fields:media?shape=list`);
   return target;
 }
+
+const noGrant = (resource: string): string => `no field grant on ${resource} for a caller without an identity or a configured role`;
 
 function payloadPath(ctx: Context, path: string): unknown {
   return path.split(".").reduce<unknown>((value, segment) => (isRecord(value) ? value[segment] : undefined), ctx.payload);
@@ -99,7 +102,7 @@ export default defineModule({
       return async (ctx: Context) => {
         const tree = authz.fieldsFor(ctx.identity, resource);
         if (tree === "all") return ok(ctx);
-        if (tree === undefined) return ctx.fail("FORBIDDEN", `no field grant on ${resource} for a caller without an identity or a configured role`);
+        if (tree === undefined) return ctx.fail("FORBIDDEN", noGrant(resource));
         if (shape === "list") {
           const field = unsortableField(ctx.payload.sort, tree);
           if (field !== undefined) return ctx.fail("VALIDATION", `authz.fields:${resource}: cannot sort by "${field}"`, { reason: UNREADABLE_FIELD, field });
@@ -108,6 +111,16 @@ export default defineModule({
         }
         if (ctx.result === undefined) return ok(ctx);
         return ok({ ...ctx, result: deepFreeze(cutAnswer(ctx.result, shape, tree)) });
+      };
+    }),
+
+    keepFields: stepFactory((resource: string) => {
+      if (!RESOURCE.test(resource)) throw new Error(`authz/roles: authz.keepFields:${resource} – write authz.keepFields:<resource>, e.g. authz.keepFields:pages`);
+      return async (ctx: Context) => {
+        const tree = authz.fieldsFor(ctx.identity, resource);
+        if (tree === "all") return ok(ctx);
+        if (tree === undefined) return ctx.fail("FORBIDDEN", noGrant(resource));
+        return ok({ ...ctx, keptFields: { except: wholeMembers(tree) } });
       };
     }),
 
@@ -155,7 +168,7 @@ export default defineModule({
       const target = parseFieldsArgument(arg);
       const resource = target?.resource ?? arg;
       const summary = `Keep only the ${resource} fields the caller may see: anonymousFields.${resource} without an identity or a configured role; otherwise everything when one of its roles has no field grant for ${resource}, else the union of its roles' grants and the anonymous one`;
-      const errors = { 403: `no field grant on ${resource} for a caller without an identity or a configured role` };
+      const errors = { 403: noGrant(resource) };
       if (target === undefined) return { effect: "none" as const, summary, reads: ["identity?", "result?"], writes: ["result?"], errors };
       const narrows = { shape: target.shape, answers: authz.answersOf(target.resource) };
       if (target.shape !== "list") return { effect: "none" as const, summary, reads: ["identity?", "result?"], writes: ["result?"], errors, narrows };
@@ -169,6 +182,13 @@ export default defineModule({
         narrows,
       };
     },
+    keepFields: (resource: string) => ({
+      effect: "none" as const,
+      summary: `Name the fields of ${resource} the caller may change, those authz.fields:${resource} lets it read whole, so that the write behind this step leaves every other field as it is and refuses a request that sends one; a caller kept to no grant may change every field`,
+      reads: ["identity?"],
+      writes: ["keptFields?"],
+      errors: { 403: noGrant(resource) },
+    }),
     validateRoles: (path: string) => ({
       effect: "none" as const,
       summary: `Validate the role names at payload.${path} against the configured roles, each in the form an account stores it in, so white space at its edges and control characters do not count; an absent value passes. authz.validateRoles:roles reads payload.roles, the shape authn.createUser and authn.updateUser accept`,

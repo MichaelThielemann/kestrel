@@ -124,6 +124,48 @@ filtered on there too, so a filter by a field the grant withholds is refused the
 `details.reason` `unreadable-field` and the `details.field`, for a sort as for a search or filter. The step knows no resource
 or field name; it only compares the names with the grant.
 
+**A field grant holds for writing too.** A caller whose answers are cut may change only the fields its grant names
+whole, and every other field of the entry stays as it is. Two steps do that in every pipeline that writes an entry:
+
+```ts
+steps: ["authn.requireUser", "authz.require:pages.write", "authz.keepFields:pages", "content.set:pages", "authz.fields:pages?shape=item"]
+```
+
+`authz.keepFields:<resource>` stands behind the permission check and in front of every step that handles the entry. It
+puts the names of the fields the caller may change into `keptFields` on the context, and sets nothing for a caller that
+sees everything; a caller with neither a configured role nor an anonymous grant gets 403 `FORBIDDEN`. A grant of a part,
+such as `provenance.origin`, does not make the field changeable. The steps that write entries honour `keptFields`:
+
+| The caller | What happens |
+|---|---|
+| does not send a field it does not see | the field keeps its stored value; a required field is judged by that value |
+| sends one, `null` included | 400 `VALIDATION`, `details.reason` `kept-field`, with the names that were sent in `details.fields`; nothing is written. A value of the wrong type is refused by the schema of the step before that |
+| creates an entry of a type with a required field it does not see | 400 with `kept-required`; the answer names no field, the log does |
+| makes or saves a live entry whose hidden required field is empty | the same refusal |
+| runs a check that refuses the stored value of a field it does not see | 400 with `kept-invalid`; the answer names no field, the log does |
+| restores a version | the fields it does not see keep the value of today, and `restore.notice` says so with the same words in every restore by such a caller, whether or not a value differs |
+| applies a working copy | the copy goes into the entry whole, and `_appliedCopy.notice` says so with the same words every time |
+| brings an entry back from the trash | the entry comes back whole |
+| runs, plans or takes back a workflow transition | the state field has to be in the grant, otherwise 400 with `kept-field` |
+
+`authz.fields` ends every pipeline that answers the written entry, behind the steps that write, also where a read such as
+`content.get` stands between the write and the answer. A grant that names only
+content fields also cuts what the write says about itself, so name `_corrected`, `_incomplete`, `_unoffered`, `restore`,
+`_appliedCopy` and `updatedAt` in it where the client reads them. `examples/minimal/keptFields.test.ts` shows each kind of pipeline.
+
+The boot refuses a pipeline that lacks one of the two steps when a role with a field grant for the type holds every
+permission the pipeline asks for. It warns (`restricted-write`) where that is not certain: only several such roles
+together hold the permissions, or the grant names the resource by another word than the type. The two steps may name a
+resource of their own, such as `authz.fields:pageCard?shape=item`, when every such role has a grant for it; from a role
+without one they keep nothing. The boot also warns when the answer to a restore or to an applied working copy does not
+tell such a role what became of the other fields, because the step `revisions.reportRestore` or `revisions.reportCopy`
+is missing or the grant leaves `restore` or `_appliedCopy` out. A pipeline that only events or a schedule start needs
+`authz.keepFields` alone, and only when a step in it sets an identity. A project without `fields` needs neither step.
+
+What the steps do not cover: a write of a module that keeps entries of its own, such as an item of `media-default` or a
+user, a step of your own that writes through the `persistence` provider, and code that calls the provider
+itself, such as a migration.
+
 At `attach()` boot fails, one line per problem, when a step that writes anything runs after `authz.fields`; when the
 declared output does not fit the shape parameter (`item` fits any object, `list` an object whose
 `items` is an array of objects, `array` an array of objects, `file` a pipeline with a `binary`
@@ -166,6 +208,7 @@ Not included: ownership/resource checks (the `resource` argument is ignored), ro
 | `authz.describePipelineAccess` | Per booted pipeline, whether the caller passes its authz.require steps | `identity?` | `result.pipelineAccess` | – | { pipelineAccess: object, … } | – | – | no |
 | `authz.listRoles` | The configured role names, in config order | – | `result.roles` | – | { roles: string[], … } | – | – | no |
 | `authz.fields:<arg>` | Keep only the <arg> fields the caller may see: anonymousFields.<arg> without an identity or a configured role; otherwise everything when one of its roles has no field grant for <arg>, else the union of its roles' grants and the anonymous one | `identity?`, `result?` | `result?` | – | – | 403 no field grant on <arg> for a caller without an identity or a configured role | – | no |
+| `authz.keepFields:<arg>` | Name the fields of <arg> the caller may change, those authz.fields:<arg> lets it read whole, so that the write behind this step leaves every other field as it is and refuses a request that sends one; a caller kept to no grant may change every field | `identity?` | `keptFields?` | – | – | 403 no field grant on <arg> for a caller without an identity or a configured role | – | no |
 | `authz.validateRoles:<arg>` | Validate the role names at payload.<arg> against the configured roles, each in the form an account stores it in, so white space at its edges and control characters do not count; an absent value passes. authz.validateRoles:roles reads payload.roles, the shape authn.createUser and authn.updateUser accept | `payload.<arg>` | – | object | – | 400 the value is not an array of known role names | – | no |
 
 Used by 111 of 150 pipelines in `examples/minimal`.

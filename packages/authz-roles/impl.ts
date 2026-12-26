@@ -3,8 +3,11 @@ import type { Authz, AuthzError } from "@michaelthielemann/kestrel-contracts/aut
 import type { AttachContext, Detach, Manifest, PipelineManifest } from "@michaelthielemann/kestrel";
 import { ok, type Result } from "@michaelthielemann/kestrel/result";
 import { resolveOutputSchema } from "@michaelthielemann/kestrel/schema";
+import { anonymousCan, matches, requiredPermissions } from "./permissions.ts";
 import { namedRoles } from "./roleNames.ts";
-import { answerShape, declaredPath, fieldTree, isBareList, itemSchemas, parseFieldsArgument, shapeFits, uncoveredMember, type AnswerShape, type FieldTree } from "./fields.ts";
+import { restrictedWrites } from "./writing.ts";
+import { answerShape, declaredPath, expectedShape, fieldTree, isBareList, itemSchemas, parseFieldsArgument, shapeFits, uncoveredMember, type AnswerShape, type FieldTree } from "./fields.ts";
+export { anonymousCan, matches, requiredPermissions } from "./permissions.ts";
 export { AUTHZ_REASONS, type AuthzReason } from "./reasons.ts";
 
 /** Field paths per resource: which members of an answer a caller keeps. */
@@ -65,21 +68,11 @@ function union(...lists: ReadonlyArray<readonly string[]>): string[] {
 
 export type PipelineVerdict = "granted" | "denied" | "unknown";
 
-export function matches(granted: string, permission: string): boolean {
-  if (granted === "*" || granted === permission) return true;
-  if (granted.endsWith(".*")) return permission.startsWith(granted.slice(0, -1));
-  return false;
-}
-
 export function rolesOf(identity: Identity, claim: string): string[] {
   const value = identity.claims[claim];
   if (typeof value === "string") return [value];
   if (Array.isArray(value)) return value.filter((v): v is string => typeof v === "string");
   return [];
-}
-
-export function anonymousCan(config: Config, permission: string): boolean {
-  return config.anonymous.some((granted) => matches(granted, permission));
 }
 
 /**
@@ -105,22 +98,6 @@ export function assertAnonymousAccess(config: Config, manifest: Pick<Manifest, "
       throw new Error(`authz/roles: pipeline "${pipeline.name}" runs ${flagged.name}, whose output is also published without an access check, but anonymous callers lack "${missing}" – grant it in "anonymous" or stop publishing that step's output`);
     }
   }
-}
-
-/** The permissions of one pipeline's `authz.require:<perm>` steps, deduplicated, in step order. Steps inside an atomic group count like any other. */
-export function requiredPermissions(pipeline: PipelineManifest): string[] {
-  const seen = new Set<string>();
-  const permissions: string[] = [];
-  for (const step of pipeline.steps) {
-    if (step.name !== "authz.require") continue;
-    const colon = step.spec.indexOf(":");
-    if (colon === -1) continue;
-    const permission = step.spec.slice(colon + 1);
-    if (seen.has(permission)) continue;
-    seen.add(permission);
-    permissions.push(permission);
-  }
-  return permissions;
 }
 
 /**
@@ -205,11 +182,6 @@ function cutOf(pipeline: PipelineManifest, problems: string[]): FieldCut | undef
   return { pipeline, spec: step.spec, resource: target.resource, shape: target.shape, fold, terminals: before.filter((s) => s.description.terminalOutput !== undefined) };
 }
 
-function expectedShape(pipeline: PipelineManifest): AnswerShape {
-  const descriptions = pipeline.steps.map((s) => s.description);
-  return answerShape(resolveOutputSchema(descriptions), descriptions.some((d) => d.binary === true)) ?? "item";
-}
-
 function grantPathProblem(cuts: readonly FieldCut[], path: string): string | undefined {
   let hint: string | undefined;
   for (const cut of cuts) {
@@ -285,7 +257,7 @@ export function fieldGrantProblems(config: Config, manifest: Pick<Manifest, "pip
     const cut = [...cuts.values()].flat().find((c) => c.pipeline === pipeline);
     if (cut === undefined) {
       if (pipeline.steps.every((step) => step.name !== "authz.fields")) {
-        problems.push(`authz/roles: pipeline "${pipeline.name}" answers anonymous callers but does not end with authz.fields:<resource>?shape=${expectedShape(pipeline)} – end it with the step, so that its answer carries only the fields anonymous callers may see; authz.fields is no access gate: a pipeline that changes data needs authn.requireUser and authz.requireRole before that step, or an entry in publicWrites and a rate limit when it is meant to be reachable without signing in`);
+        problems.push(`authz/roles: pipeline "${pipeline.name}" answers anonymous callers but does not end with authz.fields:<resource>?shape=${expectedShape(pipeline.steps)} – end it with the step, so that its answer carries only the fields anonymous callers may see; authz.fields is no access gate: a pipeline that changes data needs authn.requireUser and authz.requireRole before that step, or an entry in publicWrites and a rate limit when it is meant to be reachable without signing in`);
       }
       continue;
     }
@@ -317,7 +289,7 @@ export function fieldGrantProblems(config: Config, manifest: Pick<Manifest, "pip
 
 /** A condition `attach` reports as a boot warning; `check` names the check that found it. */
 export interface GateWarning {
-  check: "missing-permission" | "unknown-pipeline";
+  check: "missing-permission" | "unknown-pipeline" | "restricted-write";
   pipeline: string;
   message: string;
   hint: string;
@@ -466,7 +438,7 @@ export interface AuthzRoles extends Authz {
   fieldsFor(identity: Identity | undefined, resource: string): "all" | FieldTree | undefined;
   /** See {@link answersOf}. */
   answersOf(resource: string): Record<string, string[]>;
-  /** Checks the booted pipelines: reports the role names {@link namedRoles} finds, {@link missingPermissionWarnings} and {@link unknownPipelineWarnings} through `kestrel.warn` and throws on every other problem, {@link publicWriteProblems} and {@link publicWriteRateLimitProblems} included, one per line. */
+  /** Checks the booted pipelines: reports the role names {@link namedRoles} finds, {@link missingPermissionWarnings}, {@link unknownPipelineWarnings} and the warnings of {@link restrictedWrites} through `kestrel.warn` and throws on every other problem, {@link publicWriteProblems}, {@link publicWriteRateLimitProblems} and the problems of {@link restrictedWrites} included, one per line. */
   attach(kestrel: AttachContext): Detach;
   /** Per booted pipeline: `granted` when the caller passes every `authz.require` step, `denied` when it fails one, `unknown` when the pipeline has none. Without an identity the `anonymous` grants decide, as in `authz.require`; a signed-in caller holds its roles' grants and the `anonymous` ones. */
   describePipelineAccess(identity: Identity | undefined): Record<string, PipelineVerdict>;
@@ -514,9 +486,10 @@ export function createAuthzRoles(given: Config): AuthzRoles {
     },
     attach(kestrel) {
       const manifest = kestrel.describe();
-      for (const warning of [...warnings, ...missingPermissionWarnings(config, manifest), ...unknownPipelineWarnings(config, manifest)]) kestrel.warn?.(warning);
+      const writes = restrictedWrites(config, manifest);
+      for (const warning of [...warnings, ...missingPermissionWarnings(config, manifest), ...unknownPipelineWarnings(config, manifest), ...writes.warnings]) kestrel.warn?.(warning);
       assertAnonymousAccess(config, manifest);
-      const problems = [...publicWriteProblems(config, manifest), ...publicWriteRateLimitProblems(config, manifest), ...roleGateProblems(config, manifest), ...fieldGrantProblems(config, manifest)];
+      const problems = [...publicWriteProblems(config, manifest), ...publicWriteRateLimitProblems(config, manifest), ...roleGateProblems(config, manifest), ...fieldGrantProblems(config, manifest), ...writes.problems];
       if (problems.length > 0) throw new Error(problems.join("\n"));
       gates = new Map(manifest.pipelines.map((p): [string, readonly string[]] => [p.name, requiredPermissions(p)]));
       return () => {

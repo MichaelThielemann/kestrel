@@ -1,5 +1,6 @@
 import { isBinaryResult } from "@michaelthielemann/kestrel/context";
-import type { JsonSchema, NarrowsDeclaration } from "@michaelthielemann/kestrel/defineModule";
+import type { JsonSchema, NarrowsDeclaration, StepDescription } from "@michaelthielemann/kestrel/defineModule";
+import { resolveOutputSchema } from "@michaelthielemann/kestrel/schema";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 
 /** Where the items of an answer are; see {@link NarrowsDeclaration.shape}. */
@@ -29,6 +30,11 @@ export function parseFieldsArgument(arg: string): { resource: string; shape: Ans
   const shape = query.get("shape");
   if (!RESOURCE.test(resource) || !isShape(shape) || [...query.keys()].some((key) => key !== "shape")) return undefined;
   return { resource, shape };
+}
+
+/** The members of a grant that a caller may read whole, and therefore change: a part of a member can be granted for reading only. */
+export function wholeMembers(tree: FieldTree): string[] {
+  return [...tree].flatMap(([name, grant]) => (grant === true ? [name] : []));
 }
 
 function segmentsOf(path: string): Array<{ name: string; list: boolean }> {
@@ -183,6 +189,12 @@ export function answerShape(fold: JsonSchema | undefined, binary: boolean): Answ
   if (fold === undefined) return "item";
   const shapes = new Set(branchesOf(fold).map(branchShape));
   return shapes.size === 1 ? [...shapes][0] : undefined;
+}
+
+/** The shape `authz.fields` has to name behind `steps`, `item` where the declared output leaves it open. */
+export function expectedShape(steps: ReadonlyArray<{ description: StepDescription }>): AnswerShape {
+  const descriptions = steps.map((step) => step.description);
+  return answerShape(resolveOutputSchema(descriptions), descriptions.some((description) => description.binary === true)) ?? "item";
 }
 
 function branchFits(schema: JsonSchema, shape: AnswerShape): boolean {

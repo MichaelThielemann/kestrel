@@ -107,6 +107,45 @@ describe("authz/roles module steps via runPipeline", () => {
   });
 });
 
+describe("authz/roles: authz.keepFields names what the caller may change", () => {
+  const roles = { admin: ["*"], editor: ["pages.*"], writer: ["pages.*"], other: ["pages.*"] };
+  const keptFor = async (held: string[] | null, fields: Record<string, Record<string, string[]>>, anonymousFields: Record<string, string[]> = {}) => {
+    const instance = await module.setup(configSchema.parse({ roles, fields, anonymousFields }), deps);
+    let kept: unknown = "not run";
+    const steps = {
+      "identity.set": async (ctx: Context) => ok(held === null ? ctx : { ...ctx, identity: { id: "u", claims: { roles: held } } }),
+      "spy.kept": async (ctx: Context) => {
+        kept = ctx.keptFields === undefined ? undefined : [...ctx.keptFields.except].sort();
+        return ok(ctx);
+      },
+    };
+    const run = await runPipeline(definePipeline({ name: "p", steps: ["identity.set", "authz.keepFields:pages", "spy.kept"] }), {}, { modules: [{ module, instance }], steps, writes: setsIdentity });
+    return { status: run.status, kept };
+  };
+  const editor = { editor: { pages: ["id", "title", "blocks[].text", "image.id"] } };
+
+  it("names the members the grants of the caller carry whole, and those of a caller without an identity", async () => {
+    expect(await keptFor(["editor"], editor)).toEqual({ status: 200, kept: ["id", "title"] });
+    expect(await keptFor(["editor", "writer"], { ...editor, writer: { pages: ["status"] } }, { pages: ["slug"] })).toEqual({ status: 200, kept: ["id", "slug", "status", "title"] });
+  });
+
+  it("names nothing for a caller one of whose roles has no grant for the resource", async () => {
+    expect(await keptFor(["admin"], editor)).toEqual({ status: 200, kept: undefined });
+    expect(await keptFor(["editor", "other"], editor)).toEqual({ status: 200, kept: undefined });
+  });
+
+  it("refuses a caller nothing is granted to", async () => {
+    expect(await keptFor(null, editor)).toEqual({ status: 403, kept: "not run" });
+  });
+
+  it("refuses an argument that is no resource", async () => {
+    const instance = await module.setup(configSchema.parse({ roles }), deps);
+    for (const spec of ["authz.keepFields", "authz.keepFields:pages?shape=item", "authz.keepFields:pages.title"]) {
+      await expect((async () => runPipeline(definePipeline({ name: "p", steps: [spec] }), {}, { modules: [{ module, instance }] }))(), spec).rejects.toThrow(/authz\.keepFields/);
+    }
+  });
+});
+
 describe("authz/roles module: validateRoles via runPipeline", () => {
   const rolesPipeline = definePipeline({ name: "rolesPipeline", steps: ["authz.validateRoles:roles"] });
 
