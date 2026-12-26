@@ -1104,8 +1104,9 @@ modules name the tables: the deploy takes that work over from the copy before th
 
 The `migrate` step works on a copy and records its own steps in the journal (phase `contentMigrations`):
 
-- `copy` downloads the cutover backup's `db.sqlite` again, every time. A run killed in the middle of a migration
-  that is not idempotent therefore starts again from the same state when it is resumed.
+- `copy` copies the database of the cutover backup again, every time; a run that goes on elsewhere reads it from the backup
+  location. A run killed in the middle of a migration that is not idempotent therefore starts again from the same state
+  when it is resumed.
 - `storage-migrations` runs the storage migrations of the release's module packages on the copy. A migration the
   plan does not name is refused. Blob writes reach the app's store only as server-side copies to keys that do not
   exist yet, or as new keys; a write over an existing key, a removal and a move are refused, so the keys the old
@@ -1124,8 +1125,8 @@ The `migrate` step works on a copy and records its own steps in the journal (pha
   without any migration, too.
 - `migrate-check` refuses a storage migration still pending on the copy and a table the storage phase changed
   although no module converted anything, and records the tables that differ from the cutover copy, such as the
-  content-migration ledger, the storage versions and the migrated collections. What the local start of the content
-  phase writes is recorded, not checked table by table; the release writes the same at its own start.
+  content-migration ledger, the storage versions and the migrated collections. A table that the local start of the content
+  phase changed and that nothing below accounts for is named in a warning.
 
 ```json
 "update": {
@@ -1175,10 +1176,30 @@ the new release does the work again after the promotion, and when its verificati
 save. `update prepare` rehearses the same step and shows the same warning, so you see it before the app stops. In both
 cases the way back leads to the cutover backup.
 
-The gate and `update prepare` compare the free space of the directory the tool works in with ten times the size of the
-database, which the copies of an update need after the app has stopped. With less, the gate ends with exit 1 and `update
-prepare` warns. When the disk fills up after the stop all the same, the deploy goes back to the previous release (exit 3).
-Free space there, or let `XDG_STATE_HOME` name a directory on a larger disk.
+What an update keeps of the starts on the copy is a closed list:
+
+- the storage migrations and the content migrations, with the list of the applied ones and the storage versions,
+- the tables the modules name as the result of their work, as above,
+- the events that a start for content migrations raised, when the release stores its events with `events-queue`. The new
+  release delivers each of them once after the promotion; no start on a copy delivers one.
+
+The tables that hold only instance state and the login sessions have the rows of the cutover backup again. A start for
+content migrations works on the copy that goes live. When it changes a table with stored content that is not in the list,
+such as one of a module of your own, these rows go live too, and the run names the table in a warning.
+
+A release that keeps its events in memory, as with `events-direct`, loses those that a start on the copy raised, such as
+`migrations.applied`: the new release finds the work done and does not raise them again. The run names them in a warning,
+in `update prepare` already. Run once by hand what listens to them after the update. The pages do not depend on it: the new
+release renders all of them again when it runs `delivery.checkBuild` with its build, also those a migration moved, and a
+release that renders none fails its verification (`render-started`).
+
+The gate and `update prepare` compare the free space of the directory the tool works in with four times the size of the
+database, or five times for an update with storage migrations. The copies of a deploy and of its way back need at most 2.6
+and 4.0 times that size, measured with a release that writes every row again; the deploy deletes each copy as soon as
+nothing needs it any more, also with `--keep`. With less free space, the gate ends with exit 1 and `update prepare` warns.
+When the disk fills up after the stop all the same, the deploy deletes the copies it made and goes back to the previous
+release (exit 3). On Linux, free space there, or let `XDG_STATE_HOME` name a directory on a larger disk. On macOS the
+directory is always below `~/Library/Application Support/kestrel`, whatever `XDG_STATE_HOME` says: free space on that disk.
 
 A local start leaves no process behind, also when the tool itself is killed: the release and the processes it started in
 its process group get `SIGTERM`, and `SIGKILL` 10 s later. A process between the tool and the release sees to that; only

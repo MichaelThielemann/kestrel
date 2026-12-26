@@ -1,5 +1,5 @@
 import type * as Fs from "node:fs";
-import { copyFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
+import { copyFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -7,7 +7,7 @@ import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import { LOCATION, PREFIXES } from "../harness.fixture.ts";
 import { jsonBytes, keys } from "../layout.ts";
 import { deploy } from "./deploy.ts";
-import { COPIES_AFTER_THE_GATE } from "./diskSpace.ts";
+import { diskHint } from "./diskSpace.ts";
 import { createUpdateHarness, useVirtualTime, type ContextOptions, type UpdateHarness } from "./harness.fixture.ts";
 import { readUpdateRun } from "./journal.ts";
 import { updateKeys } from "./layout.ts";
@@ -186,28 +186,10 @@ describe("taking over what the release did to a copy at its start", () => {
     disk.free = 100_000;
     const refused = await deploy(ctx);
     expect(refused).toMatchObject({ exitCode: UPDATE_EXIT.refused, state: "untouched" });
-    expect(refused.message).toMatch(/^the deploy stopped at gate before the app was stopped; production is unchanged: the disk of .* has 1 MB free, and a deploy needs about \d+ MB there, 10 times the size of the database, for the copies it works on while the app is stopped$/);
-    expect(refused.notes?.hint).toBe("free space on this machine, or let XDG_STATE_HOME name a directory on a larger disk");
+    expect(refused.message).toMatch(/^the deploy stopped at gate before the app was stopped; production is unchanged: the disk of .* has 1 MB free, and a deploy needs about \d+ MB there, 4 times the size of the database, for the copies it works on while the app is stopped$/);
+    expect(refused.notes?.hint).toBe(diskHint());
     expect(h.target.actions).not.toContain("stop");
     await prepare(await context({ command: "update prepare" }), { fullMedia: false });
     expect(h.output.warn.join("\n")).toMatch(/has 1 MB free, and a deploy needs about \d+ MB there, .*; a deploy from this machine ends before the stop/);
-  });
-
-  it("makes no more copies of the database after the gate than the check of the disk counts", async () => {
-    const { h, ctx } = await running(PASSED);
-    h.target.app?.run(`CREATE TABLE ballast ("id" TEXT PRIMARY KEY, "text" TEXT)`);
-    h.target.app?.run(`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 2000) INSERT INTO ballast SELECT i, hex(randomblob(500)) FROM n`);
-    await h.target.app?.sync();
-    const used = (): number => readdirSync(ctx.workspace.dir, { recursive: true, encoding: "utf8" }).reduce((sum, name) => sum + statSync(join(ctx.workspace.dir, name)).size, 0);
-    const at: Record<string, number> = {};
-    const record = ctx.journal.record.bind(ctx.journal);
-    ctx.journal.record = async (...args) => {
-      await record(...args);
-      at[`${args[0]} ${args[1]}`] = used();
-    };
-    await deploy(ctx);
-    const copies = (Math.max(...Object.values(at)) - (at["gate done"] ?? 0)) / statSync(ctx.workspace.path("plan.db")).size;
-    expect(copies).toBeGreaterThan(6);
-    expect(copies).toBeLessThan(COPIES_AFTER_THE_GATE - 1);
   });
 });

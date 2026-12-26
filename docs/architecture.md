@@ -157,7 +157,8 @@ If any step fails: abort with `KestrelBootError { module, reason }`.
 ## Module hooks and `kestrel.health()`
 
 A module registers with `defineModule`, which accepts a fixed set of lifecycle hooks next to
-`setup`: `steps`/`describe` for pipeline steps, `triggers.event` for the event bus,
+`setup`: `steps`/`describe` for pipeline steps, `triggers.event` for the event bus (with `triggers.undelivered` for one
+that holds events in memory),
 `atomicScope` for the transaction boundary, `attach`/`quiesce`/`teardown` around the instance's
 lifetime, `settled` for work that goes on beside the running server, `health` for its own state, and
 `usage` for what it has spent.

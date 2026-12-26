@@ -155,6 +155,11 @@ export interface EventEntry {
 /** `event` subscribes the module's own bus to the configured entries and returns the stop function the core calls on `stop()`. */
 export interface ModuleTriggers<P> {
   event?(instance: P, entries: readonly EventEntry[], run: Runner, logger: Logger): () => void;
+  /**
+   * The names of the events the module holds in memory for the consumers that `start()` starts. A local start starts none,
+   * so its boot report names them: they are lost with the process. A module that stores its events leaves this out.
+   */
+  undelivered?(instance: P): readonly string[];
 }
 
 /** Work a module does in the background while it already serves, such as building an index. */
@@ -322,7 +327,9 @@ export interface ModuleDefinition<N extends string = string, T extends StepMap =
    * brings exactly these tables of the copy, with that version, into the database it goes live with, so that the live start
    * finds the work done. So none of their rows may depend on a file, an event, an address or a secret of
    * the copy's start, which the live start does not have, and none of them is a table of another module or of
-   * `instanceState`.
+   * `instanceState`. An event the work raises through a bus without a queue, such as `events-direct`, is lost with the
+   * copy's start, since the live start finds the work done and does not raise it again; the update names such events. With
+   * `events-queue` the row of the event is a change that no module names, so the live start does the work itself.
    */
   settled?(instance: unknown): Promise<readonly string[]>;
   /**

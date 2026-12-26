@@ -417,6 +417,8 @@ export interface PromoteInput {
   poll?: PollOptions;
   /** Called with the generation's name after every check passed and before anything of it is written. */
   beforePlace?: (generation: string) => Promise<void>;
+  /** The folder the promotion writes its working copies to, the system's folder for temporary files without it. */
+  workDir?: string;
   /** The `signingKey` of the app's replication module; set, the checksum of the snapshot carries its signature. */
   signingKey?: string | undefined;
   /** The `siteId` of the app's replication module; set, the promotion refuses a replica whose `replica.json` names another site or none. */
@@ -515,7 +517,7 @@ export async function promote(input: PromoteInput): Promise<Promoted> {
   const existing = await stableGenerations(input.store, input.prefix, input.poll);
   const { generation, at } = promotionName(existing, input.serverNow());
   if (existing.some((g) => g.name.startsWith(generation))) throw new OpsError(`refusing to promote: generation ${generation} already exists, so another process writes to this replica`, 1, generation, { hint: fixedText`look for a second app or a second run on this environment, then run the command again` });
-  const work = mkdtempSync(join(tmpdir(), "kestrel-ops-promote-"));
+  const work = mkdtempSync(join(input.workDir ?? tmpdir(), "kestrel-ops-promote-"));
   try {
     let bytes: Uint8Array;
     if (input.verifiedSha256 !== undefined && sha256File(input.database) === input.verifiedSha256) bytes = new Uint8Array(readFileSync(input.database));
@@ -525,6 +527,7 @@ export async function promote(input: PromoteInput): Promise<Promoted> {
       const problem = integrityProblem(copy);
       if (problem !== null) throw new OpsError(`refusing to promote: the database ${problem.text}`, 1, "db.sqlite", { cause: problem.cause });
       bytes = new Uint8Array(readFileSync(copy));
+      rmSync(copy);
     }
     const digest = sha256(bytes);
     const origin: Origin = { ...input.origin, requestedAt: new Date(input.clock()).toISOString(), nonce: hex(16) };

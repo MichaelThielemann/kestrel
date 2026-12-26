@@ -1,9 +1,9 @@
 import { copyFileSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import type { NamedTables } from "@michaelthielemann/kestrel";
 import { createDirectorySync } from "@michaelthielemann/kestrel-contracts/helpers/directory";
 import { OpsError } from "../errors.ts";
 import { fixedText, literal } from "../redact.ts";
+import { reportedStart } from "./bootReport.ts";
 import { answeredByAnother, BOOT_REPORT_ENV, LOCAL_BOOT_HINT, startLocally, type LocalStart } from "./contentMigrations.ts";
 import type { DatabaseCheck, DatabaseCheckResult, DatabaseProblem, UpdateContext } from "./types.ts";
 
@@ -39,16 +39,8 @@ function problemsOf(report: string): DatabaseProblem[] | "not-local" | null {
   return out;
 }
 
-const names = (value: unknown): string[] => (Array.isArray(value) ? value.filter((name) => typeof name === "string") : []);
-
-function namedTables(report: string): NamedTables[] {
-  const named: unknown = Reflect.get(Object(JSON.parse(report)), "namedTables");
-  if (!Array.isArray(named)) return [];
-  return named.flatMap((item: unknown) => {
-    const module: unknown = Reflect.get(Object(item), "module");
-    return typeof module === "string" ? [{ module, instanceState: names(Reflect.get(Object(item), "instanceState")), settled: names(Reflect.get(Object(item), "settled")) }] : [];
-  });
-}
+/** The directory {@link localBootCheck} starts the release in. */
+export const startedDir = (ctx: Pick<UpdateContext, "workspace">): string => ctx.workspace.path("database-check");
 
 /**
  * The check of a database copy by the release itself: starts the release through `update.localBoot` on a throw-away
@@ -62,17 +54,20 @@ export function localBootCheck(context: () => UpdateContext): DatabaseCheck {
     const ctx = context();
     const boot = ctx.update.localBoot;
     if (boot === undefined) throw noLocalBoot(ctx.envName);
-    const dir = ctx.workspace.path("database-check");
+    const dir = startedDir(ctx);
     rmSync(dir, { recursive: true, force: true });
     createDirectorySync(dir);
     const copy = join(dir, "db.sqlite");
     copyFileSync(database, copy);
+    const blobsDir = join(dir, "blobs");
     let start: LocalStart;
     try {
-      start = await startLocally(ctx, boot, { database: copy, blobsDir: join(dir, "blobs"), element: "database-check" });
+      start = await startLocally(ctx, boot, { database: copy, blobsDir, element: "database-check" });
     } catch (error) {
       if (error instanceof OpsError && error.exitCode === 1) return { problems: [], refusal: error.message, ...(error.hint === undefined ? {} : { hint: error.hint }) };
       throw error;
+    } finally {
+      rmSync(blobsDir, { recursive: true, force: true });
     }
     let written: string;
     try {
@@ -85,6 +80,6 @@ export function localBootCheck(context: () => UpdateContext): DatabaseCheck {
     const problems = problemsOf(written);
     if (problems === "not-local") return { problems: [], refusal: NOT_LOCAL };
     if (problems === null) return { problems: [], refusal: `the boot report of the release is not a report of schema 1` };
-    return { problems, refusal: null, started: { file: copy, named: namedTables(written), bootMs: start.bootMs } };
+    return { problems, refusal: null, started: { file: copy, ...reportedStart(start.report), bootMs: start.bootMs } };
   };
 }

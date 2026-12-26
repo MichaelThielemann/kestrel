@@ -1,4 +1,4 @@
-import { copyFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
@@ -10,11 +10,11 @@ import { STORAGE_VERSIONS, type BlobOps, type ModuleRun, type ModuleStorage } fr
 import { readManifest } from "../backup.ts";
 import { OpsError } from "../errors.ts";
 import { fixedText } from "../redact.ts";
-import { keys } from "../layout.ts";
-import { settleDatabase, sha256, sha256File, tables } from "../sqlite.ts";
+import { discardDatabase, settleDatabase, sha256File, tables } from "../sqlite.ts";
 import { headOf, storeResult } from "../replica.ts";
 import type { ObjectStore } from "../store.ts";
 import { runContentMigrations } from "./contentMigrations.ts";
+import { cutoverDatabase } from "./cutover.ts";
 import { openDatabase, refuseUnsanitizedSvgs } from "./plan.ts";
 import { migrateShapes } from "./shapes.ts";
 import { takeOver } from "./startedWork.ts";
@@ -122,7 +122,7 @@ const pendingIds = (modules: readonly ModuleRun[]): string[] => modules.flatMap(
 
 /**
  * Migrates a copy of the cutover backup's database (phase `contentMigrations`, steps `copy`, `storage-migrations`,
- * `content-migrations`, `take-over`, `migrate-check`): always starts from a fresh download of the cutover `db.sqlite`, so a run
+ * `content-migrations`, `take-over`, `migrate-check`): always starts from a fresh copy of the cutover `db.sqlite`, so a run
  * killed in the middle of a migration that is not idempotent starts again from the same state; applies the planned
  * storage-shape migrations with blob writes going expand-only into the app's store through server-side copies while
  * the app is stopped; applies the content migrations through `runContentMigrations`, or, when none is pending and the
@@ -134,17 +134,14 @@ const pendingIds = (modules: readonly ModuleRun[]): string[] => modules.flatMap(
 export async function migrateCopy(ctx: UpdateContext, input: MigrateInput): Promise<MigrateResult> {
   const record = (step: MigrateStep, state: "started" | "done", data: Record<string, unknown> = {}): Promise<void> => ctx.journal.record(step, state, { phase: PHASE, ...data });
   const { outFile } = input;
-  const cutover = `${outFile}.cutover`;
 
   await record("copy", "started", { backupId: input.cutoverBackup });
   const manifest = await readManifest(ctx, input.cutoverBackup);
   if (manifest === null) throw new OpsError(`the cutover backup ${input.cutoverBackup} has no manifest, so there is nothing to migrate from`, 1, input.cutoverBackup);
   if (manifest.db === null) throw new OpsError(`the cutover backup ${input.cutoverBackup} holds no database, so there is nothing to migrate from`, 1, input.cutoverBackup);
-  const data = await ctx.backups.get(ctx.location + keys.db(manifest.id));
-  if (data === null || sha256(data) !== manifest.db.sha256) throw new OpsError(`the cutover backup ${input.cutoverBackup}: db.sqlite is ${data === null ? "missing" : "damaged: it differs from its manifest"}`, 1, "db.sqlite");
+  const cutover = await cutoverDatabase(ctx, manifest);
   createDirectorySync(dirname(outFile));
-  for (const file of [outFile, cutover]) for (const suffix of ["", "-wal", "-shm", "-journal", ".instance", ".instance-lock", ".instance-lock.info"]) rmSync(file + suffix, { force: true });
-  writeFileSync(cutover, data, { mode: 0o600 });
+  discardDatabase(outFile);
   copyFileSync(cutover, outFile);
   await record("copy", "done", { backupId: manifest.id, sha256: manifest.db.sha256 });
 
@@ -159,16 +156,16 @@ export async function migrateCopy(ctx: UpdateContext, input: MigrateInput): Prom
   const unfinished = storage.filter((m) => !FINISHED.has(m.state));
   if (unfinished.length > 0) throw new OpsError(`storage migrations still wait on the copy: ${unfinished.map((m) => `${m.module} ${m.state}`).join(", ")}`, 1, "storage-migrations");
   settleDatabase(outFile);
-  const afterStorage = `${outFile}.storage`;
-  copyFileSync(outFile, afterStorage);
+  const byStorage = changedTables(cutover, outFile);
   await record("storage-migrations", "done", { modules: storage.map((m) => ({ module: m.module, state: m.state, applied: m.migrations.filter((r) => r.state === "applied").map((r) => r.id) })) });
 
   const work = input.plan.storage.length > 0 ? await input.checkStorageCopy(outFile) : input.started;
+  if (work !== undefined && input.plan.content.length > 0) discardDatabase(work.file);
 
   await record("content-migrations", "started", { expected: input.plan.content });
-  const content = await runContentMigrations(ctx, { database: outFile, blobsDir: ctx.workspace.path("local-blobs"), expected: input.plan.content, instanceState: work?.instanceState ?? [] });
+  const content = await runContentMigrations(ctx, { database: outFile, blobsDir: ctx.workspace.path("local-blobs"), expected: input.plan.content, instanceState: work?.instanceState ?? [], ...(byStorage.length === 0 ? { before: cutover } : {}) });
   settleDatabase(outFile);
-  await record("content-migrations", "done", { ran: content.ran, applied: content.applied, bootMs: content.bootMs });
+  await record("content-migrations", "done", { ran: content.ran, applied: content.applied, bootMs: content.bootMs, undelivered: content.undelivered });
 
   if (!content.ran && work !== undefined && work.wrote.length > 0) {
     await record("take-over", "started", { wrote: work.wrote, unnamed: work.unnamed });
@@ -181,12 +178,10 @@ export async function migrateCopy(ctx: UpdateContext, input: MigrateInput): Prom
   const still = pendingIds(await shapeRun(ctx, storages, outFile, false));
   settleDatabase(outFile);
   if (still.length > 0) throw new OpsError(`storage migrations are still pending on the migrated copy: ${still.join(", ")}`, 1, "migrate-check");
-  const byStorage = new Set(changedTables(cutover, afterStorage));
-  const strayStorage = [...byStorage].filter((table) => table !== STORAGE_VERSIONS && !storage.some((m) => m.state === "migrated"));
+  const strayStorage = byStorage.filter((table) => table !== STORAGE_VERSIONS && !storage.some((m) => m.state === "migrated"));
   if (strayStorage.length > 0) throw new OpsError(`the migration changed ${strayStorage.join(", ")} although no migration converted it`, 1, "migrate-check");
   const changed = changedTables(cutover, outFile);
   const sha = sha256File(outFile);
-  for (const file of [cutover, afterStorage]) rmSync(file, { force: true });
   await record("migrate-check", "done", { sha256: sha, changedTables: changed });
   return { sha256: sha, storage, content: content.applied, changedTables: changed };
 }

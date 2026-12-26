@@ -10,7 +10,8 @@ import { EMBEDDED_SECRET_LENGTH, fixedText, literal, Redactor } from "../redact.
 import { secretEnvNames, secretValues } from "../secrets.ts";
 import { tables } from "../sqlite.ts";
 import { HOLDER_SCRIPT, type HeldRelease, type HolderMessage } from "./localStartHolder.ts";
-import { putBackState } from "./startedWork.ts";
+import { reportedStart } from "./bootReport.ts";
+import { putBackState, warnUndelivered, warnUnlisted } from "./startedWork.ts";
 import type { UpdateContext } from "./types.ts";
 
 /** The variable every local start of the release gets, which makes the release start no scheduler and no event consumer. */
@@ -18,6 +19,9 @@ export const LOCAL_START_ENV = "KESTREL_LOCAL_START";
 
 /** The variable that makes a host write the report of its boot into the file it names, after the boot and before it answers its ready path with 200. */
 export const BOOT_REPORT_ENV = "KESTREL_BOOT_REPORT";
+
+/** The copy {@link runContentMigrations} keeps of `database` while the release is started on it. */
+export const untouchedCopy = (database: string): string => `${database}.unstarted`;
 
 /** The table the content migrations record each applied migration in. */
 export const CONTENT_LEDGER = "content_migrations";
@@ -32,6 +36,8 @@ export interface ContentMigrationInput {
   expected: readonly string[];
   /** The tables that hold only instance state. They and the login sessions have the rows of before the local start again after it. */
   instanceState: readonly string[];
+  /** A file with the same rows as `database` that nobody changes; without it the start gets a copy made beside `database`. */
+  before?: string;
 }
 
 /** What a local start of the release applied. */
@@ -41,6 +47,8 @@ export interface ContentMigrationResult {
   applied: string[];
   /** Milliseconds from the start of the local process until it reported ready. */
   bootMs: number | null;
+  /** The names of the events that start raised and no consumer gets, since the release keeps them in memory only. */
+  undelivered: string[];
 }
 
 /** The ids the content-migration ledger of `file` holds; none when the database has no ledger. */
@@ -258,11 +266,11 @@ async function startOn(port: number, url: string, report: string, ctx: UpdateCon
 export async function runContentMigrations(ctx: UpdateContext, input: ContentMigrationInput): Promise<ContentMigrationResult> {
   const before = new Set(ledgerIds(input.database));
   const pending = input.expected.filter((id) => !before.has(id));
-  if (pending.length === 0) return { ran: false, applied: [], bootMs: null };
+  if (pending.length === 0) return { ran: false, applied: [], bootMs: null, undelivered: [] };
   const boot = ctx.update.localBoot;
   if (boot === undefined) throw new OpsError(fixedText`content migrations ${pending.join(", ")} are pending, and update.localBoot of ${literal(ctx.envName)} names no local start of the release to apply them with`, 2, "update.localBoot", { hint: LOCAL_BOOT_HINT });
-  const untouched = `${input.database}.unstarted`;
-  copyFileSync(input.database, untouched);
+  const untouched = input.before ?? untouchedCopy(input.database);
+  if (input.before === undefined) copyFileSync(input.database, untouched);
   const start = await startLocally(ctx, boot, { database: input.database, blobsDir: input.blobsDir, element: "content-migrations" });
   const after = ledgerIds(input.database).filter((id) => !before.has(id));
   const unplanned = after.filter((id) => !input.expected.includes(id));
@@ -271,7 +279,10 @@ export async function runContentMigrations(ctx: UpdateContext, input: ContentMig
   const foreign = missing.length > 0 ? await answeredByAnother(start) : null;
   if (foreign !== null) throw new OpsError(`the local start ended without applying ${missing.join(", ")}, so the stored documents are not converted: ${foreign}`, 1, "content-migrations", { hint: fixedText`run the command again, which starts the release on another port; when it fails the same way, ${MISSING_HINT}` });
   if (missing.length > 0) throw new OpsError(`the local start became ready without applying ${missing.join(", ")}, so the stored documents are not converted`, 1, "content-migrations", { hint: MISSING_HINT });
+  const { named, undelivered } = reportedStart(start.report);
+  warnUnlisted(ctx, input.database, untouched, input.instanceState, named);
   putBackState(input.database, untouched, input.instanceState);
-  rmSync(untouched, { force: true });
-  return { ran: true, applied: pending.filter((id) => after.includes(id)), bootMs: start.bootMs };
+  warnUndelivered(ctx, undelivered, fixedText`the content migrations ${after.join(", ")}`);
+  if (input.before === undefined) rmSync(untouched, { force: true });
+  return { ran: true, applied: pending.filter((id) => after.includes(id)), bootMs: start.bootMs, undelivered };
 }

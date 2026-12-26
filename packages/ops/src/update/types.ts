@@ -256,6 +256,8 @@ export interface StartedCopy {
   file: string;
   /** The tables each module of the release names: those that hold only instance state, and those it names as the result of its work. */
   named: readonly NamedTables[];
+  /** The names of the events that start raised and no consumer gets, since the release keeps them in memory only. */
+  undelivered?: readonly string[];
   /** Milliseconds from the start of the process until it was ready. */
   bootMs: number;
 }
@@ -272,6 +274,8 @@ export interface StartedWork {
   unnamed: string[];
   /** The tables the modules name, with these modules, whose storage versions belong to them; null when there is nothing to take over or `unnamed` holds something. */
   takeOver: { tables: string[]; modules: string[] } | null;
+  /** The events of {@link StartedCopy.undelivered}. */
+  undelivered?: readonly string[];
 }
 
 /** Checks a copy of the database by starting the release on it; supplied by the command line, which can load the project. */

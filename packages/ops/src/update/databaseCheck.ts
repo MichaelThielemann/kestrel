@@ -1,6 +1,7 @@
 import { OpsError } from "../errors.ts";
 import { confirm } from "../questions.ts";
 import { fixedText, literal } from "../redact.ts";
+import { discardDatabase } from "../sqlite.ts";
 import { workOf } from "./startedWork.ts";
 import type { DatabaseCheckResult, DatabaseProblem, RehearsalCheck, StartedWork, UpdateContext, UpdatePlan, UpdateReceipt } from "./types.ts";
 
@@ -51,7 +52,8 @@ export async function checkAtGate(ctx: UpdateContext, database: string, plan: Up
     accepted.push(...fromReceipt);
   }
   if (plan.storage.length > 0) return { problems: [], accepted };
-  const problems = (await checkCopy(ctx, database)).problems;
+  const { problems, started } = await checkCopy(ctx, database);
+  if (started !== undefined) discardDatabase(started.file);
   const unanswered = problems.filter((problem) => !contains(accepted, problem));
   if (unanswered.length > 0) {
     await confirm(ctx.answers, "database-check", question(unanswered), fixes(unanswered));

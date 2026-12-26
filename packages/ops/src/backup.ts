@@ -21,7 +21,7 @@ import { prepareStop, stopTarget } from "./stop.ts";
 import { backUpStored, deliveryFiles, lackingStored, listStore, precopy } from "./stored.ts";
 import { UPDATE_PIN_PREFIX } from "./update/layout.ts";
 import { obsoleteSavedCode } from "./update/savedCode.ts";
-import { integrityCheck, referencedBlobs, sha256, sha256File, tableCounts, vacuumInto } from "./sqlite.ts";
+import { discardDatabase, integrityCheck, referencedBlobs, sha256, sha256File, tableCounts, vacuumInto, type ReferencedBlob } from "./sqlite.ts";
 import { listMap, type ObjectStore } from "./store.ts";
 
 export { readManifest } from "./manifest.ts";
@@ -148,7 +148,7 @@ async function writeBackup(ctx: OpsContext, options: BackupOptions, mode: Exclud
   let dbFile: string | null = null;
   let db: Manifest["db"] = null;
   if (seal !== null) {
-    const built = await rebuildOnce(ctx, seal.listed, "newest", mode.kind === "stopped" && seal.state === "live").catch(mode.kind === "live" ? refuseLiveReplica : null);
+    const built = await rebuildOnce(ctx, seal.listed, { asBefore: mode.kind === "stopped" && seal.state === "live" }).catch(mode.kind === "live" ? refuseLiveReplica : null);
     dbFile = ctx.workspace.path(`${id}.db`);
     vacuumInto(built.file, dbFile);
     refuseDamaged(dbFile, seal.generation, mode.kind === "live");
@@ -192,6 +192,7 @@ async function writeBackup(ctx: OpsContext, options: BackupOptions, mode: Exclud
   const stored = await backUpStored(ctx, listing, new Set(blobs.map((entry) => entry.key)), safety);
 
   if (dbFile !== null) await putNew(ctx.backups, ctx.location + keys.db(id), new Uint8Array(readFileSync(dbFile)), "application/vnd.sqlite3");
+  if (dbFile !== null && options.kind !== "cutover") discardDatabase(dbFile);
   await putNew(ctx.backups, ctx.location + keys.blobs(id), toJsonl(blobs), "application/x-ndjson");
   await putNew(ctx.backups, ctx.location + keys.site(id), toJsonl(site), "application/x-ndjson");
   await putNew(ctx.backups, ctx.location + keys.derived(id), toJsonl(derived), "application/x-ndjson");
@@ -309,25 +310,25 @@ export async function verifyBackup(ctx: OpsContext, id: string): Promise<Verific
     return finish();
   }
   lacks = lackingStored(manifest);
-  let file: string | null = null;
+  let referenced: ReferencedBlob[] | null = null;
   if (manifest.db !== null) {
     const data = await ctx.backups.get(ctx.location + keys.db(id));
     if (data === null) problems.push({ element: "db.sqlite", message: "missing" });
     else if (sha256(data) !== manifest.db.sha256) problems.push({ element: "db.sqlite", message: `sha256 ${sha256(data).slice(0, 12)}… differs from the manifest's ${manifest.db.sha256.slice(0, 12)}… (${data.byteLength} of ${manifest.db.bytes} bytes)` });
     if (problems.length > 0) return finish();
-    file = ctx.workspace.path(`${id}.verify.db`);
+    const file = ctx.workspace.path(`${id}.verify.db`);
     writeFileSync(file, data ?? new Uint8Array());
     const integrity = integrityCheck(file);
-    if (integrity !== "ok") {
-      problems.push({ element: "db.sqlite", message: `integrity_check: ${integrity}` });
-      file = null;
-    } else {
+    if (integrity !== "ok") problems.push({ element: "db.sqlite", message: `integrity_check: ${integrity}` });
+    else {
       const rows = tableCounts(file);
       for (const [table, n] of Object.entries(manifest.db.rows)) {
         checked.tables += 1;
         if (rows[table] !== n) problems.push({ element: `db.sqlite:${table}`, message: `${rows[table] ?? 0} rows, the manifest says ${n}` });
       }
+      referenced = referencedBlobs(file, ctx.env.app.media);
     }
+    discardDatabase(file);
   }
   const objects = new Map([...(await listMap(ctx.backups, `${ctx.location}objects/`)), ...(await listMap(ctx.backups, `${ctx.location}stored/`))]);
   const blobList = await readJsonl<BlobEntry>(ctx, ctx.location + keys.blobs(id));
@@ -344,9 +345,9 @@ export async function verifyBackup(ctx: OpsContext, id: string): Promise<Verific
   if (blobs !== null && blobs.length !== manifest.blobs.count) problems.push({ element: "blobs.jsonl", message: entryCountMismatch(blobs.length, manifest.blobs.count) });
   if (site !== null && site.length !== manifest.site.count) problems.push({ element: "site.jsonl", message: entryCountMismatch(site.length, manifest.site.count) });
   else if (site !== null && sha256(site.map((s) => s.key).join("\n")) !== manifest.site.pathsSha256) problems.push({ element: "site.jsonl", message: "its keys do not hash to the manifest's pathsSha256" });
-  if (blobs !== null && file !== null) {
+  if (blobs !== null && referenced !== null) {
     const byKey = new Map(blobs.map((b) => [b.key, b]));
-    for (const ref of referencedBlobs(file, ctx.env.app.media)) {
+    for (const ref of referenced) {
       if (manifest.blobs.missingAtBackup.includes(ref.key)) continue;
       if (!byKey.has(ref.key)) problems.push({ element: ref.key, message: "referenced by a media row but not in blobs.jsonl" });
     }

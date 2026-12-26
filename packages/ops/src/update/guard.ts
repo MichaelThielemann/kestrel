@@ -7,7 +7,7 @@ import { Interrupted } from "../interrupt.ts";
 import { parseJsonOrNull, type Manifest } from "../layout.ts";
 import { refuseUnfinishedPlacement, unfinishedPlacements } from "../placements.ts";
 import { confirm } from "../questions.ts";
-import { rebuildOnce } from "../rebuilt.ts";
+import { dropRebuilt, rebuildOnce } from "../rebuilt.ts";
 import { fixedLines, fixedText, literal } from "../redact.ts";
 import { completeGeneration, markerKey, namedByTimeAlone, readAcknowledgement, stableGenerations, type SealReport } from "../replica.ts";
 import { checkClockForPromotion } from "../serverTime.ts";
@@ -198,7 +198,7 @@ async function stoppedState(ctx: UpdateContext, run: UpdateRun, manifest: Manife
   let open: string | null = null;
   try {
     seal = await ctx.steps.waitForSeal(ctx, stoppedAt, stoppedVersions(run), [...sealedBeforeStops(run), ...sealedBefore]);
-    ({ file } = await rebuildOnce(ctx, seal.listed));
+    ({ file } = await rebuildOnce(ctx, seal.listed, { replaces: mode === "backup" }));
   } catch (cause) {
     if (!(cause instanceof OpsError) || mode === "backup") throw cause;
     if (before.unreadable !== null) return { neverSynced: false, backup: { kind: "unreadable", reason: messageOf(cause), stoppedAt }, written: null, report: false, open, holds: { state: "none" }, unreadable: true };
@@ -211,6 +211,7 @@ async function stoppedState(ctx: UpdateContext, run: UpdateRun, manifest: Manife
   const inOrderAt = ended ? endedInOrder(run, seal) : null;
   if (open === null && before.unreadable === null && !unsynced && inOrderAt === null) await (mode === "backup" ? refuseUnsealed(ctx, seal) : acceptSeal(ctx, seal, stoppedAt));
   const written = await lossSince(ctx, run, manifest, discard, file);
+  dropRebuilt(ctx, (rebuilt) => rebuilt.file === file);
   const cause = open !== null ? "unread" : seal.state === "unsealed" ? "unsealed" : null;
   const holds: BackupHolds = inOrderAt !== null ? { state: "until", since: inOrderAt, cause: "ended" } : cause === null ? { state: "complete" } : { state: "until", since: seal.lastFrameAt, cause };
   return { neverSynced: unsynced, backup: { kind: "stopped", seal, stoppedAt }, written, report: written === null || written.content.length > 0 || discard.startedOn === null || open !== null, open, holds, unreadable: open !== null };
@@ -293,6 +294,7 @@ export async function guardRollback(ctx: UpdateContext, run: UpdateRun, manifest
   };
   const backUp = async (state: StoppedState): Promise<string> => {
     const { id, verification } = await createBackup(ctx, { kind: "pre-restore", mode: state.backup, pinFor: ctx.run.id });
+    dropRebuilt(ctx);
     ctx.out.info(fixedText`pre-restore backup ${literal(id)} written and ${literal(verifiedText(verification))}`);
     return id;
   };

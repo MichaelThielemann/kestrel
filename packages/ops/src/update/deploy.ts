@@ -1,4 +1,4 @@
-import { copyFileSync } from "node:fs";
+import { copyFileSync, rmSync } from "node:fs";
 import { acceptSeal, createBackup, readManifest } from "../backup.ts";
 import { failureOf } from "../context.ts";
 import { describeFailure, messageOf, notesOf, OpsError } from "../errors.ts";
@@ -8,15 +8,18 @@ import { maskSecretEnv, secretEnvNames } from "../secrets.ts";
 import { recordPlacement } from "../placements.ts";
 import { fixedText, literal, type Redactor } from "../redact.ts";
 import { confirm } from "../questions.ts";
+import { dropRebuilt } from "../rebuilt.ts";
 import { checkReadableSite, majorOf, promote, refuseRuntimeBefore6, stableGenerations } from "../replica.ts";
 import { appClock, checkClockForPromotion, waitUntilStartable } from "../serverTime.ts";
-import { sha256File } from "../sqlite.ts";
+import { discardDatabase, sha256File } from "../sqlite.ts";
 import { prepareStop, stopTarget } from "../stop.ts";
 import { precopy, warnMovedAreas } from "../stored.ts";
 import { rollBackAutomatically } from "./automaticRollback.ts";
 import { releaseUnfinishedBackups } from "./cleanup.ts";
 import { checkAtCutover, checkAtGate, gateAccepted } from "./databaseCheck.ts";
+import { untouchedCopy } from "./contentMigrations.ts";
 import { cutoverDatabase } from "./cutover.ts";
+import { startedDir } from "./databaseBoot.ts";
 import { checkGate } from "./gate.ts";
 import { refuseSmallDisk } from "./diskSpace.ts";
 import { instanceStateOf, refuseNamedContent } from "./instanceStateTables.ts";
@@ -46,17 +49,28 @@ interface Flow {
 
 const record = (ctx: UpdateContext, step: DeployStep, state: "started" | "done" | "failed" | "skipped", data: Record<string, unknown> = {}): Promise<void> => ctx.journal.record(step, state, { phase: "deploy", ...data });
 
-async function cutoverCopy(ctx: UpdateContext, backupId: string, file: string): Promise<{ file: string; sha256: string; siteId: string | undefined }> {
+async function cutoverOf(ctx: UpdateContext, backupId: string): Promise<{ file: string; sha256: string; siteId: string | undefined }> {
   const manifest = await readManifest(ctx, backupId);
   if (manifest?.db === null || manifest === null) throw new OpsError(`the cutover backup ${backupId} holds no database, so there is nothing to migrate from`, 1, backupId);
-  copyFileSync(await cutoverDatabase(ctx, manifest), file);
-  return { file, sha256: manifest.db.sha256, siteId: manifest.siteId };
+  return { file: await cutoverDatabase(ctx, manifest), sha256: manifest.db.sha256, siteId: manifest.siteId };
 }
 
-function planCopy(ctx: UpdateContext, file: string): string {
+async function planOf(ctx: UpdateContext, file: string): Promise<UpdatePlan> {
   const copy = ctx.workspace.path(`plan-${hex(4)}.db`);
   copyFileSync(file, copy);
-  return copy;
+  try {
+    return await computePlan(ctx, copy);
+  } finally {
+    discardDatabase(copy);
+  }
+}
+
+const migratedFile = (ctx: UpdateContext): string => ctx.workspace.path("migrated.db");
+
+function discardCopies(ctx: UpdateContext): void {
+  for (const file of [migratedFile(ctx), untouchedCopy(migratedFile(ctx))]) discardDatabase(file);
+  rmSync(startedDir(ctx), { recursive: true, force: true });
+  dropRebuilt(ctx);
 }
 
 async function earlierDeploys(ctx: UpdateContext): Promise<UpdateRun[]> {
@@ -123,7 +137,7 @@ export async function deploy(ctx: UpdateContext): Promise<UpdateOutcome> {
     await record(ctx, "gate", "started", { areas: ctx.env.app.areas });
     const planned = await computePlan(ctx, await replicaCopy(ctx, ctx.workspace.path("plan.db")));
     refuseNamedContent(ctx, ctx.workspace.path("plan.db"));
-    refuseSmallDisk(ctx, ctx.workspace.path("plan.db"));
+    refuseSmallDisk(ctx, ctx.workspace.path("plan.db"), planned);
     await warnMovedAreas(ctx);
     const gate = await checkGate(ctx, planned, await earlierDeploys(ctx));
     await checkClockForPromotion(ctx);
@@ -132,6 +146,7 @@ export async function deploy(ctx: UpdateContext): Promise<UpdateOutcome> {
     const databaseCheck = await checkAtGate(ctx, ctx.workspace.path("plan.db"), plan, gate.receipt);
     if (gate.accepts !== null) await acceptImplicitly(ctx, gate.accepts);
     await record(ctx, "gate", "done", { receipt: gate.receipt === null ? null : `${gate.planHash}/${gate.receipt.runId}`, versions: plan.versions, planHash: gate.planHash, ordinary: gate.ordinary, pin: pinsCutover(plan), releaseContent: releaseContentMigrations(ctx), configuration: gate.configuration, instanceStateTables: [...(ctx.host.instanceStateTables ?? [])], databaseCheck });
+    discardDatabase(ctx.workspace.path("plan.db"));
 
     step = "stage";
     await record(ctx, "stage", "started");
@@ -214,6 +229,7 @@ async function afterStop(ctx: UpdateContext, flow: Flow, entry: Entry): Promise<
       if (flow.from === null && cutoverMajor === null) ctx.out.warn(fixedText`the running versions are unknown, and the stopped replica carries no seal that tells the major of the release that wrote the stored data; the cutover backup records neither, so prune cannot keep it as the newest backup of its major`);
       const backup = await createBackup(running, { kind: "cutover", mode: { kind: "stopped", seal, stoppedAt: flow.stoppedAt }, versions: flow.from ?? {}, ...(cutoverMajor === null ? {} : { major: cutoverMajor }), ...(flow.pin ? { pinFor: UPDATE_PIN_PREFIX + ctx.run.id } : {}) });
       flow.cutoverBackup = backup.id;
+      dropRebuilt(ctx);
       await record(ctx, "cutover-backup", "done", { backupId: backup.id, pinned: flow.pin });
       ctx.out.info(fixedText`cutover backup ${literal(backup.id)} written and verified${flow.pin ? literal(", pinned until update cleanup") : literal("")}`);
     }
@@ -221,8 +237,8 @@ async function afterStop(ctx: UpdateContext, flow: Flow, entry: Entry): Promise<
       step = "migrate";
       const cutover = flow.cutoverBackup;
       if (cutover === null) throw new OpsError("the run has no cutover backup to migrate from", 1, "migrate");
-      const start = await cutoverCopy(ctx, cutover, ctx.workspace.path("cutover.db"));
-      const plan = flow.plan ?? (await computePlan(ctx, planCopy(ctx, start.file)));
+      const start = await cutoverOf(ctx, cutover);
+      const plan = flow.plan ?? (await planOf(ctx, start.file));
       flow.plan = plan;
       const accepted = gateAccepted((await readUpdateRun(ctx, ctx.run.id)).records.find((r) => r.phase === "deploy" && r.step === "gate" && r.state === "done")?.data);
       const checkCopyAt = async (file: string): Promise<StartedWork | undefined> => {
@@ -238,8 +254,8 @@ async function afterStop(ctx: UpdateContext, flow: Flow, entry: Entry): Promise<
       await record(ctx, "migrate", "started", { cutoverBackup: cutover });
       let database = start.file;
       if (plan.storage.length > 0 || plan.content.length > 0 || (started !== undefined && started.wrote.length > 0)) {
-        const migrated = await ctx.steps.migrateCopy(ctx, { cutoverBackup: cutover, plan, outFile: ctx.workspace.path("migrated.db"), checkStorageCopy: checkCopyAt, started });
-        database = ctx.workspace.path("migrated.db");
+        const migrated = await ctx.steps.migrateCopy(ctx, { cutoverBackup: cutover, plan, outFile: migratedFile(ctx), checkStorageCopy: checkCopyAt, started });
+        database = migratedFile(ctx);
         await record(ctx, "migrate", "done", { migrated: true, sha256: migrated.sha256, storage: migrated.storage.map((m) => m.module), content: migrated.content, changedTables: migrated.changedTables });
       } else await record(ctx, "migrate", "done", { migrated: false });
 
@@ -251,8 +267,9 @@ async function afterStop(ctx: UpdateContext, flow: Flow, entry: Entry): Promise<
       if ((await endedOnlyBy(ctx, known(run, flow))) !== null) throw new OpsError("the app was started by hand after the stop", 1, "promote");
       const clock = await appClock(ctx);
       const placing = { ...ctx, runId: ctx.run.id };
-      const promoted = await promote({ store: ctx.app, prefix: ctx.env.app.replicaPrefix, target: ctx.target, database, ...(database === start.file ? { verifiedSha256: start.sha256 } : {}), origin: { kind: "upgrade", source: cutover }, signingKey: ctx.replicaSigningKey, siteId: start.siteId, serverNow: clock.now, skewMs: clock.skewMs, clock: ctx.clock, poll: ctx.poll, beforePlace: (generation) => recordPlacement(placing, generation) });
+      const promoted = await promote({ store: ctx.app, prefix: ctx.env.app.replicaPrefix, target: ctx.target, database, ...(database === start.file ? { verifiedSha256: start.sha256 } : {}), origin: { kind: "upgrade", source: cutover }, workDir: ctx.workspace.dir, signingKey: ctx.replicaSigningKey, siteId: start.siteId, serverNow: clock.now, skewMs: clock.skewMs, clock: ctx.clock, poll: ctx.poll, beforePlace: (generation) => recordPlacement(placing, generation) });
       flow.promoted = { generation: promoted.generation, nonce: promoted.nonce, at: promoted.at };
+      if (database !== start.file) discardDatabase(database);
       await record(ctx, "promote", "done", { generation: promoted.generation, nonce: promoted.nonce, sha256: promoted.sha256 });
     }
     const promoted = flow.promoted;
@@ -285,6 +302,7 @@ async function afterStop(ctx: UpdateContext, flow: Flow, entry: Entry): Promise<
     const failure = fixedText`${literal(step)}: ${describeFailure(error)}`;
     await record(ctx, step, "failed", { error: messageOf(error) }).catch(() => undefined);
     ctx.out.error(fixedText`the deploy failed after the stop at ${failure}${flow.startedAt === null ? literal("; rolling back") : literal("")}`, notesOf(error));
+    discardCopies(ctx);
     return rollBackAutomatically(ctx, { phase: "deploy", what: fixedText`the deploy failed at ${failure}`, failure, verdict: null, known: (run) => known(run, flow) });
   }
   return concludeVerify(ctx, "deploy", result, (run) => known(run, flow));
@@ -356,7 +374,7 @@ export async function continueDeploy(ctx: UpdateContext, run: UpdateRun): Promis
     const recorded: unknown = gate?.data.planHash;
     const expected = run.receipt?.split("/")[0] ?? (typeof recorded === "string" ? recorded : null);
     if (expected !== null) {
-      const plan = await computePlan(ctx, (await cutoverCopy(ctx, flow.cutoverBackup, ctx.workspace.path("cutover-plan.db"))).file);
+      const plan = await planOf(ctx, (await cutoverOf(ctx, flow.cutoverBackup)).file);
       const hash = planHash(plan);
       if (hash !== expected) return outcomeOf(ctx, UPDATE_EXIT.refused, fixedText`the plan of the cutover database (${hash.slice(0, 12)}) differs from the ${run.receipt === null ? literal("plan") : literal("receipt")} the gate ${run.receipt === null ? literal("recorded") : literal("matched")} (${expected.slice(0, 12)}), so the migrations were not rehearsed for this data; update rollback --env ${literal(ctx.envName)} --run ${literal(run.runId)} goes back to the previous release`);
       flow.plan = plan;

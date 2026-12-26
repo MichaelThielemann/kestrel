@@ -105,6 +105,11 @@ export function sha256(data: Uint8Array | string): string {
   return createHash("sha256").update(data).digest("hex");
 }
 
+/** Deletes the database `file` with the files SQLite and a release that ran on it leave beside it; a missing one is fine. */
+export function discardDatabase(file: string): void {
+  for (const suffix of ["", "-wal", "-shm", "-journal", ".instance", ".instance-lock", ".instance-lock.info"]) rmSync(file + suffix, { force: true });
+}
+
 /** Writes the write-ahead log of `file` into it and leaves one file without `-wal` and `-shm` beside it. */
 export function settleDatabase(file: string): void {
   const db = new DatabaseSync(file);

@@ -26,7 +26,8 @@ held ones. At most 1000 are held: a further one is dropped, `emit` still resolve
 it, logs each dropped name once with its count. Nothing held is stored: if the
 process ends, or the boot fails, before `start()`, or `boot({ localStart: true })` leaves event
 triggers off, those events are never delivered. A `stop()` in these cases logs one `warn` naming
-them; a process that is killed logs nothing. This also holds for the `user.passwordSet` and
+them; a process that is killed logs nothing. `kestrel.undelivered` and the boot report of a local start name them too, and
+`kestrel update` shows them for work it takes over from such a start. All this also holds for the `user.passwordSet` and
 `user.secondFactorReset` a lockout recovery raises: `authn-multi` and `mfa-totp` count them as sent once `emit`
 resolved, so one lost here or dropped beyond the 1000 gets no audit entry, and the warning the applying start logged remains the record.
 

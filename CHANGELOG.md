@@ -1147,9 +1147,17 @@ section and later are checked against the rule reference.
   its modules convert; `update prepare` prints how long that took. Work that fails or does not end within
   `update.localBoot.timeoutSeconds` ends the deploy before the new release starts. See `docs/operations.md` § Migrating the
   cutover copy.
-- `ops`: `update deploy` ends with exit 1 before it stops the app when the disk of the machine it runs on has less than ten
-  times the size of the database free, and `update prepare` warns. Until now a full disk showed only while the app was
-  stopped. Free space there, or let `XDG_STATE_HOME` name a directory on a larger disk.
+- `ops`: `update deploy` ends with exit 1 before it stops the app when the disk of the machine it runs on has less than four
+  times the size of the database free, or five times for an update with storage migrations, and `update prepare` warns. Until
+  now a full disk showed only while the app was stopped. Free space there, or on Linux let `XDG_STATE_HOME` name a directory
+  on a larger disk. An update deletes each copy of the database as soon as nothing needs it any more, and the promotion
+  writes its copies to the working directory of the run, no longer to the folder for temporary files.
+- `ops`: a start that applies content migrations raises `migrations.applied` on the copy. With `events-queue` the new release
+  delivers the event after the update; for a release with `events-direct`, `update prepare` and `update deploy` now name the
+  event in a warning, since nobody gets it. They also name a table such a start changed that belongs neither to the
+  migrations nor to what the modules name. See `docs/operations.md` § Migrating the cutover copy.
+- `core`: the module that delivers events can name those it only holds in memory in the optional `triggers.undelivered`;
+  `kestrel.undelivered` and the boot report of a local start list them. `events-direct` does.
 - `media-default`, `images-default`, `delivery-static`, `redirects-default`, `replication-sqlite`, `backup-blobstore`,
   `transfer-default`: each exports `blobAreas(config)`, which names the parts of the blob store the module writes with a
   role: `originals`, `derived`, `delivery`, `replica` or `transient`.

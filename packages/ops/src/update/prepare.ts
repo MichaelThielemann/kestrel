@@ -273,7 +273,7 @@ export async function prepare(ctx: UpdateContext, options: PrepareOptions): Prom
     const copy = await replicaCopy(ctx, ctx.workspace.path("plan.db"));
     const plan = await computePlan(ctx, ctx.workspace.path("plan.db"));
     refuseNamedContent(ctx, ctx.workspace.path("plan.db"));
-    warnSmallDisk(ctx, ctx.workspace.path("plan.db"));
+    warnSmallDisk(ctx, ctx.workspace.path("plan.db"), plan);
     checkRunningRelease(ctx, plan);
     const hash = planHash(plan);
     await record(ctx, "plan", "done", { planHash: hash, storage: plan.storage.map((m) => m.id), content: plan.content, questions: plan.questions });

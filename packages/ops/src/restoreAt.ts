@@ -188,7 +188,7 @@ interface RebuiltPoint {
 
 async function buildInto(ctx: OpsContext, chosen: ReplicaPoint, file: string): Promise<RebuiltPoint["built"]> {
   if (segmentsUntil(buildable(chosen), chosen.at).length === chosen.generation.segments.length) {
-    const whole = await rebuildOnce(ctx, chosen.generation, "point");
+    const whole = await rebuildOnce(ctx, chosen.generation, { aim: "point" });
     copyFileSync(whole.file, file);
     return whole;
   }

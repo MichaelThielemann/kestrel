@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { tempDir } from "../../../../test-fixtures/tempDir.ts";
 import { allRows } from "../upgradeFixture.fixture.ts";
 import { changedTables } from "./migrate.ts";
-import { putBackState, takeOver, workOf } from "./startedWork.ts";
+import { putBackState, takeOver, warnUnlisted, workOf } from "./startedWork.ts";
 import type { StartedWork } from "./types.ts";
 import { createUpdateHarness, type UpdateHarness } from "./harness.fixture.ts";
 
@@ -40,12 +40,13 @@ afterEach(async () => {
 interface Started {
   cutover: string;
   database: string;
+  copy: string;
   work: StartedWork;
   taken: string[];
   warnings: string[];
 }
 
-async function started(atStart: readonly string[], named: readonly NamedTables[], before: readonly string[] = [CUTOVER]): Promise<Started> {
+async function started(atStart: readonly string[], named: readonly NamedTables[], before: readonly string[] = [CUTOVER], undelivered: readonly string[] = []): Promise<Started> {
   const dir = tempDir("kestrel-ops-started-");
   const [database, file] = [join(dir, "cutover.db"), join(dir, "started.db")];
   const run = (target: string, statements: readonly string[]): void => {
@@ -61,8 +62,10 @@ async function started(atStart: readonly string[], named: readonly NamedTables[]
   const h = createUpdateHarness();
   harnesses.push(h);
   const ctx = await h.context();
-  const work = workOf(ctx, database, { file, named, bootMs: 1 });
-  return { cutover, database, work, taken: takeOver(ctx, database, work), warnings: h.output.warn };
+  const copy = join(dir, "copy.db");
+  copyFileSync(file, copy);
+  const work = workOf(ctx, database, { file, named, undelivered, bootMs: 1 });
+  return { cutover, database, copy, work, taken: takeOver(ctx, database, work), warnings: h.output.warn };
 }
 
 describe("what a start of the release on a copy leaves for the deploy", () => {
@@ -125,18 +128,39 @@ describe("what a start of the release on a copy leaves for the deploy", () => {
     expect(work.unnamed).toEqual(["workflow_history"]);
     expect(warnings[0]).toBe("report/default names workflow_history (the approvals and their history) as instance state, but a row there comes from no other stored data, so it counts as stored content and no rollback discards it without a question");
   });
+  it("names the events that work it takes over raised and nobody gets, and no event of work the live start does again", async () => {
+    const taken = await started([CONVERTED], [NEWS], [CUTOVER], ["news.converted", "news.counted"]);
+    expect(taken.warnings).toEqual([expect.stringMatching(/^the start on the copy raised news\.converted, news\.counted for the work of news\/default, and no pipeline gets it: /)]);
+    const again = await started([CONVERTED, "UPDATE pages SET title = 'Changed'"], [NEWS], [CUTOVER], ["news.converted"]);
+    expect(again.warnings.join()).not.toContain("news.converted");
+  });
+
+  it("names a table that a start for content migrations changed and that is neither theirs nor the work or the state of a module", async () => {
+    const model = `CREATE TABLE content_model ("type" TEXT PRIMARY KEY); INSERT INTO content_model VALUES ('pages')`;
+    const migrated = ["UPDATE pages SET title = 'Migrated'", "INSERT INTO events_queue VALUES ('e2', 'migrations.applied')", `CREATE TABLE content_migrations ("id" TEXT PRIMARY KEY); INSERT INTO content_migrations VALUES ('m1')`, marked("news/default"), CONVERTED, RENDERED];
+    const h = createUpdateHarness();
+    harnesses.push(h);
+    const ctx = await h.context();
+    const listed = await started([model, ...migrated], [NEWS, RENDERER]);
+    warnUnlisted(ctx, listed.copy, listed.database, ["render_status", "content_model"], [NEWS, RENDERER]);
+    expect(h.output.warn).toEqual([]);
+    const more = await started([model, ...migrated, `CREATE TABLE visits ("id" TEXT PRIMARY KEY); INSERT INTO visits VALUES ('v1')`], [NEWS, RENDERER]);
+    warnUnlisted(ctx, more.copy, more.database, ["render_status", "content_model"], [NEWS, RENDERER]);
+    expect(h.output.warn).toEqual([expect.stringMatching(/^the start that applied the content migrations also changed visits, and the update carries these rows into the app: /)]);
+    expect(h.output.hints).toHaveLength(1);
+  });
 
   it("puts the instance state and the sessions of a promoted copy back to the rows of before its start, and keeps everything else of it", async () => {
-    const { cutover, database, work, taken } = await started([CONVERTED, RENDERED, "INSERT INTO authn_sessions VALUES ('s2', 2)", `CREATE TABLE render_queue ("id" TEXT PRIMARY KEY)`, "INSERT INTO events_queue VALUES ('e2', 'news.converted')"], [{ ...RENDERER, instanceState: ["render_status", "render_queue"] }]);
+    const { cutover, database, copy, work, taken } = await started([CONVERTED, RENDERED, "INSERT INTO authn_sessions VALUES ('s2', 2)", `CREATE TABLE render_queue ("id" TEXT PRIMARY KEY)`, "INSERT INTO events_queue VALUES ('e2', 'news.converted')"], [{ ...RENDERER, instanceState: ["render_status", "render_queue"] }]);
     expect([work.takeOver, taken]).toEqual([null, []]);
-    putBackState(work.file, database, work.instanceState);
-    expect(changedTables(cutover, work.file)).toEqual(["events_queue", "news"]);
+    putBackState(copy, database, work.instanceState);
+    expect(changedTables(cutover, copy)).toEqual(["events_queue", "news"]);
   });
 
   it("keeps the empty table of the login sessions when the release is the first with accounts", async () => {
     const without = [CUTOVER, "DROP TABLE authn_sessions", "DROP TABLE authn_users"];
-    const { database, work } = await started([`CREATE TABLE authn_users ("id" TEXT PRIMARY KEY, "username" TEXT, "passwordHash" TEXT, "roles" TEXT, "active" INTEGER)`, `CREATE TABLE authn_sessions ("id" TEXT PRIMARY KEY, "expiresAt" INTEGER)`], [RENDERER], without);
-    putBackState(work.file, database, work.instanceState);
-    expect(allRows(work.file)).toMatchObject({ authn_users: [], authn_sessions: [] });
+    const { database, copy, work } = await started([`CREATE TABLE authn_users ("id" TEXT PRIMARY KEY, "username" TEXT, "passwordHash" TEXT, "roles" TEXT, "active" INTEGER)`, `CREATE TABLE authn_sessions ("id" TEXT PRIMARY KEY, "expiresAt" INTEGER)`], [RENDERER], without);
+    putBackState(copy, database, work.instanceState);
+    expect(allRows(copy)).toMatchObject({ authn_users: [], authn_sessions: [] });
   });
 });

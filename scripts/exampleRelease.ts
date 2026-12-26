@@ -5,11 +5,13 @@ import { pathToFileURL, fileURLToPath } from "node:url";
 import { z } from "zod";
 import { boundaryCast } from "../packages/core/src/cast.ts";
 import type { KestrelConfigInput } from "../packages/core/src/defineConfig.ts";
-import { boot, consoleLogger, defineModule, localStartRequested, silentLogger, writeBootReport, type Kestrel, type ModuleDefinition, type PipelineDefinition } from "../packages/core/src/index.ts";
+import { boot, consoleLogger, defineModule, definePipeline, localStartRequested, silentLogger, writeBootReport, type Kestrel, type ModuleDefinition, type PipelineDefinition } from "../packages/core/src/index.ts";
 import { loadConfig, loadModules, loadPipelines } from "../packages/core/src/load.ts";
 import { BLOBSTORE, type Blobstore } from "../packages/contracts/src/blobstore.ts";
 import { EVENTS } from "../packages/contracts/src/events.ts";
+import type { Migration } from "../packages/contracts/src/migrations.ts";
 import { PERSISTENCE } from "../packages/contracts/src/persistence2.ts";
+import { defineMigration } from "../packages/migrations-default/helpers.ts";
 import { FAKE_SITE_ID } from "../packages/ops/src/fakeApp.fixture.ts";
 import { bootedConfig, PROJECT, readManifest, trigger } from "./upgradeFixtureCopy.ts";
 
@@ -49,6 +51,17 @@ const beside = (what: Beside): ModuleDefinition =>
     },
   });
 
+/** The content migration of a release that {@link ReleaseShape.migrates}. */
+export const MOVES_THE_GALLERY = "2026-12-26-gallery";
+
+/** The title and the path the migration {@link MOVES_THE_GALLERY} gives the page `gallery`. */
+export const MOVED_GALLERY = { title: "Moved pictures", slug: "moved-pictures" };
+
+const movesTheGallery = defineMigration({ id: MOVES_THE_GALLERY, collection: "pages", up: ({ document }) => (document.slug === "gallery" ? MOVED_GALLERY : {}) });
+
+/** The pipeline of a release that {@link ReleaseShape.migrates}: its host runs it once after the start with the build of the release, so that every page is rendered again. */
+export const CHECK_BUILD = "checkBuild";
+
 /** What a test adds to the reference instance. */
 export interface Added {
   modules: Record<string, ModuleDefinition>;
@@ -56,21 +69,33 @@ export interface Added {
   triggers: NonNullable<KestrelConfigInput["triggers"]>;
 }
 
+/** In what the release differs from the reference instance. */
+export interface ReleaseShape {
+  beside?: Beside;
+  /** Stores its events with `events-queue`, where the reference instance keeps them in memory. */
+  queue?: boolean;
+  /** Brings the content migration {@link MOVES_THE_GALLERY} and the pipeline {@link CHECK_BUILD}. */
+  migrates?: boolean;
+}
+
 /** Boots the reference instance of this release, with the options the 6.1.0 fixture booted with, on the database `file` and the store `blobs` or the directory of that name. */
-export async function bootExample(file: string, blobs: Blobstore | string, options: { localStart: boolean; beside: Beside; added?: Added }): Promise<Kestrel> {
+export async function bootExample(file: string, blobs: Blobstore | string, options: ReleaseShape & { localStart: boolean; added?: Added }): Promise<Kestrel> {
   const manifest = readManifest("6.1.0");
   const input = await loadConfig(join(PROJECT, "kestrel.config.ts"));
   const own: Record<string, ModuleDefinition> = {};
   if (typeof blobs !== "string") own[`${PACKAGE}blobstore-filesystem`] = defineModule({ name: "blobstore/store", provides: [BLOBSTORE], requires: [], configSchema: z.object({}), setup: async () => blobs });
   const { modules: more = {}, pipelines = [], triggers = [] } = options.added ?? {};
-  const added: Record<string, ModuleDefinition> = { ...more, ...(options.beside === "nothing" ? {} : { beside: beside(options.beside) }) };
+  const { beside: work = "nothing" } = options;
+  const added: Record<string, ModuleDefinition> = { ...more, ...(work === "nothing" ? {} : { beside: beside(work) }) };
   const places: Record<string, (config: Record<string, unknown>) => Record<string, unknown>> = {
     "blobstore-filesystem": (config) => (typeof blobs === "string" ? { ...config, root: blobs } : {}),
     "persistence-sqlite": (config) => ({ ...config, file }),
     "replication-sqlite": (config) => ({ ...config, file, siteId: FAKE_SITE_ID }),
     "images-default": (config) => ({ ...config, sizes: manifest.config.images.sizes }),
+    "migrations-default": (config) => (options.migrates === true ? { ...config, migrations: [...boundaryCast<Migration[]>(config.migrations, "host"), movesTheGallery] } : config),
   };
   const modules = input.modules.map((entry) => {
+    if (options.queue === true && entry.use === `${PACKAGE}events-direct`) return { use: `${PACKAGE}events-queue`, config: {} };
     const config = bootedConfig(manifest, entry.use, entry.config);
     return { ...entry, config: places[entry.use.replace(PACKAGE, "")]?.(config) ?? config };
   });
@@ -80,8 +105,9 @@ export async function bootExample(file: string, blobs: Blobstore | string, optio
     modules: [...modules, ...Object.keys(added).map((use) => ({ use, config: {} }))],
     triggers: [...(input.triggers ?? []), ...triggers],
   };
+  const checkBuild = definePipeline({ name: CHECK_BUILD, steps: ["replication.checkRestored", "delivery.checkBuild", "delivery.requestIndexes"] });
   const loaded = { ...(await loadModules(PROJECT, { ...config, modules })), ...own, ...added };
-  return boot({ config, modules: loaded, pipelines: [...(await loadPipelines(PROJECT, "pipelines")), ...pipelines], root: PROJECT, localStart: options.localStart, logger: options.localStart ? consoleLogger : silentLogger });
+  return boot({ config, modules: loaded, pipelines: [...(await loadPipelines(PROJECT, "pipelines")), ...(options.migrates === true ? [checkBuild] : []), ...pipelines], root: PROJECT, localStart: options.localStart, logger: options.localStart ? consoleLogger : silentLogger });
 }
 
 /** Renders the pages `ids` into the store of `kestrel`, as a release does at its start whose output differs from that of the one before. */
@@ -99,8 +125,8 @@ export function writeServer(dir: string): void {
 
 /** The program of {@link writeServer}. */
 export async function serve(): Promise<void> {
-  const { DB = "", BLOBS = "", PORT = "0", BESIDE = "nothing", RENDER = "" } = process.env;
-  const kestrel = await bootExample(DB, BLOBS, { localStart: localStartRequested(), beside: boundaryCast<Beside>(BESIDE, "host") });
+  const { DB = "", BLOBS = "", PORT = "0", BESIDE = "nothing", QUEUE = "", MIGRATES = "", RENDER = "" } = process.env;
+  const kestrel = await bootExample(DB, BLOBS, { localStart: localStartRequested(), beside: boundaryCast<Beside>(BESIDE, "host"), queue: QUEUE === "yes", migrates: MIGRATES === "yes" });
   writeBootReport(kestrel);
   await kestrel.start();
   await renderPages(kestrel, RENDER.split(" ").filter((id) => id !== ""));

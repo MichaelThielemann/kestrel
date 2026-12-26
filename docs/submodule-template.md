@@ -176,8 +176,10 @@ submodule, it answers every table that version is about, also one it left as it 
 and that version over from the copy it started the release on, so the new release does not do the work a second time. No row in them may depend on a file,
 an event, an address or a secret of that start: the copy has its own store, and no event leaves it. A table with such a
 row stays out of the answer. The update then takes nothing over, the new release does the work itself, and an
-update that fails after that waits for you instead of going back on its own. `settled` rejects when the work failed or
-waits for another attempt, since the copy is incomplete then.
+update that fails after that waits for you instead of going back on its own. When the work raises an event and the release
+keeps its events in memory (`events-direct`), nobody gets the event of work that is taken over; the update names it in a
+warning. With `events-queue` the stored event is such a row: the new release does the work and raises the event itself.
+`settled` rejects when the work failed or waits for another attempt, since the copy is incomplete then.
 
 ## Local starts
 

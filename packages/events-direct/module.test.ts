@@ -397,6 +397,15 @@ describe("events/direct events raised before start", () => {
     expect(warnings.join()).not.toContain("not for a log");
   });
 
+  it("names the events of a local start that no pipeline gets, and none of a start that delivers them", async () => {
+    const local = await bootEmitting(raised, true);
+    expect(local.kestrel.undelivered).toEqual(["thing.happened", "other.happened"]);
+    await local.kestrel.stop();
+    const live = await bootEmitting(raised, false);
+    expect(live.kestrel.undelivered).toEqual([]);
+    await live.kestrel.stop();
+  });
+
   it("holds a limited number of events and says so once", async () => {
     const many = Array.from({ length: 1002 }, (_, n) => ({ event: "thing.happened", data: { n } }));
     const { kestrel, seen, warnings } = await bootEmitting(many);

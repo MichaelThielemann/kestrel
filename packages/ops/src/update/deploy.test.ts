@@ -1350,7 +1350,8 @@ describe("the cutover database a deploy without a migration promotes", { timeout
     c.beforePut.hook = (key) => {
       if (!key.endsWith("-promote-started.json")) return;
       c.beforePut.hook = null;
-      appendFileSync(ctx.workspace.path("cutover.db"), "changed");
+      const [cutover = ""] = readdirSync(ctx.workspace.dir).filter((name) => name.endsWith(".db") && name.includes("-cutover-"));
+      appendFileSync(ctx.workspace.path(cutover), "changed");
     };
     const outcome = await deploy(ctx);
     expect(outcome.exitCode, outcome.message).toBe(3);

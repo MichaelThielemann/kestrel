@@ -72,6 +72,18 @@ describe("the boot report", () => {
     expect(JSON.parse(readFileSync(file, "utf8"))).toMatchObject({ namedTables: [{ module: "index/a", instanceState: ["a_index"], settled: ["index_a_entries"] }] });
   });
 
+  it.each([
+    [true, { undelivered: ["page.moved"] }],
+    [false, {}],
+  ])("names the events no consumer gets, only after a local start: %s", async (localStart, expected) => {
+    const file = join(scratch(), "report.json");
+    const bus = defineModule({ name: "bus/memory", provides: [], requires: [], configSchema: z.object({}), setup: async () => ["page.moved", "page.moved"], triggers: { event: () => () => undefined, undelivered: (held) => held } });
+    const kestrel = await boot({ config: { modules: [{ use: "bus" }], triggers: [], http: null }, modules: { bus }, pipelines: [], logger: silentLogger, localStart });
+    writeBootReport(kestrel, { [BOOT_REPORT_ENV]: file });
+    await kestrel.stop();
+    expect(JSON.parse(readFileSync(file, "utf8"))).toEqual({ schema: 1, localStart, namedTables: [], ...expected, warnings: [] });
+  });
+
   it("leaves no temporary file next to the report", () => {
     const dir = scratch();
     writeBootReport({ localStart: false, warnings: WARNINGS }, { [BOOT_REPORT_ENV]: join(dir, "report.json") });

@@ -263,11 +263,11 @@ describe("content migrations through a local start of the release", () => {
   it("starts nothing when no content migration is pending", async () => {
     const { h, out, database, blobsDir } = setup();
     const ctx = await h.context();
-    expect(await runContentMigrations(ctx, { database, blobsDir, expected: [], instanceState: [] })).toEqual({ ran: false, applied: [], bootMs: null });
+    expect(await runContentMigrations(ctx, { database, blobsDir, expected: [], instanceState: [] })).toEqual({ ran: false, applied: [], bootMs: null, undelivered: [] });
     expect(existsSync(out)).toBe(false);
     await runContentMigrations(ctx, { database, blobsDir, expected: ["count-hits"], instanceState: [] });
     rmSync(out);
-    expect(await runContentMigrations(ctx, { database, blobsDir, expected: ["count-hits"], instanceState: [] })).toEqual({ ran: false, applied: [], bootMs: null });
+    expect(await runContentMigrations(ctx, { database, blobsDir, expected: ["count-hits"], instanceState: [] })).toEqual({ ran: false, applied: [], bootMs: null, undelivered: [] });
     expect(existsSync(out)).toBe(false);
   });
 

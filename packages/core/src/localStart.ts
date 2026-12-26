@@ -29,6 +29,8 @@ export interface StartFacts {
   localStart: boolean;
   /** The tables each module names, in boot order and without the modules that name none. */
   namedTables: readonly NamedTables[];
+  /** The names of the events a local start raised that no consumer gets, since the event module keeps them in memory only; empty after any other start. */
+  undelivered: readonly string[];
 }
 
 const stateTables = (mod: ModuleDefinition): string[] => Object.keys(mod.instanceState ?? {});
@@ -77,5 +79,6 @@ export async function startFacts(localStart: boolean, modules: readonly ModuleDe
     const instanceState = stateTables(mod);
     if (instanceState.length + settled.length > 0) namedTables.push({ module: mod.name, instanceState, settled });
   }
-  return { localStart, namedTables };
+  const undelivered = localStart ? new Set(modules.flatMap((mod) => mod.triggers?.undelivered?.(instances.get(mod)) ?? [])) : [];
+  return { localStart, namedTables, undelivered: [...undelivered] };
 }

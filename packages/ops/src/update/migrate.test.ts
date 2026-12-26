@@ -149,11 +149,12 @@ describe("the migration of the cutover copy", () => {
     db.close();
     const { ctx, backupId } = await cutoverOf(h, database);
     const outFile = join(work, "migrated.sqlite");
-    const started: StartedWork = { file: outFile, instanceState: ["render_state"], wrote: ["counters"], unnamed: ["counters"], takeOver: null };
+    const started: StartedWork = { file: join(work, "started.sqlite"), instanceState: ["render_state"], wrote: ["counters"], unnamed: ["counters"], takeOver: null };
     const result = await migrateCopy(ctx, { cutoverBackup: backupId, plan: plan([], ["count-hits"]), outFile, checkStorageCopy: async () => undefined, started });
     expect(result.changedTables).toEqual(["content_migrations", "counters", "events"]);
     expect(allRows(outFile)).toMatchObject({ counters: [{ id: "hits", n: 1 }], render_state: [{ id: "/" }], authn_sessions: [{ id: "s1" }] });
     expect(h.output.warn.join("\n")).not.toContain("names that as the result of its own work");
+    expect(h.output.warn.join("\n")).toContain("the start that applied the content migrations also changed counters, events, and the update carries these rows into the app");
     expect((await readUpdateRun(ctx, ctx.run.id)).records.map(({ step }) => step)).not.toContain("take-over");
   }, 60_000);
 
@@ -225,7 +226,8 @@ describe("the migration of the cutover copy", () => {
     counterDatabase(database);
     const { ctx, backupId } = await cutoverOf(h, database);
     h.bucket?.tamper(`kestrel-backups/backups/${backupId}/db.sqlite`, new Uint8Array([1, 2, 3]));
-    const error = await migrateCopy(ctx, { cutoverBackup: backupId, plan: plan([]), outFile: join(work, "migrated.sqlite"), checkStorageCopy: async () => undefined }).catch((caught: unknown) => caught);
+    const elsewhere = await h.context({ run: await readUpdateRun(ctx, ctx.run.id) });
+    const error = await migrateCopy(elsewhere, { cutoverBackup: backupId, plan: plan([]), outFile: join(work, "migrated.sqlite"), checkStorageCopy: async () => undefined }).catch((caught: unknown) => caught);
     expect(error instanceof OpsError ? error.message : error).toContain("differs from its manifest");
   });
 

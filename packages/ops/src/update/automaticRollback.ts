@@ -58,7 +58,7 @@ function unread(ctx: UpdateContext, cause: unknown, running: boolean | null, wha
 async function writtenNow(ctx: UpdateContext, start: { generation: string; since: number }, instanceState: readonly string[]): Promise<{ hold: RollbackHold } | { hold: null; running: boolean }> {
   let replica: ReplicaCheck;
   try {
-    replica = await readReplica(ctx, "rollback");
+    replica = await readReplica(ctx, "rollback", { replaces: true });
   } catch (cause) {
     if (cause instanceof Interrupted) throw cause;
     return { hold: unread(ctx, cause, await ctx.target.status().then((status) => status.instances > 0, () => null), "newest") };

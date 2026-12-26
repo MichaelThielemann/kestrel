@@ -1,4 +1,4 @@
-import { copyFileSync, writeFileSync } from "node:fs";
+import { renameSync, writeFileSync } from "node:fs";
 import { AreaMap, prefixesOf } from "../areas.ts";
 import { readManifest, readSeal } from "../backup.ts";
 import { failureOf, READY_HINT, recordQuietly, startTarget } from "../context.ts";
@@ -9,7 +9,7 @@ import { newestPlaced, placedByUpdate } from "../placements.ts";
 import { checkBackupSite, markerKey, namedByTimeAlone, promote, readAcknowledgement, refuseRuntimeBefore6, stableGenerations, type Promoted } from "../replica.ts";
 import { restoreDelivery, restoreOriginals } from "../restore.ts";
 import { appClock, checkClockForPromotion, waitUntilStartable, type ServerClock } from "../serverTime.ts";
-import { deleteSessions, sha256 } from "../sqlite.ts";
+import { deleteSessions, discardDatabase, sha256 } from "../sqlite.ts";
 import { stopTarget } from "../stop.ts";
 import { stableList, type ObjectInfo } from "../store.ts";
 import { deliveryFiles, lackingRecord, readableEntries, restoreStored, sortBackedUp, warnFailed, warnKept, warnLacking, type BackedUpFiles } from "../stored.ts";
@@ -212,10 +212,11 @@ async function rollBackStopped(ctx: UpdateContext, run: UpdateRun, manifest: Man
   await refuseSavedSince(ctx, current);
 
   const dbFile = ctx.workspace.path(`rollback-${hex(4)}.db`);
-  copyFileSync(cutover, dbFile);
+  renameSync(cutover, dbFile);
   const sessionsDeleted = deleteSessions(dbFile);
   const clock = await appClock(ctx);
-  const promoted = await promote({ store: ctx.app, prefix: ctx.env.app.replicaPrefix, target: ctx.target, database: dbFile, origin: { kind: "restore", source: manifest.id }, signingKey: ctx.replicaSigningKey, siteId: manifest.siteId, serverNow: clock.now, skewMs: clock.skewMs, clock: ctx.clock, poll: ctx.poll });
+  const promoted = await promote({ store: ctx.app, prefix: ctx.env.app.replicaPrefix, target: ctx.target, database: dbFile, origin: { kind: "restore", source: manifest.id }, workDir: ctx.workspace.dir, signingKey: ctx.replicaSigningKey, siteId: manifest.siteId, serverNow: clock.now, skewMs: clock.skewMs, clock: ctx.clock, poll: ctx.poll });
+  discardDatabase(dbFile);
   await record(ctx, "re-promote", "done", { generation: promoted.generation, nonce: promoted.nonce, sha256: promoted.sha256, sessionsDeleted });
   await warnSavedDuringPlacement(ctx, current, manifest, promoted.generation);
 

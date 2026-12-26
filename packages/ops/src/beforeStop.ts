@@ -3,7 +3,7 @@ import { describeFailure, messageOf, notesOf, OpsError, type FailureNotes } from
 import { Interrupted } from "./interrupt.ts";
 import { refuseUnfinishedPlacement, unfinishedPlacements } from "./placements.ts";
 import { confirm } from "./questions.ts";
-import { rebuildOnce } from "./rebuilt.ts";
+import { rebuildOnce, type RebuildOptions } from "./rebuilt.ts";
 import { fixedLines, fixedText, literal } from "./redact.ts";
 import { completeGeneration, leavesReplicaOpen, noGeneration, stableGenerations, type SealReport } from "./replica.ts";
 import { checkClockForPromotion } from "./serverTime.ts";
@@ -94,8 +94,9 @@ export type ReplicaCheck = { seal: SealReport; file: string; running: boolean; u
 /**
  * Rebuilds the newest generation of the replica before `command`, `restore` or `rollback`, stops the app, since an app
  * on an empty disk starts from it again when the command ends after the stop. An unfinished placement on top is passed over.
+ * `options` are those of {@link rebuildOnce}.
  */
-export async function readReplica(ctx: OpsContext, command: "restore" | "rollback"): Promise<ReplicaCheck> {
+export async function readReplica(ctx: OpsContext, command: "restore" | "rollback", options: RebuildOptions = {}): Promise<ReplicaCheck> {
   const running = (await ctx.target.status()).instances > 0;
   const prefix = ctx.env.app.replicaPrefix;
   const gens = await stableGenerations(ctx.app, prefix, ctx.poll);
@@ -104,7 +105,7 @@ export async function readReplica(ctx: OpsContext, command: "restore" | "rollbac
   try {
     if (newest === undefined) throw noGeneration(prefix, unfinished.length > 0 ? " besides the unfinished placement" : "");
     const listed = await completeGeneration(ctx.app, prefix, newest, ctx.poll);
-    const { file } = await rebuildOnce(ctx, listed);
+    const { file } = await rebuildOnce(ctx, listed, options);
     return { file, running, seal: { state: "live", generation: newest.name, lastFrameAt: listed.lastFrameAt, seal: null, runtime: null, listed }, unreadable: null };
   } catch (cause) {
     if (!(cause instanceof OpsError)) throw cause;

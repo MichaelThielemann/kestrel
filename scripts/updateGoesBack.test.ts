@@ -1,67 +1,26 @@
-import { writeFileSync } from "node:fs";
-import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { boundaryCast } from "../packages/core/src/cast.ts";
 import type { Kestrel } from "../packages/core/src/index.ts";
 import { isErr } from "../packages/core/src/result.ts";
 import { CONTENT } from "../packages/contracts/src/content.ts";
-import { MemoryBucket, memoryStore } from "../packages/ops/src/memoryStore.ts";
-import { blobstoreOf, listGenerations, markerKey } from "../packages/ops/src/replica.ts";
-import { CloudFoundryRun, RUN_PREFIXES, type CommandOptions, type ReleaseInstance } from "../packages/ops/src/update/cloudFoundryRun.fixture.ts";
+import type { CloudFoundryRun } from "../packages/ops/src/update/cloudFoundryRun.fixture.ts";
 import { UPDATE_EXIT } from "../packages/ops/src/update/types.ts";
-import { bootExample, emptyDisk, renderPages, writeServer, type Beside } from "./exampleRelease.ts";
-import { fixtureDir, query, readManifest, trigger } from "./upgradeFixtureCopy.ts";
+import { renderPages, type Beside } from "./exampleRelease.ts";
+import { promotedDatabase, startHop, type Hop } from "./updateHop.ts";
+import { query, readManifest, trigger } from "./upgradeFixtureCopy.ts";
 
-const SYNC_MS = 1000;
 const HOME = "c1389ce8-5290-4ed1-a234-ec09a1db926d";
 const GALLERY = "646f6978-4c8f-4c09-8bf1-c3805f82bce9";
-
-interface Hop {
-  run: CloudFoundryRun;
-  options: (beside?: Beside, timeoutSeconds?: number, render?: readonly string[]) => CommandOptions;
-}
 
 const hops: CloudFoundryRun[] = [];
 afterEach(async () => {
   for (const run of hops.splice(0)) await run.dispose();
 });
 
-function deployed(run: CloudFoundryRun, beside: Beside, whileVerifying: (kestrel: Kestrel) => Promise<unknown>): ReleaseInstance {
-  const file = join(run.root, "disk-of-the-new-release", "kestrel.db");
-  let kestrel: Kestrel | null = null;
-  let syncing: ReturnType<typeof setInterval> | undefined;
-  return {
-    file,
-    async start() {
-      emptyDisk(file);
-      const started = await bootExample(file, blobstoreOf(run.store), { localStart: false, beside });
-      kestrel = started;
-      await started.start();
-      await whileVerifying(started);
-      syncing = setInterval(() => void started.run("replicate", { trigger, payload: {} }), SYNC_MS);
-    },
-    async stop() {
-      clearInterval(syncing);
-      const stopping = kestrel;
-      kestrel = null;
-      await stopping?.stop();
-    },
-  };
-}
-
 async function hop(beside: Beside = "nothing", whileVerifying: (kestrel: Kestrel) => Promise<unknown> = async () => undefined, ready: "ready" | "not-ready" = "not-ready"): Promise<Hop> {
-  const store = memoryStore(new MemoryBucket("goes-back"));
-  const run = await CloudFoundryRun.create(store, { version: "6.1.0", renders: false }, { fixture: fixtureDir("6.1.0"), instance: (release) => (release.version === "6.1.0" ? null : deployed(run, beside, whileVerifying)) });
-  hops.push(run);
-  run.addRelease({ version: "7.0.0", modules: true, ready });
-  writeServer(join(run.root, "releases", "7.0.0"));
-  return {
-    run,
-    options: (local = beside, timeoutSeconds = 60, render = []) => ({
-      releaseCheck: true,
-      update: { syncWindowSeconds: 30, localBoot: { command: ["node", "server.mjs"], dir: ".", env: { DB: "{database}", BLOBS: "{blobs}", PORT: "{port}", BESIDE: local, RENDER: render.join(" ") }, readyPath: "/ready", timeoutSeconds } },
-    }),
-  };
+  const started = await startHop({ beside, whileVerifying, ready });
+  hops.push(started.run);
+  return started;
 }
 
 const saveNews = async (kestrel: Kestrel): Promise<void> => {
@@ -79,17 +38,6 @@ async function pagesWithoutTheirFiles(run: CloudFoundryRun, rows: readonly Recor
   expect(keys).not.toEqual([]);
   const stored = await Promise.all(keys.map(async (key) => ((await run.store.head(key)) === null ? [key] : [])));
   return stored.flat();
-}
-
-async function promotedDatabase(run: CloudFoundryRun): Promise<string> {
-  for (const { name } of await listGenerations(run.store, RUN_PREFIXES.replica)) {
-    const origin = await run.store.get(markerKey(RUN_PREFIXES.replica, name, "origin"));
-    const snapshot = (await run.store.list(`${RUN_PREFIXES.replica}gen/${name}/`)).find(({ key }) => key.endsWith(".db"));
-    if (origin === null || snapshot === undefined || !Buffer.from(origin).toString().includes('"upgrade"')) continue;
-    writeFileSync(join(run.root, "promoted.db"), (await run.store.get(snapshot.key)) ?? "");
-    return join(run.root, "promoted.db");
-  }
-  throw new Error("no generation was promoted");
 }
 
 describe("a hop from 6.1.0 whose new release passes its verification", { timeout: 120_000 }, () => {

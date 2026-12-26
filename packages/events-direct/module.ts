@@ -42,6 +42,7 @@ export default defineModule({
       if (overflowed.size > 0) logWarn(logger, `events/direct: dropped ${total(overflowed)} event(s) raised before start() beyond the ${HELD_LIMIT} held: ${countedNames([], overflowed)}`);
       return startEventTriggers(instance.bus, entries, run, logger, instance.reports, instance.dead, instance.held?.release());
     },
+    undelivered: (instance) => [...(instance.held?.names() ?? []), ...(instance.held?.overflowed().keys() ?? [])],
   },
 
   teardown: (instance) => {
