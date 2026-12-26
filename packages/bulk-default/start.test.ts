@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { failure } from "@michaelthielemann/kestrel/errors";
 import { PERSISTENCE } from "@michaelthielemann/kestrel-contracts/persistence2";
 import { expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
+import { WORKFLOW } from "@michaelthielemann/kestrel-contracts/workflow";
 import { bootSite, stopSites, type Site } from "./__fixtures__/site.ts";
 
 afterEach(stopSites);
@@ -95,6 +96,31 @@ describe("starting a bulk job", () => {
     expect(await refusal("startMoveMedias", entries("a"))).toEqual({ status: 400, reason: "folder-missing" });
     expect(await site.run("startPublishPages", "owner", { body: { selection: entries("a") } })).toMatchObject({ status: 400, details: { problems: [{ path: "$.requestKey" }] } });
     expect(await site.jobRows()).toEqual([]);
+  });
+
+  it("refuses a comment the transition does not take before any entry runs, and takes an empty one", async () => {
+    const site = await bootSite();
+    const pages = await site.addPages(["One", "Two"]);
+    const starting = (comment: string | null) => site.run("startPublishPages", "owner", { body: { requestKey: "key", selection: { kind: "entries", entries: pages }, body: { comment } } });
+    for (const comment of ["Autumn", " "]) {
+      expect(await starting(comment), JSON.stringify(comment)).toMatchObject({
+        status: 400,
+        error: 'bulk/default: the body holds a comment, and the transition "publish" the action runs on "pages" takes none, so every entry would be refused',
+        details: { reason: "comment-not-taken", transition: "publish" },
+      });
+    }
+    expect(await site.jobRows()).toEqual([]);
+    const { id } = await site.start("startPublishPages", "owner", pages, { body: { comment: "" } });
+    expect(await site.until("owner", id, "finished")).toMatchObject({ done: 2, failed: 0 });
+  });
+
+  it("runs every entry with a comment the transition takes", async () => {
+    const site = await bootSite({ workflow: { template: "default", transitions: { publish: { from: "draft", to: "published", schedulable: true, comment: "optional" } } } });
+    const pages = await site.addPages(["One"]);
+    const { id } = await site.start("startPublishPages", "owner", pages, { body: { comment: " Autumn " } });
+    expect(await site.until("owner", id, "finished")).toMatchObject({ done: 1, failed: 0 });
+    const history = expectOk(await site.kestrel.contracts.get(WORKFLOW).history({ collection: "pages", documentId: pages[0]?.id ?? "", locale: "en" }));
+    expect(history.items.map(({ transition, comment }) => [transition, comment])).toEqual([["publish", " Autumn "]]);
   });
 
   describe("by an action that sets fields of the body itself", () => {

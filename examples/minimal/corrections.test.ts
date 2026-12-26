@@ -155,6 +155,20 @@ describe("examples/minimal: a write that corrects a name or an address says so",
     expect(await saved("PUT", "/redirects", { rules: stored.rules })).not.toHaveProperty("_corrected");
   });
 
+  it("answers the stored navigation and the links of a page with the addresses it corrected", async () => {
+    const settings = await saved("PUT", "/settings", { title: "Site", navigation: [{ label: " About ", path: " /about\t", children: [{ label: "Team", path: "/te\u0007am" }] }] });
+    expect(settings.navigation).toEqual([{ label: " About ", path: "/about", children: [{ label: "Team", path: "/team" }] }]);
+    expect(settings._corrected).toEqual(named(
+      { path: "/navigation/0/path", written: "/about", changes: ["edge-white-space", "control-characters"], removed: ["U+0009"] },
+      { path: "/navigation/0/children/0/path", written: "/team", changes: ["control-characters"], removed: ["U+0007"] },
+    ));
+    expect((await request("PUT", "/settings", { title: "Site", navigation: [{ label: "About", path: "   " }] })).status).toBe(400);
+    const hero = (cta: Record<string, unknown>) => ({ type: "hero", props: { heading: null, cta } });
+    const page = await saved("POST", "/pages", { status: "draft", title: "Linked", slug: "linked", body: [hero({ type: "external", url: " https://example.org/ " }), hero({ type: "email", email: "a@example.org " }), hero({ type: "tel", tel: " +49 30 1" }), hero({ type: "internal", hash: "#top" })] });
+    expect(page.body).toEqual([hero({ type: "external", url: "https://example.org/" }), hero({ type: "email", email: "a@example.org" }), hero({ type: "tel", tel: "+49 30 1" }), hero({ type: "internal", hash: "top" })]);
+    expect(boundaryCast<Corrections>(page._corrected, "json").corrections.map(({ path }) => path)).toEqual(["/body/0/props/cta/url", "/body/1/props/cta/email", "/body/2/props/cta/tel", "/body/3/props/cta/hash"]);
+  });
+
   it("leaves a long stored address out of the member and keeps it in the answer itself", async () => {
     const to = `/${"x".repeat(WRITTEN_LIMIT)}`;
     const stored = await saved("PUT", "/redirects", { rules: [{ from: "/a", to: `${to} ` }] });

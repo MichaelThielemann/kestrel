@@ -137,6 +137,34 @@
                         "string",
                         "null"
                       ]
+                    },
+                    "url": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "x-kestrel-address": "url"
+                    },
+                    "email": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "x-kestrel-address": "email"
+                    },
+                    "tel": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "x-kestrel-address": "tel"
+                    },
+                    "hash": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "x-kestrel-address": "hash"
                     }
                   },
                   "required": [

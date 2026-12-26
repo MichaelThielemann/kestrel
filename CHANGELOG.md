@@ -862,6 +862,11 @@ section and later are checked against the rule reference.
   major of the same contract fails the boot with a message that names both and says which of the two modules to
   change; an optional contract no module provides in any major stays silent.
   Upgrade rule: none, by hand
+- `workflow-default`: `workflow.apply` refuses a comment for a transition that takes none (`comment: "none"`, the
+  default) with 400 and `details.reason` `comment-not-taken`, white space alone included. In 6.x the transition ran, the
+  answer was 200 and the comment was lost. An empty comment, `null` and none at all are fine. Leave the comment out, or
+  set `comment` to `"optional"` for the transition. The description of each route says whether its transition takes one.
+  Upgrade rule: none, by hand
 - `workflow-default`: a transition that is `schedulable` and has `comment: "required"` is refused when the
   definitions are expanded, so a configuration with that combination, which booted before and ended every plan as
   missed, fails the start. Set `comment` to `"optional"` or `"none"` on such a transition, or set `schedulable` to
@@ -1844,7 +1849,8 @@ section and later are checked against the rule reference.
   unused replica and a log that cannot be written back have the files, times and generations of their text as fields
   too; `docs/api.md` lists them per code.
 - `bulk-default` (new package `@michaelthielemann/kestrel-bulk-default`, module `bulk/default`, no contract, needs
-  `persistence@2` and `events@1`, for media also `media@1`, for translations from the trash also `content@1`): one action on many entries as a stored job that goes on after the
+  `persistence@2` and `events@1`, for media also `media@1`, for translations from the trash also `content@1`; with `workflow@1` a
+  start refuses a comment the transition does not take): one action on many entries as a stored job that goes on after the
   tab is closed and after a restart. `deriveBulkPipelines` builds, per route of the config, the pipeline each entry runs from the
   pipeline of the single entry, so that an entry is checked, written, announced and audited as if somebody had acted on it alone,
   with the rights the user has at that moment; the boot fails when a booted pipeline differs. `bulk.start:<pipeline>?action=<name>`
@@ -2150,6 +2156,10 @@ section and later are checked against the rule reference.
 
 ### Changed
 
+- `examples/minimal`: the JSON Schemas mark the `path` of a navigation entry and the `url`, `email`, `tel` and `hash` of a
+  hero's link with `x-kestrel-address`, so `PUT /settings` and the writes of a page store them without control characters
+  and without white space at their edges and name that in `_corrected`. A navigation entry whose `path` is white space
+  alone is refused with 400. A project that took these schemas over adds the mark to its copy to get the same.
 - `contracts`, `validate-jsonschema`: cleaning keeps the `start` of an `ol` when it is a whole number of at most nine digits, and its `type` when it is `1`,
   `a`, `A`, `i` or `I`, so a list that begins at 3 or counts in letters still does after the save. 6.x removed both.
   `HTML_ALLOWED_ATTRIBUTES` names them, and `normalizeHtmlAttributes` drops any other value.

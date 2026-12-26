@@ -90,6 +90,31 @@ describe("workflow/default conditions", () => {
     for (const blank of ["", " \n\t", "\u00a0", "\u0000"]) expect(expectErr(await commented(blank), "VALIDATION").details).toMatchObject({ reason: "comment" });
   });
 
+  it("refuses a comment the transition does not take, naming the way out, and changes nothing", async () => {
+    const { content, workflow } = await harness(WORKFLOW_TEST_MODEL, SUITE_CONFIG, Date.now);
+    const doc = expectOk(await content.create("notes", { title: "Hours", status: "draft" }));
+    const target = { collection: "notes", documentId: doc.id, locale: "de" };
+    for (const comment of ["New hours", " ", "\n", "Fix\u0000 it"]) {
+      const refused = expectErr(await workflow.run({ target, transition: "publish", actor: ALICE, comment }), "VALIDATION");
+      expect(refused, JSON.stringify(comment)).toMatchObject({
+        message: 'workflow/default: "publish" of "notes" takes no comment, and one was sent',
+        details: { reason: "comment-not-taken", transition: "publish" },
+        hint: 'leave the comment out, or set comment to "optional" for "publish" in the workflow of "notes"',
+      });
+    }
+    expect(expectOk(await workflow.status(target, ALICE))?.state).toBe("draft");
+    expect(expectOk(await workflow.history(target)).total).toBe(0);
+  });
+
+  it("runs a transition without comments for an empty comment, null and none at all", async () => {
+    const { content, workflow } = await harness(WORKFLOW_TEST_MODEL, SUITE_CONFIG, Date.now);
+    for (const comment of ["", null, undefined, "\u0000"]) {
+      const doc = expectOk(await content.create("notes", { title: "Hours", status: "draft" }));
+      const target = { collection: "notes", documentId: doc.id, locale: "de" };
+      expect(expectOk(await workflow.run({ target, transition: "publish", actor: ALICE, ...(comment === undefined ? {} : { comment }) })).entry.comment, JSON.stringify(comment)).toBeNull();
+    }
+  });
+
   it("anonymises a deleted account in history and schedules", async () => {
     let clock = 1_000;
     const { content, workflow } = await harness(WORKFLOW_TEST_MODEL, SUITE_CONFIG, () => clock);

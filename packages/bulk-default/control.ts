@@ -243,6 +243,12 @@ export function createControl(config: BulkConfig, { db, now, lifecycle, facts, n
       if (versioned && updatedAt === undefined) return refuse("VALIDATION", "version-missing", `the entry "${id}" comes without updatedAt, which the action compares with the stored one before it writes`, "send the updatedAt each entry was read with", { id });
       if (translationOf !== undefined && route?.translations === undefined) return refuse("VALIDATION", "translation-not-taken", `the entry "${id}" is named as a translation of "${translationOf}", and the action restores no translations`, "leave the entry out, or start an action that restores translations", { id });
     }
+    const commentless = facts().get(pipeline)?.commentless;
+    if (commentless !== undefined && typeof body?.comment === "string" && body.comment !== "") {
+      const { collection, transition } = commentless;
+      const hint = `leave the comment out, or set comment to "optional" for "${transition}" in the workflow of "${collection}"`;
+      return refuse("VALIDATION", "comment-not-taken", `the body holds a comment, and the transition "${transition}" the action runs on "${collection}" takes none, so every entry would be refused`, hint, { transition });
+    }
     if (route?.kind === "moveMedia") {
       const folder = body?.folder;
       if (typeof folder !== "string") return refuse("VALIDATION", "folder-missing", "the body names no folder to move to", 'send the target as body.folder, "" for the root');

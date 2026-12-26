@@ -5,6 +5,7 @@ import { ownedPersistence } from "@michaelthielemann/kestrel-contracts/helpers/p
 import type { Content } from "@michaelthielemann/kestrel-contracts/content";
 import type { MediaFiles } from "@michaelthielemann/kestrel-contracts/media";
 import type { Persistence } from "@michaelthielemann/kestrel-contracts/persistence2";
+import type { Workflow, WorkflowDefinition } from "@michaelthielemann/kestrel-contracts/workflow";
 import type { BulkConfig } from "./config.ts";
 import { createControl, type Control } from "./control.ts";
 import { DOCUMENT_KINDS, type PipelineFacts } from "./derive.ts";
@@ -24,6 +25,8 @@ export interface BulkDeps {
   content?: Content | undefined;
   /** Tells what became of a medium whose run was lost; a route for media needs it. */
   media?: MediaFiles | undefined;
+  /** Tells which transitions take a comment, so that a start with one no entry could take is refused. */
+  workflow?: Workflow | undefined;
   logger?: Logger | undefined;
   now?: () => number;
   /** Whether the server runs on a copy of the data: jobs are stored and shown, and no entry is started. */
@@ -39,6 +42,8 @@ export interface BulkDefault {
   runs: Runs;
   /** Whether the server runs on a copy of the data. */
   rests: boolean;
+  /** The workflows of the site by collection. */
+  workflows: Readonly<Record<string, WorkflowDefinition>>;
   /** Filled when the module attaches: what the booted steps of each derived pipeline declare. */
   attached: { facts: ReadonlyMap<string, PipelineFacts> };
 }
@@ -60,5 +65,5 @@ export async function createBulkDefault(config: BulkConfig, deps: BulkDeps): Pro
   const lifecycle = createLifecycle(config, shared);
   const runs = createRuns(config, { ...shared, lifecycle, content: deps.content, media: deps.media });
   const control = createControl(config, { ...shared, lifecycle, nudge: runs.nudge });
-  return { config, control, runs, rests, attached };
+  return { config, control, runs, rests, workflows: deps.workflow?.definitions() ?? {}, attached };
 }

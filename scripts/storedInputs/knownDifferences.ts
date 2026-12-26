@@ -1,8 +1,6 @@
 import type { KnownDifference } from "../../packages/contracts/src/testing/inputFields.ts";
 
 const BLANKS = ["spaces", "tab and line break only", "no-break space only"];
-const LINES = ["outer spaces", "tab", "line break", "CRLF"];
-const EVERY_TEXT = [...BLANKS, ...LINES, "HTML", "script", "special characters", "U+0007", "U+0000", "mixed case", "decomposed character", "zero-width space", "unpaired surrogate"];
 
 const AI = ["tool", "model"];
 const PROVENANCE = AI.flatMap((member) => [`media/default media.update $.provenance.${member}`, ...["upload", "uploadWithId", "replace"].map((step) => `media/default media.${step} $.provenance as JSON.${member}`)]);
@@ -19,12 +17,6 @@ const NAVIGATION = "validate/jsonschema validate.check:settings.navigation";
  * change.
  */
 export const KNOWN_STORED_DIFFERENCES: readonly KnownDifference[] = [
-  {
-    fields: [UNPUBLISH],
-    probes: EVERY_TEXT,
-    outcome: "changed: to null",
-    reason: "The workflow takes no comment for this transition. One that is sent is left out of the history, and the answer does not say so; for the two characters no text column holds it even names a stored text.",
-  },
   {
     fields: [...CONTENT_TEXTS, ...MEDIA_TEXTS, PUBLISH, UNPUBLISH, VERSION],
     probes: ["empty"],
@@ -57,8 +49,14 @@ export const KNOWN_STORED_DIFFERENCES: readonly KnownDifference[] = [
   },
   {
     fields: [`${NAVIGATION} $[].path`],
-    probes: [...BLANKS, ...LINES, "HTML", "special characters", "U+0007"],
+    probes: ["HTML"],
     outcome: "unchanged",
-    reason: "The JSON Schema of the example declares the address of a navigation entry as any text, without the mark that makes `validate.check` correct and judge an address. The redirects module does both for its own.",
+    reason: "The address of a link stays as it was typed inside. The target of a redirect inside the site gets a slash at its start, and the answer names that.",
+  },
+  {
+    fields: [`${NAVIGATION} $[].path`],
+    probes: ["special characters"],
+    outcome: "unchanged",
+    reason: "The JSON Schema of the example takes any text as the address of a navigation entry. A redirect refuses a target with a backslash, which a browser reads as a slash.",
   },
 ];

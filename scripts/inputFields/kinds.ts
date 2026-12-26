@@ -26,7 +26,7 @@ export const KINDS = {
   "origin as text": { about: "who made an uploaded file, as a word or as JSON in a form field", sample: "human" },
   slug: { about: "one part of the address of a page", sample: "about" },
   "site path": { about: "the path of a page of the site", sample: "/about" },
-  "link target": { about: "where a redirect leads, a path or an address elsewhere", sample: "/contact" },
+  "link target": { about: "where a link or a redirect leads: a path, an address elsewhere, a phone number or an anchor", sample: "/contact" },
   "redirect status": { about: "the HTTP status of a redirect, as a number or as text", sample: "301" },
   "language code": { about: "the language a text is in", sample: "en" },
   "content type name": { about: "a type of the content model", sample: "pages" },
@@ -196,6 +196,7 @@ export const FIELD_KINDS: Readonly<Record<string, Paths>> = {
     "$[]<hero>.props.heading": "one-line text",
     "$[]<hero>.props.image": "reference",
     "$[]<hero>.props.cta.label": "one-line text",
+    ...Object.fromEntries(["url", "email", "tel", "hash"].map((part) => [`$[]<hero>.props.cta.${part}`, "link target" as const])),
     "$[]<image>.id": "block id",
     "$[]<image>.props.image": "reference",
     "$[]<image>.props.alt": "multi-line text",
@@ -203,7 +204,7 @@ export const FIELD_KINDS: Readonly<Record<string, Paths>> = {
     "$[]<prose>.id": "block id",
   },
   "validate/jsonschema validate.check:redirects.rules": { "$[].from": "site path", "$[].to": "link target" },
-  "validate/jsonschema validate.check:settings.navigation": { "$[].label": "one-line text", "$[].path": "site path" },
+  "validate/jsonschema validate.check:settings.navigation": { "$[].label": "one-line text", "$[].path": "link target" },
 };
 
 /** The member left out of the input around a field, because it has a rule of its own about the field: the origin of a text needs the text. The rule itself is probed nowhere. */

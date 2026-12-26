@@ -20,7 +20,7 @@ import { defineModule } from "@michaelthielemann/kestrel/defineModule";
 import { isErr, ok, type Result } from "@michaelthielemann/kestrel/result";
 import { bootProblems, runsStep, wiredByHalves } from "./checks.ts";
 import { configSchema, expandWorkflows } from "./definitions.ts";
-import { APPLY_INPUT, APPLY_QUERY, DUE_OUTPUT, ENTRY, EVENT_INPUT, SKIPPED, HISTORY_PAGE, LOCALE_QUERY, REASSIGN, SCHEDULE, SCHEDULE_INPUT, STATUS, guardArgument, historyQuery, plainArgument, transitionArgument, translationRefusalsArgument, type GuardArgument, type TransitionArgument } from "./describe.ts";
+import { applyInput, APPLY_QUERY, DUE_OUTPUT, ENTRY, EVENT_INPUT, SKIPPED, HISTORY_PAGE, LOCALE_QUERY, REASSIGN, SCHEDULE, SCHEDULE_INPUT, STATUS, guardArgument, historyQuery, plainArgument, transitionArgument, translationRefusalsArgument, type GuardArgument, type TransitionArgument } from "./describe.ts";
 import { maskedPersistence } from "@michaelthielemann/kestrel-contracts/helpers/persistence.masked";
 import { parseStepArgument } from "@michaelthielemann/kestrel-contracts/helpers/step-argument";
 import { createWorkflowDefault, type Located, type WorkflowDefault } from "./impl.ts";
@@ -343,7 +343,7 @@ export default defineModule({
     },
   }),
 
-  describe: () => ({
+  describe: (workflow) => ({
     translationRefusals: (arg: string) => ({
       effect: "read" as const,
       summary: `Add "live" to result.translation where the ${parseStepArgument(arg).target} translation is live, so workflow.guard of ${parseStepArgument(arg).raw.deletedBy ?? "the pipeline ?deletedBy names"} refuses to remove it`,
@@ -375,9 +375,9 @@ export default defineModule({
       reads: ["params.id", "identity"],
       writes: ["result"],
       query: APPLY_QUERY,
-      input: APPLY_INPUT,
+      input: applyInput(arg, workflow.workflows),
       extendsOutput: correctedOutput({ type: "object", properties: { _workflow: ENTRY }, required: ["_workflow"] }),
-      errors: { 400: "missing id, unknown locale, a malformed expectedUpdatedAt or a missing required comment", 404: "no such document", 409: "stale, the state does not allow the transition, or a condition blocks it" },
+      errors: { 400: "missing id, unknown locale, a malformed expectedUpdatedAt, a missing required comment (`details.reason` `comment`), or a comment the transition does not take (`comment-not-taken`)", 404: "no such document", 409: "stale, the state does not allow the transition, or a condition blocks it" },
       atomicSafe: true,
     }),
     status: (arg: string) => ({

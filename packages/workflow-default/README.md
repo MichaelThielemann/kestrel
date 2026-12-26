@@ -65,6 +65,10 @@ comment a transition requires, and an empty one or `null` is no comment. U+0000 
 removed, and `workflow.apply` names that in
 `_corrected` (see [api.md](../../docs/api.md#corrected-values)).
 
+A transition with `comment: "none"`, the default, takes no comment. One that is sent is refused with 400 and
+`details.reason` `comment-not-taken`, white space alone included; an empty one, `null` or none at all is fine. Leave the
+comment out, or set `comment` to `"optional"` for the transition.
+
 **Conditions.** `"complete"`: no required place of the document is empty in the locale, see below. `{ defaultLocaleIn: [...] }`:
 a locale other than the default one may take the transition only while the default locale is in one of
 these states; it needs a localized status field. `{ notBy: [...] }`: the caller is not the person who ran
@@ -286,7 +290,7 @@ and records it under the default locale.
 |---|---|---|---|---|---|---|---|---|
 | `workflow.guard:<arg>` | Before a content write of <arg>: refuse a change of the workflow state, keep the stored state on a restore or an import, start a migrated document in the file's state only where the job's creator may move it there and report every state not kept, put a document or translation back from the trash in its state only where the caller may move it there, and refuse to remove a live translation | `params.id?`, `params.locale?`, `payload`, `revisionParent?` | `payload?` | ?locale: string | – | 409 the write would change the workflow state, the document is in a locked state, or the translation is live | portable | yes |
 | `workflow.translationRefusals:<arg>` | Add "live" to result.translation where the <arg> translation is live, so workflow.guard of the pipeline ?deletedBy names refuses to remove it | `params.id?`, `result.translation?` | `result.translation.refusals?` | – | { … } | – | beside | yes |
-| `workflow.apply:<arg>` | Run the transition named by ?transition= on a <arg> document: check staleness, state and conditions, write the state, record the history entry under _workflow | `params.id`, `identity` | `result` | { comment?: string \| null } ?locale: string, expectedUpdatedAt: integer | { _workflow: object, _corrected?: object, … } | 400 missing id, unknown locale, a malformed expectedUpdatedAt or a missing required comment; 404 no such document; 409 stale, the state does not allow the transition, or a condition blocks it | portable | yes |
+| `workflow.apply:<arg>` | Run the transition named by ?transition= on a <arg> document: check staleness, state and conditions, write the state, record the history entry under _workflow | `params.id`, `identity` | `result` | { comment?: string \| null } ?locale: string, expectedUpdatedAt: integer | { _workflow: object, _corrected?: object, … } | 400 missing id, unknown locale, a malformed expectedUpdatedAt, a missing required comment (`details.reason` `comment`), or a comment the transition does not take (`comment-not-taken`); 404 no such document; 409 stale, the state does not allow the transition, or a condition blocks it | portable | yes |
 | `workflow.status:<arg>` | The workflow state of a <arg> document and locale, the transitions it allows for the caller and its schedules | `params.id`, `identity` | `result` | ?locale: string | { collection: string, documentId: string, locale: string, state: string \| null, options: object[], schedules: object[], … } | 400 missing id; 404 no such document or locale | portable | yes |
 | `workflow.history:<arg>` | The transitions of a <arg> document and locale, newest first | `params.id` | `result` | ?locale: string, limit: integer, offset: integer | { items: object[], total: number, … } | 400 missing id | portable | yes |
 | `workflow.schedule:<arg>` | Plan the transition named by ?transition= on a <arg> document for a later time, replacing an earlier plan of it | `params.id`, `identity` | `result` | { at: number } ?locale: string | { id: string, collection: string, documentId: string, locale: string, transition: string, at: number, by: object, createdAt: number, state: "pending" \| "missed", blocked: object \| null, … } | 400 missing id, a time not in the future, or a state the caller does not see (details.reason "kept-field"); 404 no such document or locale; 409 the transition does not start from the state the document will be in | portable | yes |
@@ -312,6 +316,7 @@ storage reason in `details.reason`, which is none of these.
 |---|---|
 | `blocked` | a condition of the transition refuses it; details.code names the condition |
 | `comment` | the transition needs a comment |
+| `comment-not-taken` | a comment was sent, and the transition takes none; details.transition names it |
 | `stale` | the document was changed since it was read |
 | `state` | the transition does not start from the state of the document |
 | `live` | the translation to remove is live |

@@ -43,7 +43,8 @@ describe("the boot with bulk/default", () => {
     await expect(starting("bulkUpdatePage?action=publish&set.statsu=published")).rejects.toThrow(`bulk.start:bulkUpdatePage?action=publish&set.statsu=published: "set.statsu" sets a field the step ${step} of bulkUpdatePage does not take, so every entry would be refused; name one it takes (title, status, parent, locale), or take it out of the argument`);
     await expect(starting("bulkPublishPage?action=publish&set.status=published")).rejects.toThrow('"set.status" sets a field the step workflow.apply:pages?transition=publish of bulkPublishPage does not take, so every entry would be refused; name one it takes (comment), or take it out of the argument');
     await expect(starting("bulkUpdatePage?action=publish&set.status=publishd")).rejects.toThrow(`"set.status" sets "publishd", which the step ${step} of bulkUpdatePage does not take, so every entry would be refused; write a value that fits {"anyOf":[{"type":"string","enum":["draft","published"]},{"type":"null"}]}, or take it out of the argument`);
-    await expect(starting("bulkPublishPage?action=publish&set.comment=Autumn")).resolves.toBeDefined();
+    await expect(starting("bulkPublishPage?action=publish&set.comment=Autumn")).rejects.toThrow('bulk.start:bulkPublishPage?action=publish&set.comment=Autumn: "set.comment" sets a comment, and the transition "publish" the action runs on "pages" takes none, so every entry would be refused; take it out of the argument, or set comment to "optional" for "publish" in the workflow of "pages"');
+    await expect(starting("bulkPublishPage?action=publish&set.comment=Autumn", { workflow: { template: "default", transitions: { publish: { from: "draft", to: "published", schedulable: true, comment: "optional" } } } })).resolves.toBeDefined();
   });
 
   it("does not judge what a start sets where the steps leave it open", async () => {
@@ -51,6 +52,8 @@ describe("the boot with bulk/default", () => {
     const site = await bootSite({ saved, starts: { startSetting: "bulkUpdatePage?action=fill&set.source=import" } });
     const { id } = await site.start("startSetting", "owner", await site.addPages(["One"]));
     expect(await site.until("owner", id, "finished")).toMatchObject({ done: 1, failed: 0 });
+    const published = changed("publishPage", (steps) => ["test.fill", ...steps]);
+    await expect(bootSite({ saved: published, starts: { startSetting: "bulkPublishPage?action=publish&set.comment=Autumn" } })).resolves.toBeDefined();
   });
 
   it("raises an event per pipeline of the config, and lists them in the manifest", async () => {

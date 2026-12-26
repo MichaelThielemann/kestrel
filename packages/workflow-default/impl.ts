@@ -336,7 +336,8 @@ export async function createWorkflowDefault(config: WorkflowConfig, workflows: R
     const { target, workflow } = located;
     const transition = workflow.definition.transitions[request.transition];
     if (transition === undefined) return err(failure("VALIDATION", `workflow/default: "${target.collection}" has no transition "${request.transition}"`, { hint: `name the transition "${request.transition}" in the workflow of "${target.collection}" again, or plan one it has` }));
-    const comment = transition.comment === "none" ? null : storableTexts(request.comment ?? null) || null;
+    const comment = storableTexts(request.comment ?? null) || null;
+    if (transition.comment === "none" && comment !== null) return err(failure("VALIDATION", `workflow/default: "${request.transition}" of "${target.collection}" takes no comment, and one was sent`, { details: { reason: "comment-not-taken" satisfies WorkflowReason, transition: request.transition }, hint: `leave the comment out, or set comment to "optional" for "${request.transition}" in the workflow of "${target.collection}"` }));
     if (transition.comment === "required" && (comment === null || comment.trim() === "")) return err(failure("VALIDATION", `workflow/default: "${request.transition}" needs a comment`, { details: { reason: "comment" satisfies WorkflowReason } }));
     const readIn = readerOf(located);
     const current = await readIn();

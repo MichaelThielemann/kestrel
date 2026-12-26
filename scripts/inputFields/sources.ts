@@ -12,7 +12,7 @@ import { contentFieldDefinition } from "../../packages/contracts/src/helpers/con
 import { correctTexts } from "../../packages/contracts/src/helpers/corrections.texts.ts";
 import { sizeSchema } from "../../packages/images-default/sizes.ts";
 import * as transferFormat from "../../packages/transfer-default/format.ts";
-import { withDataIn } from "../exampleData.ts";
+import { withComments, withDataIn } from "../exampleData.ts";
 import { descriptionOf, packageModules, standaloneSteps } from "../shippedSteps.ts";
 import { STEPS_WITHOUT_INPUT, ZOD_PLACES } from "./places.ts";
 import { placesOf, zodUses } from "./zodUses.ts";
@@ -86,7 +86,7 @@ function withEveryFieldType(config: ExampleConfig): ExampleConfig {
 
 async function bootExample(root: string, data: string, logger: Logger): Promise<{ kestrel: Kestrel; schemas: Record<string, JsonSchema> }> {
   const example = join(root, "examples", "minimal");
-  const config = withEveryFieldType(withDataIn(await loadConfig(join(example, "kestrel.config.ts")), data));
+  const config = withEveryFieldType(withComments(withDataIn(await loadConfig(join(example, "kestrel.config.ts")), data)));
   const kestrel = await boot({ config: { ...config, http: null }, modules: await loadModules(example, config), pipelines: await loadPipelines(example, config.pipelinesDir ?? "./pipelines"), logger, root: example });
   const configured = config.modules.map((entry) => entry.config).find((entry) => isRecord(entry) && isRecord(entry.schemas));
   const files = isRecord(configured) && isRecord(configured.schemas) ? configured.schemas : {};
@@ -133,7 +133,7 @@ function fieldSchemaInputs(kestrel: Kestrel, schemas: Record<string, JsonSchema>
       schema,
       check: async (input) => {
         const result = await step.fn(createContext({ trigger: { kind: "http", name: "input fields" }, body: { [member]: input } }));
-        if (result.ok) return { value: result.value.payload[member] };
+        if (result.ok) return { value: result.value.payload[member], corrected: result.value.corrections !== undefined };
         if (result.error.code === "VALIDATION") return { refused: true };
         throw new Error(`${step.name}: ${result.error.message}`, { cause: result.error });
       },

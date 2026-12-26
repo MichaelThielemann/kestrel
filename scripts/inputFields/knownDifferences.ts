@@ -1,12 +1,17 @@
 import type { KnownDifference, KnownLimits } from "../../packages/contracts/src/testing/inputFields.ts";
 
-const EVERY_TEXT = ["spaces", "tab and line break only", "no-break space only", "outer spaces", "tab", "line break", "CRLF", "HTML", "script", "special characters", "U+0007", "U+0000", "decomposed character", "zero-width space", "mixed case", "unpaired surrogate"];
+const BLANKS = ["spaces", "tab and line break only", "no-break space only"];
+const EVERY_TEXT = [...BLANKS, "outer spaces", "tab", "line break", "CRLF", "HTML", "script", "special characters", "U+0007", "U+0000", "decomposed character", "zero-width space", "mixed case", "unpaired surrogate"];
 
 const at = (step: string, ...paths: string[]): string[] => paths.map((path) => `${step} ${path}`);
 
 const createEvery = (...fields: string[]): string[] => at("content/default content.create:every_type", ...fields.map((field) => `$.${field}`));
 const updateEvery = (...fields: string[]): string[] => at("content/default content.update:every_type", ...fields.map((field) => `$.${field}`));
 const mediaEntry = (...paths: string[]): string[] => at("transfer/default mediaEntrySchema", ...paths);
+
+const LINK_PARTS = at("validate/jsonschema validate.check:pages.body", ...["url", "email", "tel", "hash"].map((part) => `$[]<hero>.props.cta.${part}`));
+const NAVIGATION_PATH = "validate/jsonschema validate.check:settings.navigation $[].path";
+const CORRECTED_LINK = "`validate.check` corrects an address the JSON Schema marks, and the answer names that. The target of a redirect is judged here by its declaration alone; `redirects.validate` corrects it as well, as `scripts/storedInputs.test.ts` proves.";
 
 /**
  * Where fields of one kind answer a probe differently today, and what makes them do so. An entry says what is, not what
@@ -26,7 +31,7 @@ export const KNOWN_DIFFERENCES: readonly KnownDifference[] = [
   },
   {
     fields: mediaEntry(...["alt", "title", "description"].flatMap((text) => ["tool", "model"].map((member) => `$.locales.*.textOrigin.${text}.${member}`))),
-    probes: ["spaces", "tab and line break only", "no-break space only"],
+    probes: BLANKS,
     outcome: "refused",
     reason: "A transfer file takes the AI tool of a text only with a visible character. The AI tool of a file's provenance, in the same file and in `media.update`, has no such rule. The declared input of the media steps has none for a text's tool either; the module checks that one itself.",
   },
@@ -59,10 +64,40 @@ export const KNOWN_DIFFERENCES: readonly KnownDifference[] = [
     reason: "The JSON Schema of the example needs a source in every redirect. The paths of a moved page come from the site module, where `null` stands for no address.",
   },
   {
-    fields: at("validate/jsonschema validate.check:settings.navigation", "$[].path"),
-    probes: ["null", "empty"],
+    fields: [...LINK_PARTS, NAVIGATION_PATH],
+    probes: ["outer spaces"],
+    outcome: "corrected: trimmed",
+    reason: CORRECTED_LINK,
+  },
+  {
+    fields: [...LINK_PARTS, NAVIGATION_PATH],
+    probes: ["tab", "line break", "CRLF", "U+0007", "U+0000", "unpaired surrogate"],
+    outcome: 'corrected: to "{sample}{sample}"',
+    reason: CORRECTED_LINK,
+  },
+  {
+    fields: LINK_PARTS,
+    probes: BLANKS,
+    outcome: "corrected: removed",
+    reason: "An address nothing is left of after the correction is left out of the link, and the answer names that. The target of a redirect is judged here by its declaration alone.",
+  },
+  {
+    fields: LINK_PARTS,
+    probes: ["empty"],
+    outcome: "changed: removed",
+    reason: "An address sent empty is left out of the link without a word, since nothing typed is lost. The target of a redirect is judged here by its declaration alone.",
+  },
+  {
+    fields: LINK_PARTS,
+    probes: ["null"],
+    outcome: "unchanged",
+    reason: "The JSON Schema of the example takes `null` for each address of a link, as for its label. A redirect needs its target.",
+  },
+  {
+    fields: [NAVIGATION_PATH],
+    probes: BLANKS,
     outcome: "refused",
-    reason: "The JSON Schema of the example needs an address in every navigation entry. The paths of a moved page come from the site module, where `null` stands for no address.",
+    reason: "The JSON Schema of the example needs an address in every navigation entry, and none is left after the correction. The target of a redirect is judged here by its declaration alone.",
   },
   {
     fields: at("transfer/default userEntrySchema", "$.username"),

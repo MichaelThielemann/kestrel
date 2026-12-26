@@ -1,4 +1,5 @@
 import { parseStepArgument } from "@michaelthielemann/kestrel-contracts/helpers/step-argument";
+import type { WorkflowTransition } from "@michaelthielemann/kestrel-contracts/workflow";
 import type { JsonSchema } from "@michaelthielemann/kestrel/defineModule";
 import type { ExpandedWorkflow } from "./definitions.ts";
 
@@ -106,7 +107,17 @@ export const APPLY_QUERY: Record<string, JsonSchema> = {
 export function historyQuery(maxLimit: number): Record<string, JsonSchema> {
   return { ...LOCALE_QUERY, limit: { type: "integer", minimum: 1, maximum: maxLimit }, offset: { type: "integer", minimum: 0 } };
 }
-export const APPLY_INPUT: JsonSchema = { type: "object", properties: { comment: { type: ["string", "null"], maxLength: 2000 } }, required: [], additionalProperties: false };
+const COMMENT_MODES: Readonly<Record<WorkflowTransition["comment"], string>> = {
+  none: "The transition takes none: one that is sent and not empty is refused",
+  optional: "Kept in the history; may be left out",
+  required: "Kept in the history; required, and more than white space",
+};
+/** The body of `workflow.apply:<arg>`, whose comment says whether the transition takes one. */
+export function applyInput(arg: string, workflows: Readonly<Record<string, ExpandedWorkflow>>): JsonSchema {
+  const { target, raw } = parseStepArgument(arg);
+  const mode = workflows[target]?.definition.transitions[raw.transition ?? ""]?.comment;
+  return { type: "object", properties: { comment: { type: ["string", "null"], maxLength: 2000, ...(mode === undefined ? {} : { description: COMMENT_MODES[mode] }) } }, required: [], additionalProperties: false };
+}
 export const SCHEDULE_INPUT: JsonSchema = { type: "object", properties: { at: { type: "number", description: "when the transition runs, in milliseconds since the epoch" } }, required: ["at"], additionalProperties: false };
 export const EVENT_INPUT: JsonSchema = { type: "object", additionalProperties: true };
 export const DUE_OUTPUT: JsonSchema = {

@@ -677,7 +677,7 @@ published translation is refused (409, `reason: "live"`) until it is unpublished
 | PATCH | `/admin/news/:id` | partial fields (+ `locale`) | `{ …document, _events }` (`news.write`); 409 when `status` would change; event `news.updated` |
 | DELETE | `/admin/news/:id` | – | `{ ok: true, _events }`; history and schedules go with it (`news.delete`); event `news.deleted` |
 | DELETE | `/admin/news/:id/translations/:locale` | – | `{ …document in the default language, _events }`; 409 while the translation is published (`news.delete`); event `news.translationRemoved` |
-| POST | `/admin/news/:id/transitions/publish` | `{ comment? }`, `?locale=&expectedUpdatedAt=` | `{ …document, _workflow, _events }`, `_workflow` being the history entry written (`news.publish`); 409 with `reason` `stale`, `state` (the transition does not start here) or `blocked` with a `code` (`incomplete`: a required place is empty, named per locale in `details.details.gaps`); event `news.updated` |
+| POST | `/admin/news/:id/transitions/publish` | `{ comment? }`, `?locale=&expectedUpdatedAt=` | `{ …document, _workflow, _events }`, `_workflow` being the history entry written (`news.publish`); 400 with `reason` `comment-not-taken` for a comment that is not empty, since the transitions of the example take none; 409 with `reason` `stale`, `state` (the transition does not start here) or `blocked` with a `code` (`incomplete`: a required place is empty, named per locale in `details.details.gaps`); event `news.updated` |
 | POST | `/admin/news/:id/transitions/unpublish` | as above | as above |
 | GET | `/admin/news/:id/workflow` | `?locale=` | `{ collection, documentId, locale, state, options: [{ transition, to, blocked }], schedules }` – the transitions the state allows, each with the reason it is blocked or `null` (`news.manage`) |
 | GET | `/admin/news/:id/workflow/history` | `?locale=&limit=&offset=` | `{ items: [{ transition, from, to, actor, scheduledBy, comment, at, … }], total }`, newest first (`news.manage`) |
@@ -707,7 +707,9 @@ and before `reassignWorkflowActor` ran, nobody gets one either, not even the acc
 
 `navigation` is checked against a JSON Schema: a list of `{ label, path, children? }`, both
 non-empty strings, no other fields — otherwise 400 with path and reason
-(`settings.navigation: /0 unexpected property "onclick"`). `label` is plain text, not HTML.
+(`settings.navigation: /0 unexpected property "onclick"`). `label` is plain text, not HTML. `path` is stored without
+control characters and without white space at its edges, and [`_corrected`](#corrected-values) names it when that changed
+something.
 
 ### Redirects (single)
 

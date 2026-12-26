@@ -3,7 +3,7 @@ import { boundaryCast } from "../../packages/core/src/cast.ts";
 import { definePipeline } from "../../packages/core/src/definePipeline.ts";
 import { isRecord } from "../../packages/core/src/guards.ts";
 import { boot, loadConfig, loadModules, loadPipelines, type Logger } from "../../packages/core/src/index.ts";
-import { withDataIn } from "../exampleData.ts";
+import { withComments, withDataIn } from "../exampleData.ts";
 
 export type Json = Record<string, unknown>;
 
@@ -31,10 +31,8 @@ const NOT_IN_THE_EXAMPLE = [
   { http: "POST /import/media/:id/texts", pipeline: "importMediaTexts", steps: ["authz.require:media.write", "media.importTexts"] },
   { http: "PUT /media/:id/file", pipeline: "replaceMedia", steps: ["authz.require:media.write", "sanitize.svg", "media.replace"] },
 ];
-const NEWS_WORKFLOW = { collections: { news: { template: "default", transitions: { publish: { from: "draft", to: "published", schedulable: true, comment: "optional" } } } } };
 
 function configured({ use, config }: { use: string; config?: unknown }): unknown {
-  if (use.endsWith("/kestrel-workflow-default")) return NEWS_WORKFLOW;
   if (!isRecord(config)) return config;
   if (use.endsWith("/kestrel-media-default")) return { ...config, replaceOriginals: true };
   if (use.endsWith("/kestrel-authn-multi")) return { ...config, hashFormat: "scrypt" };
@@ -45,11 +43,11 @@ function configured({ use, config }: { use: string; config?: unknown }): unknown
 /**
  * Starts the example of the repository on a free port, with its data under `data`. It gets a route for the steps that
  * write and that it has no pipeline for, files that can be replaced, no limit on sign-ins, the password hash that costs
- * less, and a workflow that takes a comment when it publishes and none when it takes back.
+ * less, and a workflow whose transitions take a comment.
  */
 export async function startSite(root: string, data: string, logger: Logger): Promise<Site> {
   const example = join(root, "examples", "minimal");
-  const own = withDataIn(await loadConfig(join(example, "kestrel.config.ts")), data);
+  const own = withComments(withDataIn(await loadConfig(join(example, "kestrel.config.ts")), data));
   const config = {
     ...own,
     http: { ...(isRecord(own.http) ? own.http : {}), port: 0, host: "127.0.0.1" },

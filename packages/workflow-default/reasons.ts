@@ -4,6 +4,7 @@ import { KEPT_REASONS } from "@michaelthielemann/kestrel-contracts/helpers/kept-
 export const WORKFLOW_REASONS = {
   blocked: "a condition of the transition refuses it; details.code names the condition",
   comment: "the transition needs a comment",
+  "comment-not-taken": "a comment was sent, and the transition takes none; details.transition names it",
   stale: "the document was changed since it was read",
   state: "the transition does not start from the state of the document",
   live: "the translation to remove is live",

@@ -6809,7 +6809,7 @@
             }
           },
           "400": {
-            "description": "missing id, unknown locale, a malformed expectedUpdatedAt or a missing required comment",
+            "description": "missing id, unknown locale, a malformed expectedUpdatedAt, a missing required comment (`details.reason` `comment`), or a comment the transition does not take (`comment-not-taken`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -6899,7 +6899,8 @@
                       "string",
                       "null"
                     ],
-                    "maxLength": 2000
+                    "maxLength": 2000,
+                    "description": "The transition takes none: one that is sent and not empty is refused"
                   }
                 },
                 "required": [],
@@ -7585,7 +7586,7 @@
             }
           },
           "400": {
-            "description": "missing id, unknown locale, a malformed expectedUpdatedAt or a missing required comment",
+            "description": "missing id, unknown locale, a malformed expectedUpdatedAt, a missing required comment (`details.reason` `comment`), or a comment the transition does not take (`comment-not-taken`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -7675,7 +7676,8 @@
                       "string",
                       "null"
                     ],
-                    "maxLength": 2000
+                    "maxLength": 2000,
+                    "description": "The transition takes none: one that is sent and not empty is refused"
                   }
                 },
                 "required": [],
@@ -10220,7 +10222,7 @@
     "/admin/pages/{id}/revisions/{revisionId}/restore": {
       "post": {
         "operationId": "restorePageRevision",
-        "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account → Requires a signed-in caller holding at least one configured role; an account without one may only run the pipelines rolelessPipelines names → Requires permission pages.write → Put a pages revision's snapshot into the body, so the steps behind it save it like any other write and branch the history at that revision; fields the model has dropped since are left out, and so are those the caller must not change, which keep the value they have → Run the pages revision a restore put into the body through every migration of pages applied since that revision was recorded, in config order, and write the result to body and payload → Validate payload field pages.body against its JSON Schema → Sanitize HTML at format:\"html\" positions of payload field pages.body → Validate payload field pages.body against its JSON Schema → Referenced ids of pages must exist, and a referenced media file must have a type its field accepts → Refuse a write of pages after which a document stands live with an empty required field, its own or one inside a field; a draft and a document taken offline pass → Update a pages → Record the saved pages document from the result as a revision; its parent is the head, or the revision a restore put on the context → Index the references of a pages document → Index external links of pages → Recompute the public paths of the saved pages (result.id, else params.id) and of every document whose path depends on it; last step of the write's atomic group → After the write's atomic group: patches the in-memory path table from the committed rows and raises site.pathsMoved; never fails the run → Add what the restore of this run left out to the result as `restore`; without a known content model the result stays as it is → Emit event \"page.restored\" to every subscribed handler pipeline and wait for them → Report how the events this run raised were delivered (adds `_events` to the result)",
+        "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account → Requires a signed-in caller holding at least one configured role; an account without one may only run the pipelines rolelessPipelines names → Requires permission pages.write → Put a pages revision's snapshot into the body, so the steps behind it save it like any other write and branch the history at that revision; fields the model has dropped since are left out, and so are those the caller must not change, which keep the value they have → Run the pages revision a restore put into the body through every migration of pages applied since that revision was recorded, in config order, and write the result to body and payload → Correct the link addresses that the JSON Schema of payload field pages.body marks, then validate the field against it → Sanitize HTML at format:\"html\" positions of payload field pages.body → Correct the link addresses that the JSON Schema of payload field pages.body marks, then validate the field against it → Referenced ids of pages must exist, and a referenced media file must have a type its field accepts → Refuse a write of pages after which a document stands live with an empty required field, its own or one inside a field; a draft and a document taken offline pass → Update a pages → Record the saved pages document from the result as a revision; its parent is the head, or the revision a restore put on the context → Index the references of a pages document → Index external links of pages → Recompute the public paths of the saved pages (result.id, else params.id) and of every document whose path depends on it; last step of the write's atomic group → After the write's atomic group: patches the in-memory path table from the committed rows and raises site.pathsMoved; never fails the run → Add what the restore of this run left out to the result as `restore`; without a known content model the result stays as it is → Emit event \"page.restored\" to every subscribed handler pipeline and wait for them → Report how the events this run raised were delivered (adds `_events` to the result)",
         "tags": [
           "admin"
         ],
@@ -22945,7 +22947,7 @@
       },
       "post": {
         "operationId": "createPage",
-        "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account → Requires a signed-in caller holding at least one configured role; an account without one may only run the pipelines rolelessPipelines names → Requires permission pages.write → Validate payload field pages.body against its JSON Schema → Sanitize HTML at format:\"html\" positions of payload field pages.body → Validate payload field pages.body against its JSON Schema → Referenced ids of pages must exist, and a referenced media file must have a type its field accepts → Refuse a write of pages after which a document stands live with an empty required field, its own or one inside a field; a draft and a document taken offline pass → Create a pages → Record the saved pages document from the result as a revision; its parent is the head, or the revision a restore put on the context → Index the references of a pages document → Index external links of pages → Recompute the public paths of the saved pages (result.id, else params.id) and of every document whose path depends on it; last step of the write's atomic group → After the write's atomic group: patches the in-memory path table from the committed rows and raises site.pathsMoved; never fails the run → Emit event \"page.created\" to every subscribed handler pipeline and wait for them → Report how the events this run raised were delivered (adds `_events` to the result)",
+        "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account → Requires a signed-in caller holding at least one configured role; an account without one may only run the pipelines rolelessPipelines names → Requires permission pages.write → Correct the link addresses that the JSON Schema of payload field pages.body marks, then validate the field against it → Sanitize HTML at format:\"html\" positions of payload field pages.body → Correct the link addresses that the JSON Schema of payload field pages.body marks, then validate the field against it → Referenced ids of pages must exist, and a referenced media file must have a type its field accepts → Refuse a write of pages after which a document stands live with an empty required field, its own or one inside a field; a draft and a document taken offline pass → Create a pages → Record the saved pages document from the result as a revision; its parent is the head, or the revision a restore put on the context → Index the references of a pages document → Index external links of pages → Recompute the public paths of the saved pages (result.id, else params.id) and of every document whose path depends on it; last step of the write's atomic group → After the write's atomic group: patches the in-memory path table from the committed rows and raises site.pathsMoved; never fails the run → Emit event \"page.created\" to every subscribed handler pipeline and wait for them → Report how the events this run raised were delivered (adds `_events` to the result)",
         "tags": [
           "pages"
         ],
@@ -23761,7 +23763,7 @@
       },
       "patch": {
         "operationId": "updatePage",
-        "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account → Requires a signed-in caller holding at least one configured role; an account without one may only run the pipelines rolelessPipelines names → Requires permission pages.write → Validate payload field pages.body against its JSON Schema → Sanitize HTML at format:\"html\" positions of payload field pages.body → Validate payload field pages.body against its JSON Schema → Referenced ids of pages must exist, and a referenced media file must have a type its field accepts → Refuse a write of pages after which a document stands live with an empty required field, its own or one inside a field; a draft and a document taken offline pass → Update a pages → Record the saved pages document from the result as a revision; its parent is the head, or the revision a restore put on the context → Index the references of a pages document → Index external links of pages → Recompute the public paths of the saved pages (result.id, else params.id) and of every document whose path depends on it; last step of the write's atomic group → After the write's atomic group: patches the in-memory path table from the committed rows and raises site.pathsMoved; never fails the run → Emit event \"page.updated\" to every subscribed handler pipeline and wait for them → Report how the events this run raised were delivered (adds `_events` to the result)",
+        "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account → Requires a signed-in caller holding at least one configured role; an account without one may only run the pipelines rolelessPipelines names → Requires permission pages.write → Correct the link addresses that the JSON Schema of payload field pages.body marks, then validate the field against it → Sanitize HTML at format:\"html\" positions of payload field pages.body → Correct the link addresses that the JSON Schema of payload field pages.body marks, then validate the field against it → Referenced ids of pages must exist, and a referenced media file must have a type its field accepts → Refuse a write of pages after which a document stands live with an empty required field, its own or one inside a field; a draft and a document taken offline pass → Update a pages → Record the saved pages document from the result as a revision; its parent is the head, or the revision a restore put on the context → Index the references of a pages document → Index external links of pages → Recompute the public paths of the saved pages (result.id, else params.id) and of every document whose path depends on it; last step of the write's atomic group → After the write's atomic group: patches the in-memory path table from the committed rows and raises site.pathsMoved; never fails the run → Emit event \"page.updated\" to every subscribed handler pipeline and wait for them → Report how the events this run raised were delivered (adds `_events` to the result)",
         "tags": [
           "pages"
         ],
@@ -25661,7 +25663,7 @@
       },
       "put": {
         "operationId": "setSettings",
-        "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account → Requires a signed-in caller holding at least one configured role; an account without one may only run the pipelines rolelessPipelines names → Requires permission settings.write → Validate payload field settings.navigation against its JSON Schema → Refuse a write of settings after which a document stands live with an empty required field, its own or one inside a field; a draft and a document taken offline pass → Replace the settings document → Emit event \"settings.updated\" to every subscribed handler pipeline and wait for them → Report how the events this run raised were delivered (adds `_events` to the result)",
+        "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account → Requires a signed-in caller holding at least one configured role; an account without one may only run the pipelines rolelessPipelines names → Requires permission settings.write → Correct the link addresses that the JSON Schema of payload field settings.navigation marks, then validate the field against it → Refuse a write of settings after which a document stands live with an empty required field, its own or one inside a field; a draft and a document taken offline pass → Replace the settings document → Emit event \"settings.updated\" to every subscribed handler pipeline and wait for them → Report how the events this run raised were delivered (adds `_events` to the result)",
         "tags": [
           "settings"
         ],

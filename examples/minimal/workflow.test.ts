@@ -82,6 +82,16 @@ describe("examples/minimal: news with a publish workflow", () => {
     expect((await saved(editor, "GET", `/admin/news/${id}/workflow/history?locale=de`)).total).toBe(0);
   });
 
+  it("refuses a comment for a transition that takes none, and says so in the description of its route", async () => {
+    const { id } = await saved(admin, "POST", "/admin/news", { title: "Without a word", status: "draft", locale: "de" });
+    const publish = `/admin/news/${String(id)}/transitions/publish?locale=de`;
+    expect(await request(admin, "POST", publish, { comment: "At last" })).toMatchObject({ status: 400, json: { code: "VALIDATION", details: { reason: "comment-not-taken", transition: "publish" }, error: 'workflow/default: "publish" of "news" takes no comment, and one was sent' } });
+    expect(await saved(admin, "GET", `/admin/news/${String(id)}/workflow?locale=de`)).toMatchObject({ state: "draft" });
+    expect(await saved(admin, "POST", publish, { comment: "" })).toMatchObject({ _workflow: { comment: null } });
+    const step = kestrel?.describe().pipelines.flatMap(({ steps }) => steps).find(({ spec }) => spec === "workflow.apply:news?transition=publish");
+    expect(step?.description?.input).toMatchObject({ properties: { comment: { description: "The transition takes none: one that is sent and not empty is refused" } } });
+  });
+
   it("runs a planned unpublish at its time from the cron pipeline", async () => {
     const news = await saved(admin, "POST", "/admin/news", { title: "Summer break", status: "draft", locale: "de" });
     const id = String(news.id);

@@ -11,6 +11,7 @@ import { isLongerThan, LENGTH_LIMITS, tooLongSentence } from "@michaelthielemann
 import { parseStepArgument } from "@michaelthielemann/kestrel-contracts/helpers/step-argument";
 import { MEDIA } from "@michaelthielemann/kestrel-contracts/media";
 import { PERSISTENCE } from "@michaelthielemann/kestrel-contracts/persistence2";
+import { WORKFLOW } from "@michaelthielemann/kestrel-contracts/workflow";
 import { maskedPersistence } from "@michaelthielemann/kestrel-contracts/helpers/persistence.masked";
 import { first, stepFactory, type Context } from "@michaelthielemann/kestrel/context";
 import { defineModule } from "@michaelthielemann/kestrel/defineModule";
@@ -20,7 +21,7 @@ import { validateSchema } from "@michaelthielemann/kestrel/schema";
 import { configSchema, type BulkConfig } from "./config.ts";
 import { correctedStart } from "./corrections.ts";
 import { LOCAL_START, type BulkStart, type Page, type SelectedEntry, type StartedAction } from "./control.ts";
-import { compareWithManifest, factsOf, misplacedSteps, scheduledEvent, type BulkKind } from "./derive.ts";
+import { compareWithManifest, factsOf, misplacedSteps, scheduledEvent, stepsOnSentBody, type BulkKind, type PipelineFacts } from "./derive.ts";
 import { createBulkDefault, type BulkDefault } from "./impl.ts";
 import { DEFAULT_LIMIT, JOB, JOB_DETAIL, JOBS_PAGE, MAX_LIMIT, MOVE_REQUEST, PAGE_QUERY, START_REQUEST } from "./schemas.ts";
 
@@ -32,7 +33,6 @@ const ACTION = /^[a-z][A-Za-z0-9-]{0,63}$/;
 const SET = "set.";
 const FIELD = /^[^.]+$/;
 const START = "bulk.start";
-const BODY = /^body\b/;
 const BODILESS: Partial<Record<BulkKind, string>> = { delete: "deletes its entries, which takes no body", deleteMedia: "deletes its entries, which takes no body", restore: "restores its entries as the trash holds them" };
 
 function setBy(raw: Record<string, string>): Record<string, string> {
@@ -75,16 +75,20 @@ function refusalOf({ spec, description }: PipelineStepManifest, pipeline: string
   return `"${SET}${field}" sets "${value}", which the step ${spec} of ${pipeline} does not take, so every entry would be refused; write a value that fits ${JSON.stringify(taken)}, or take it out of the argument`;
 }
 
-function refusedSets({ pipelines }: Manifest): string[] {
+function commentRefusal(commentless: PipelineFacts["commentless"], field: string, value: string): string | null {
+  if (commentless === undefined || field !== "comment" || value === "") return null;
+  const { collection, transition } = commentless;
+  return `"${SET}${field}" sets a comment, and the transition "${transition}" the action runs on "${collection}" takes none, so every entry would be refused; take it out of the argument, or set comment to "optional" for "${transition}" in the workflow of "${collection}"`;
+}
+
+function refusedSets({ pipelines }: Manifest, facts: ReadonlyMap<string, PipelineFacts>): string[] {
   const starts = new Set(pipelines.flatMap((pipeline) => pipeline.steps.filter((step) => step.name === START).map((step) => step.spec)));
   return [...starts].flatMap((spec) => {
     const { target, raw } = parseStepArgument(spec.slice(START.length + 1));
-    const steps = pipelines.find((pipeline) => pipeline.name === target)?.steps.slice(1) ?? [];
-    const replaced = steps.findIndex((step) => step.description?.writes.some((path) => BODY.test(path)) === true);
-    const judged = replaced < 0 ? steps : steps.slice(0, replaced + 1);
+    const judged = stepsOnSentBody(pipelines.find((pipeline) => pipeline.name === target)?.steps ?? []);
     return Object.entries(setBy(raw)).flatMap(([field, value]) => {
-      const why = judged.map((step) => refusalOf(step, target, field, value)).find((refusal) => refusal !== null);
-      return why === undefined ? [] : [`${spec}: ${why}`];
+      const why = judged.map((step) => refusalOf(step, target, field, value)).find((refusal) => refusal !== null) ?? commentRefusal(facts.get(target)?.commentless, field, value);
+      return why === null ? [] : [`${spec}: ${why}`];
     });
   });
 }
@@ -140,13 +144,13 @@ export default defineModule({
   name: "bulk/default",
   provides: [],
   requires: [PERSISTENCE, EVENTS],
-  optional: [CONTENT, MEDIA],
+  optional: [CONTENT, MEDIA, WORKFLOW],
   configSchema,
   emits: ["bulk.finished"],
   emitsFromConfig: (config) => config.routes.map((route) => scheduledEvent(route.pipeline)),
 
   async setup(config, deps): Promise<BulkDefault> {
-    return createBulkDefault(config, { db: maskedPersistence(deps.get(PERSISTENCE)), events: deps.get(EVENTS), content: deps.find(CONTENT), media: deps.find(MEDIA), logger: deps.logger, localStart: deps.localStart === true });
+    return createBulkDefault(config, { db: maskedPersistence(deps.get(PERSISTENCE)), events: deps.get(EVENTS), content: deps.find(CONTENT), media: deps.find(MEDIA), workflow: deps.find(WORKFLOW), logger: deps.logger, localStart: deps.localStart === true });
   },
 
   attach(bulk, kestrel) {
@@ -155,9 +159,10 @@ export default defineModule({
     if (problems.length > 0) throw new Error(`bulk/default: the bulk pipelines do not match the pipelines of the single entry: ${problems.map((problem) => `${problem.pipeline} ${problem.message}`).join("; ")}`);
     const misplaced = misplacedSteps(manifest, bulk.config.routes);
     if (misplaced.length > 0) throw new Error(`bulk/default: ${misplaced.join("; ")}`);
-    const refused = refusedSets(manifest);
+    const facts = factsOf(manifest, bulk.config.routes, bulk.workflows);
+    const refused = refusedSets(manifest, facts);
     if (refused.length > 0) throw new Error(`bulk/default: ${refused.join("; ")}`);
-    bulk.attached.facts = factsOf(manifest, bulk.config.routes);
+    bulk.attached.facts = facts;
     for (const warning of [...unwired(manifest, bulk.config), ...unmergedCorrections(manifest, "bulk/default")]) kestrel.warn?.(warning);
     const unobserve = kestrel.observe({ runEnd: (event) => bulk.runs.runEnded(event) });
     return () => {
@@ -308,7 +313,7 @@ export default defineModule({
         input: moves ? MOVE_REQUEST : START_REQUEST,
         output: correctedOutput(JOB),
         errors: {
-          400: "a malformed body, or a selection of a kind the action does not know (`details.reason` `selection-kind`), one that names a job and entries (`selection-mixed`), of a job the caller does not have (`job-gone`) or that deleted no documents of the collection (`job-not-reversible`), without an entry (`no-entries`), with more than maxEntries (`too-many-entries`), with an entry twice (`duplicate-entry`) or without the version the action compares (`version-missing`), with a translation for an action that restores none (`translation-not-taken`), a move without a folder (`folder-missing`) or to one whose name is too long (`too-long`), or a body that names a field the action sets with another value (`body-fixed`)",
+          400: "a malformed body, or a selection of a kind the action does not know (`details.reason` `selection-kind`), one that names a job and entries (`selection-mixed`), of a job the caller does not have (`job-gone`) or that deleted no documents of the collection (`job-not-reversible`), without an entry (`no-entries`), with more than maxEntries (`too-many-entries`), with an entry twice (`duplicate-entry`) or without the version the action compares (`version-missing`), with a translation for an action that restores none (`translation-not-taken`), a move without a folder (`folder-missing`) or to one whose name is too long (`too-long`), a comment the transition does not take (`comment-not-taken`), or a body that names a field the action sets with another value (`body-fixed`)",
           409: "the caller has maxOpenJobs jobs under way (`details.reason` `too-many-jobs`), named a job to take back that is still under way (`under-way`), used the requestKey for another job (`request-key-used`), or the job was removed while it was being stored, as when the account is deleted (`removed-meanwhile`)",
         },
       };

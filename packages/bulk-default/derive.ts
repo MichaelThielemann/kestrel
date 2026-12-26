@@ -1,6 +1,8 @@
 import type { Manifest, PipelineStepManifest } from "@michaelthielemann/kestrel";
 import type { StepDescription } from "@michaelthielemann/kestrel/defineModule";
 import { isAtomicGroup, pipelineSteps, type PipelineDefinition, type PipelineEntry } from "@michaelthielemann/kestrel/definePipeline";
+import { parseStepArgument } from "@michaelthielemann/kestrel-contracts/helpers/step-argument";
+import type { WorkflowDefinition } from "@michaelthielemann/kestrel-contracts/workflow";
 import { compareWithBooted, IDENTIFYING_STEPS, manifestPipelines, mapSteps, requestBoundSteps, stepNameOf, stepTargetOf, type PipelineProblem } from "@michaelthielemann/kestrel-contracts/helpers/jobs.pipelines";
 
 /** What the action does with an entry: it changes or deletes a document of a collection, restores one or a translation of one from the trash, or deletes or moves a medium. */
@@ -57,6 +59,8 @@ const EMIT = "events.emit";
 const EXPECT = "content.expect";
 const LOAD_TRASH = "content.loadTrash";
 const DROP_TRASH = "content.dropTrash";
+const APPLY = "workflow.apply";
+const BODY = /^body\b/;
 
 /** The event that runs the pipeline `pipeline` for one entry. */
 export function scheduledEvent(pipeline: string): string {
@@ -172,6 +176,8 @@ export interface PipelineFacts {
   behindAction: readonly string[];
   /** For a medium, what the step that failed says about the change of it; a step in none of the lists leaves it open. */
   medium: MediumSteps;
+  /** The transition that refuses every entry when the start sends a comment, since it takes none; `undefined` where each one takes it. */
+  commentless: { collection: string; transition: string } | undefined;
 }
 
 /** The steps of the pipeline of a medium around the `media.*` step that changes it. */
@@ -193,6 +199,21 @@ function stepsBehind(steps: readonly PipelineStepManifest[]): Record<"record" | 
     record: recorded === undefined ? [] : steps.slice(steps.indexOf(recorded) + 1).filter((step) => step.atomic === undefined || step.atomic !== recorded.atomic),
     action: acted < 0 ? [] : steps.slice(acted).filter((step, index) => step !== recorded && (index > 0 || step.name === EMIT)),
   };
+}
+
+/** The steps of a derived pipeline that read the body a start sends: those up to the first one that puts another in its place. */
+export function stepsOnSentBody(steps: readonly PipelineStepManifest[]): readonly PipelineStepManifest[] {
+  const own = steps.slice(1);
+  const replaced = own.findIndex((step) => step.description?.writes.some((path) => BODY.test(path)) === true);
+  return replaced < 0 ? own : own.slice(0, replaced + 1);
+}
+
+function commentlessIn(steps: readonly PipelineStepManifest[], workflows: Readonly<Record<string, WorkflowDefinition>>): PipelineFacts["commentless"] {
+  return stepsOnSentBody(steps)
+    .filter((step) => step.name === APPLY)
+    .map((step) => parseStepArgument(step.spec.slice(APPLY.length + 1)))
+    .map(({ target, raw }) => ({ collection: target, transition: raw.transition ?? "" }))
+    .find(({ collection, transition }) => workflows[collection]?.transitions[transition]?.comment === "none");
 }
 
 function mediumSteps(steps: readonly PipelineStepManifest[]): MediumSteps {
@@ -222,15 +243,15 @@ export function misplacedSteps(manifest: Manifest, routes: readonly BulkRoute[])
   });
 }
 
-/** The {@link PipelineFacts} of the pipelines of `routes` in a booted manifest. */
-export function factsOf(manifest: Manifest, routes: readonly BulkRoute[]): Map<string, PipelineFacts> {
+/** The {@link PipelineFacts} of the pipelines of `routes` in a booted manifest, whose transitions `workflows` defines. */
+export function factsOf(manifest: Manifest, routes: readonly BulkRoute[], workflows: Readonly<Record<string, WorkflowDefinition>>): Map<string, PipelineFacts> {
   return new Map(
     routes.flatMap(({ pipeline, kind, madeUpFor = [] }) =>
       manifest.pipelines.filter(({ name }) => name === pipeline).map(({ name, steps }) => {
         const userOnly = steps.filter(({ description }) => description !== undefined && description.reads.length > 0 && description.reads.every((read) => /^identity\b/.test(read)) && description.errors !== undefined && "403" in description.errors);
         const behind = stepsBehind(steps);
         const missed = (left: readonly PipelineStepManifest[]): string[] => left.filter((step) => changes(step) && !madeUpFor.includes(step.spec)).map((step) => step.spec);
-        return [name, { needsVersion: !RESTORE_KINDS.includes(kind) && steps.some(({ description }) => description?.query?.expectedUpdatedAt !== undefined || description?.requiredQuery?.includes("expectedUpdatedAt") === true), userOnly: new Set(userOnly.map((step) => step.spec)), behindRecord: missed(behind.record), behindAction: missed(behind.action), medium: mediumSteps(steps) }];
+        return [name, { needsVersion: !RESTORE_KINDS.includes(kind) && steps.some(({ description }) => description?.query?.expectedUpdatedAt !== undefined || description?.requiredQuery?.includes("expectedUpdatedAt") === true), userOnly: new Set(userOnly.map((step) => step.spec)), behindRecord: missed(behind.record), behindAction: missed(behind.action), medium: mediumSteps(steps), commentless: commentlessIn(steps, workflows) }];
       }),
     ),
   );

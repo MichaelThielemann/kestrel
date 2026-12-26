@@ -27419,7 +27419,7 @@
           ]
         },
         "errors": {
-          "400": "missing id, unknown locale, a malformed expectedUpdatedAt or a missing required comment",
+          "400": "missing id, unknown locale, a malformed expectedUpdatedAt, a missing required comment (`details.reason` `comment`), or a comment the transition does not take (`comment-not-taken`)",
           "404": "no such document",
           "409": "stale, the state does not allow the transition, or a condition blocks it"
         },
@@ -30155,9 +30155,12 @@
           "module": "validate/jsonschema",
           "description": {
             "effect": "none",
-            "summary": "Validate payload field pages.body against its JSON Schema",
+            "summary": "Correct the link addresses that the JSON Schema of payload field pages.body marks, then validate the field against it",
             "reads": [],
-            "writes": [],
+            "writes": [
+              "payload.body?",
+              "corrections?"
+            ],
             "input": {
               "type": "object",
               "additionalProperties": true
@@ -30196,9 +30199,12 @@
           "module": "validate/jsonschema",
           "description": {
             "effect": "none",
-            "summary": "Validate payload field pages.body against its JSON Schema",
+            "summary": "Correct the link addresses that the JSON Schema of payload field pages.body marks, then validate the field against it",
             "reads": [],
-            "writes": [],
+            "writes": [
+              "payload.body?",
+              "corrections?"
+            ],
             "input": {
               "type": "object",
               "additionalProperties": true
@@ -50534,9 +50540,12 @@
           "module": "validate/jsonschema",
           "description": {
             "effect": "none",
-            "summary": "Validate payload field pages.body against its JSON Schema",
+            "summary": "Correct the link addresses that the JSON Schema of payload field pages.body marks, then validate the field against it",
             "reads": [],
-            "writes": [],
+            "writes": [
+              "payload.body?",
+              "corrections?"
+            ],
             "input": {
               "type": "object",
               "additionalProperties": true
@@ -50575,9 +50584,12 @@
           "module": "validate/jsonschema",
           "description": {
             "effect": "none",
-            "summary": "Validate payload field pages.body against its JSON Schema",
+            "summary": "Correct the link addresses that the JSON Schema of payload field pages.body marks, then validate the field against it",
             "reads": [],
-            "writes": [],
+            "writes": [
+              "payload.body?",
+              "corrections?"
+            ],
             "input": {
               "type": "object",
               "additionalProperties": true
@@ -55033,9 +55045,12 @@
           "module": "validate/jsonschema",
           "description": {
             "effect": "none",
-            "summary": "Validate payload field settings.navigation against its JSON Schema",
+            "summary": "Correct the link addresses that the JSON Schema of payload field settings.navigation marks, then validate the field against it",
             "reads": [],
-            "writes": [],
+            "writes": [
+              "payload.navigation?",
+              "corrections?"
+            ],
             "input": {
               "type": "object",
               "additionalProperties": true
@@ -56234,7 +56249,8 @@
                     "string",
                     "null"
                   ],
-                  "maxLength": 2000
+                  "maxLength": 2000,
+                  "description": "The transition takes none: one that is sent and not empty is refused"
                 }
               },
               "required": [],
@@ -56441,7 +56457,7 @@
               ]
             },
             "errors": {
-              "400": "missing id, unknown locale, a malformed expectedUpdatedAt or a missing required comment",
+              "400": "missing id, unknown locale, a malformed expectedUpdatedAt, a missing required comment (`details.reason` `comment`), or a comment the transition does not take (`comment-not-taken`)",
               "404": "no such document",
               "409": "stale, the state does not allow the transition, or a condition blocks it"
             },
@@ -56664,7 +56680,8 @@
                     "string",
                     "null"
                   ],
-                  "maxLength": 2000
+                  "maxLength": 2000,
+                  "description": "The transition takes none: one that is sent and not empty is refused"
                 }
               },
               "required": [],
@@ -56871,7 +56888,7 @@
               ]
             },
             "errors": {
-              "400": "missing id, unknown locale, a malformed expectedUpdatedAt or a missing required comment",
+              "400": "missing id, unknown locale, a malformed expectedUpdatedAt, a missing required comment (`details.reason` `comment`), or a comment the transition does not take (`comment-not-taken`)",
               "404": "no such document",
               "409": "stale, the state does not allow the transition, or a condition blocks it"
             },
@@ -59046,9 +59063,12 @@
           "module": "validate/jsonschema",
           "description": {
             "effect": "none",
-            "summary": "Validate payload field pages.body against its JSON Schema",
+            "summary": "Correct the link addresses that the JSON Schema of payload field pages.body marks, then validate the field against it",
             "reads": [],
-            "writes": [],
+            "writes": [
+              "payload.body?",
+              "corrections?"
+            ],
             "input": {
               "type": "object",
               "additionalProperties": true
@@ -59087,9 +59107,12 @@
           "module": "validate/jsonschema",
           "description": {
             "effect": "none",
-            "summary": "Validate payload field pages.body against its JSON Schema",
+            "summary": "Correct the link addresses that the JSON Schema of payload field pages.body marks, then validate the field against it",
             "reads": [],
-            "writes": [],
+            "writes": [
+              "payload.body?",
+              "corrections?"
+            ],
             "input": {
               "type": "object",
               "additionalProperties": true

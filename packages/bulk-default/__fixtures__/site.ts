@@ -107,6 +107,8 @@ export interface SiteOptions {
   /** The database file two sites after each other share, as a server does before and after a restart. */
   file?: string;
   blobs?: Blobstore;
+  /** The workflow of the pages, `default` without it. */
+  workflow?: string | Record<string, unknown>;
   localStart?: boolean;
   bulk?: Record<string, unknown>;
   routes?: BulkRoute[];
@@ -195,7 +197,7 @@ function mortal(state: { dead: boolean }): ModuleDefinition {
 
 /** Boots the site. */
 export async function bootSite(options: SiteOptions = {}): Promise<Site> {
-  const { delivery = "direct", relayMs = 0, file = ":memory:", blobs = createFakeBlobstore(), localStart = false, bulk = {}, routes = ROUTES, saved = (pipelines) => pipelines, untriggered = [], starts = {}, derived = (pipelines) => pipelines, media = true, logger = silentLogger } = options;
+  const { delivery = "direct", relayMs = 0, file = ":memory:", blobs = createFakeBlobstore(), workflow = "default", localStart = false, bulk = {}, routes = ROUTES, saved = (pipelines) => pipelines, untriggered = [], starts = {}, derived = (pipelines) => pipelines, media = true, logger = silentLogger } = options;
   const hooks: Hooks = {};
   const delivered: Site["delivered"] = [];
   const life = { dead: false };
@@ -242,7 +244,7 @@ export async function bootSite(options: SiteOptions = {}): Promise<Site> {
         { use: "blobstore", config: {} },
         { use: "content", config: { locales: ["en", "de", "fr"], defaultLocale: "en", trashRetentionDays: 30, types: { notes: { kind: "multi", fields: { title: { type: "text", required: true, localized: true }, blocks: { type: "json", localized: true }, slug: { type: "slug", unique: true }, status: { type: "enum", options: ["draft", "published"] }, parent: { type: "ref", to: "notes" } } }, pages: { kind: "multi", fields: { title: { type: "text", required: true }, status: { type: "enum", options: ["draft", "published"] }, parent: { type: "ref", to: "pages" } } } } } },
         { use: "references", config: { targets: { pages: { content: "pages" }, notes: { content: "notes" } } } },
-        { use: "workflow", config: { collections: { pages: "default" } } },
+        { use: "workflow", config: { collections: { pages: workflow } } },
         { use: "authz", config: { roles: { admin: ["*"], editor: ["pages.*", "notes.*", "media.*"], reader: ["pages.read"] } } },
         { use: "authn", config: { bootstrap: { username: "owner", passwordHash: hashPassword(PASSWORD), roles: ["admin"] } } },
         { use: "audit", config: { retentionDays: 90 } },

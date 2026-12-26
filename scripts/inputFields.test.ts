@@ -22,7 +22,7 @@ const STATEMENTS = [
   "Every declared input field is sent the same values, and the fields of one kind are compared by what became of them.",
   "A run without findings does not prove that fields of one kind are treated alike. It covers the declared schemas and the check of the content model.",
   "The modules trim, clean and refuse values behind these, and nothing of that is seen here.",
-  "A schema has no way to say that it corrected a value, so every change found here is a silent one.",
+  "A schema has no way to say that it corrected a value, so a change it makes is a silent one here. Only the checks of the content model and of the JSON fields name theirs.",
   "A group with a single field has nothing to differ from, so nothing is compared there.",
 ];
 
