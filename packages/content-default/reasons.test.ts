@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import { VALUE_TOO_LARGE } from "@michaelthielemann/kestrel-contracts/helpers/declared";
 import { VALUE_TOO_DEEP } from "@michaelthielemann/kestrel-contracts/helpers/json-depth";
 import { KEPT_REASONS } from "@michaelthielemann/kestrel-contracts/helpers/kept-fields";
-import { OMISSION_REASONS } from "@michaelthielemann/kestrel-contracts/helpers/trash-restore";
+import { LANGUAGE_REMOVED, OMISSION_REASONS } from "@michaelthielemann/kestrel-contracts/helpers/trash-restore";
 import { CONTENT_REASONS } from "./module.ts";
 
 const dir = dirname(fileURLToPath(import.meta.url));
@@ -14,7 +14,7 @@ const sources = readdirSync(dir)
   .map((file) => readFileSync(join(dir, file), "utf8"))
   .join("\n");
 
-const FROM_HELPERS: readonly string[] = [VALUE_TOO_DEEP, VALUE_TOO_LARGE, ...Object.keys(KEPT_REASONS), ...Object.keys(OMISSION_REASONS)];
+const FROM_HELPERS: readonly string[] = [VALUE_TOO_DEEP, VALUE_TOO_LARGE, LANGUAGE_REMOVED, ...Object.keys(KEPT_REASONS), ...Object.keys(OMISSION_REASONS)];
 const NOT_IN_DETAILS: readonly string[] = ["differs", "not_found"];
 
 function written(): string[] {
@@ -32,5 +32,10 @@ describe("content/default: details.reason", () => {
 
   it("says for every reason what happened", () => {
     expect(Object.values(CONTENT_REASONS).filter((situation) => situation.length === 0)).toEqual([]);
+  });
+
+  it("has every reason in the table of the README, in the same words", () => {
+    const readme = readFileSync(join(dir, "README.md"), "utf8");
+    expect(Object.entries(CONTENT_REASONS).filter(([reason, situation]) => !readme.includes(`| \`${reason}\` | ${situation} |`)).map(([reason]) => reason)).toEqual([]);
   });
 });

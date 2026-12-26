@@ -132,11 +132,11 @@ describe("what an entry of the trash cannot come back with", () => {
     });
   });
 
-  it("are the item of a list where a part is refused that the item cannot do without, and the field where no list is around it", async () => {
-    const card = { type: "object", properties: { type: { const: "card" }, text: { type: "string" }, size: { type: "number" } }, required: ["type", "text"], additionalProperties: false };
+  it("are what stands around a refused part that it cannot do without, no more than that", async () => {
+    const card = { type: "object", properties: { type: { const: "card" }, text: { type: "string" }, size: { type: "number" }, link: { type: "object", properties: { url: { type: "string" } }, required: ["url"] } }, required: ["type", "text"], additionalProperties: false };
     const validator = await createValidator({ schemas: { "notes.body": { type: "array", items: { oneOf: [card, part("box", { cards: { type: "array", items: card } })] } }, "notes.card": card }, maxDepth: 32, maxNodes: 200 }, "/", silentLogger);
-    const body = [{ type: "card", text: 1 }, { type: "card", text: "x", size: "big" }, { type: "box", cards: [{ type: "card", text: "y" }, { type: "card", text: [], size: "big" }] }];
-    expect(validator.omissions("notes.body", body)).toEqual(["/body/0", "/body/1/size", "/body/2/cards/1"].map((path) => ({ field: "body", path, reason: "value-mismatch" })));
+    const body = [{ type: "card", text: 1 }, { type: "card", text: "x", size: "big" }, { type: "box", cards: [{ type: "card", text: "y" }, { type: "card", text: [], size: "big" }] }, { type: "card", text: "z", link: { url: 5 } }];
+    expect(validator.omissions("notes.body", body)).toEqual(["/body/0", "/body/1/size", "/body/2/cards/1", "/body/3/link"].map((path) => ({ field: "body", path, reason: "value-mismatch" })));
     expect(validator.omissions("notes.card", { type: "card", text: "x", size: "big" })).toEqual([{ field: "card", path: "/card/size", reason: "value-mismatch" }]);
     expect(validator.omissions("notes.card", { type: "card", text: 1 })).toEqual([{ field: "card", reason: "value-mismatch" }]);
   });

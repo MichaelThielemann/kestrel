@@ -53,22 +53,17 @@ const outermost = (paths: Iterable<string>): string[] => {
   return [...all].filter((path) => !isInside(path, all));
 };
 
-function itemAround(value: unknown, path: string): string {
-  const [, ...keys] = path.split("/");
-  let at = value;
-  let item = "/";
-  for (const [i, key] of keys.entries()) {
-    if (Array.isArray(at)) item = `/${keys.slice(0, i + 1).join("/")}`;
-    at = typeof at === "object" && at !== null && Object.hasOwn(at, unescapePointer(key)) ? boundaryCast<Record<string, unknown>>(at, "json")[unescapePointer(key)] : undefined;
-  }
-  return item;
+function isItem(value: unknown, path: string): boolean {
+  const [, ...keys] = path.split("/").map(unescapePointer);
+  const around = keys.slice(0, -1).reduce<unknown>((at, key) => (typeof at === "object" && at !== null && Object.hasOwn(at, key) ? boundaryCast<Record<string, unknown>>(at, "json")[key] : undefined), value);
+  return Array.isArray(around);
 }
 
 /**
  * What of `value`, which an entry of the trash holds in `field`, no restore can write: the texts in HTML that cleaning
- * refuses and the parts that `inspect`, the check of a value from the trash, refuses. A part its surroundings need is
- * named with the item of the list it stands in. The whole of `value` is named when that is what is refused, when it does
- * not pass without the parts either, and when these are more than {@link PART_LIMIT}.
+ * refuses and the parts that `inspect`, the check of a value from the trash, refuses. A part that what stands around it
+ * needs is named with that. The whole of `value` is named when that is what is refused, when it does not pass without the
+ * parts either, and when these are more than {@link PART_LIMIT}.
  */
 export function omissionsIn(field: string, schema: SchemaNode, value: unknown, inspect: (value: unknown) => Inspection): RestoreOmission[] {
   const texts: RestoreOmission[] = [];
@@ -81,12 +76,15 @@ export function omissionsIn(field: string, schema: SchemaNode, value: unknown, i
     const { [field]: left = null } = withoutOmissions({ [field]: value }, omitting(paths));
     return left === null ? [] : outermost(inspect(left).problems.map(({ path }) => path));
   };
-  const refused = refusedWithout([]);
-  if (refused.length === 0) return texts;
+  let parts = refusedWithout([]);
+  if (parts.length === 0) return texts;
   const whole: RestoreOmission[] = [{ field, reason: "value-mismatch" }];
-  if (refused.includes("/") || refused.length > PART_LIMIT) return whole;
-  const items = new Map<string, string[]>();
-  for (const path of refused) items.set(itemAround(value, path), [...(items.get(itemAround(value, path)) ?? []), path]);
-  const parts = [...items].flatMap(([item, own]) => (refusedWithout([...[...items.keys()].filter((other) => other !== item && other !== "/"), ...own]).length === 0 ? own : [item]));
-  return parts.includes("/") || refusedWithout(parts).length > 0 ? whole : omitting(parts);
+  for (;;) {
+    if (parts.includes("/") || parts.length > PART_LIMIT) return whole;
+    const named = new Set(parts);
+    const members = parts.filter((path) => !isItem(value, path));
+    const found = refusedWithout(members).filter((path) => !named.has(path) && !isInside(path, named));
+    if (found.length === 0) return refusedWithout(parts).length > 0 ? whole : omitting(parts);
+    parts = outermost([...parts.map((path) => found.find((around) => path.startsWith(`${around}/`)) ?? path), ...found]);
+  }
 }

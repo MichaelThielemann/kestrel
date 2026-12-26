@@ -73,7 +73,7 @@ export interface TrashEntry {
   parentEntry: string | null;
   /** The stored values in the form a write takes: for a document every field, for a translation the localized fields of its locale. */
   fields: Record<string, unknown>;
-  /** What each of `fields` was then; empty for an entry an earlier release kept. */
+  /** What each of `fields` was then. */
   forms: Record<string, FieldForm>;
   /** What the document held in fields the site did not declare any more, as `readUndeclared` answers it: with a translation what belongs to its locale, all else with the document. In no answer. */
   stored: Record<string, StoredValue>;

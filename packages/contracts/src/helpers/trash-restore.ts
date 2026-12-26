@@ -11,6 +11,12 @@ export const OMISSION_REASONS = {
   ...MARKUP_REASONS,
 } as const;
 
+/** The `details.reason` of the refusal to bring back a translation into a language the site no longer has; `details.locale` names it. */
+export const LANGUAGE_REMOVED = "language-removed";
+
+/** What to do about the {@link LANGUAGE_REMOVED} of `locale`. */
+export const languageRemovedFix = (locale: string): string => `add "${locale}" to the languages of the site and restore the translation then, or remove it from the trash`;
+
 export type OmissionReason = keyof typeof OMISSION_REASONS;
 
 /** A part of an entry of the trash that cannot come back. */

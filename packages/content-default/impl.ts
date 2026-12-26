@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import type { Content, ContentDocument, ContentError, ContentModel, FieldDefinition, FieldError, FieldType, LocaleOptions, Validation } from "@michaelthielemann/kestrel-contracts/content";
 import { err, failure, isErr, ok, type KestrelError, type Result } from "@michaelthielemann/kestrel-contracts/errors";
-import { BASED_ON, CHANGED, numberOrNull, stampColumn, stateOf, translatedLocales, type TranslationStates } from "./state.ts";
+import { BASED_ON, CHANGED, holdsLocale, numberOrNull, stampColumn, stateOf, translatedLocales, type TranslationStates } from "./state.ts";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import { noteRead } from "@michaelthielemann/kestrel/reads";
 import type { Err } from "@michaelthielemann/kestrel/result";
@@ -437,7 +437,7 @@ export async function createContentDefault(model: ContentModel, db: Persistence,
     if (expected !== undefined && existing.value.updatedAt !== expected) return stale(typeName, existing.value.id, existing.value.updatedAt);
     const removal = removalOf(typeName, existing.value, locale);
     if (removal === "absent") {
-      const cleared = await clearUndeclared(typeName, existing.value.id, locale);
+      const cleared = holdsLocale(type, existing.value, locale) ? ok(false) : await clearUndeclared(typeName, existing.value.id, locale);
       if (isErr(cleared)) return cleared;
       return cleared.value ? ok(fromRow(typeName, existing.value, defaultLocale)) : err(failure("NOT_FOUND", `${typeName}/${id} has no ${locale} translation`));
     }

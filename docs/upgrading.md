@@ -1129,14 +1129,14 @@ things follow:
   would delete such parts in another field, the answer is `400` with `kept-undeclared` and no number; an account that sees every
   field has to do it.
 
-An entry of the trash and an older version that hold such parts can be restored now; 6.x refused both. The parts come back
-as they were, and the answer names them in `_undeclared`. In a restore pipeline of your own, write
+An older version that holds such parts can be restored now, which 6.x refused, and so can an entry of the trash. The parts
+come back as they were, and the answer names them in `_undeclared`. In a restore pipeline of your own, write
 `validate.check:<type>.<field>?origin=trash` and `validate.sanitize:<type>.<field>?origin=trash` behind `content.loadTrash`,
 and the same steps with `?origin=revision` behind `revisions.restore`; the boot warns about a missing origin
-(`undeclared-in-version`, `trash-entry-refused`). A role with a field grant gets `_undeclared` only when the grant names it. A file that only such a
-part uses can be deleted, since nothing tells that a text there is the id of a file; an internal link in it still counts.
-Where a declared block type for the same place keeps a file under a member of the same name, the file counts as used all the
-same, and deleting it answers `409`.
+(`undeclared-in-version`, `trash-entry-refused`). A role with a field grant gets `_undeclared` only when the grant names it. A
+file that only such a part uses can be deleted, since nothing tells that a text there is the id of a file; an internal link in
+it still counts. Where a declared block type for the same place keeps a file under a member of the same name, the file counts
+as used all the same, and deleting it answers `409`.
 
 The values of a field that was removed from the content model come back as well: they stay in the database as before, and an
 entry of the trash keeps them beside its other values. No answer shows them. When the database has no place for one any more,

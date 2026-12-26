@@ -11,7 +11,7 @@ import { pointerTo } from "@michaelthielemann/kestrel-contracts/helpers/correcti
 import { UNDECLARED_ANSWER, undeclaredRestored } from "@michaelthielemann/kestrel-contracts/helpers/declared";
 import { isKept, withheldNotice, withoutKept } from "@michaelthielemann/kestrel-contracts/helpers/kept-fields";
 import type { KeptFields } from "@michaelthielemann/kestrel-contracts/keptFields";
-import { REPLACED_ANSWER, withoutOmissions, type ReplacedChoice } from "@michaelthielemann/kestrel-contracts/helpers/trash-restore";
+import { LANGUAGE_REMOVED, languageRemovedFix, REPLACED_ANSWER, withoutOmissions, type ReplacedChoice } from "@michaelthielemann/kestrel-contracts/helpers/trash-restore";
 import { NOT_NAMED } from "./complete.step.ts";
 import { addressOf, createJudge, judged, restoredAs, statusOf, type JudgingInstance, type Status } from "./complete.judge.ts";
 import { joinedOmissions, refusedOmissions } from "./trash.omit.ts";
@@ -147,8 +147,8 @@ export function loadTrashStep(content: Instance) {
       const { locale: language } = entry;
       if (entry.kind === "translation" && language !== null && !(content.model().locales ?? []).includes(language)) {
         return ctx.fail(failure("CONFLICT", `${type}/${entry.documentId} is a translation into "${language}", a language the site no longer has`, {
-          details: { reason: "language-removed" satisfies ContentReason, locale: language },
-          hint: `add "${language}" to the languages of the site and restore the translation then, or remove it from the trash`,
+          details: { reason: LANGUAGE_REMOVED satisfies ContentReason, locale: language },
+          hint: languageRemovedFix(language),
         }));
       }
       const places = await trash.place(entry);

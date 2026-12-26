@@ -400,7 +400,8 @@ was made localized, or shared again, since the delete takes the value of the doc
 new form; with a translation, whose text would then stand in every language, the value goes back to where it was stored. So
 do the texts of a document in a language the site no longer has: the document comes back without them in its answer, and its
 other languages follow as translations. A translation into such a language is refused (`409`, `language-removed`) and comes back once the site has the
-language again. No answer shows
+language again. A value of a field the site has replaced under `renames` goes back to the old field, beside the schema: the
+migration that copied such values does not run for an entry in the trash, so its new field comes back empty. No answer shows
 them, and only the following question names such a field. A part of the entry that cannot come back is asked about by `content.requireRestorable`: `409` with
 `details.omit`, a list of `{ field, path?, reason }`, and the first reason in `details.reason`. `no-field` is a value of a field
 the database has no place for any more, `value-taken` one of a removed field that had to be unique and that another entry holds
@@ -551,6 +552,7 @@ storage reason in `details.reason`, which is none of these.
 | `incomplete` | a required field would hold nothing in a document that stands live |
 | `undeclared` | the write would delete parts of the stored document that the site no longer declares, and its request does not agree to that number |
 | `lastTranslation` | the translation to remove is the only one of its document |
+| `language-removed` | an entry to restore is a translation into a language the site no longer has |
 | `value-too-deep` | more than 512 lists and objects stand inside each other in a field |
 | `value-too-large` | a field is too large to look for parts the site no longer declares, so the entry is not given out |
 | `invalid-filter-value` | a filter value does not parse for its field |
@@ -562,6 +564,7 @@ storage reason in `details.reason`, which is none of these.
 | `kept-undeclared` | the write would delete content the site no longer declares in a field the request must not change |
 | `no-field` | the entry holds a value of a field the site no longer has a place for |
 | `value-mismatch` | the entry holds a value its field does not take, such as one of another kind |
+| `value-taken` | the entry holds a value of a field the site no longer declares that had to be unique, and another entry holds the same by now |
 | `markup-too-deep` | a text or a file has more elements inside each other than are read |
 | `frames-too-complex` | the texts of a field have more iframe elements, and pieces of text in them, than are read |
 | `formatting-too-complex` | the texts of a field have formatting, such as bold or a link, around more paragraphs and other blocks than are read |

@@ -2,7 +2,7 @@ import type { Document } from "@michaelthielemann/kestrel-contracts/persistence2
 import type { ContentError, FieldDefinition, FieldType } from "@michaelthielemann/kestrel-contracts/content";
 import type { Result } from "@michaelthielemann/kestrel-contracts/errors";
 import { localizedColumn } from "@michaelthielemann/kestrel-contracts/helpers/content-locale";
-import { decisiveFields } from "@michaelthielemann/kestrel-contracts/helpers/content-schema";
+import { contentFieldDefinition, decisiveFields } from "@michaelthielemann/kestrel-contracts/helpers/content-schema";
 
 /** The system column that holds when the localized content of a locale last changed. */
 export const CHANGED = "_changed";
@@ -17,6 +17,11 @@ export const BASED_ON = "_basedOn";
 export function translatedLocales(type: { fields: Readonly<Record<string, FieldType | FieldDefinition>> }, row: Readonly<Record<string, unknown>>, locales: readonly string[]): Record<string, boolean> {
   const decisive = decisiveFields(type.fields);
   return Object.fromEntries(locales.map((locale) => [locale, decisive.length > 0 && decisive.every((name) => (row[localizedColumn(name, locale)] ?? null) !== null)]));
+}
+
+/** Whether `row` holds a value of `locale` in any localized field, one of a locale that {@link translatedLocales} does not count included. */
+export function holdsLocale(type: { fields: Readonly<Record<string, FieldType | FieldDefinition>> }, row: Readonly<Record<string, unknown>>, locale: string): boolean {
+  return Object.entries(type.fields).some(([name, raw]) => contentFieldDefinition(raw).localized === true && (row[localizedColumn(name, locale)] ?? null) !== null);
 }
 
 /** The column of `kind` (`CHANGED` or `BASED_ON`) for `locale`. */

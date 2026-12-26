@@ -353,3 +353,92 @@ describe("a removal of a language that stopped halfway", () => {
     expect(await whole(db, id)).toMatchObject({ teaser__en: "Teaser", meta__en: '["b"]' });
   });
 });
+
+describe("removing a language that holds a part of its texts", () => {
+  it("answers 404 and leaves all of them, whatever stands beside the schema", async () => {
+    const intro = { type: "text", localized: true };
+    const fields = { title: { ...title, required: true }, intro, teaser: REMOVED.teaser };
+    const db = createFakePersistence();
+    const first = await boot(db, fields);
+    const { id } = expectOk(await first.create("notes", { title: "Eins" }, { locale: "de" }));
+    expectOk(await db.updateOne("notes", id, { intro__en: "Intro", teaser__en: "Teaser" }));
+    const content = await boot(db, { title: fields.title, intro });
+    const before = await whole(db, id);
+    expect(await content.removeTranslation("notes", id, "en")).toMatchObject({ ok: false, error: { code: "NOT_FOUND" } });
+    expect(await whole(db, id)).toEqual(before);
+  });
+});
+
+describe("a field the site changed twice", () => {
+  it("brings back the value of today and the one before it, each to its own place", async () => {
+    const db = createFakePersistence();
+    const first = await boot(db, { title, price: "number" });
+    const { id } = expectOk(await first.create("notes", { title: "Eins", price: 5 }, { locale: "de" }));
+    const content = await boot(db, { title, price: { type: "text", localized: true } }, { dropped: { notes: ["price"] } });
+    expectOk(await content.update("notes", id, { price: "ab 5 Euro" }, { locale: "de" }));
+    const before = await whole(db, id);
+    await removed(content, id);
+    expect(await restore(content, "document")).toMatchObject({ status: 200, result: { price: "ab 5 Euro" } });
+    expect(await whole(db, id)).toEqual(before);
+    expect(before).toMatchObject({ price: 5, price__de: "ab 5 Euro" });
+  });
+
+  const FORMS = {
+    none: undefined,
+    text: "text",
+    "text per language": { type: "text", localized: true },
+    json: "json",
+    "json per language": { type: "json", localized: true },
+    number: "number",
+  } as const;
+  type Form = keyof typeof FORMS;
+  const forms = Object.keys(FORMS).map((form) => boundaryCast<Form>(form, "host"));
+  const modelOf = (form: Form): Values => (form === "none" ? { title } : { title, part: FORMS[form] });
+  const valueOf = (form: Form, n: number): Values => (form === "none" ? {} : { part: form === "number" ? n : form.startsWith("json") ? { n } : `n ${n}` });
+  const SITES: readonly (readonly [string, Values])[] = [["both languages", {}], ["en", { locales: ["en"], defaultLocale: "en" }], ["de", { locales: ["de"] }]];
+  const perLanguage = (form: Form): boolean => form.endsWith("language");
+  const kindOf = (form: Form): string => form.split(" ")[0] ?? "";
+  const isRefusedAtBoot = (first: Form, second: Form): boolean => first !== "none" && second !== "none" && perLanguage(first) === perLanguage(second) && kindOf(first) !== kindOf(second);
+  const sequences = forms.flatMap((first) => forms.filter((second) => !isRefusedAtBoot(first, second)).flatMap((second) => forms.map((last) => [first, second, last] as const)));
+  const given = { dropped: { notes: ["part"] } };
+
+  const heldIn = (row: Values | null): string[] => Object.entries(row ?? {}).flatMap(([name, value]) => (name.startsWith("part") ? [JSON.stringify(value).replace(/\D/g, "")] : []));
+
+  async function lostUnasked([first, second, last]: (typeof sequences)[number], languages: Values): Promise<string | undefined> {
+    const db = createFakePersistence();
+    const start = await boot(db, modelOf(first));
+    const { id } = expectOk(await start.create("notes", { title: "Eins", ...valueOf(first, 11) }, { locale: "de" }));
+    expectOk(await start.update("notes", id, { title: "One", ...(perLanguage(first) ? valueOf(first, 12) : {}) }, { locale: "en" }));
+    const middle = await boot(db, modelOf(second), second === "none" || first === "none" ? {} : given);
+    expectOk(await middle.update("notes", id, valueOf(second, 21), { locale: "de" }));
+    if (perLanguage(second)) expectOk(await middle.update("notes", id, valueOf(second, 22), { locale: "en" }));
+    const before = heldIn(await whole(db, id));
+    await removed(middle, id);
+    const content = await boot(db, modelOf(last), { ...(last === "none" ? {} : given), ...languages });
+    const named: string[] = [];
+    for (const kind of ["document", "translation"] as const) {
+      const asked = await restore(content, kind);
+      if (asked.status === 200 || asked.details?.reason === "language-removed") continue;
+      const { omit = [] } = boundaryCast<{ omit?: RestoreOmission[] }>(asked.details ?? {}, "host");
+      named.push(...omit.map(({ field }) => field));
+      const back = await restore(content, kind, { omitFields: omit.map(({ field }) => field).join(",") });
+      if (back.status !== 200) return `${kind} is stuck: ${String(back.error)}`;
+    }
+    const left = heldIn(await whole(db, id));
+    for (const entry of await entries(content)) {
+      const kept = expectOk(await content.trash!.read(entry.id));
+      left.push(...heldIn({ ...kept?.fields, ...kept?.stored }));
+    }
+    const lost = before.filter((value) => !left.includes(value));
+    return lost.length === named.length ? undefined : `lost ${lost.join(", ") || "nothing"}, asked about ${named.join(", ") || "nothing"}`;
+  }
+
+  it.each(SITES)("loses no value the question did not name, on a site with %s", async (_, languages) => {
+    const wrong: string[] = [];
+    for (const sequence of sequences) {
+      const found = await lostUnasked(sequence, languages);
+      if (found !== undefined) wrong.push(`${sequence.join(" > ")}: ${found}`);
+    }
+    expect(wrong).toEqual([]);
+  });
+});
