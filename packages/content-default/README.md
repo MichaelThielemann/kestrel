@@ -66,10 +66,11 @@ later start converts a column in two cases only: no condition keeps its empty te
 nothing is recorded about it yet, as for a JSON field that got its first schema. A text kept for its language or for the
 existence of the entry stays `""` when the language becomes the default one or the field no longer decides, until a write
 sends the field again. So once such a change of the model is taken back, these texts show what they showed before. The
-other way round nothing is written, since a `null` does not tell an emptied text from one that was never entered; when at least one entry
-holds it, the start says so with the field, the cause, the fix and the number of entries:
+other way round nothing is written, since a `null` does not tell an emptied text from one that was never entered; when at
+least one entry holds it, the start says so with the field, the cause, the fix and the number of entries:
 `empty-text-default-language-changed` and `empty-text-decides-existence` are boot findings, both marked `stopsDeploy`, and
-`empty-text-condition-added` is a line in the log. The record is instance state that an update does not take over from its
+`empty-text-condition-added` is a line in the log. The record of a language or a text field that the model leaves out
+stays, so one that comes back is compared as well. The record is instance state that an update does not take over from its
 copy, so the first start after the update from 6.x reads the content once more and finds nothing to write.
 The config key `indexes` declares secondary indexes per type: `{ pages: [["slug"], ["title", "updatedAt"]] }`, lists of
 field names of the model or `createdAt` and `updatedAt`. An index naming a localized field is built once per locale,

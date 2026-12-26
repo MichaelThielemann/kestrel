@@ -10,7 +10,7 @@ import { guardStorage, refusalOf, runShapeMigrations, type Detection, type Modul
 import type { Document, Persistence } from "@michaelthielemann/kestrel-contracts/persistence2";
 import { KestrelBootError } from "@michaelthielemann/kestrel/errors";
 import type { Logger } from "@michaelthielemann/kestrel/logger";
-import { findingsOfGrown, isOfModel, planForms, readForms, warnOfGrown, writeForms, type FormPlan, type Grown, type GrownFinding, type Place } from "./emptyTextForms.ts";
+import { findingsOfGrown, isOfModel, planForms, readForms, warnOfGrown, writeForms, type FormPlan, type Grown, type GrownFinding, type Place, type PlannedType } from "./emptyTextForms.ts";
 import type { EmptyTexts } from "./emptyTexts.ts";
 
 /** The module name the storage version row is kept under. */
@@ -53,18 +53,24 @@ interface Walked {
   read?: (type: string, row: Document) => void;
 }
 
-function placesOf({ locales = [], types }: ContentModel, type: string, known: ReadonlySet<string>): Place[] {
+function placesOf({ locales = [], types }: ContentModel, type: string): Place[] {
   return Object.entries(types[type]?.fields ?? {}).flatMap(([field, raw]) => {
     const { type: kind, localized } = contentFieldDefinition(raw);
-    const json = kind === "json" && known.has(`${type}.${field}`);
+    const json = kind === "json";
     if (!json && !isTextField(kind)) return [];
     return (localized === true ? locales : [undefined]).map((locale) => ({ field, locale, column: locale === undefined ? field : localizedColumn(field, locale), json }));
   });
 }
 
-function typesOf({ model, completeness }: Pick<Conversion, "model" | "completeness">): Array<{ type: string; places: Place[] }> {
+function typesOf({ model, completeness }: Pick<Conversion, "model" | "completeness">): PlannedType[] {
   const known = new Set(completeness?.targets());
-  return Object.keys(model.types).map((type) => ({ type, places: placesOf(model, type, known) })).filter(({ places }) => places.length > 0);
+  return Object.keys(model.types)
+    .map((type) => {
+      const all = placesOf(model, type);
+      const places = all.filter(({ field, json }) => !json || known.has(`${type}.${field}`));
+      return { type, places, unread: all.filter((place) => !places.includes(place)).map(({ column }) => column) };
+    })
+    .filter(({ places }) => places.length > 0);
 }
 
 function walkOf({ model, completeness, emptyTexts, pace = createPacer, stopped = () => null, leaves = () => false, wrote }: Conversion, { only, read }: Walked = {}) {

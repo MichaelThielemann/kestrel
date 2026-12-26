@@ -344,6 +344,14 @@ describe("a start after the texts that stay have changed", () => {
     expect((await rowsOf(db, "pages")).map(({ teaser__en }) => teaser__en).sort()).toEqual(["", null]);
   });
 
+  it("find what was emptied in a former default language that was removed and is a further one now", async () => {
+    const { db } = await databaseWith(1);
+    await settled(db);
+    await settled(db, { model: await withModel(db, (changed) => Object.assign(changed, { defaultLocale: "en", locales: ["en"] })) });
+    const model = await withModel(db, (changed) => (changed.defaultLocale = "en"));
+    expect(await settled(db, { model })).toMatchObject([{ check: "empty-text-default-language-changed", message: expect.stringContaining('"pages.teaser" in the language "de" holds null') as unknown, hint: expect.stringMatching(/^1 entry holds null/) as unknown }]);
+  });
+
   it("leave an entry in the default language after another field was required for a while", async () => {
     const { db } = await databaseWith(0);
     const languages = async (): Promise<unknown> => (await rowsOf(db, "banners")).map((row) => translatedLocales(MODEL.types.banners!, row, ["de", "en"]));
@@ -390,6 +398,11 @@ describe("a start after the texts that stay have changed", () => {
     await settled(db, { provider: createFakeCompleteness({}) });
     await settled(db);
     expect((await rowsOf(db, "pages")).map(({ body__de }) => body__de)).toEqual([[{ heading: null, id: "" }], [{ heading: null, id: "" }]]);
+
+    await settled(db, { provider: createFakeCompleteness({}) });
+    expectOk(await db.updateMany("pages", {}, { body__de: [{ heading: "" }] }));
+    await settled(db);
+    expect((await rowsOf(db, "pages")).map(({ body__de }) => body__de)).toEqual([[{ heading: null }], [{ heading: null }]]);
   });
 });
 

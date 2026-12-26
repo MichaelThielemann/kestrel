@@ -16,6 +16,13 @@ export interface Place {
   json: boolean;
 }
 
+/** The columns of a content type that a start looks at, and those of its JSON fields without a known schema. */
+export interface PlannedType {
+  type: string;
+  places: readonly Place[];
+  unread: readonly string[];
+}
+
 type Form = "null" | "condition" | "content" | "left";
 const FORMS: readonly unknown[] = ["null", "condition", "content", "left"] satisfies Form[];
 
@@ -104,18 +111,19 @@ export async function writeForms(db: Persistence, rows: readonly Row[]): Promise
 /**
  * Compares the recorded forms with what `emptyTexts` says about the `places` of each type now. A column is converted when
  * only a condition kept its empty texts, or when nothing is recorded about it, as after the first conversion or for a JSON
- * field that got its first schema.
+ * field that got its first schema. The record of a column the model does not have now stays, so that a language or a field
+ * that comes back is compared with it.
  */
-export function planForms({ rows }: Forms, types: ReadonlyArray<{ type: string; places: readonly Place[] }>, emptyTexts: Pick<EmptyTexts, "keptFor">): FormPlan {
+export function planForms({ rows }: Forms, types: readonly PlannedType[], emptyTexts: Pick<EmptyTexts, "keptFor">): FormPlan {
   const convert = new Set<string>();
   const grown: Grown[] = [];
   const next: Row[] = [];
   const left = new Set<string>();
   const keyOf = (type: string, field: string, locale: string | undefined): string => `${type} ${field} ${locale ?? ""}`;
-  for (const { type, places } of types) {
+  for (const { type, places, unread } of types) {
     const row = rows.find((one) => one.type === type);
     if (row === undefined) continue;
-    const forms = Object.fromEntries(Object.entries(row.forms).filter(([, form]) => form !== "null"));
+    const forms = Object.fromEntries(Object.entries(row.forms).filter(([column]) => !unread.includes(column)));
     for (const place of places) {
       const keptFor = emptyTexts.keptFor(type, place.field, place.locale);
       const was = Object.hasOwn(row.forms, place.column) ? row.forms[place.column] : undefined;
