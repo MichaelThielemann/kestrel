@@ -48,6 +48,11 @@ section and later are checked against the rule reference.
   names these pages. The effort is counted from the HTML and never timed, so the same content gives the same file. In 5.0.0 to 6.1.0 256 KiB of paragraphs
   inside 500 `<div>` kept the server busy for several seconds at each export, 64 KiB of them inside 240 lists for about 40 seconds.
   Sites with `llms.full: true` are concerned.
+- `sanitize-svg` and `validate-jsonschema` require `sanitize-html` ^2.19.0 (was ^2.18.1), which fixes a published advisory on
+  `<noscript>` inside an element that cleaning takes out. For such a text or file more is taken out than before. An SVG file loses
+  what stands in `<Style>`, `<SCRIPT>`, `<Iframe>`, `<Textarea>`, `<Option>`, `<XMP>` and `<foreignobject>` in any spelling, as it
+  did in the usual one; before, only the elements went and their text stayed. That version drops the rest of a text with more than 1,000 elements inside each other without an error.
+  Here such a text is refused at 512 and never stored shortened.
 
 ### Breaking
 

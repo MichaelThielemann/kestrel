@@ -1,3 +1,4 @@
+import sanitizeHtml from "sanitize-html";
 import { describe, expect, it } from "vitest";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import { createContext, type Context } from "@michaelthielemann/kestrel/context";
@@ -50,6 +51,13 @@ describe("a text whose elements nest", () => {
     for (const text of [nested(LIMIT + 1), nested(LIMIT + 1, "x"), "<b>".repeat(LIMIT + 1), nested(LIMIT + 1, "noscript"), `<svg>${"<g>".repeat(LIMIT)}`, `${"<b>".repeat(LIMIT - 1)}<iframe><i><u>`, `${nested(300)}<table>${nested(LIMIT, "div")}`]) {
       expect(() => sanitize(text), text.slice(0, 60)).toThrow(/512 elements/);
     }
+  });
+
+  it("is refused before sanitize-html stops reading, which drops the rest of a text without a word", () => {
+    const textAt = (depth: number) => `<p>before</p>${"<b>".repeat(depth)}inside${"</b>".repeat(depth)}<p>after</p>`;
+    expect(sanitizeHtml(textAt(1500))).not.toContain("after");
+    for (const depth of [LIMIT + 1, 998, 999, 1000, 1001, 1500]) expect(() => cleanHtml(textAt(depth)), String(depth)).toThrow(/512 elements/);
+    expect(cleanHtml(textAt(LIMIT)).html).toBe(textAt(LIMIT));
   });
 
   it("counts what is open at the same time, and no element a parser closes on its own", () => {

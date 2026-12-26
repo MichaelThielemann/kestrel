@@ -37,7 +37,7 @@
   },
   "dependencies": {
     "postcss": "^8.5.32",
-    "sanitize-html": "^2.18.1",
+    "sanitize-html": "^2.19.0",
     "zod": "^4.6.6"
   },
   "devDependencies": {

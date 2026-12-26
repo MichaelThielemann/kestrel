@@ -16,6 +16,12 @@ describe("sanitizeSvg", () => {
     expect(out).not.toContain("<image");
   });
 
+  it("drops what stands in an element without markup, in any spelling of its name", () => {
+    for (const name of ["script", "SCRIPT", "style", "Style", "iframe", "Iframe", "Textarea", "Option", "XMP", "foreignObject", "foreignobject"]) {
+      expect(sanitizeSvg(`<svg><g><${name}>a<text>b</text></${name}><text>c</text></g></svg>`), name).toBe("<svg><g><text>c</text></g></svg>");
+    }
+  });
+
   it("strips external href and javascript: href but keeps internal references", () => {
     const dirty = '<svg xmlns="http://www.w3.org/2000/svg"><defs><linearGradient id="g1"><stop offset="0" stop-color="red"/></linearGradient></defs><use xlink:href="https://evil.example/x.svg#y"/><use href="javascript:alert(1)"/><use href="#g1"/></svg>';
     const out = sanitizeSvg(dirty);
