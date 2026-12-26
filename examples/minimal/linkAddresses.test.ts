@@ -63,3 +63,19 @@ describe("a link address sent to a running server", () => {
     expect(warnings).toEqual(["corrections-not-answered checkOnly"]);
   });
 });
+
+describe("a field with HTML and a link address, in a pipeline that only checks it", () => {
+  it("still refuses the start: the write of the check counts as no cleaning", async () => {
+    const config: KestrelConfigInput = {
+      modules: [
+        { use: "@michaelthielemann/kestrel-persistence-sqlite", config: { file: ":memory:" } },
+        { use: "@michaelthielemann/kestrel-content-default", config: { types: { notes: { kind: "multi", fields: { blocks: "json" } } } } },
+        { use: "@michaelthielemann/kestrel-validate-jsonschema", config: { schemas: { "notes.blocks": { type: "array", items: { type: "object", properties: { text: { type: "string", format: "html" }, link } } } } } },
+      ],
+      triggers: [{ http: "POST /notes", pipeline: "createNote" }],
+      http: null,
+    };
+    const unclean = definePipeline({ name: "createNote", steps: ["validate.check:notes.blocks", "content.create:notes"] });
+    await expect(boot({ config, modules: await loadModules(root, config), pipelines: [unclean], root, logger: silentLogger })).rejects.toThrow(/validate\.sanitize:notes\.blocks/);
+  });
+});
