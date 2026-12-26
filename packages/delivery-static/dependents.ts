@@ -3,43 +3,75 @@ import { err, isErr, ok, type Result } from "@michaelthielemann/kestrel-contract
 import type { Filter } from "@michaelthielemann/kestrel-contracts/query";
 import { MEDIA_TYPE } from "./datamedia.ts";
 import { canonicalJson } from "./dependencies.ts";
-import { dependencyPrefix, scan, statusIdOf, typePrefix } from "./keys.ts";
+import { dependencyPrefix, scan, statusIdOf, typePrefix, type OutputRef } from "./keys.ts";
 import { dataState, mediaChange } from "./mediachanges.ts";
 import type { Delivery, DeliveryError, DependencyRow, DependencySet, StatusRow } from "./types.ts";
 import { ALL_OUTPUTS, DEPENDENCIES, DEPENDENCY_SETS, MARKABLE, MARK_CHUNK, PAGE, REMARKABLE, STATUS, WITHHELD_CHANGE } from "./constants.ts";
 import { chunks, idExcludes, transientOnly } from "./helpers.ts";
 import type { Runtime } from "./runtime.ts";
 
+interface LinkGroup {
+  locale: string;
+  rules: Record<string, unknown>;
+  path: string | null;
+  outputs: string[];
+}
+
 export function createDependents(rt: Runtime) {
   const { content, site, db, logger, now, model, locales, deliveredTypes, deliveredLocales } = rt.env;
   const { typeConfig, dbFailure, pagedRows } = rt.base;
+
+  const linkGroups = (rows: readonly DependencyRow[]): LinkGroup[] => {
+    const groups = new Map<string, LinkGroup>();
+    for (const row of rows) {
+      if (row.kind !== "path") continue;
+      const key = `${row.depLocale ?? ""}\u0000${canonicalJson(row.rules)}\u0000${row.path ?? ""}`;
+      const group = groups.get(key) ?? { locale: row.depLocale ?? "", rules: row.rules ?? {}, path: row.path, outputs: [] };
+      group.outputs.push(row.output);
+      groups.set(key, group);
+    }
+    return [...groups.values()];
+  };
+
+  const linkedPath = async (type: string, id: string, group: LinkGroup): Promise<{ path: string | null } | null> => {
+    const stub = { id: "", createdAt: 0, updatedAt: 0, ref: { type: "internal", collection: type, id } };
+    const resolved = await site.resolveLinks(type, stub, { ...(group.locale === "" ? {} : { locale: group.locale }), rules: group.rules });
+    if (isErr(resolved)) return null;
+    const link = resolved.value._links?.[id];
+    return { path: link !== undefined && "path" in link && typeof link.path === "string" ? link.path : null };
+  };
+
+  const isServedAt = async (type: string, id: string, group: LinkGroup): Promise<Result<boolean, DeliveryError>> => {
+    if (group.path === null) return ok(false);
+    const served = await rt.servedat.deliveredPaths([{ type, docId: id, locale: group.locale }]);
+    if (isErr(served)) return served;
+    const [answer] = served.value;
+    return ok(answer?.delivered === true && answer.path === group.path);
+  };
 
   const markReaders: Delivery["markDependents"] = async (type, ids) => {
     const changed = [...new Set(ids)];
     const recorded = await rt.changes.recordChange(type, changed);
     if (isErr(recorded)) return recorded;
     const outputs = new Set<string>();
+    const waiting = new Map<string, ReadonlySet<string>>();
     const isModelType = model.types[type] !== undefined;
     for (const id of changed) {
       const rows = await scan<DependencyRow>(db, DEPENDENCIES, dependencyPrefix("document", type, id));
       if (isErr(rows)) return err(dbFailure(rows.error));
-      const pathGroups = new Map<string, { locale: string; rules: Record<string, unknown>; path: string | null; outputs: string[] }>();
-      for (const row of rows.value) {
-        if (row.kind === "document") outputs.add(row.output);
-        if (row.kind !== "path" || !isModelType) continue;
-        const key = `${row.depLocale ?? ""}\u0000${canonicalJson(row.rules)}\u0000${row.path ?? ""}`;
-        const group = pathGroups.get(key) ?? { locale: row.depLocale ?? "", rules: row.rules ?? {}, path: row.path, outputs: [] };
-        group.outputs.push(row.output);
-        pathGroups.set(key, group);
+      const readers = new Set(rows.value.filter(({ kind }) => kind === "document").map(({ output }) => output));
+      const held = new Set<string>();
+      for (const group of isModelType ? linkGroups(rows.value) : []) {
+        const current = await linkedPath(type, id, group);
+        if (current !== null && current.path === group.path) continue;
+        const kept = current === null || current.path === null ? ok(false) : await isServedAt(type, id, group);
+        if (isErr(kept)) return kept;
+        for (const o of group.outputs) (kept.value ? held : readers).add(o);
       }
-      for (const group of pathGroups.values()) {
-        const stub = { id: "", createdAt: 0, updatedAt: 0, ref: { type: "internal", collection: type, id } };
-        const resolved = await site.resolveLinks(type, stub, { ...(group.locale === "" ? {} : { locale: group.locale }), rules: group.rules });
-        const link = isErr(resolved) ? undefined : resolved.value._links?.[id];
-        const current = link !== undefined && "path" in link && typeof link.path === "string" ? link.path : null;
-        if (isErr(resolved) || current !== group.path) for (const o of group.outputs) outputs.add(o);
-      }
+      for (const o of readers) if (!held.has(o)) outputs.add(o);
+      if (held.size > 0) waiting.set(id, held);
     }
+    const waitsFor = (id: string, output: string): boolean => waiting.get(id)?.has(output) === true;
     const typeRows = await scan<DependencyRow>(db, DEPENDENCIES, dependencyPrefix("type", type, null));
     if (isErr(typeRows)) return err(dbFailure(typeRows.error));
     for (const row of typeRows.value) outputs.add(row.output);
@@ -54,7 +86,8 @@ export function createDependents(rt: Runtime) {
     }
     for (const group of queryGroups.values()) {
       for (const id of changed) {
-        if (idExcludes(group.filter, id)) continue;
+        const open = group.outputs.filter((o) => !outputs.has(o) && !waitsFor(id, o));
+        if (open.length === 0 || idExcludes(group.filter, id)) continue;
         let member = true;
         try {
           const page = await content.list(type, { ...group.filter, id }, { ...(group.locale === null ? {} : { locale: group.locale }), limit: 2 });
@@ -62,10 +95,7 @@ export function createDependents(rt: Runtime) {
         } catch {
           member = true;
         }
-        if (member) {
-          for (const o of group.outputs) outputs.add(o);
-          break;
-        }
+        if (member) for (const o of open) outputs.add(o);
       }
     }
     const unknown = await pagedRows({ depSet: null, state: { in: MARKABLE }, type: { in: deliveredTypes }, locale: { in: deliveredLocales } }, (rows) => {
@@ -76,6 +106,18 @@ export function createDependents(rt: Runtime) {
     const marked = await rt.marking.markRows([...outputs], MARKABLE);
     if (isErr(marked)) return marked;
     return ok({ marked: marked.value });
+  };
+
+  const markLinking = async ({ type, docId, locale }: OutputRef): Promise<Result<void, DeliveryError>> => {
+    const rows = await scan<DependencyRow>(db, DEPENDENCIES, dependencyPrefix("document", type, docId));
+    if (isErr(rows)) return err(dbFailure(rows.error));
+    const outputs = new Set<string>();
+    for (const group of linkGroups(rows.value).filter((candidate) => candidate.locale === locale)) {
+      const current = await linkedPath(type, docId, group);
+      if (current === null || current.path !== group.path) for (const o of group.outputs) outputs.add(o);
+    }
+    const marked = await rt.marking.markRows([...outputs], MARKABLE);
+    return isErr(marked) ? marked : ok();
   };
 
   const markBehind = async (collection: string, states: ReadonlySet<string>): Promise<Result<void, DeliveryError>> => {
@@ -232,5 +274,5 @@ export function createDependents(rt: Runtime) {
     return ok({ paths: [...paths] });
   };
 
-  return { markReaders, markBehind, markDependents, markMoved, markAll, markPaths, markWithheld, servedPaths };
+  return { markReaders, markLinking, markBehind, markDependents, markMoved, markAll, markPaths, markWithheld, servedPaths };
 }

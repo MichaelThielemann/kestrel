@@ -103,6 +103,10 @@ function readingRenderer(content: Content) {
           const other = expectOk(await content.get("pages", block.id, input.locale === undefined ? {} : { locale: input.locale }));
           names.push(typeof other?.title === "string" ? other.title : "");
         }
+        if (block.type === "pages") {
+          const listed = expectOk(await content.list("pages", block.filter ?? {}, { sort: { slug: "asc" }, ...(input.locale === undefined ? {} : { locale: input.locale }) }));
+          names.push(...listed.items.map((page) => String(page.title)));
+        }
         if (block.type === "speakers") {
           const listed = expectOk(await content.list("speakers", block.filter ?? {}, { sort: { name: "asc" } }));
           names.push(...listed.items.map((s) => String(s.name)));
@@ -404,15 +408,36 @@ describe("delivery/static dependencies: marking", () => {
     expect(expectOk(await h.delivery.markDependents("lineups", ["unknown-id"]))).toEqual({ marked: 0 });
   });
 
-  it("a link marks its reader only when the target's path or published state changed", async () => {
+  it("a link marks its reader only when the target's path or published state changed, and a new path once the target is delivered there", async () => {
     const h = await harness();
     const ids = await seed(h);
     expectOk(await h.content.update("pages", ids.programm, { title: "Programm 2027" }, { locale: "de" }));
     expectOk(await h.delivery.markDependents("pages", [ids.programm]));
     expect(await h.marked()).toEqual([]);
     expectOk(await h.content.update("pages", ids.programm, { slug: "programm-2027" }, { locale: "de" }));
-    expectOk(await h.delivery.markDependents("pages", [ids.programm]));
+    expect(expectOk(await h.delivery.markDependents("pages", [ids.programm]))).toEqual({ marked: 0 });
+    expect(await h.marked()).toEqual([]);
+    expectOk(await h.delivery.publish("pages", ids.programm));
     expect(await h.marked()).toEqual([`${ids.info}/de`]);
+  });
+
+  it.each([
+    ["document it shows", "document", (shown: string) => ({ type: "page", id: shown })],
+    ["document of a list it shows", "query", () => ({ type: "pages", filter: { status: "published" } })],
+  ])("a page that waits for a moved link target is marked for another %s, changed at the same time", async (_what, kind, block) => {
+    const h = await harness();
+    const ids = await seed(h);
+    const shown = await h.page({ slug: "gezeigt", title: "Gezeigt", status: "published", body: [] });
+    const both = await h.page({ slug: "beide", title: "Beide", status: "published", body: [block(shown), { type: "text", link: `kestrel:pages:${ids.programm}` }] });
+    for (const id of [shown, both]) expectOk(await h.delivery.publish("pages", id));
+    const read = expectOk(await h.db.findMany<{ id: string; kind: string }>(DEPENDENCIES, { output: (await h.row(both))!.id, depType: "pages" }));
+    expect(read.items.map((row) => row.kind)).toContain(kind);
+    expectOk(await h.content.update("pages", ids.programm, { slug: "programm-2027" }, { locale: "de" }));
+    expectOk(await h.delivery.markDependents("pages", [ids.programm]));
+    expect(await h.marked()).toEqual([]);
+    expectOk(await h.content.update("pages", shown, { title: "Anders" }, { locale: "de" }));
+    expect(expectOk(await h.delivery.markDependents("pages", [ids.programm, shown]))).toEqual({ marked: 1 });
+    expect(await h.marked()).toEqual([`${both}/de`]);
   });
 
   it("a withdrawn link target marks its reader", async () => {

@@ -38,6 +38,8 @@ export function createCommit(rt: Runtime) {
     if (isErr(own)) return own;
     const masked = before === null ? ok() : await maskEarlierError(before);
     if (isErr(masked)) return masked;
+    const left = await rt.servedat.leaves(output, before, target.path);
+    if (isErr(left)) return left;
     const { kept, hashes: keptHashes, foreign, unknown } = own.value;
     const set = await rt.depsets.recordSet(output, before, renderId, work.set);
     const dropOwnSet = async (): Promise<void> => {

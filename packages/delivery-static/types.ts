@@ -232,9 +232,9 @@ export interface Delivery {
   exportSearchIndex(): Promise<Result<{ entries: number }, DeliveryError>>;
   /** Writes the data files of `collection`, or of every collection in `data.collections`, from the stored documents, and removes the files of collections that are no longer listed. */
   exportData(collection?: string): Promise<Result<{ entries: number }, DeliveryError>>;
-  /** With `data.collections`, first asks for the data files that show `type`. Marks every `live` or `error` output whose last render read one of `ids` of `type`, a list `type`'s store now puts one of them in, a link whose path changed, or nothing known. */
+  /** With `data.collections`, first asks for the data files that show `type`. Marks every `live` or `error` output whose last render read one of `ids` of `type`, a list `type`'s store now puts one of them in, a link whose path changed, or nothing known. An output that links to a document whose files still lie at the linked path is marked when they leave it. */
   markDependents(type: string, ids: readonly string[]): Promise<Result<{ marked: number }, DeliveryError>>;
-  /** Marks the outputs of every delivered locale of every moved document, whichever of its locales moved, since each output embeds the paths of all locales; then marks every output whose last render linked to one of them at a path that changed. A move costs one render per delivered locale of each moved document. */
+  /** Marks the outputs of every delivered locale of every moved document, whichever of its locales moved, since each output embeds the paths of all locales; every output whose last render linked to one of them at a path that changed is marked once the document is delivered at its new path. A move costs one render per delivered locale of each moved document. */
   markMoved(moves: readonly MovedPath[]): Promise<Result<{ marked: number }, DeliveryError>>;
   /** Marks the `live`, `error` and gone outputs of delivered types at one of `paths`; redirected ones are marked by `markWithheld`. */
   markPaths(paths: readonly string[]): Promise<Result<{ marked: number }, DeliveryError>>;

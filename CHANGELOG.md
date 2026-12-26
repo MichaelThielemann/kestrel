@@ -2193,6 +2193,11 @@ section and later are checked against the rule reference.
   address led to one without a page, although the last version still lay there. With `waitForDelivery: true` and
   `delivery.deliveredPaths` in the pipelines, the redirect is published once the page is delivered at the new address; a
   project with pipelines of its own turns it on. See `docs/upgrading.md` § redirects-default: a redirect waits for its page.
+- `delivery-static`: pages that link to a page with a new address are rendered again once that page is delivered there. In
+  6.0.0, 6.0.1 and 6.1.0 they were rendered at the move, so on a static host their links led to an address without a page while
+  the render there waited or failed. With `redirects.export` the old links lead to the page only with `waitForDelivery: true`,
+  since the old address is redirected at the move without it. An output that reads all documents of a type, such as a menu, is
+  still rendered at once.
 - `delivery-static`: the publish status of a page whose render failed no longer names an address where another page is
   delivered by now. In 6.0.0, 6.0.1 and 6.1.0 `path` kept the old address, so an editor was told that the last version was still online
   there. `path` is `null` once the other page has replaced the files.

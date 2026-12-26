@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import type { Blobstore } from "@michaelthielemann/kestrel-contracts/blobstore";
 import type { ContentModel } from "@michaelthielemann/kestrel-contracts/content";
 import { createContentDefault } from "@michaelthielemann/kestrel-content-default/impl";
-import { ok } from "@michaelthielemann/kestrel-contracts/errors";
+import { customFailure, err, ok } from "@michaelthielemann/kestrel-contracts/errors";
 import type { Events } from "@michaelthielemann/kestrel-contracts/events";
 import type { Renderer } from "@michaelthielemann/kestrel-contracts/renderer2";
 import { createFakePersistence } from "@michaelthielemann/kestrel-contracts/testing/fakePersistence";
@@ -81,7 +81,8 @@ const renderer: Renderer = {
   },
 };
 
-async function routedDelivery() {
+async function routedDelivery(failing: ReadonlySet<string> = new Set()) {
+  const refusing: Renderer = { ...renderer, render: async (input) => (failing.has(input.path) ? err(customFailure("RENDER_FAILED", 502, `cannot render ${input.path}`)) : renderer.render(input)) };
   const db = createFakePersistence();
   const content = await createContentDefault(model, db);
   const moves: Move[] = [];
@@ -95,7 +96,7 @@ async function routedDelivery() {
   const site = createSiteDefault(content, paths);
   const blobs = memoryBlobs();
   const config = configSchema.parse({ types: { pages: {} }, prefix: "site/", dependencies: { render: "background" } });
-  const delivery = await createDeliveryStatic(config, { content, site, renderer, blobs, db, logger: silentLogger, events: { emit: async () => {}, on: () => () => {} } });
+  const delivery = await createDeliveryStatic(config, { content, site, renderer: refusing, blobs, db, logger: silentLogger, events: { emit: async () => {}, on: () => () => {} } });
   instances.push(delivery);
 
   const save = async (write: () => Promise<string>): Promise<string> => {
@@ -127,7 +128,7 @@ async function routedDelivery() {
 }
 
 describe("delivery/static: re-rendering moved outputs", () => {
-  it("a rename marks the renamed page's outputs and every page linking to it, and the renders move the files and the links", async () => {
+  it("a rename marks the renamed page's outputs, and once they are delivered at the new path every page linking to it", async () => {
     const h = await routedDelivery();
     const a = await h.create({ slug: "a", title: "A", status: "published" });
     const linker = await h.create({ slug: "linker", title: "Linker", status: "published", body: `<a href="kestrel:pages:${a}">A</a>` });
@@ -138,16 +139,57 @@ describe("delivery/static: re-rendering moved outputs", () => {
 
     await h.update(a, { slug: "a-neu" });
     expect(h.moves.map(({ id, from, to }) => ({ id, from, to }))).toEqual([{ id: a, from: "/a", to: "/a-neu" }]);
-    const outcome = expectOk(await h.delivery.markMoved(h.moves));
-    expect(outcome.marked).toBeGreaterThanOrEqual(2);
-    expect(await h.marked()).toEqual(expect.arrayContaining([`${a}/de`, `${linker}/de`]));
-    expect(await h.marked()).not.toContain(`${other}/de`);
+    expect(expectOk(await h.delivery.markMoved(h.moves))).toEqual({ marked: 1 });
+    expect(await h.marked()).toEqual([`${a}/de`]);
 
     await h.settle();
     expect(h.html("/a")).toBeNull();
     expect(h.html("/a-neu")).toContain("<h1>A</h1>");
     expect(h.html("/linker")).toContain('href="/a-neu"');
     expect(h.html("/other")).toContain("<h1>Other</h1>");
+  });
+
+  it("a page linking to a renamed one keeps its link, in each language on its own, until the render at the new path succeeds", async () => {
+    const failing = new Set(["/en/a-new"]);
+    const h = await routedDelivery(failing);
+    const a = await h.create({ slug: "a", title: "A", status: "published" });
+    await h.update(a, { slug: "a", title: "A", status: "published" }, "en");
+    const linker = await h.create({ slug: "linker", title: "Linker", status: "published", body: `<a href="kestrel:pages:${a}">A</a>` });
+    await h.update(linker, { slug: "linker", title: "Linker", status: "published", body: `<a href="kestrel:pages:${a}">A</a>` }, "en");
+    for (const id of [a, linker]) expectOk(await h.delivery.publish("pages", id));
+    expect([h.html("/linker"), h.html("/en/linker")]).toEqual([expect.stringContaining('href="/a"'), expect.stringContaining('href="/en/a"')]);
+    h.moves.length = 0;
+
+    await h.update(a, { slug: "a-neu" }, "de");
+    await h.update(a, { slug: "a-new" }, "en");
+    expectOk(await h.delivery.markMoved(h.moves));
+    await expect.poll(() => h.html("/linker")).toContain('href="/a-neu"');
+    await expect.poll(async () => expectOk(await h.delivery.status("pages", a)).map(({ locale, path, staleError }) => [locale, path, staleError !== null])).toEqual([["de", "/a-neu", false], ["en", "/en/a", true]]);
+    expect(await h.marked()).toEqual([`${a}/en`]);
+    expect(h.html("/en/linker")).toContain('href="/en/a"');
+
+    failing.clear();
+    expectOk(await h.delivery.publish("pages", a));
+    await h.settle();
+    expect(h.html("/en/linker")).toContain('href="/en/a-new"');
+  });
+
+  it("marks the linking pages before the new path of the renamed one is stored, so a process that ends in between loses none", async () => {
+    const h = await routedDelivery();
+    const a = await h.create({ slug: "a", title: "A", status: "published" });
+    const linker = await h.create({ slug: "linker", title: "Linker", status: "published", body: `<a href="kestrel:pages:${a}">A</a>` });
+    for (const id of [a, linker]) expectOk(await h.delivery.publish("pages", id));
+    await h.update(a, { slug: "a-neu" });
+    const markedBefore: string[][] = [];
+    const updateMany = h.db.updateMany.bind(h.db);
+    h.db.updateMany = async (collection, filter, patch) => {
+      if (collection === STATUS && "path" in patch && patch.path === "/a-neu") markedBefore.push(await h.marked());
+      return updateMany(collection, filter, patch);
+    };
+    expectOk(await h.delivery.publish("pages", a));
+    expect(markedBefore[0]).toContain(`${linker}/de`);
+    await h.settle();
+    expect(h.html("/linker")).toContain('href="/a-neu"');
   });
 
   it("renaming a parent re-renders its subpages at their new paths", async () => {

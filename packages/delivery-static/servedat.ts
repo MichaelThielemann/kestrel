@@ -10,7 +10,7 @@ import type { Delivery, DeliveryError, StatusRow } from "./types.ts";
 
 type Served = Pick<StatusRow, "state" | "path" | "writtenKeys">;
 
-/** At which address the files of each output lie, and what follows when that changes: `settle` takes the row before and after a render or a removal is stored. */
+/** At which address the files of each output lie, and what follows when that changes: `leaves` runs before a render or a removal is stored, `settle` takes the row before and after it. */
 export function createServedAt(rt: Runtime) {
   const { config, db, logger, deliveredTypes, deliveredLocales } = rt.env;
   const { dbFailure, maskEarlierError, pagedRows, logged } = rt.base;
@@ -58,6 +58,8 @@ export function createServedAt(rt: Runtime) {
     const failed = (cause: DeliveryError): void => logger.error("delivery/static: could not record that another page has replaced the files of a page whose render failed, so its status still names their address until its next render", { path, by: id, ...errorData(cause) });
     if (isErr(others)) return failed(others.error);
     for (const row of others.value.filter(({ state }) => state === "error")) {
+      const linking = await rt.dependents.markLinking(row);
+      if (isErr(linking)) return failed(linking.error);
       const masked = await maskEarlierError(row);
       if (isErr(masked)) return failed(masked.error);
       const version = (row.version ?? 0) + 1;
@@ -67,6 +69,11 @@ export function createServedAt(rt: Runtime) {
     }
   };
 
+  const leaves = async (output: OutputRef, before: StatusRow | null, path: string | null): Promise<Result<void, DeliveryError>> => {
+    const served = addressOf(before);
+    return served === null || served === path ? ok() : rt.dependents.markLinking(output);
+  };
+
   const settle = async (output: OutputRef, before: StatusRow | null, after: StatusRow | null): Promise<void> => {
     const now = addressOf(after);
     if (after === null || now === addressOf(before)) return;
@@ -74,5 +81,5 @@ export function createServedAt(rt: Runtime) {
     logged("could not announce that a page is served at another address, so a redirect to it waits for the next recovery pass", { ...output, path: now })(await rt.scheduler.announcePaths());
   };
 
-  return { deliveredPaths, isReplaced, settle };
+  return { deliveredPaths, isReplaced, leaves, settle };
 }

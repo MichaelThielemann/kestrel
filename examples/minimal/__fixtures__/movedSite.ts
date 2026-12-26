@@ -1,5 +1,6 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { boot, type Kestrel, type ModuleDefinition } from "@michaelthielemann/kestrel";
 import blobstoreModule from "@michaelthielemann/kestrel-blobstore-filesystem";
 import contentModule from "@michaelthielemann/kestrel-content-default";
@@ -69,6 +70,7 @@ function pipelinesOf(asking: boolean, queued: boolean) {
     definePipeline({ name: "updatePage", steps: [{ atomic: ["content.update:pages", "site.indexPath:pages"] }, "site.announcePaths", "events.emit:page.saved"] }),
     definePipeline({ name: "saveOnly", steps: [{ atomic: ["content.update:pages", "site.indexPath:pages"] }, "site.announcePaths"] }),
     definePipeline({ name: "publishPage", steps: ["delivery.publish:pages", "delivery.requestIndexes"] }),
+    definePipeline({ name: "pageDependents", steps: ["delivery.markDependents:pages"] }),
     definePipeline({ name: "publishAllPages", steps: ["delivery.publishAll:pages", ...ask, "redirects.export", "delivery.requestIndexes"] }),
     definePipeline({ name: "resumePaths", steps: ["site.resumePaths"] }),
     definePipeline({ name: "resumeStale", steps: ["delivery.resumeStale"] }),
@@ -88,6 +90,7 @@ function pipelinesOf(asking: boolean, queued: boolean) {
 function triggersOf(asking: boolean): TriggerConfig[] {
   return [
     { event: "page.saved", pipeline: "publishPage" },
+    { event: "page.saved", pipeline: "pageDependents" },
     { event: "site.pathsMoved", pipeline: "pathsMovedRedirects" },
     { event: "site.pathsMoved", pipeline: "pathsMovedDelivery" },
     { event: "redirects.stale", pipeline: "refreshRedirects" },
@@ -111,10 +114,20 @@ function failingRenderer(module: ModuleDefinition, failing: ReadonlySet<string>,
   };
 }
 
+/** Moves what the delivery of a stopped site has recorded as waiting `ms` into the past. */
+export function letTimePass(dir: string, ms: number): void {
+  const db = new DatabaseSync(join(dir, "site.db"));
+  try {
+    db.prepare(`UPDATE delivery_publish_status SET claimedAt = claimedAt - :ms, staleAt = staleAt - :ms, staleRetryAt = staleRetryAt - :ms`).run({ ms });
+  } finally {
+    db.close();
+  }
+}
+
 /** A site with published pages, their static files and the automatic redirects beside them, stored in `dir`. */
 export async function bootMovedSite({ dir, queued, failing = new Set(), asking = true, onRender = () => {}, delayMs = 50, locales, modules: replaced = {}, logger = silentLogger, shared = false, retrySeconds = 3600 }: MovedSiteOptions): Promise<MovedSite> {
   const localized = locales === undefined ? {} : { localized: true };
-  const fields = { slug: { type: "slug", required: true, ...localized }, title: { type: "text", required: true, ...localized }, parent: { type: "ref", to: "pages" }, status: { type: "enum", options: ["draft", "published"], ...localized } };
+  const fields = { slug: { type: "slug", required: true, ...localized }, title: { type: "text", required: true, ...localized }, body: { type: "richtext" }, parent: { type: "ref", to: "pages" }, status: { type: "enum", options: ["draft", "published"], ...localized } };
   const hook: [string, ModuleDefinition, Record<string, unknown>] = queued ? ["queue", eventsQueue, { pollMs: 10, lockTtlSeconds: 1, backoffSeconds: [1], relayPipelines: [], delayMs: { refreshRedirects: delayMs } }] : ["direct", eventsDirect, {}];
   const modules: Array<[string, ModuleDefinition, Record<string, unknown>]> = [
     ["persistence", replaced.persistence ?? persistenceModule, { file: join(dir, "site.db"), allowConcurrentProcesses: shared }],
@@ -164,4 +177,10 @@ export function staticAnswer(dir: string, path: string): Answer {
   const file = join(dir, "blobs", path, "index.html");
   if (!existsSync(file)) return { status: 404 };
   return { status: 200, title: /<title>([^<]*)<\/title>/.exec(readFileSync(file, "utf8"))?.[1] ?? "" };
+}
+
+/** The addresses the links in the stored file of the page at `path` lead to. */
+export function linksOf(dir: string, path: string): string[] {
+  const file = join(dir, "blobs", path, "index.html");
+  return existsSync(file) ? [...readFileSync(file, "utf8").matchAll(/href=\\&quot;([^\\]*)\\&quot;/g)].map(([, address = ""]) => address) : [];
 }

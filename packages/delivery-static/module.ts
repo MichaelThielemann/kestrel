@@ -478,7 +478,7 @@ export default defineModule({
     }),
     markMoved: {
       effect: "write",
-      summary: "Mark the outputs of every delivered locale of every document in payload.moves (site.pathsMoved) and every output linking to one of them for a re-render at its new path, and start it outside the request (adds `_moved: { marked }` to the result)",
+      summary: "Mark the outputs of every delivered locale of every document in payload.moves (site.pathsMoved) for a re-render at its new path, and every output linking to one of them once it is delivered there, and start it outside the request (adds `_moved: { marked }` to the result)",
       reads: ["payload"],
       writes: ["result._moved"],
       input: { type: "object", properties: { moves: { type: "array", items: { type: "object", properties: { type: { type: "string" }, id: { type: "string" }, locale: { type: "string" }, from: { type: ["string", "null"] }, to: { type: ["string", "null"] } }, required: ["type", "id", "locale", "from", "to"] } } }, required: ["moves"], additionalProperties: true },

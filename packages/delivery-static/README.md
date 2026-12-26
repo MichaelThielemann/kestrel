@@ -795,7 +795,8 @@ lists bounded by time ("upcoming events", `date >= now`), which change without a
 `id` and `ids`. It first asks for the data files that show `<type>`, and with `media` for those that show a changed file (see
 "Data files"). It marks every `live` or `error` output whose last render read one of those documents, any document
 of `<type>` as a whole, a list the store now puts one of them in (`content.list(<type>, { ...filter, id })` decides,
-so list filters are never evaluated here), or a link whose path or published state changed. Outputs with unknown
+so list filters are never evaluated here), or a link whose path or published state changed. An output with a link to a
+page that got a new path waits until that page is delivered there, see "Links to a moved page". Outputs with unknown
 dependencies are marked by every change. Drafts are never marked, and a re-render raises no content event, so a
 change marks each dependent output once and a cycle of pages that show each other ends after one round.
 
@@ -804,7 +805,8 @@ from the payload's `moves`. It marks the `live` or `error` outputs of every move
 listed, because each output embeds the paths of all locales of its document and would keep linking to a path that is gone
 (a renamed English parent slug also marks the German output of its subpages). A change of the document itself would not mark
 them. The status rows are looked up by type and document, so a row a 5.x release created under a random id is marked as
-well, and then every output that linked to one of them at a path that is no longer current. A move therefore costs one
+well, and then every output that linked to one of them at a path that is no longer current, as soon as the document is
+delivered at its new path. A move therefore costs one
 render per delivered locale of each moved document. The re-render stores each output at its new path and removes the old path's files unless
 another output owns them, so two pages that swapped slugs each end up at their new path.
 
@@ -812,6 +814,20 @@ another output owns them, so two pages that swapped slugs each end up at their n
 triggers: [{ event: "site.pathsMoved", pipeline: "pathsMovedDelivery" }],
 definePipeline({ name: "pathsMovedDelivery", steps: ["delivery.markMoved"] });
 ```
+
+**Links to a moved page.** An output that links to a document keeps the old path while the stored files of the document lie
+there, as `delivery.deliveredPaths` answers it, and is marked when they leave it: the document is delivered at its new
+path, another page has replaced its files, or it is withdrawn. So while a render fails at the new path, the links of the
+stored files still lead to the page, in each locale on its own, as long as nothing redirects its old address: with
+`redirects.export` that needs `waitForDelivery`, without which the old address is redirected at the move to one without a
+page. The mark is stored before the document's new address, so a process that ends in between loses none.
+
+An output is rendered with the current paths of all its links whatever marked it, and then shows the new path of a page that
+is not delivered there yet. The commonest case is a page that is moved together with its subpages and links to one of them:
+it is rendered at its own new path, and its link leads to nothing while the render of that subpage fails. The same holds for
+an output that is saved itself meanwhile, that shows another document which changes, or that links to a second moved page
+which is delivered. An output that read a whole type, such as a menu of all pages, or whose dependencies are unknown is
+marked at once.
 
 **Where a page is served.** `delivery.deliveredPaths` lets the steps after it ask, at the moment they need it, at which
 address the last stored files of a document lie: `{ delivered: true, path }`, with `path` `null` while there are none, and
@@ -1288,7 +1304,7 @@ Not included: CDN invalidation, a sitemap index for more than 50 000 URLs.
 | `delivery.exportSearchIndex` | Write one search index file per delivered locale, `_search/<locale>.json` under the prefix, from the stored HTML of the same entries when `search.enabled` is set (adds `_searchIndex: { entries }` to the result) | – | `result._searchIndex` | – | { _searchIndex: object, … } | 503 a file could not be written or a dependency failed | – | no |
 | `delivery.exportData` | Write the data files of the collection payload.type, or of every collection in `data.collections` without it, `_data/<collection>/<locale>.json` under the prefix, from the stored documents that are public now (adds `_data: { entries }` to the result) | `payload` | `result._data` | { type?: string, … } | { _data: object, … } | 400 payload.type is no string; 503 a file could not be written or a dependency failed | – | no |
 | `delivery.markDependents:<arg>` | Mark every published output whose last render read the changed <arg> (payload id and ids) for a re-render, and start it outside the request; with `data.collections`, ask for the data files that show <arg> as well (adds `_dependents: { marked }` to the result) | `payload` | `result._dependents` | object | { _dependents: object, … } | 503 the marks or their jobs could not be written | – | no |
-| `delivery.markMoved` | Mark the outputs of every delivered locale of every document in payload.moves (site.pathsMoved) and every output linking to one of them for a re-render at its new path, and start it outside the request (adds `_moved: { marked }` to the result) | `payload` | `result._moved` | { moves: object[], … } | { _moved: object, … } | 400 payload.moves is missing or malformed; 503 the marks or their jobs could not be written | – | no |
+| `delivery.markMoved` | Mark the outputs of every delivered locale of every document in payload.moves (site.pathsMoved) for a re-render at its new path, and every output linking to one of them once it is delivered there, and start it outside the request (adds `_moved: { marked }` to the result) | `payload` | `result._moved` | { moves: object[], … } | { _moved: object, … } | 400 payload.moves is missing or malformed; 503 the marks or their jobs could not be written | – | no |
 | `delivery.markAll:<arg>` | Mark every <arg> output for a re-render in the background, including documents that were never delivered (adds `marked` to the result) | – | `result` | – | { marked: integer, … } | 503 the marks or their jobs could not be written | – | no |
 | `delivery.checkBuild` | Mark every delivered output for a re-render when payload.build differs from the stored build or result._databaseRestoredAt, set by an earlier step, names a database restore not handled yet, then store both | `payload`, `result._databaseRestoredAt?` | `result` | { build: string, … } | { changed: boolean, restored: boolean, marked: integer, … } | 400 payload.build is missing; 503 the marks could not be written; the build is not stored | – | no |
 | `delivery.republishOutput` | Render one marked output (payload type, docId, locale) under a claim; a failed render is recorded on the output and answered as an error so the event delivery retries it | `payload` | `result` | { type: string, docId: string, locale: string, … } | { rendered: boolean, state: "live" \| "error" \| "draft" \| "withheld" \| null, … } | 400 payload needs type, docId and locale; 503 the render failed or another render holds the output | – | no |
