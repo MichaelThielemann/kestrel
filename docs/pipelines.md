@@ -1338,7 +1338,8 @@ bound its field has since, one a choice does not offer now (an `enum` field, or 
 `x-kestrel-choice: true`), one that breaks a rule of `x-kestrel-rules` and a part the site no longer declares do not keep the
 entry in the trash; a slug
 longer than 255 characters, a dangling reference, a taken address and a missing permission do. A part that cannot come back,
-such as the value of a removed field the database has no place for or a text nested too deep to be cleaned, is asked about
+such as the value of a removed field the database has no place for, a text nested too deep to be cleaned or a member of a
+block whose schema takes another kind of value now, is asked about
 once: `content.requireRestorable` answers `409` with the list in `details.omit`, and the same request with
 `?omitFields=<names>` restores the entry without exactly these. `validate.findUnrestorable:<type>` before it finds the ones
 `validate.check` and `validate.sanitize` would refuse.

@@ -374,6 +374,23 @@ export function persistenceContractTests(make: () => Promise<Persistence>) {
         expect(expectOk(await db.findOne("held", { id: "1" }))).toEqual({ id: "1", title: "back", ...HELD });
       });
 
+      it("stay unique where they were: a value another document holds is named before the write and refused by it", async () => {
+        const fields = { title: "string", sku: { type: "string", unique: true }, rank: { type: "number", unique: true }, note: "string" } as const;
+        expectOk(await db.ensureCollection("goods", fields));
+        expectOk(await db.createOne("goods", { id: "1", title: "a", sku: "X-1", rank: 1, note: "n" }));
+        expectOk(await db.createOne("goods", { id: "2", title: "b" }));
+        expectOk(await db.ensureCollection("goods", { title: "string" }));
+        const values = { sku: "X-1", rank: 2, note: "n" };
+        for (const id of ["2", "gone"]) expect(expectOk(await db.takenUndeclared("goods", id, values))).toEqual(["sku"]);
+        expect(expectOk(await db.takenUndeclared("goods", "1", values))).toEqual([]);
+        expect(expectOk(await db.takenUndeclared("goods", "2", { sku: null, rank: null, note: null }))).toEqual([]);
+        expect(expectErr(await db.writeUndeclared("goods", "2", values), "CONFLICT").details).toMatchObject({ collection: "goods", field: "sku" });
+        expect(expectOk(await db.readUndeclared("goods", "2"))).toEqual({});
+        expectOk(await db.writeUndeclared("goods", "2", { rank: 2, note: "n" }));
+        expectOk(await db.ensureCollection("goods", fields));
+        expect(expectOk(await db.findOne("goods", { rank: 2 }))).toEqual({ id: "2", title: "b", sku: null, rank: 2, note: "n" });
+      });
+
       it("are cleared by null and kept where they are not named", async () => {
         await undeclare();
         expectOk(await db.writeUndeclared("held", "1", {}));
@@ -400,6 +417,8 @@ export function persistenceContractTests(make: () => Promise<Persistence>) {
         await expect(db.undeclaredFields("nowhere")).rejects.toThrow(/nowhere/);
         await expect(db.readUndeclared("nowhere", "1")).rejects.toThrow(/nowhere/);
         await expect(db.writeUndeclared("nowhere", "1", {})).rejects.toThrow(/nowhere/);
+        await expect(db.takenUndeclared("nowhere", "1", {})).rejects.toThrow(/nowhere/);
+        await expect(db.takenUndeclared("held", "1", { never: "x" })).rejects.toThrow('"never"');
         expect(expectOk(await db.readUndeclared("held", "1"))).toEqual(STORED);
       });
 

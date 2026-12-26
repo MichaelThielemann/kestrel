@@ -146,7 +146,7 @@ class AcquireTimeout extends Error {}
 
 interface Collection {
   schema: Record<string, FieldDefinition>;
-  stored: ReadonlyMap<string, FieldType>;
+  stored: ReadonlyMap<string, FieldDefinition>;
   rows: Map<string, Row>;
 }
 
@@ -225,7 +225,18 @@ export function createFakePersistence(): FakePersistence {
     if (!c) throw new Error(`fakePersistence: unknown collection "${name}"`);
     return c;
   };
-  const undeclaredIn = ({ schema, stored }: Pick<Collection, "schema" | "stored">): Array<[string, FieldType]> => [...stored].filter(([field]) => !Object.hasOwn(schema, field));
+  const undeclaredIn = ({ schema, stored }: Pick<Collection, "schema" | "stored">): Array<[string, FieldDefinition]> => [...stored].filter(([field]) => !Object.hasOwn(schema, field));
+  const undeclaredTaken = (collection: string, id: string, values: Readonly<Record<string, StoredValue | null>>): Result<string[], PersistenceError> => {
+    const { rows, ...held } = table(collection);
+    const definitions = new Map(undeclaredIn(held));
+    const checked = checkedUndeclared("fakePersistence", collection, new Set(definitions.keys()), values);
+    if (!checked.ok) return checked;
+    const others = [...rows.values()].filter((row) => row.id !== id);
+    return ok(Object.entries(values).flatMap(([field, value]) => {
+      const { type = "json", unique } = definitions.get(field) ?? {};
+      return unique && value !== null && others.some((row) => encode(type, row[field]) === value) ? [field] : [];
+    }));
+  };
   const selectEntries = (collection: string, filter: Filter): Array<[string, Row]> => {
     const { schema, rows } = table(collection);
     return [...rows.entries()].filter(([, row]) => matchesFilter(row, filter, schema));
@@ -389,7 +400,7 @@ export function createFakePersistence(): FakePersistence {
           const duplicate = [...seen].find(([, n]) => n > 1);
           if (duplicate) throw new Error(`fakePersistence: cannot make "${name}.${field}" unique: value ${JSON.stringify(duplicate[0])} is stored ${duplicate[1]} times`);
         }
-        const stored = new Map([...(existing?.stored ?? []), ...Object.entries(definitions).map(([field, { type }]): [string, FieldType] => [field, type])]);
+        const stored = new Map([...(existing?.stored ?? []), ...Object.entries(definitions)]);
         collections.set(name, { schema: definitions, stored, rows: existing?.rows ?? new Map<string, Row>() });
         return ok();
       });
@@ -495,10 +506,16 @@ export function createFakePersistence(): FakePersistence {
         if (injectedError) return err(injectedError);
         const row = table(collection).rows.get(id);
         if (!row) return err(failure("NOT_FOUND", `fakePersistence: "${collection}/${id}" does not exist`));
-        return ok(Object.fromEntries(undeclaredIn(table(collection)).flatMap(([field, type]): Array<[string, StoredValue]> => {
+        return ok(Object.fromEntries(undeclaredIn(table(collection)).flatMap(([field, { type }]): Array<[string, StoredValue]> => {
           const value = encode(type, row[field]);
           return value === null ? [] : [[field, value]];
         })));
+      });
+    },
+    takenUndeclared(collection, id, values) {
+      return routed(collection, () => {
+        const injectedError = injected();
+        return injectedError ? err(injectedError) : undeclaredTaken(collection, id, values);
       });
     },
     writeUndeclared(collection, id, values) {
@@ -507,11 +524,13 @@ export function createFakePersistence(): FakePersistence {
         if (injectedError) return err(injectedError);
         const { rows, ...held } = table(collection);
         const types = new Map(undeclaredIn(held));
-        const checked = checkedUndeclared("fakePersistence", collection, new Set(types.keys()), values);
-        if (!checked.ok) return checked;
+        const taken = undeclaredTaken(collection, id, values);
+        if (!taken.ok) return taken;
         const row = rows.get(id);
         if (!row) return err(failure("NOT_FOUND", `fakePersistence: "${collection}/${id}" does not exist`));
-        rows.set(id, { ...row, ...Object.fromEntries(Object.entries(values).map(([field, value]) => [field, value === null ? null : decode(types.get(field) ?? "json", value)])) });
+        const [field] = taken.value;
+        if (field !== undefined) return err(failure("CONFLICT", `fakePersistence: "${collection}.${field}" must be unique`, { details: { collection, field } }));
+        rows.set(id, { ...row, ...Object.fromEntries(Object.entries(values).map(([name, value]) => [name, value === null ? null : decode(types.get(name)?.type ?? "json", value)])) });
         return ok();
       });
     },

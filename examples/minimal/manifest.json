@@ -17706,13 +17706,17 @@
       "factory": true,
       "description": {
         "effect": "none",
-        "summary": "Add to restoreOmissions what the steps behind it would refuse of the <arg> entry content.loadTrash put into the payload: each text in HTML that cleaning refuses and each field whose schema refuses the whole value, so that content.requireRestorable asks about all of them at once",
+        "summary": "Add to restoreOmissions what the steps behind it would refuse of the <arg> entry content.loadTrash put into the payload: each text in HTML that cleaning refuses and each part its schema refuses, or the whole field when it cannot do without them, so that content.requireRestorable asks about all of them at once",
         "reads": [
           "restoreOmissions?"
         ],
         "writes": [
           "restoreOmissions?"
         ],
+        "input": {
+          "type": "object",
+          "additionalProperties": true
+        },
         "atomicSafe": true
       }
     },
@@ -19305,7 +19309,7 @@
       "factory": true,
       "description": {
         "effect": "read",
-        "summary": "Put the trash entry of params.entry into the body and set params.id to its document, so the steps behind it write it back like a save; the entry stays until content.dropTrash. params.entry names it by its id, or a deleted document as <document id>@<updatedAt>, the version it was deleted in, and holds the id of the entry from here on. A value that cannot come back, because the site has no place for it or its field takes another kind, stays out and goes to restoreOmissions",
+        "summary": "Put the trash entry of params.entry into the body and set params.id to its document, so the steps behind it write it back like a save; the entry stays until content.dropTrash. params.entry names it by its id, or a deleted document as <document id>@<updatedAt>, the version it was deleted in, and holds the id of the entry from here on. A value that cannot come back, because the site has no place for it, another entry holds it where only one may or its field takes another kind, stays out and goes to restoreOmissions",
         "reads": [
           "params.entry"
         ],
@@ -19321,7 +19325,8 @@
         ],
         "errors": {
           "400": "missing entry",
-          "404": "no such entry of this type and kind"
+          "404": "no such entry of this type and kind",
+          "409": "the entry is a translation into a language the site no longer has (`details.reason` `language-removed`)"
         },
         "atomicSafe": true
       }
@@ -19355,7 +19360,7 @@
         "errors": {
           "400": "missing entry, or a part that cannot come back in a field the caller may not see (`details.reason` `kept-undeclared`, `kept-invalid`)",
           "404": "no such <arg> entry",
-          "409": "details.reason names why: path, unique, exists, confirm, or the first `reason` of `details.omit` (no-field, value-mismatch, markup-too-deep, frames-too-complex, formatting-too-complex), which lists the parts that cannot come back; with confirm, `details.gaps` lists the empty required fields and `details.written` the state the entry comes back in instead of the live one"
+          "409": "details.reason names why: path, unique, exists, confirm, or the first `reason` of `details.omit` (no-field, value-mismatch, value-taken, markup-too-deep, frames-too-complex, formatting-too-complex), which lists the parts that cannot come back; with confirm, `details.gaps` lists the empty required fields and `details.written` the state the entry comes back in instead of the live one"
         },
         "atomicSafe": true
       }
@@ -19551,7 +19556,7 @@
         "errors": {
           "400": "missing entry, or a part that cannot come back in a field the caller may not see (`details.reason` `kept-undeclared`, `kept-invalid`)",
           "404": "no such entry",
-          "409": "the entry holds a value that cannot come back: the first `reason` of `details.omit` (no-field, value-mismatch, markup-too-deep, frames-too-complex, formatting-too-complex), which lists the parts that cannot come back"
+          "409": "the entry holds a value that cannot come back: the first `reason` of `details.omit` (no-field, value-mismatch, value-taken, markup-too-deep, frames-too-complex, formatting-too-complex), which lists the parts that cannot come back"
         },
         "atomicSafe": true
       }

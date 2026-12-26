@@ -110,13 +110,14 @@ export interface Persistence {
   deleteMany(collection: string, filter: Filter): Promise<Result<number, PersistenceError>>;
   undeclaredFields(collection: string): Promise<Result<string[], PersistenceError>>;   // the fields still stored outside the schema, retired or not; none is Ok([])
   readUndeclared(collection: string, id: string): Promise<Result<Record<string, StoredValue>, PersistenceError>>;   // NOT_FOUND: id does not exist; a field without a value is left out
-  writeUndeclared(collection: string, id: string, values: Readonly<Record<string, StoredValue | null>>): Promise<Result<void, PersistenceError>>;   // NOT_FOUND: id does not exist; null clears a field, one not named keeps its value
+  takenUndeclared(collection: string, id: string, values: Readonly<Record<string, StoredValue | null>>): Promise<Result<string[], PersistenceError>>;   // the names writeUndeclared would refuse, since another document holds the value of a field that was unique
+  writeUndeclared(collection: string, id: string, values: Readonly<Record<string, StoredValue | null>>): Promise<Result<void, PersistenceError>>;   // NOT_FOUND: id does not exist; CONFLICT: a taken value; null clears a field, one not named keeps its value
 }
 
 export const PERSISTENCE = defineContract<Persistence>()("persistence@2", [
   "ensureCollection", "createOne", "createMany", "findOne", "findMany", "count",
   "updateOne", "updateMany", "deleteOne", "deleteMany",
-  "undeclaredFields", "readUndeclared", "writeUndeclared",
+  "undeclaredFields", "readUndeclared", "takenUndeclared", "writeUndeclared",
 ]);
 ```
 
@@ -146,11 +147,12 @@ it retires; no provider configuration does.
 
 A document can hold values in fields the schema no longer names. `readUndeclared` gives them out as the store holds them and
 `writeUndeclared` writes them back in that form, so a module that takes a document out and puts it back later loses none of
-them; declared again, such a field reads the value it held. Every other method treats these fields as unknown. A provider that
+them; declared again, such a field reads the value it held. A field that was `unique` in the last schema that named it stays
+so: `writeUndeclared` answers `CONFLICT` for a value another document holds, and `takenUndeclared` names such values before. Every other method treats these fields as unknown. A provider that
 drops a field with its declaration answers no names, and a name that is no undeclared field is a wiring error (`throw`).
 
 `E = PersistenceError` is everywhere `CONFLICT | NOT_FOUND | TRANSIENT`; only `createOne`/
-`createMany`/`updateOne`/`updateMany` answer `CONFLICT`, only `updateOne`, `readUndeclared` and `writeUndeclared` answer `NOT_FOUND`, every method can return
+`createMany`/`updateOne`/`updateMany`/`writeUndeclared` answer `CONFLICT`, only `updateOne`, `readUndeclared` and `writeUndeclared` answer `NOT_FOUND`, every method can return
 `TRANSIENT` (e.g. `SQLITE_BUSY`). An unknown collection, an unknown field, `id` inside the
 schema, a non-string for a string column all stay `throw` — wiring errors, not a `Result`.
 A provider that cannot hold a value the contract allows, and would give it back changed, refuses the write before it

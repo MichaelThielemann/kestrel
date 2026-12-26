@@ -121,15 +121,46 @@ describe("what an entry of the trash cannot come back with", () => {
     });
   });
 
-  it("are nothing for an entry a restore writes, for one a problem inside a field keeps in the trash, and for a value too large to be looked into", async () => {
-    for (const body of [null, [], [{ type: "text", html: "<i>x</i>", size: "big" }], Array.from({ length: 100 }, () => ({ type: "text", html: DEEP }))]) expect(await run({ body, tags: ["b"] }, "notes")).toEqual({ found: [] });
+  it("are nothing for an entry a restore writes, and for a value too large to be looked into", async () => {
+    for (const body of [null, [], Array.from({ length: 100 }, () => ({ type: "text", html: DEEP }))]) expect(await run({ body, tags: ["b"] }, "notes")).toEqual({ found: [] });
+  });
+
+  it("are the parts inside a field that its schema refuses, with what stands in them, or the field when it does not fit without them", async () => {
+    const body = [{ type: "text", html: DEEP, size: "big" }, { type: "box", children: { 0: { type: "text", html: DEEP } } }, 5, GONE, { type: "text", html: "<i>x</i>", size: 1 }];
+    expect(await run({ body }, "notes")).toEqual({
+      found: [{ field: "body", path: "/body/0/html", reason: "markup-too-deep" }, ...["/body/0/size", "/body/1/children", "/body/2"].map((path) => ({ field: "body", path, reason: "value-mismatch" }))],
+    });
+  });
+
+  it("are the item of a list where a part is refused that the item cannot do without, and the field where no list is around it", async () => {
+    const card = { type: "object", properties: { type: { const: "card" }, text: { type: "string" }, size: { type: "number" } }, required: ["type", "text"], additionalProperties: false };
+    const validator = await createValidator({ schemas: { "notes.body": { type: "array", items: { oneOf: [card, part("box", { cards: { type: "array", items: card } })] } }, "notes.card": card }, maxDepth: 32, maxNodes: 200 }, "/", silentLogger);
+    const body = [{ type: "card", text: 1 }, { type: "card", text: "x", size: "big" }, { type: "box", cards: [{ type: "card", text: "y" }, { type: "card", text: [], size: "big" }] }];
+    expect(validator.omissions("notes.body", body)).toEqual(["/body/0", "/body/1/size", "/body/2/cards/1"].map((path) => ({ field: "body", path, reason: "value-mismatch" })));
+    expect(validator.omissions("notes.card", { type: "card", text: "x", size: "big" })).toEqual([{ field: "card", path: "/card/size", reason: "value-mismatch" }]);
+    expect(validator.omissions("notes.card", { type: "card", text: 1 })).toEqual([{ field: "card", reason: "value-mismatch" }]);
+  });
+
+  it("are the whole field when a request cannot name as many parts", async () => {
+    const validator = await make();
+    const items = (count: number) => Array.from({ length: count }, () => ({ type: "text", size: "big" }));
+    expect(validator.omissions("notes.body", items(100))).toHaveLength(100);
+    expect(validator.omissions("notes.body", items(101))).toEqual([{ field: "body", reason: "value-mismatch" }]);
+  });
+
+  it("are looked for in the texts the steps behind it clean, no more and no fewer", async () => {
+    const steps = ["content.loadTrash:notes", "validate.findUnrestorable:notes?html=bio", "validate.sanitizeHtml:intro?origin=trash"];
+    const { problems } = await bootWith(...steps);
+    expect(problems).toContain('runs validate.sanitizeHtml on "intro" behind validate.findUnrestorable:notes?html=bio, which does not look into this field');
+    expect(problems).toContain('no validate.sanitizeHtml behind it cleans "bio"');
   });
 
   it("are looked for behind content.loadTrash of the same type alone, where there is something to look into", async () => {
     expect((await bootWith("validate.findUnrestorable:notes")).problems).toContain('pipeline "restoreNote" runs validate.findUnrestorable:notes without content.loadTrash:notes before it, so there is no entry to look into');
     expect((await bootWith("content.loadTrash:pages", "validate.findUnrestorable:pages")).problems).toContain('validate.findUnrestorable:pages: there is no schema for a field of "pages", and html names no field either; leave the step out');
     expect((await bootWith("content.loadTrash:notes", "validate.findUnrestorable:notes?fields=body")).problems).toContain('unknown argument "fields"; after the type it takes html');
-    for (const arg of ["notes", "notes?html=bio"]) expect(await bootWith("content.loadTrash:notes", `validate.findUnrestorable:${arg}`)).toEqual({ problems: "", warnings: [] });
+    expect(await bootWith("content.loadTrash:notes", "validate.findUnrestorable:notes")).toEqual({ problems: "", warnings: [] });
+    expect(await bootWith("content.loadTrash:notes", "validate.findUnrestorable:notes?html=bio", "validate.sanitizeHtml:bio?origin=trash")).toEqual({ problems: "", warnings: [] });
   });
 });
 

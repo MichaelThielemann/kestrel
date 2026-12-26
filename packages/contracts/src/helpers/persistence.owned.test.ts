@@ -43,6 +43,7 @@ const foreignCalls: Array<[string, (view: Persistence) => Promise<unknown>]> = [
   ["deleteMany", (view) => view.deleteMany("foreign_rows", {})],
   ["undeclaredFields", (view) => view.undeclaredFields("foreign_rows")],
   ["readUndeclared", (view) => view.readUndeclared("foreign_rows", "f1")],
+  ["takenUndeclared", (view) => view.takenUndeclared("foreign_rows", "f1", { name: "y" })],
   ["writeUndeclared", (view) => view.writeUndeclared("foreign_rows", "f1", { name: "y" })],
 ];
 
@@ -57,7 +58,7 @@ describe("ownedPersistence", () => {
   }
 
   it("covers every method of persistence@2", () => {
-    expect(foreignCalls.map(([method]) => method).sort()).toEqual(["count", "createMany", "createOne", "deleteMany", "deleteOne", "ensureCollection", "findMany", "findOne", "readUndeclared", "undeclaredFields", "updateMany", "updateOne", "writeUndeclared"]);
+    expect(foreignCalls.map(([method]) => method).sort()).toEqual(["count", "createMany", "createOne", "deleteMany", "deleteOne", "ensureCollection", "findMany", "findOne", "readUndeclared", "takenUndeclared", "undeclaredFields", "updateMany", "updateOne", "writeUndeclared"]);
   });
 
   it("passes the arguments and results of its own collections through unchanged", async () => {
@@ -74,6 +75,7 @@ describe("ownedPersistence", () => {
     expect(expectOk(await view.updateMany("thing_parts", { id: "p1" }, { thing: "t2" }))).toBe(1);
     expectOk(await db.ensureCollection("thing_parts", {}));
     expect(expectOk(await view.undeclaredFields("thing_parts"))).toEqual(["thing"]);
+    expect(expectOk(await view.takenUndeclared("thing_parts", "p1", { thing: "t3" }))).toEqual([]);
     expectOk(await view.writeUndeclared("thing_parts", "p1", { thing: "t3" }));
     expect(expectOk(await view.readUndeclared("thing_parts", "p1"))).toEqual({ thing: "t3" });
     expectOk(await view.deleteOne("thing_parts", "p2"));
@@ -89,6 +91,7 @@ describe("ownedPersistence", () => {
       "updateMany:thing_parts",
       "ensureCollection:thing_parts",
       "undeclaredFields:thing_parts",
+      "takenUndeclared:thing_parts",
       "writeUndeclared:thing_parts",
       "readUndeclared:thing_parts",
       "deleteOne:thing_parts",

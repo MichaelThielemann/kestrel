@@ -7,6 +7,7 @@ import { MARKUP_REASONS } from "./markup.ts";
 export const OMISSION_REASONS = {
   "no-field": "the entry holds a value of a field the site no longer has a place for",
   "value-mismatch": "the entry holds a value its field does not take, such as one of another kind",
+  "value-taken": "the entry holds a value of a field the site no longer declares that had to be unique, and another entry holds the same by now",
   ...MARKUP_REASONS,
 } as const;
 
@@ -15,7 +16,7 @@ export type OmissionReason = keyof typeof OMISSION_REASONS;
 /** A part of an entry of the trash that cannot come back. */
 export interface RestoreOmission {
   field: string;
-  /** The JSON Pointer into the entry to the text that cannot come back; missing when the whole field cannot. */
+  /** The JSON Pointer into the entry to the text or part that cannot come back; missing when the whole field cannot. */
   path?: string;
   reason: OmissionReason;
 }
@@ -36,7 +37,7 @@ declare global {
 /** The query parameter with which a request to bring an entry back agrees to leave out the parts that cannot come back: their {@link omissionName}s, separated by commas. */
 export const OMIT_FIELDS = "omitFields";
 
-/** What a request calls `omission`: the pointer to the text, or the field when the whole of it cannot come back. */
+/** What a request calls `omission`: the pointer to the text or part, or the field when the whole of it cannot come back. */
 export function omissionName({ field, path }: Pick<RestoreOmission, "field" | "path">): string {
   return path ?? field;
 }
@@ -53,11 +54,30 @@ function withEmptyText(value: unknown, [key, ...rest]: readonly string[]): unkno
   return isRecord(value) && Object.hasOwn(value, key) ? { ...value, [key]: withEmptyText(value[key], rest) } : value;
 }
 
-/** `values`, the fields of an entry, without `omissions`: a text inside a field becomes empty, a field that cannot come back as a whole is missing. */
+function withoutParts(value: unknown, parts: readonly (readonly string[])[]): unknown {
+  if (parts.length === 0) return value;
+  const inside = new Map<string, string[][]>();
+  for (const [key, ...rest] of parts) if (key !== undefined) inside.set(key, [...(inside.get(key) ?? []), rest]);
+  const isGone = (key: string): boolean => inside.get(key)?.some((rest) => rest.length === 0) === true;
+  if (Array.isArray(value)) return value.flatMap((item: unknown, i) => (isGone(String(i)) ? [] : [withoutParts(item, inside.get(String(i)) ?? [])]));
+  if (!isRecord(value)) return value;
+  return Object.fromEntries(Object.entries(value).flatMap(([key, member]) => (isGone(key) ? [] : [[key, withoutParts(member, inside.get(key) ?? [])]])));
+}
+
+const BESIDE_THE_FIELDS: ReadonlySet<OmissionReason> = new Set(["no-field", "value-taken"]);
+
+/** `values`, the fields of an entry, without `omissions`: a text inside a field becomes empty, another part of it is missing, a field that cannot come back as a whole is missing. An omission with `no-field` or `value-taken` stands for a value that is not among `values`, even where a field of that name is. */
 export function withoutOmissions(values: Readonly<Record<string, unknown>>, omissions: readonly RestoreOmission[]): Record<string, unknown> {
-  const whole = new Set(omissions.flatMap(({ field, path }) => (path === undefined ? [field] : [])));
+  const whole = new Set(omissions.flatMap(({ field, path, reason }) => (path === undefined && !BESIDE_THE_FIELDS.has(reason) ? [field] : [])));
   const left: Record<string, unknown> = Object.fromEntries(Object.entries(values).filter(([field]) => !whole.has(field)));
-  for (const { field, path } of omissions) if (path !== undefined && Object.hasOwn(left, field)) left[field] = withEmptyText(left[field], keysOf(path).slice(1));
+  const parts = new Map<string, string[][]>();
+  for (const { field, path, reason } of omissions) {
+    if (path === undefined || !Object.hasOwn(left, field)) continue;
+    const keys = keysOf(path).slice(1);
+    if (reason === "value-mismatch") parts.set(field, [...(parts.get(field) ?? []), keys]);
+    else left[field] = withEmptyText(left[field], keys);
+  }
+  for (const [field, keys] of parts) left[field] = withoutParts(left[field], keys);
   return left;
 }
 

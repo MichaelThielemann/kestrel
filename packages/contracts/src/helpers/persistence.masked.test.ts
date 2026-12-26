@@ -46,10 +46,13 @@ describe("a view of the store for the values of a module itself", () => {
     expect(expectOk(await db.findMany<Row>("rows", { path: { eq: SENT } }, { withTotal: true })).total).toBe(1);
     expect(expectOk(await db.updateOne<Row>("rows", SENT, { n: 2 })).n).toBe(2);
     expect(expectOk(await db.deleteMany("rows", { path: "other" }))).toBe(0);
+    expectOk(await db.ensureCollection("rows", { path: { type: "string", unique: true }, n: "number" }));
     expectOk(await db.ensureCollection("rows", { n: "number" }));
     expect(expectOk(await db.undeclaredFields("rows"))).toEqual(["path", "data"]);
     expectOk(await db.writeUndeclared("rows", SENT, { path: `e${SENT}` }));
     expect(expectOk(await db.readUndeclared("rows", SENT))).toEqual({ path: `e${SHOWN}` });
+    expect(expectOk(await db.takenUndeclared("rows", SENT, { path: `e${SENT}` }))).toEqual([]);
+    expect(expectOk(await db.takenUndeclared("rows", "other", { path: `e${SENT}` }))).toEqual(["path"]);
     expectOk(await db.deleteOne("rows", SENT));
     expect(expectOk(await db.count("rows", {}))).toBe(0);
   });

@@ -7,17 +7,24 @@ import { first, type Context } from "@michaelthielemann/kestrel/context";
 import type { TrashEntry } from "./trash.ts";
 
 const joined = (parts: readonly string[]): string => (parts.length < 2 ? parts.join("") : `${parts.slice(0, -1).join(", ")} and ${parts.at(-1) ?? ""}`);
-const quoted = (omissions: readonly RestoreOmission[]): string => joined(omissions.map(({ field }) => `"${field}"`));
+const quoted = (omissions: readonly RestoreOmission[]): string => joined(omissions.map((omission) => `"${omissionName(omission)}"`));
 
 function causesOf(omissions: readonly RestoreOmission[]): string {
   const gone = omissions.filter(({ reason }) => reason === "no-field");
   const other = omissions.filter(({ reason }) => reason === "value-mismatch");
-  const texts = omissions.flatMap(({ reason, field, path }) => (reason === "no-field" || reason === "value-mismatch" ? [] : [`the HTML at ${path ?? `/${field}`} ${new MarkupRefused(reason).message}`]));
+  const taken = omissions.filter(({ reason }) => reason === "value-taken");
+  const texts = omissions.flatMap(({ reason, field, path }) => (reason === "no-field" || reason === "value-mismatch" || reason === "value-taken" ? [] : [`the HTML at ${path ?? `/${field}`} ${new MarkupRefused(reason).message}`]));
   return [
     ...(gone.length === 0 ? [] : [`the site has no place any more for what it holds in ${quoted(gone)}`]),
     ...(other.length === 0 ? [] : [`what it holds in ${quoted(other)} is no value ${other.length === 1 ? "the field takes" : "these fields take"}`]),
+    ...(taken.length === 0 ? [] : [`another entry holds what it had in ${quoted(taken)}, which was unique`]),
     ...texts,
   ].join("; ");
+}
+
+/** `placed`, the omissions the trash finds itself, with those of the steps before that are not among them. */
+export function joinedOmissions(placed: readonly RestoreOmission[], found: readonly RestoreOmission[] = []): RestoreOmission[] {
+  return [...placed, ...found.filter(({ field, path, reason }) => !placed.some((own) => own.field === field && own.path === path && own.reason === reason))];
 }
 
 /**
@@ -27,7 +34,7 @@ function causesOf(omissions: readonly RestoreOmission[]): string {
 export function refusedOmissions(ctx: Pick<Context, "query" | "keptFields">, { type, documentId }: Pick<TrashEntry, "type" | "documentId">, omissions: readonly RestoreOmission[]): KestrelError | undefined {
   if (omissions.length === 0) return undefined;
   const hidden = omissions.filter(({ field }) => isKept(ctx.keptFields, field));
-  if (hidden.length > 0) return keptFailure(hidden.some(({ reason }) => reason === "no-field") ? "kept-undeclared" : "kept-invalid", `${type}/${documentId} stays in the trash`, [...new Set(hidden.map(({ field }) => field))]);
+  if (hidden.length > 0) return keptFailure(hidden.some(({ reason }) => reason === "no-field" || reason === "value-taken") ? "kept-undeclared" : "kept-invalid", `${type}/${documentId} stays in the trash`, [...new Set(hidden.map(({ field }) => field))]);
   if (agreesToOmit(omissions, first(ctx.query[OMIT_FIELDS]))) return undefined;
   const names = omissions.map(omissionName).join(",");
   return failure("CONFLICT", `${type}/${documentId} cannot come back as it is: ${causesOf(omissions)}`, {

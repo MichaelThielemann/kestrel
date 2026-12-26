@@ -900,7 +900,7 @@ section and later are checked against the rule reference.
   `persistence-sqlite` provides `persistence@2` only. Two things change for a caller. `findMany` counts only with
   `withTotal: true`: without it the page has no `total` and the provider runs no count, where `persistence@1`
   counted unless `withTotal: false` was passed; the compiler lists every read of `total`, and the calls that passed
-  `withTotal: false` drop the option. A provider of your own also has `undeclaredFields`, `readUndeclared` and `writeUndeclared`
+  `withTotal: false` drop the option. A provider of your own also has `undeclaredFields`, `readUndeclared`, `takenUndeclared` and `writeUndeclared`
   for the values it still stores in fields outside a schema; one that stores none answers no names. `ensureCollection(name, schema, { indexes })` takes the secondary indexes of
   the collection as lists of field names; a call that passes `indexes` names the complete set for the fields of its
   `schema` (`indexes: []` drops the last one), and a call without it leaves every index as it is. A module that
@@ -1201,12 +1201,13 @@ section and later are checked against the rule reference.
 - `content-default`, `validate-jsonschema`, `bulk-default`: an entry of the trash that holds parts which cannot come back can be
   restored without them. `content.requireRestorable` answers 409 with `details.omit`, the field, the place and the reason of each,
   and `?omitFields=<names>` agrees to leave out exactly these. The new step `validate.findUnrestorable:<type>?html=<fields>`
-  before it finds texts in HTML that cannot be cleaned and values of another kind than their field takes. A bulk restore lists
+  before it finds texts in HTML that cannot be cleaned and values or parts of them of another kind than their field takes. A bulk restore lists
   such an entry as failed with the fix, and refuses `omitFields` for all of them. A choice that comes back as another one, such
   as a workflow state the site no longer has, stands in `_replaced` of the answer and in `replaced` of `bulk.job`.
 - `content-default`: the trash keeps the values of fields that were removed from the content model, and a restore puts them back
-  where the database still stores the field. No answer shows them.
-- `contracts`, `persistence-sqlite`: `undeclaredFields`, `readUndeclared` and `writeUndeclared` of `persistence@2` name, read and write
+  where the database still stores the field. No answer shows them. An entry in a language the site no longer has comes back
+  too: its texts stand beside the schema, where the language finds them when the site has it again.
+- `contracts`, `persistence-sqlite`: `undeclaredFields`, `readUndeclared`, `takenUndeclared` and `writeUndeclared` of `persistence@2` name, read, compare and write
   the values a collection still stores in fields outside its schema.
 - `contracts`: `keysOf` of `helpers/corrections` splits a JSON Pointer into its keys, as `pointerTo` takes them.
 - `contracts`: `declaredRest` of `helpers/schema-walk` answers a value without its undeclared parts together with the place each

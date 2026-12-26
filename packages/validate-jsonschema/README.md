@@ -185,9 +185,11 @@ and warns (`stored-addresses-corrected`) about a step that cleans what the trash
 
 In front of `content.requireRestorable`, `validate.findUnrestorable:<type>` looks for what these two steps would refuse of the
 entry, so that one question names all of it and `?omitFields=` brings the entry back without it: every text in HTML that cannot
-be cleaned, by its place, and a field whose schema refuses the whole value, such as a text where it has a list
-(`value-mismatch`). `?html=<field>,<field>` names the fields that hold a text in HTML as a whole. It refuses nothing itself, and a
-problem inside a field is still refused by `validate.check`. Without the step such an entry is refused with the reason and stays
+be cleaned, and every part of a value its schema refuses, such as a text where it has a number (`value-mismatch`), each by its
+place. A part its block needs, such as a required member, is named with the whole block. The field is named instead when its
+schema refuses all of it, refuses it without these parts too, or refuses more than 100 of them. `?html=<field>,<field>` names the fields that hold a text in HTML as a whole, which are those a
+`validate.sanitizeHtml` behind it cleans; the boot fails for another list. It refuses nothing itself, and a value over `maxDepth`
+or `maxNodes` is not looked into, so `validate.check` still refuses it. Without the step such an entry is refused with the reason and stays
 in the trash:
 
 ```ts
@@ -425,7 +427,7 @@ value that no longer fits its schema is read in every branch it may have been sa
 |---|---|---|---|---|---|---|---|---|
 | `validate.sanitize:<arg>` | Sanitize HTML at format:"html" positions of payload field <arg> | – | `payload.<arg>?`, `corrections?` | object | – | 400 a text with more than 512 elements inside each other, or a field with more than 1,000 `<iframe>` elements and pieces of text in them, or with formatting around so many blocks that a browser would build more than 20,000 elements for it (`details.reason` `markup-too-deep`, `frames-too-complex`, `formatting-too-complex`) | – | yes |
 | `validate.sanitizeHtml:<arg>` | Sanitize the HTML payload field <arg> | – | `payload.<arg>?`, `corrections?` | object | – | 400 a text with more than 512 elements inside each other, or a field with more than 1,000 `<iframe>` elements and pieces of text in them, or with formatting around so many blocks that a browser would build more than 20,000 elements for it (`details.reason` `markup-too-deep`, `frames-too-complex`, `formatting-too-complex`) | – | yes |
-| `validate.findUnrestorable:<arg>` | Add to restoreOmissions what the steps behind it would refuse of the <arg> entry content.loadTrash put into the payload: each text in HTML that cleaning refuses and each field whose schema refuses the whole value, so that content.requireRestorable asks about all of them at once | `restoreOmissions?` | `restoreOmissions?` | – | – | – | – | yes |
+| `validate.findUnrestorable:<arg>` | Add to restoreOmissions what the steps behind it would refuse of the <arg> entry content.loadTrash put into the payload: each text in HTML that cleaning refuses and each part its schema refuses, or the whole field when it cannot do without them, so that content.requireRestorable asks about all of them at once | `restoreOmissions?` | `restoreOmissions?` | object | – | – | – | yes |
 | `validate.check:<arg>` | Validate payload field <arg> against its JSON Schema | – | – | object | – | 400 schema violation (path and message per problem, and the properties the schema does not allow) | – | yes |
 
 Pipelines in `examples/minimal` using these steps:

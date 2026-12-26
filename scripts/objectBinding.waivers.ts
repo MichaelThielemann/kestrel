@@ -39,7 +39,8 @@ export const OBJECT_BINDING_REGISTRY: Record<string, ObjectBindingDisposition> =
   [key("content/default", "translationRefusals")]: { kind: "waiver", reason: "the only request-controlled value beside params.id is the query locale, not an object id." },
   [key("content/default", "removeTranslation")]: { kind: "waiver", reason: "the only request-controlled value beside params.id is the query locale, not an object id." },
   [key("content/default", "markTranslationCurrent")]: { kind: "waiver", reason: "the only request-controlled value beside params.id is the query locale, not an object id." },
-  [key("content/default", "requireRestorable")]: { kind: "waiver", reason: "params.entry is checked against the type of the step's argument before anything is read from it, and the only other request-controlled value is the boolean query confirmed." },
+  [key("content/default", "requireRestorable")]: { kind: "test", file: "content-default/trash.test.ts", title: "requireRestorable and dropTrash answer 404 for the entry of another type, and leave it in the trash" },
+  [key("content/default", "dropTrash")]: { kind: "test", file: "content-default/trash.test.ts", title: "requireRestorable and dropTrash answer 404 for the entry of another type, and leave it in the trash" },
   [key("content/default", "anonymizeTrashActor")]: { kind: "waiver", reason: "params.id or the event payload's id names the only user this step acts on; there is no second object to bind to." },
   [key("content/default", "trashTranslation")]: { kind: "waiver", reason: "the only request-controlled value beside params.id is the locale, not an object id." },
 

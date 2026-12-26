@@ -178,7 +178,7 @@ export default defineModule({
       const { target: field, origin } = checkArgument(arg, "validate.sanitizeHtml");
       return { errors: REFUSED, effect: "none" as const, summary: `Sanitize the HTML payload field ${field}${origin === "trash" ? KEEPS_ADDRESSES : ""}`, reads: [], writes: [`payload.${field}?`, NOTES_CORRECTIONS], input: { type: "object", additionalProperties: true }, atomicSafe: true };
     },
-    findUnrestorable: (arg: string) => ({ effect: "none" as const, summary: `Add to restoreOmissions what the steps behind it would refuse of the ${parseStepArgument(arg).target} entry content.loadTrash put into the payload: each text in HTML that cleaning refuses and each field whose schema refuses the whole value, so that content.requireRestorable asks about all of them at once`, reads: ["restoreOmissions?"], writes: ["restoreOmissions?"], atomicSafe: true }),
+    findUnrestorable: (arg: string) => ({ effect: "none" as const, summary: `Add to restoreOmissions what the steps behind it would refuse of the ${parseStepArgument(arg).target} entry content.loadTrash put into the payload: each text in HTML that cleaning refuses and each part its schema refuses, or the whole field when it cannot do without them, so that content.requireRestorable asks about all of them at once`, reads: ["restoreOmissions?"], writes: ["restoreOmissions?"], input: { type: "object", additionalProperties: true }, atomicSafe: true }),
     check: (arg: string) => {
       const { target, field, origin } = checkArgument(arg);
       const corrects = origin !== "trash" && v.targets().includes(target) && v.marksAddresses(target);

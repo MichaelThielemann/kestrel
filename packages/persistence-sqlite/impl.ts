@@ -15,14 +15,14 @@ import { openWalDatabase } from "@michaelthielemann/kestrel-contracts/helpers/wa
 import type { CollectionOptions, Document, FieldDefinition, FieldType, Filter, FindManyOptions, NewDocument, Page, PageWithoutTotal, Persistence, PersistenceError, Schema } from "@michaelthielemann/kestrel-contracts/persistence2";
 import { addMissingColumns, columnsOf } from "./columns.ts";
 import { beginGroup, commitGroup, commitOwn, groupTimedOut, groupUnusable, rollback, ROLLBACK_LEFT_UNUSABLE, rollbackData, runReporting, waitedTooLong, type FaultReporter } from "./failures.ts";
-import { quote } from "./identifiers.ts";
+import { quote, uniqueIndexName } from "./identifiers.ts";
 import { reconcileIndexes } from "./indexes.ts";
 import { Meter } from "./meter.ts";
 import { isCondition, isOperator, OPERATORS } from "./operators.ts";
 import { refusalsOf, StoreRefused, unusableError } from "./refusal.ts";
 import { incompatibleColumns, incompatibleError, warnSchemaDrift, type IncompatibleColumn, type TableColumn } from "./schemaDrift.ts";
 import { RESTART_REASONS, storageFaultOf } from "./storageFault.ts";
-import { undeclaredColumns, undeclaredValues, writeUndeclaredValues } from "./undeclared.ts";
+import { undeclaredCalls } from "./undeclared.ts";
 
 export { incompatibleColumns, type IncompatibleColumn, type TableColumn };
 export { persistenceFailure } from "./failures.ts";
@@ -56,10 +56,6 @@ type SqlValue = string | number | null;
 const STATEMENT_CACHE_LIMIT = 256;
 /** The SQLite column type `ensureCollection` declares for each field type. */
 export const COLUMN_TYPE: Readonly<Record<FieldType, string>> = { string: "TEXT", number: "REAL", boolean: "INTEGER", json: "TEXT" };
-
-function uniqueIndexName(collection: string, field: string): string {
-  return `${collection}_${field}_unique`;
-}
 
 /** `acquireTimeoutMs` when the config sets it, otherwise `busyTimeoutMs` (or its own 5000 default) plus a 10 second margin. */
 export function resolveAcquireTimeoutMs(config: Pick<Config, "acquireTimeoutMs" | "busyTimeoutMs">): number {
@@ -585,15 +581,7 @@ export function createPersistenceSqlite(config: Config, deps: PersistenceSqliteD
       });
     },
 
-    async undeclaredFields(collection) {
-      return routed(collection, () => undeclaredColumns({ prepare, run }, collection, schemaOf(collection)), true);
-    },
-    async readUndeclared(collection, id) {
-      return routed(collection, () => undeclaredValues({ prepare, run }, collection, schemaOf(collection), id), true);
-    },
-    async writeUndeclared(collection, id, values) {
-      return routed(collection, () => writeUndeclaredValues({ prepare, run }, collection, schemaOf(collection), id, values));
-    },
+    ...undeclaredCalls({ prepare, run }, routed, schemaOf),
   };
 }
 

@@ -13,6 +13,7 @@ import { runPipeline } from "@michaelthielemann/kestrel/testing/runPipeline";
 import type { RestoreOmission } from "@michaelthielemann/kestrel-contracts/helpers/trash-restore";
 import type { ContentDefault } from "./impl.ts";
 import module, { configSchema } from "./module.ts";
+import { TRASH_COLLECTION } from "./trash.ts";
 
 type Values = Record<string, unknown>;
 
@@ -150,11 +151,18 @@ describe("removing a language of an entry", () => {
 describe("a value that has no place any more", () => {
   const GONE = { reason: "no-field", omit: [{ field: "note", reason: "no-field" }, { field: "teaser", reason: "no-field" }] };
 
+  async function withoutColumns(from: Persistence, id: string) {
+    const db = createFakePersistence();
+    const content = await boot(db, WITHOUT);
+    for (const row of expectOk(await from.findMany(TRASH_COLLECTION, {})).items) expectOk(await db.createOne(TRASH_COLLECTION, row));
+    return { db, id, content };
+  }
+
   async function trashed() {
     const { db, content: earlier, id } = await stored({ title, teaser: REMOVED.teaser, note: "text" });
     expectOk(await earlier.update("notes", id, { teaser: "Anriss", note: "intern" }, { locale: "de" }));
     await removed(earlier, id);
-    return { db, id, content: await boot(db, WITHOUT, { dropped: { notes: ["teaser", "note"] } }) };
+    return withoutColumns(db, id);
   }
 
   it("is asked about with its field, and is left out once the request names exactly these", async () => {
@@ -198,5 +206,150 @@ describe("a value that has no place any more", () => {
     const refused = await restore(content, "document");
     expect(refused).toMatchObject({ status: 409, details: { reason: "value-mismatch", omit: [{ field: "count", reason: "value-mismatch" }] } });
     expect(await restore(content, "document", { omitFields: "count" })).toMatchObject({ status: 200, result: { title: "Eins", count: null } });
+  });
+});
+
+describe("a field that was made localized, or shared again, while it held values", () => {
+  const LOCALIZED = { title, teaser: { type: "text", localized: true } };
+  const SHARED = { title, teaser: "text" };
+
+  async function changed(from: Values, to: Values, before: Values, after: Values) {
+    const db = createFakePersistence();
+    const first = await boot(db, from);
+    const { id } = expectOk(await first.create("notes", { title: "Eins", ...before }, { locale: "de" }));
+    const second = await boot(db, to);
+    expectOk(await second.update("notes", id, after, { locale: "de" }));
+    return { db, id, content: second };
+  }
+
+  it.each([
+    ["shared", LOCALIZED, SHARED, { teaser__de: "old", teaser: "new" }],
+    ["localized", SHARED, LOCALIZED, { teaser: "old", teaser__de: "new" }],
+  ] as const)("gives both values back when the field is removed after the delete, having been made %s", async (_, from, to, held) => {
+    const { db, id, content } = await changed(from, to, { teaser: "old" }, { teaser: "new" });
+    const before = await whole(db, id);
+    expect(before).toMatchObject(held);
+    await removed(content, id);
+    expect(await restore(await boot(db, WITHOUT), "document")).toMatchObject({ status: 200 });
+    expect(await whole(db, id)).toEqual(before);
+  });
+
+  it.each([["shared", SHARED, LOCALIZED], ["localized", LOCALIZED, SHARED]] as const)("gives both back when the field is %s again at the restore", async (_, from, to) => {
+    const { db, id, content } = await changed(from, to, { teaser: "old" }, { teaser: "new" });
+    const before = await whole(db, id);
+    await removed(content, id);
+    expect(await restore(await boot(db, from), "document")).toMatchObject({ status: 200, result: { teaser: "old" } });
+    expect(await whole(db, id)).toMatchObject({ teaser: before?.teaser, teaser__de: before?.teaser__de });
+  });
+
+  it("brings the text of the document back into the shared field, and keeps that of another language beside it", async () => {
+    const { db, id } = await stored(WITH);
+    await removed(await boot(db, { title, teaser: REMOVED.teaser }), id);
+    const content = await boot(db, SHARED);
+    expect(await restore(content, "document")).toMatchObject({ status: 200, result: { teaser: "Anriss" } });
+    expect(await restore(content, "translation")).toMatchObject({ status: 200, result: { title: "One", teaser: "Anriss" } });
+    expect(await whole(db, id)).toMatchObject({ teaser: "Anriss", teaser__en: "Teaser" });
+  });
+});
+
+describe("a value of a removed field that was unique", () => {
+  const SKU = { title, sku: { type: "text", unique: true } };
+
+  async function taken() {
+    const db = createFakePersistence();
+    const first = await boot(db, SKU);
+    const { id } = expectOk(await first.create("notes", { title: "Eins", sku: "X-1" }, { locale: "de" }));
+    await removed(first, id);
+    expectOk(await first.create("notes", { title: "Zwei", sku: "X-1" }, { locale: "de" }));
+    return { db, id, content: await boot(db, WITHOUT) };
+  }
+
+  it("is asked about when another entry holds it by now", async () => {
+    const { db, id, content } = await taken();
+    const refused = await restore(content, "document");
+    expect(refused).toMatchObject({ status: 409, details: { reason: "value-taken", omit: [{ field: "sku", reason: "value-taken" }] } });
+    expect(refused.error).toMatch(/another entry holds what it had in "sku", which was unique/);
+    expect(JSON.stringify([refused.error, refused.details])).not.toContain("X-1");
+    expect(await whole(db, id)).toBeNull();
+    expect(await restore(content, "document", { omitFields: "sku" })).toMatchObject({ status: 200 });
+    expect(await whole(db, id)).not.toHaveProperty("sku");
+  });
+
+  it("is refused without its name for somebody who may not see the field", async () => {
+    const { content } = await taken();
+    const refused = await restore(content, "document", { omitFields: "sku" }, { before: ["test.keep"], more: { "test.keep": keeping("title") } });
+    expect(refused).toMatchObject({ status: 400, details: { reason: "kept-undeclared" } });
+    expect(JSON.stringify([refused.error, refused.details])).not.toContain("sku");
+  });
+
+  it("comes back when nobody else holds it", async () => {
+    const db = createFakePersistence();
+    const first = await boot(db, SKU);
+    const { id } = expectOk(await first.create("notes", { title: "Eins", sku: "X-1" }, { locale: "de" }));
+    const before = await whole(db, id);
+    await removed(first, id);
+    expect(await restore(await boot(db, WITHOUT), "document")).toMatchObject({ status: 200 });
+    expect(await whole(db, id)).toEqual(before);
+  });
+});
+
+describe("an entry in a language the site no longer has", () => {
+  const GERMAN_BESIDE = { teaser__de: "Anriss", meta__de: '{"a":[1,"x"]}', _changed__de: expect.any(Number) as unknown };
+
+  it("comes back with its texts beside the schema, and its other languages follow", async () => {
+    const { db, id, content: first } = await stored();
+    await removed(first, id);
+    const content = await boot(db, WITH, { locales: ["en"], defaultLocale: "en" });
+    const back = await restore(content, "document");
+    expect([back.status, back.error]).toEqual([200, undefined]);
+    expect(back.result).toMatchObject({ title: null, note: "intern", count: 3 });
+    expect(await restore(content, "translation")).toMatchObject({ status: 200, result: ENGLISH });
+    expect(await whole(db, id)).toMatchObject({ title__de: "Eins", ...GERMAN_BESIDE });
+    expect(expectOk(await (await boot(db, WITH)).get("notes", id, { locale: "de" }))).toMatchObject(GERMAN);
+  });
+
+  it("comes back in the shared fields of a site without languages", async () => {
+    const { db, id, content: first } = await stored();
+    await removed(first, id);
+    const content = await boot(db, { title: "text" }, { locales: undefined, defaultLocale: undefined });
+    expect(await restore(content, "document")).toMatchObject({ status: 200, result: { title: "Eins" } });
+    expect(await whole(db, id)).toMatchObject({ note: "intern", count: 3, ...GERMAN_BESIDE });
+  });
+
+  it("is named with the way out when it is a translation", async () => {
+    const { db, id } = await stored();
+    await removed(await boot(db, WITH), id, "en");
+    const content = await boot(db, WITH, { locales: ["de"] });
+    const refused = await restore(content, "translation");
+    expect(refused).toMatchObject({ status: 409, details: { reason: "language-removed", locale: "en" } });
+    expect(refused.error).toMatch(/is a translation into "en", a language the site no longer has/);
+    expect(await entries(content)).toHaveLength(1);
+  });
+});
+
+describe("a value its field does not take", () => {
+  it("is asked about where the field became a slug", async () => {
+    const { db, content: earlier, id } = await stored({ title, address: "text" });
+    expectOk(await earlier.update("notes", id, { address: "Hello World" }, { locale: "de" }));
+    await removed(earlier, id);
+    const content = await boot(db, { title, address: "slug" });
+    expect(await restore(content, "document")).toMatchObject({ status: 409, details: { omit: [{ field: "address", reason: "value-mismatch" }] } });
+    expect(await restore(content, "document", { omitFields: "address" })).toMatchObject({ status: 200, result: { address: null } });
+  });
+});
+
+describe("a removal of a language that stopped halfway", () => {
+  it("is finished by the next one, and what it still finds goes to the trash", async () => {
+    const { db, id } = await stored();
+    const content = await boot(db, WITHOUT);
+    expectOk(await db.updateOne("notes", id, { title__en: null, _changed__en: null, _basedOn__en: null }));
+    await removed(content, id, "en");
+    expect(Object.keys((await whole(db, id)) ?? {}).filter((name) => name.endsWith("__en"))).toEqual([]);
+    expect(await entries(content)).toHaveLength(1);
+    const again = await run(content, TRASH_TRANSLATION, { params: { id, locale: "en" } });
+    expect(again.status).toBe(404);
+    expect(await entries(content)).toHaveLength(1);
+    expect(await restore(content, "translation")).toMatchObject({ status: 200 });
+    expect(await whole(db, id)).toMatchObject({ teaser__en: "Teaser", meta__en: '["b"]' });
   });
 });

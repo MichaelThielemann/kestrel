@@ -30,7 +30,7 @@ const HTML = { type: "string", format: "html" };
 const BODY = { type: "array", items: { oneOf: [{ type: "object", properties: { type: { const: "prose" }, text: HTML }, required: ["type", "text"], "x-kestrel-filled": ["text"], additionalProperties: false }] } };
 const TAGS = { type: ["array", "null"], items: { type: "string" } };
 const TODAY = { title: { type: "text", localized: true, required: true }, bio: { type: "richtext", localized: true }, body: { type: "json", localized: true }, tags: "json" };
-const BEFORE = { ...TODAY, teaser: { type: "text", localized: true }, note: "text" };
+const BEFORE = { ...TODAY, teaser: { type: "text", localized: true }, note: "text", code: { type: "text", unique: true } };
 const PRESENT = ["draft", "published"];
 const EARLIER = ["draft", "finished", "published"];
 const DEEP = "<b>".repeat(600);
@@ -143,17 +143,18 @@ describe("bringing back an entry whose collection changed since it was deleted",
     }
     await removed("later");
     await created("finished");
-    await created("live", { body: [{ type: "prose", text: "<p>x</p>" }], bio: "<p>y</p>", tags: ["a"] });
+    await created("live", { body: [{ type: "prose", text: "<p>x</p>" }], bio: "<p>y</p>", tags: ["a"], code: "X-1" });
     await created("deep in a job", { bio: "<p>y</p>" });
     for (const name of ["finished", "job"]) answered(await run("finishNote", { params: { id: idOf(name) } }));
     answered(await run("publishNote", { params: { id: idOf("live") } }));
     for (const name of ["finished", "live", "deep in a job"]) await removed(name);
+    await created("holder", { code: "X-1" });
     const entry = async (name: string): Promise<[string, Json]> => {
       const id = await entryOf(name);
       return [id, json(expectOk(await db().findOne("content_trash", { id }))?.fields)];
     };
     const [live, liveFields] = await entry("live");
-    expectOk(await db().updateOne("content_trash", live, { fields: { ...liveFields, body: [{ type: "prose", text: "<p>x</p>" }, { type: "prose", text: DEEP }], bio: DEEP, tags: "a" } }));
+    expectOk(await db().updateOne("content_trash", live, { fields: { ...liveFields, body: [{ type: "prose", text: "<p>x</p>" }, { type: "prose", text: DEEP }, { type: "prose", text: 5 }], bio: DEEP, tags: "a" } }));
     const [inJob, jobFields] = await entry("deep in a job");
     expectOk(await db().updateOne("content_trash", inJob, { fields: { ...jobFields, bio: DEEP } }));
     await opened(TODAY, PRESENT);
@@ -187,13 +188,15 @@ describe("bringing back an entry whose collection changed since it was deleted",
 
   it("asks once about everything that cannot come back, by its place, and leaves exactly that out", async () => {
     const omit = [
+      { field: "code", reason: "value-taken" },
       { field: "body", path: "/body/1/text", reason: "markup-too-deep" },
+      { field: "body", path: "/body/2", reason: "value-mismatch" },
       { field: "tags", reason: "value-mismatch" },
       { field: "bio", reason: "markup-too-deep" },
     ];
-    const names = "/body/1/text,tags,bio";
-    for (const query of [{}, { confirmed: "true" }, { omitFields: "body,tags,bio" }]) {
-      expect(await restored("live", query)).toMatchObject({ status: 409, details: { reason: "markup-too-deep", omit } });
+    const names = "code,/body/1/text,/body/2,tags,bio";
+    for (const query of [{}, { confirmed: "true" }, { omitFields: "code,body,tags,bio" }]) {
+      expect(await restored("live", query)).toMatchObject({ status: 409, details: { reason: "value-taken", omit } });
     }
     expect(await restored("live", { omitFields: names })).toMatchObject({ status: 409, details: { reason: "confirm", written: "draft", gaps: [{ paths: ["/body/1/text"] }] } });
     const answer = answered(await restored("live", { omitFields: names, confirmed: "true" }));

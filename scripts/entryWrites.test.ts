@@ -12,6 +12,7 @@ const HONOURS_ON_ITS_OWN: Readonly<Record<string, string>> = {
   "content.dropTrash": FOLLOWS_A_WRITE,
   "site.indexPath": FOLLOWS_A_WRITE,
   "content.loadTrash": FILLS_THE_BODY,
+  "content.requireRestorable": "takes parts of the stored entry out of the payload of the write behind it, which the check of authz-roles holds to the grant",
   "content.complete": "judges the write behind it, which the check of authz-roles holds to the grant",
   "validate.sanitize": CLEANS,
   "validate.sanitizeHtml": CLEANS,

@@ -514,6 +514,20 @@ describe("selecting and purging", () => {
     expect(left?.ok && left.value.items.map((item) => item.documentId)).toEqual([other]);
   });
 
+  it("requireRestorable and dropTrash answer 404 for the entry of another type, and leave it in the trash", async () => {
+    const { instance } = await boot();
+    const plain = await instance.create("plain", { name: "Keep" });
+    if (!plain.ok) throw new Error(plain.error.message);
+    await run(["content.trash:plain"], { params: { id: plain.value.id } }, instance);
+    const kept = await instance.trash?.selectAll("plain");
+    const entry = kept?.ok === true ? (kept.value.entries[0]?.id ?? "") : "";
+    for (const step of ["requireRestorable", "dropTrash"]) {
+      const refused = await run([`content.${step}:notes`], { params: { entry }, query: { omitFields: "name", confirmed: "true" } }, instance);
+      expect(refused).toMatchObject({ status: 404, error: `the trash of notes has no entry "${entry}"` });
+    }
+    expect(await instance.trash?.count("plain")).toMatchObject({ value: 1 });
+  });
+
   it("empties the trash of one type and leaves another type's entries", async () => {
     const { instance } = await boot();
     await trashed(instance, 3);

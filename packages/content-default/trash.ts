@@ -6,8 +6,9 @@ import { contentFieldDefinition } from "@michaelthielemann/kestrel-contracts/hel
 import { eachPage } from "@michaelthielemann/kestrel-contracts/helpers/paging";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import type { Document, Persistence, Schema, StoredValue } from "@michaelthielemann/kestrel-contracts/persistence2";
+import type { ContentReason } from "./reasons.ts";
 import { BASED_ON, CHANGED, numberOrNull, stampColumn } from "./state.ts";
-import { languageOf, placed, type Ledger, type PlacedEntry } from "./trash.places.ts";
+import { languageOf, placed, type FieldForm, type Places, type PlacedEntry } from "./trash.places.ts";
 
 /** The persistence collection that holds the trashed entries; no content type may take its name. */
 export const TRASH_COLLECTION = "content_trash";
@@ -40,6 +41,7 @@ export const TRASH_SCHEMA: Schema = {
   locale: "string",
   parentEntry: "string",
   fields: "json",
+  forms: "json",
   stored: "json",
   deletedAt: "number",
   expiresAt: "number",
@@ -71,6 +73,8 @@ export interface TrashEntry {
   parentEntry: string | null;
   /** The stored values in the form a write takes: for a document every field, for a translation the localized fields of its locale. */
   fields: Record<string, unknown>;
+  /** What each of `fields` was then; empty for an entry an earlier release kept. */
+  forms: Record<string, FieldForm>;
   /** What the document held in fields the site did not declare any more, as `readUndeclared` answers it: with a translation what belongs to its locale, all else with the document. In no answer. */
   stored: Record<string, StoredValue>;
   deletedAt: number;
@@ -81,7 +85,7 @@ export interface TrashEntry {
 }
 
 /** What the trash lists of an entry: its identity, when it goes, and the plain values of its fields, without `json` and `richtext`. */
-export interface TrashItem extends Omit<TrashEntry, "fields" | "stored" | "parentEntry" | "stamps"> {
+export interface TrashItem extends Omit<TrashEntry, "fields" | "forms" | "stored" | "parentEntry" | "stamps"> {
   fields: Record<string, unknown>;
   /** The entries of the other locales of a deleted document, which go with it. */
   translations: Array<{ id: string; locale: string | null }>;
@@ -147,6 +151,7 @@ interface Row extends Document {
   locale: string;
   parentEntry: string;
   fields: Record<string, unknown>;
+  forms: Record<string, FieldForm> | null;
   stored: Record<string, StoredValue> | null;
   deletedAt: number;
   expiresAt: number;
@@ -172,6 +177,7 @@ function entryOf(row: Row, recordsActor: boolean): TrashEntry {
     locale: row.locale === NO_LOCALE ? null : row.locale,
     parentEntry: row.parentEntry === NO_PARENT ? null : row.parentEntry,
     fields: row.fields,
+    forms: row.forms ?? {},
     stored: row.stored ?? {},
     deletedAt: row.deletedAt,
     expiresAt: row.expiresAt,
@@ -190,6 +196,9 @@ function chunks<T>(items: readonly T[], size: number): T[][] {
   return out;
 }
 
+/** What the trash asks about the site when it finds the place of a value. */
+export type TrashPlaces = Pick<Places, "ledger" | "accepts">;
+
 /** The options of `createContentDefault` that switch the trash on and set what it records. */
 export interface TrashOptions {
   /** Keeps what `content.trash` and `content.trashTranslation` take out of a document for this many days; without it the module has no trash. */
@@ -198,7 +207,7 @@ export interface TrashOptions {
   trashRecordsActor?: boolean;
 }
 
-export async function createContentTrash(model: ContentModel, db: Persistence, now: () => number, retentionDays: number, { recordsActor = false, ledger = () => ({}) }: { recordsActor?: boolean; ledger?: Ledger } = {}): Promise<ContentTrash> {
+export async function createContentTrash(model: ContentModel, db: Persistence, now: () => number, retentionDays: number, recordsActor: boolean, places: TrashPlaces): Promise<ContentTrash> {
   const prepared = await db.ensureCollection(TRASH_COLLECTION, TRASH_SCHEMA, { indexes: TRASH_INDEXES });
   if (isErr(prepared)) throw new Error(`content/default: cannot prepare the trash: ${prepared.error.message}`);
   if (!recordsActor) {
@@ -246,6 +255,7 @@ export async function createContentTrash(model: ContentModel, db: Persistence, n
     locale: locale ?? NO_LOCALE,
     parentEntry,
     fields,
+    forms: formsOf(typeName, Object.keys(fields)),
     stored: undeclared,
     deletedAt: at,
     expiresAt: at + retentionDays * DAY_MS,
@@ -253,6 +263,14 @@ export async function createContentTrash(model: ContentModel, db: Persistence, n
     deletedByName: recordsActor ? (by.name ?? "") : "",
     ...stampsFrom(stored, locale),
   });
+
+  const formsOf = (typeName: string, fields: readonly string[]): Record<string, FieldForm> => {
+    const declared = typeOf(typeName).fields;
+    return Object.fromEntries(fields.map((field) => {
+      const { type, localized = false } = definition(boundaryCast<FieldType | FieldDefinition>(declared[field], "host"));
+      return [field, { type, localized }];
+    }));
+  };
 
   const undeclaredOf = async (typeName: string, id: string, languages: readonly string[]): Promise<Result<(locale: string | null) => Record<string, StoredValue>, ContentError>> => {
     const read = await db.readUndeclared(typeName, id);
@@ -324,11 +342,12 @@ export async function createContentTrash(model: ContentModel, db: Persistence, n
       const found = await db.findOne<Document>(typeName, { id });
       if (isErr(found)) return found;
       if (found.value === null) return err(failure("NOT_FOUND", `${typeName}/${id} not found`));
-      const fields = split(typeName, found.value).byLocale.get(locale);
-      if (fields === undefined) return ok(null);
-      const undeclared = await undeclaredOf(typeName, id, [locale]);
-      if (isErr(undeclared)) return undeclared;
-      const created = await db.createOne<Row>(TRASH_COLLECTION, rowOf(typeName, found.value, "translation", locale, NO_PARENT, { fields, undeclared: undeclared.value(locale) }, now(), by));
+      const fields = split(typeName, found.value).byLocale.get(locale) ?? {};
+      const beside = await undeclaredOf(typeName, id, [locale]);
+      if (isErr(beside)) return beside;
+      const undeclared = beside.value(locale);
+      if (Object.keys(fields).length === 0 && Object.keys(undeclared).length === 0) return ok(null);
+      const created = await db.createOne<Row>(TRASH_COLLECTION, rowOf(typeName, found.value, "translation", locale, NO_PARENT, { fields, undeclared }, now(), by));
       if (isErr(created)) return created;
       return ok(refOf(created.value));
     },
@@ -371,13 +390,18 @@ export async function createContentTrash(model: ContentModel, db: Persistence, n
     async place(entry) {
       typeOf(entry.type);
       const names = await db.undeclaredFields(entry.type);
-      return isErr(names) ? names : ok(placed(model, ledger, new Set(names.value), entry));
+      if (isErr(names)) return names;
+      const found = { model, ...places, undeclared: new Set(names.value), taken: new Set<string>() };
+      const there = placed(found, entry);
+      const taken = await db.takenUndeclared(entry.type, entry.documentId, there.undeclared);
+      if (isErr(taken)) return taken;
+      return ok(taken.value.length === 0 ? there : placed({ ...found, taken: new Set(taken.value) }, entry));
     },
 
     async writeBack(entry, { undeclared, translations }) {
       if (Object.keys(undeclared).length > 0) {
         const written = await db.writeUndeclared(entry.type, entry.documentId, undeclared);
-        if (isErr(written)) return written;
+        if (isErr(written)) return written.error.code === "CONFLICT" ? err(failure("CONFLICT", `${entry.type}/${entry.documentId} cannot be restored: another entry took a value meanwhile that must be unique`, { details: { reason: "unique" satisfies ContentReason }, hint: "restore the entry again" })) : written;
       }
       if (translations.size === 0) return ok();
       const { deletedAt, expiresAt, deletedBy } = entry;

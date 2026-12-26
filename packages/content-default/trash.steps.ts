@@ -14,7 +14,8 @@ import type { KeptFields } from "@michaelthielemann/kestrel-contracts/keptFields
 import { REPLACED_ANSWER, withoutOmissions, type ReplacedChoice } from "@michaelthielemann/kestrel-contracts/helpers/trash-restore";
 import { NOT_NAMED } from "./complete.step.ts";
 import { addressOf, createJudge, judged, restoredAs, statusOf, type JudgingInstance, type Status } from "./complete.judge.ts";
-import { refusedOmissions } from "./trash.omit.ts";
+import { joinedOmissions, refusedOmissions } from "./trash.omit.ts";
+import type { PlacedEntry } from "./trash.places.ts";
 import { TRASH_MAX_IDS, type ContentTrash, type TrashActor, type TrashEntry } from "./trash.ts";
 import type { ContentReason } from "./reasons.ts";
 import { contentFieldDefinition } from "@michaelthielemann/kestrel-contracts/helpers/content-schema";
@@ -143,19 +144,27 @@ export function loadTrashStep(content: Instance) {
       if (isErr(read)) return ctx.fail(read.error);
       const entry = read.value;
       if (entry === null || entry.type !== type || (kind !== undefined && entry.kind !== kind)) return ctx.fail("NOT_FOUND", `the trash of ${type} has no ${kind ?? "entry"} "${entryId}"`);
+      const { locale: language } = entry;
+      if (entry.kind === "translation" && language !== null && !(content.model().locales ?? []).includes(language)) {
+        return ctx.fail(failure("CONFLICT", `${type}/${entry.documentId} is a translation into "${language}", a language the site no longer has`, {
+          details: { reason: "language-removed" satisfies ContentReason, locale: language },
+          hint: `add "${language}" to the languages of the site and restore the translation then, or remove it from the trash`,
+        }));
+      }
       const places = await trash.place(entry);
       if (isErr(places)) return ctx.fail(places.error);
-      const fields = { ...places.value.fields, ...(entry.locale === null ? {} : { locale: entry.locale }) };
+      const { locale } = places.value;
+      const fields = { ...places.value.fields, ...(locale === null ? {} : { locale }) };
       return ok({ ...ctx, ...(ctx.keptFields === undefined ? {} : { keptFields: { ...ctx.keptFields, whole: true as const } }), params: { ...ctx.params, entry: entry.id, id: entry.documentId }, body: fields, payload: fields, unofferedRestore: [], undeclaredRestore: {}, restoreOmissions: places.value.omissions });
     };
   });
 }
 
-async function holderOf(content: Instance, entry: TrashEntry, fields: Readonly<Record<string, unknown>>): Promise<string | undefined> {
+async function holderOf(content: Instance, entry: TrashEntry, { fields, locale }: PlacedEntry): Promise<string | undefined> {
   for (const [field, raw] of Object.entries(content.model().types[entry.type]?.fields ?? {})) {
     const value = fields[field];
     if (value === undefined || value === null || !contentFieldDefinition(raw).unique) continue;
-    const page = await content.list(entry.type, { [field]: value }, entry.locale === null ? { limit: 2 } : { limit: 2, locale: entry.locale });
+    const page = await content.list(entry.type, { [field]: value }, locale === null ? { limit: 2 } : { limit: 2, locale });
     const other = isErr(page) ? undefined : page.value.items.find((doc) => doc.id !== entry.documentId);
     if (other !== undefined) return other.id;
   }
@@ -189,13 +198,14 @@ export function requireRestorableStep(content: Instance) {
       if (entry === null || entry.type !== type) return ctx.fail("NOT_FOUND", `the trash of ${type} has no entry "${entryId}"`);
       const places = await trash.place(entry);
       if (isErr(places)) return ctx.fail(places.error);
-      const { keptFields: kept, importCheck = { status: "new" }, restoreOmissions: omissions = places.value.omissions } = ctx;
+      const { keptFields: kept, importCheck = { status: "new" } } = ctx;
+      const omissions = joinedOmissions(places.value.omissions, ctx.restoreOmissions);
       const check: ImportCheck = kept === undefined || (address !== undefined && !isKept(kept, address)) ? importCheck : withoutPath(importCheck);
       if (entry.kind === "document" && check.existingId === entry.documentId) {
         return ctx.fail("CONFLICT", `${type}/${entry.documentId} cannot be restored: it exists again`, { reason: "exists" satisfies ContentReason, existingId: entry.documentId });
       }
       if (check.status === "conflict") {
-        const holder = check.reason !== "path" && check.existingId === entry.documentId ? await holderOf(content, entry, places.value.fields) : check.existingId;
+        const holder = check.reason !== "path" && check.existingId === entry.documentId ? await holderOf(content, entry, places.value) : check.existingId;
         return ctx.fail("CONFLICT", `${type}/${entry.documentId} cannot be restored: ${conflictCause(check, holder)}`, { reason: check.reason ?? "conflict", ...(holder === undefined ? {} : { existingId: holder }), ...(typeof check.path?.path === "string" ? { path: check.path.path } : {}), ...(check.path?.conflict ? { pathReason: check.path.conflict.reason } : {}), ...(check.path?.conflict?.id === undefined ? {} : { holderId: check.path.conflict.id }) });
       }
       if (entry.kind === "document" && check.status !== "new") {
@@ -215,7 +225,7 @@ export function requireRestorableStep(content: Instance) {
         if (comesBackLive) {
           const stored = await content.stored(type, entry.documentId);
           if (isErr(stored)) return ctx.fail(stored.error);
-          const judgement = judged(() => judge?.judge({ saved: entry.locale ?? content.model().defaultLocale, stored: stored.value, given: fields, keptFields: kept }), { keptFields: kept });
+          const judgement = judged(() => judge?.judge({ saved: places.value.locale ?? content.model().defaultLocale, stored: stored.value, given: fields, keptFields: kept }), { keptFields: kept });
           if (isErr(judgement)) return ctx.fail(judgement.error);
           const { incomplete = null, shown = null } = judgement.value ?? {};
           const written = incomplete === null ? undefined : restoredAs(status, stored.value);
@@ -271,7 +281,7 @@ export function dropTrashStep(content: Instance) {
       const { locale, documentId, stamps } = read.value;
       const places = await trash.place(read.value);
       if (isErr(places)) return ctx.fail(places.error);
-      const refusal = refusedOmissions(ctx, read.value, ctx.restoreOmissions ?? places.value.omissions);
+      const refusal = refusedOmissions(ctx, read.value, joinedOmissions(places.value.omissions, ctx.restoreOmissions));
       if (refusal !== undefined) return ctx.fail(refusal);
       const written = await trash.writeBack(read.value, places.value);
       if (isErr(written)) return ctx.fail(written.error);
@@ -282,7 +292,7 @@ export function dropTrashStep(content: Instance) {
       const dropped = await trash.drop(entryId);
       if (isErr(dropped)) return ctx.fail(dropped.error);
       const left = { ...ctx, detachedTranslations: dropped.value };
-      const language = locale ?? content.model().defaultLocale;
+      const language = places.value.locale ?? content.model().defaultLocale;
       const stored = isRecord(ctx.result) ? ctx.result : {};
       const { fields } = places.value;
       const unoffered = unofferedIn(content.model(), type, fields, stored, ctx.unofferedRestore ?? [], language, ctx.keptFields);

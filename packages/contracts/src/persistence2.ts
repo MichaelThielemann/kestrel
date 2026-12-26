@@ -77,17 +77,24 @@ export interface Persistence {
 
   /**
    * The names of the fields `collection` still stores although its schema does not name them, given up as `retiredFields` or
-   * not. Every other method treats them as unknown fields. A provider that stores no such fields answers none.
+   * not, and whether a document holds a value there or not. Every other method treats them as unknown fields. A provider that
+   * stores no such fields answers none.
    */
   undeclaredFields(collection: string): Promise<Result<string[], PersistenceError>>;
   /** The values the document `id` holds in the {@link Persistence.undeclaredFields}; a field without a value is left out. `NOT_FOUND` when there is no such document. */
   readUndeclared(collection: string, id: string): Promise<Result<Record<string, StoredValue>, PersistenceError>>;
   /**
+   * The names among `values` that {@link Persistence.writeUndeclared} would refuse for the document `id`, stored or not: the
+   * field was `unique` in the last schema that named it, and another document holds the value.
+   */
+  takenUndeclared(collection: string, id: string, values: Readonly<Record<string, StoredValue | null>>): Promise<Result<string[], PersistenceError>>;
+  /**
    * Writes `values`, in the form {@link Persistence.readUndeclared} answers them, into undeclared fields of the document `id`,
    * so that a field declared again reads the value it held; `null` clears a field, and a field not named keeps its value.
-   * `NOT_FOUND` when there is no such document; a name that is no undeclared field is a wiring error (`throw`).
+   * `NOT_FOUND` when there is no such document, `CONFLICT` with the name in `details.field` for one that
+   * {@link Persistence.takenUndeclared} answers; a name that is no undeclared field is a wiring error (`throw`).
    */
   writeUndeclared(collection: string, id: string, values: Readonly<Record<string, StoredValue | null>>): Promise<Result<void, PersistenceError>>;
 }
 
-export const PERSISTENCE = defineContract<Persistence>()("persistence@2", ["ensureCollection", "createOne", "createMany", "findOne", "findMany", "count", "updateOne", "updateMany", "deleteOne", "deleteMany", "undeclaredFields", "readUndeclared", "writeUndeclared"]);
+export const PERSISTENCE = defineContract<Persistence>()("persistence@2", ["ensureCollection", "createOne", "createMany", "findOne", "findMany", "count", "updateOne", "updateMany", "deleteOne", "deleteMany", "undeclaredFields", "readUndeclared", "takenUndeclared", "writeUndeclared"]);

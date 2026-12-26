@@ -89,6 +89,12 @@ export function checkStoredWiring(manifest: Manifest): ModuleWarningInput[] {
       if (step === FIND) {
         const type = parseStepArgument(spec.slice(step.length + 1)).target;
         if (!loadsStored(steps.slice(0, index), "trash", type)) problems.push(`pipeline "${name}" runs ${spec} without ${LOADED_BY.trash}:${type} before it, so there is no entry to look into; add it in a restore, and leave ${spec} out in a save`);
+        const cleaned = steps.slice(index).flatMap((behind) => (behind.name === CLEAN_TEXT ? [checkArgument(behind.spec.slice(CLEAN_TEXT.length + 1), CLEAN_TEXT).field] : []));
+        const named = (parseStepArgument(spec.slice(step.length + 1)).raw.html ?? "").split(",").filter((field) => field !== "");
+        const missing = cleaned.filter((field) => !named.includes(field));
+        const surplus = named.filter((field) => !cleaned.includes(field));
+        if (missing.length > 0) problems.push(`pipeline "${name}" runs ${CLEAN_TEXT} on ${missing.map((field) => `"${field}"`).join(", ")} behind ${spec}, which does not look into ${missing.length === 1 ? "this field" : "these fields"}, so a text it refuses keeps the entry in the trash; name every such field in html`);
+        if (surplus.length > 0) problems.push(`pipeline "${name}" runs ${spec}, but no ${CLEAN_TEXT} behind it cleans ${surplus.map((field) => `"${field}"`).join(", ")}, so a text would be given up that the entry can come back with; take ${surplus.length === 1 ? "this field" : "these fields"} out of html`);
       }
       if (step !== CHECK && step !== CLEAN && step !== CLEAN_TEXT) continue;
       const { target, origin } = checkArgument(spec.slice(step.length + 1), step);

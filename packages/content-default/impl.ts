@@ -24,7 +24,7 @@ import { createRows } from "./rows.ts";
 import { deletedParts, DROPPED_UNDECLARED, type DropConsent } from "./undeclared.guard.ts";
 import { loadModelPlan, refuseStoredValues, settleRenames, writeModel, type Acknowledgements, type ModelFinding } from "./model.ts";
 import { SYSTEM_FIELDS, validateModel, refusesEmpty, type Presence } from "./modelRules.ts";
-import { languageOf } from "./trash.places.ts";
+import { languageOf, type Accepts } from "./trash.places.ts";
 import { createContentTrash, type ContentTrash, type TrashEntry, type TrashOptions } from "./trash.ts";
 import type { ContentReason } from "./reasons.ts";
 export { CONTENT_REASONS, type ContentReason } from "./reasons.ts";
@@ -194,6 +194,10 @@ export async function createContentDefault(model: ContentModel, db: Persistence,
       else errors.push({ field, message: result.message });
     }
     return errors.length > 0 ? { ok: false, errors } : { ok: true, data: out };
+  };
+  const accepts: Accepts = (typeName, field, value, locale) => {
+    const stored = emptyTexts.stored(typeName, field, storableTexts(value), locale) ?? null;
+    return stored === null || check(contentFieldDefinition(typeOf(typeName).fields[field] ?? "json"), stored, true).ok;
   };
   const validate = (typeName: string, data: Record<string, unknown>, presence: Presence, localeOptions?: LocaleOptions): Validation => judge(typeName, data, presence, localeOptions, NOTHING_HELD, null);
 
@@ -415,6 +419,15 @@ export async function createContentDefault(model: ContentModel, db: Persistence,
     return Object.values(translations).filter(Boolean).length === 1 ? "last" : "removable";
   };
 
+  const clearUndeclared = async (typeName: string, id: string, locale: string): Promise<Result<boolean, ContentError>> => {
+    const held = await db.readUndeclared(typeName, id);
+    if (isErr(held)) return held;
+    const names = Object.keys(held.value).filter((name) => languageOf(name, [locale]) !== undefined);
+    if (names.length === 0) return ok(false);
+    const written = await db.writeUndeclared(typeName, id, Object.fromEntries(names.map((name) => [name, null])));
+    return isErr(written) ? written : ok(true);
+  };
+
   const removeTranslationOf = async (typeName: string, id: string, locale: string, expected: number | undefined): Promise<Result<ContentDocument, ContentError>> => {
     const type = typeOf(typeName);
     if (!locales.includes(locale)) return fieldFailure(typeName, [{ field: "locale", message: `unknown locale "${locale}"` }]);
@@ -423,7 +436,11 @@ export async function createContentDefault(model: ContentModel, db: Persistence,
     if (existing.value === null) return err(failure("NOT_FOUND", `${typeName}/${id} not found`));
     if (expected !== undefined && existing.value.updatedAt !== expected) return stale(typeName, existing.value.id, existing.value.updatedAt);
     const removal = removalOf(typeName, existing.value, locale);
-    if (removal === "absent") return err(failure("NOT_FOUND", `${typeName}/${id} has no ${locale} translation`));
+    if (removal === "absent") {
+      const cleared = await clearUndeclared(typeName, existing.value.id, locale);
+      if (isErr(cleared)) return cleared;
+      return cleared.value ? ok(fromRow(typeName, existing.value, defaultLocale)) : err(failure("NOT_FOUND", `${typeName}/${id} has no ${locale} translation`));
+    }
     if (removal === "last") return err(failure("CONFLICT", `${typeName}/${id}: ${locale} is the last translation – remove the document`, { details: { reason: "lastTranslation" satisfies ContentReason } }));
     const cleared: Record<string, unknown> = {};
     for (const [field, raw] of Object.entries(type.fields)) {
@@ -436,10 +453,7 @@ export async function createContentDefault(model: ContentModel, db: Persistence,
     }
     const row = await write(typeName, existing.value, { ...cleared, updatedAt: touched(existing.value) }, expected);
     if (isErr(row)) return row;
-    const undeclared = await db.undeclaredFields(typeName);
-    if (isErr(undeclared)) return undeclared;
-    const left = undeclared.value.filter((name) => languageOf(name, [locale]) !== undefined);
-    const emptied = left.length === 0 ? ok() : await db.writeUndeclared(typeName, existing.value.id, Object.fromEntries(left.map((name) => [name, null])));
+    const emptied = await clearUndeclared(typeName, existing.value.id, locale);
     if (isErr(emptied)) return emptied;
     return ok(fromRow(typeName, row.value, defaultLocale));
   };
@@ -497,7 +511,7 @@ export async function createContentDefault(model: ContentModel, db: Persistence,
     },
   };
 
-  const trash = options.trashRetentionDays === undefined ? undefined : await createContentTrash(model, db, now, options.trashRetentionDays, { recordsActor: options.trashRecordsActor === true, ledger: (type) => plan.desired.get(type)?.fields ?? {} });
+  const trash = options.trashRetentionDays === undefined ? undefined : await createContentTrash(model, db, now, options.trashRetentionDays, options.trashRecordsActor === true, { ledger: (type) => plan.desired.get(type)?.fields ?? {}, accepts });
   const api: ContentDefault = {
     async translationRemoval(typeName, id, locale) {
       typeOf(typeName);
@@ -566,7 +580,7 @@ export async function createContentDefault(model: ContentModel, db: Persistence,
       planImport,
     },
     restoreEntry(entry, data, options) {
-      const locale = { ...(entry.locale === null ? {} : { locale: entry.locale }), keptFields: options?.keptFields };
+      const locale = { ...(entry.locale === null || !locales.includes(entry.locale) ? {} : { locale: entry.locale }), keptFields: options?.keptFields };
       if (entry.kind === "document") return createUnder(entry.type, entry.documentId, data, locale, "restore");
       return updateDocument(entry.type, entry.documentId, data, locale, options?.expectedUpdatedAt, "restore", options ?? {});
     },

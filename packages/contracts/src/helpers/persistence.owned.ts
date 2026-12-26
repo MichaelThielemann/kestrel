@@ -65,6 +65,10 @@ export function ownedPersistence(db: Persistence, owner: string, collections: re
       assertOwn(collection);
       return db.readUndeclared(collection, id);
     },
+    async takenUndeclared(collection: string, id: string, values: Readonly<Record<string, StoredValue | null>>) {
+      assertOwn(collection);
+      return db.takenUndeclared(collection, id, values);
+    },
     async writeUndeclared(collection: string, id: string, values: Readonly<Record<string, StoredValue | null>>) {
       assertOwn(collection);
       return db.writeUndeclared(collection, id, values);
