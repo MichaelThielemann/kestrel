@@ -32,6 +32,7 @@ interface PageBody {
   size: number;
   hash: string;
   body: string;
+  tooDeep: boolean;
   missingMain: boolean;
 }
 
@@ -77,8 +78,9 @@ export function createLlmsFull(deps: LlmsFullDeps): (alone?: boolean) => Promise
       const { text, hash } = stored.value;
       if (holdsForeignPage(entry, hash)) return ok("foreign");
       const main = extractMain(text);
-      const body = htmlToMarkdown(main ?? bodyOf(text), { ...(deps.siteOrigin === undefined ? {} : { siteUrl: deps.siteOrigin }), headingOffset: BODY_HEADING_OFFSET });
-      const page: PageBody = { revision: entry.revision, key: entry.htmlKey, size: Buffer.byteLength(text), hash, body, missingMain: main === null };
+      const markdown = htmlToMarkdown(main ?? bodyOf(text), { ...(deps.siteOrigin === undefined ? {} : { siteUrl: deps.siteOrigin }), headingOffset: BODY_HEADING_OFFSET });
+      const body = markdown ?? "";
+      const page: PageBody = { revision: entry.revision, key: entry.htmlKey, size: Buffer.byteLength(text), hash, body, tooDeep: markdown === null, missingMain: main === null };
       read.set(entry.rowId, page);
       if (entry.revision !== undefined && entry.htmlKey !== undefined && convertedChars + body.length <= LLMS_CACHE_CHARS) {
         converted.set(entry.rowId, page);
@@ -116,6 +118,7 @@ export function createLlmsFull(deps: LlmsFullDeps): (alone?: boolean) => Promise
       if (page.value === "missing") logger.error(...unusableHtml(entry, "missing", effect));
       else if (page.value === "foreign") logWarn(logger, ...unusableHtml(entry, "foreign", effect));
       else {
+        if (page.value.tooDeep) logWarn(logger, ...unusableHtml(entry, "too-deep", effect));
         body = page.value.body;
         missingMain ||= page.value.missingMain;
       }

@@ -1,6 +1,7 @@
 import TurndownService from "turndown";
 import type { ContentModel } from "@michaelthielemann/kestrel-contracts/content";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
+import { handedOver, parsed, TEXT, type HtmlNode } from "./dom.ts";
 
 export interface LlmsSettingsConfig {
   type: string;
@@ -120,7 +121,64 @@ export function absolutize(url: string | null, siteUrl: string | undefined): str
   return value;
 }
 
-export function htmlToMarkdown(html: string, options: { siteUrl?: string; headingOffset?: number } = {}): string {
+const CONVERSION_BUDGET = 500_000_000;
+const NODE_COST = 50;
+const SEARCHES_WHEN_BLANK = 25;
+const INDENT = 4;
+const INDENTING_PASSES = 4;
+const INDENTING = new Set(["LI", "BLOCKQUOTE"]);
+
+interface Subtree {
+  nodes: number;
+  chars: number;
+  lines: number;
+  isBlank: boolean;
+}
+
+function isCostly(root: HtmlNode): boolean {
+  let cost = 0;
+  let node: HtmlNode = root;
+  let open: Subtree = { nodes: 0, chars: 0, lines: 0, isBlank: true };
+  const around: Subtree[] = [];
+  for (;;) {
+    if (node.nodeType === TEXT) {
+      const text = node.nodeValue ?? "";
+      open.chars += text.length;
+      open.lines += text.split("\n").length - 1;
+      open.isBlank &&= text.trim() === "";
+    }
+    open.nodes += 1;
+    open.lines += 1;
+    if (node.firstChild !== null) {
+      around.push(open);
+      open = { nodes: 0, chars: 0, lines: 0, isBlank: true };
+      node = node.firstChild;
+      continue;
+    }
+    while (node.nextSibling === null) {
+      const parent = node.parentNode;
+      const outer = around.pop();
+      if (parent === null || outer === undefined) return false;
+      const isIndenting = INDENTING.has(parent.nodeName.toUpperCase());
+      if (isIndenting) open.chars += INDENT * open.lines;
+      cost += open.nodes * NODE_COST * (open.isBlank ? SEARCHES_WHEN_BLANK : 1) + open.chars * (isIndenting ? INDENTING_PASSES : 1);
+      if (cost > CONVERSION_BUDGET) return true;
+      open = { nodes: outer.nodes + open.nodes, chars: outer.chars + open.chars, lines: outer.lines + open.lines, isBlank: outer.isBlank && open.isBlank };
+      node = parent;
+      if (node === root) return false;
+    }
+    node = node.nextSibling;
+  }
+}
+
+/**
+ * `html` as Markdown. Turndown reads the whole text below an element again for each element around it, and indents the
+ * lines of a list or a quote once per level, so what nests deep takes the longer the deeper it stands: `null` for HTML
+ * that would take more than about two seconds.
+ */
+export function htmlToMarkdown(html: string, options: { siteUrl?: string; headingOffset?: number } = {}): string | null {
+  const root = parsed(html, "x-turndown");
+  if (isCostly(root)) return null;
   const offset = options.headingOffset ?? 0;
   const td = new TurndownService({ headingStyle: "atx", codeBlockStyle: "fenced", bulletListMarker: "-", hr: "---", emDelimiter: "*" });
   td.remove((node) => REMOVED.has(boundaryCast<Attributed>(node, "dom").nodeName.toUpperCase()));
@@ -146,7 +204,7 @@ export function htmlToMarkdown(html: string, options: { siteUrl?: string; headin
       return src ? `![${el.getAttribute("alt") ?? ""}](${src})` : "";
     },
   });
-  return td.turndown(html).replace(/\n{3,}/g, "\n\n").trim();
+  return td.turndown(handedOver(root)).replace(/\n{3,}/g, "\n\n").trim();
 }
 
 export function validateLlmsConfig(config: LlmsConfig, model: ContentModel, formats: string[]): void {

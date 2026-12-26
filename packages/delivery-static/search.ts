@@ -1,6 +1,5 @@
-import TurndownService from "turndown";
-import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
+import { ELEMENT, parsed, TEXT, type HtmlElement, type HtmlNode } from "./dom.ts";
 import { REMOVED } from "./llms.ts";
 import { SEARCH_INDEX_VERSION, type SearchCollection, type SearchIndexEntry } from "./search-format.ts";
 
@@ -22,28 +21,6 @@ export interface SearchText {
 
 export const SEARCH_CONTENT_TYPE = "application/json; charset=utf-8";
 
-interface SearchNode {
-  nodeType: number;
-  nodeName: string;
-  nodeValue: string | null;
-  parentNode: SearchNode | null;
-  lastChild: SearchNode | null;
-  previousSibling: SearchNode | null;
-}
-
-interface SearchElement extends SearchNode {
-  innerHTML: string;
-  getAttribute(name: string): string | null;
-  getElementsByTagName(name: string): ArrayLike<SearchElement>;
-}
-
-interface SearchDocument {
-  createElement(name: string): SearchElement;
-  implementation: { createHTMLDocument(title: string): SearchDocument };
-}
-
-const ELEMENT = 1;
-const TEXT = 3;
 const DROPPED = new Set([...REMOVED, "NAV", "TITLE", "HEAD"]);
 const SEPARATING = new Set(
   "ADDRESS ARTICLE ASIDE AUDIO BLOCKQUOTE BR CAPTION CENTER DD DETAILS DIALOG DIR DIV DL DT FIELDSET FIGCAPTION FIGURE FOOTER H1 H2 H3 H4 H5 H6 HEADER HGROUP HR LEGEND LI MAIN MENU OL OPTION OUTPUT P PRE SEARCH SECTION SUMMARY TABLE TBODY TD TFOOT TH THEAD TR UL VIDEO".split(" "),
@@ -52,31 +29,7 @@ const HEADING = /^H[1-6]$/;
 const HTML_TAG = /<html\b((?:"[^"]*"|'[^']*'|[^'">])*)>/i;
 const HTML_TAG_CHARS = 4096;
 
-let factory: SearchDocument | undefined;
-
-function newDocument(): SearchDocument {
-  if (factory === undefined) {
-    const service = new TurndownService();
-    service.addRule("document", {
-      filter: "p",
-      replacement: (content, node) => {
-        factory = boundaryCast<{ ownerDocument: SearchDocument }>(node, "dom").ownerDocument;
-        return content;
-      },
-    });
-    service.turndown("<p>x</p>");
-  }
-  if (factory === undefined) throw new Error("delivery/static: turndown gives no document to parse a page with");
-  return factory.implementation.createHTMLDocument("");
-}
-
-function parsed(html: string, context: string): SearchElement {
-  const root = newDocument().createElement(context);
-  root.innerHTML = html;
-  return root;
-}
-
-function isElement(node: SearchNode): node is SearchElement {
+function isElement(node: HtmlNode): node is HtmlElement {
   return node.nodeType === ELEMENT;
 }
 
@@ -84,7 +37,7 @@ function plain(value: string): string {
   return value.replace(/\u00AD/g, "").replace(/\s+/g, " ").trim();
 }
 
-function isDropped(element: SearchElement): boolean {
+function isDropped(element: HtmlElement): boolean {
   return DROPPED.has(element.nodeName.toUpperCase()) || (element.getAttribute("hidden") ?? null) !== null || element.getAttribute("data-kestrel-search")?.trim().toLowerCase() === "off";
 }
 
@@ -94,18 +47,18 @@ function isRootDropped(html: string): boolean {
   return element !== null && isElement(element) && isDropped(element);
 }
 
-function keepsOut(meta: SearchElement): boolean {
+function keepsOut(meta: HtmlElement): boolean {
   if (meta.getAttribute("name")?.trim().toLowerCase() !== "robots" || meta.parentNode?.nodeName.toUpperCase() !== "HEAD") return false;
   const directives = (meta.getAttribute("content") ?? "").toLowerCase().split(/[\s,]+/);
   return directives.includes("noindex") || directives.includes("none");
 }
 
-function textIn(root: SearchElement, html: string): SearchText | null {
+function textIn(root: HtmlElement, html: string): SearchText | null {
   if (Array.from(root.getElementsByTagName("meta")).some(keepsOut)) return null;
   const hasMain = root.getElementsByTagName("main").length > 0;
   const text: string[] = [];
   const headings: string[][] = [];
-  const pending: Array<{ node: SearchNode | null; inMain: boolean; into: string[] }> = isRootDropped(html) ? [] : [{ node: root, inMain: false, into: text }];
+  const pending: Array<{ node: HtmlNode | null; inMain: boolean; into: string[] }> = isRootDropped(html) ? [] : [{ node: root, inMain: false, into: text }];
   for (let next = pending.pop(); next !== undefined; next = pending.pop()) {
     const { node, into } = next;
     const wanted = next.inMain || !hasMain;
@@ -132,7 +85,7 @@ function textIn(root: SearchElement, html: string): SearchText | null {
   return { headings: headings.map((parts) => plain(parts.join(""))).filter((heading) => heading !== ""), text: plain(text.join("")) };
 }
 
-function anchoredIn(root: SearchElement, anchors: readonly string[]): SearchPage["anchored"] {
+function anchoredIn(root: HtmlElement, anchors: readonly string[]): SearchPage["anchored"] {
   if (anchors.length === 0) return new Map();
   const ids = Array.from(root.getElementsByTagName("*")).flatMap((element) => element.getAttribute("id") ?? []);
   return new Map(

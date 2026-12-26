@@ -36,6 +36,10 @@ section and later are checked against the rule reference.
   `<b>` in a field with `format: "html"` kept the server busy for about 20 seconds, 512 KiB of `<g>` in an SVG upload as long, and no
   other request was answered meanwhile. Whoever may write such a field or upload an SVG could stop the server that way. The
   refusal takes a few milliseconds. See `docs/api.md` § Nesting limit.
+- `delivery-static`: llms-full.txt lists a page whose elements nest so deep that the conversion to Markdown would take more than about
+  two seconds without its text, and logs a warning with the page, the cause and the fix. In 5.0.0 to 6.1.0 256 KiB of paragraphs
+  inside 500 `<div>` kept the server busy for several seconds at each export, 64 KiB of them inside 240 lists for about 40 seconds.
+  Sites with `llms.full: true` are concerned.
 
 ### Breaking
 

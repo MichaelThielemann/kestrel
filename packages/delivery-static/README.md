@@ -327,7 +327,9 @@ text cannot introduce a stray line break or start with a heading marker.
 the stored HTML of every rendered entry, restricted to `<main>` (matched greedily up to the last `</main>` tag, so a nested `<main>` does not cut
 it short), converted with turndown: headings shifted three levels, so a page's own top-level heading becomes
 `####` under its `###` page heading and `##` section heading, and root-relative links and images made
-absolute with the origin of `siteUrl`. Each page's own recorded `html` key is read, falling back to the
+absolute with the origin of `siteUrl`. A page whose elements nest so deep that the conversion would take more than about two
+seconds, such as thousands of paragraphs inside 500 `<div>`, is listed without its text, and each export logs a warning
+that names the page and what to do. Each page's own recorded `html` key is read, falling back to the
 format-name assumption only when that key does not lie under the page's own path. Without `llms.full`,
 `delivery.exportIndexes` removes a `<prefix>llms-full.txt` only while it holds what an export of this module last
 wrote (its sha256 is recorded in `delivery_state`), and `delivery.exportLlmsFull` writes nothing.

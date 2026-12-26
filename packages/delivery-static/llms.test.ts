@@ -49,6 +49,32 @@ describe("llms builders (pure)", () => {
     const html = '<h1>Titel</h1><script>x()</script><p>Hallo <a href="/kontakt">Kontakt</a> und <a href="#top">oben</a></p><img src="/media/a.jpg" alt="Bild"><ul><li>eins</li><li>zwei</li></ul><h6>Tief</h6><button>Klick</button>';
     expect(htmlToMarkdown(html, { siteUrl: "https://example.org", headingOffset: 3 })).toBe("#### Titel\n\nHallo [Kontakt](https://example.org/kontakt) und oben\n\n![Bild](https://example.org/media/a.jpg)\n\n-   eins\n-   zwei\n\n###### Tief");
   });
+
+  it("converts what nests as people write it, also in a long page", () => {
+    const list = `${"<ul><li>a".repeat(12)}${"</li></ul>".repeat(12)}`;
+    const page = `${"<div>".repeat(25)}${`<p>${"word ".repeat(60)}<a href="/x">link</a></p>${list}`.repeat(1500)}${"</div>".repeat(25)}`;
+    expect(page.length).toBeGreaterThan(750_000);
+    expect(htmlToMarkdown(page)?.match(/link/g)).toHaveLength(1500);
+    expect(htmlToMarkdown(`${"<div>".repeat(500)}<p>deep</p>`)).toBe("deep");
+  });
+
+  it("answers null in a short time for HTML that nests too deep to be converted in one", { timeout: 120_000 }, () => {
+    const filled = (part: string, chars: number) => part.repeat(Math.floor(chars / part.length));
+    const shapes = {
+      paragraphs: "<div>".repeat(500) + filled("<p>a", 256 * 1024),
+      lists: "<ul><li>".repeat(240) + filled("<p>a", 64 * 1024),
+      quotes: "<blockquote>".repeat(490) + filled("<p>a", 32 * 1024),
+      lines: `${"<ul><li>".repeat(240)}<pre>${"a\n".repeat(16 * 1024)}`,
+      empty: "<span>".repeat(490) + filled("<i></i>", 256 * 1024),
+      text: "<b>".repeat(490) + filled("word ", 1024 * 1024),
+    };
+    for (const [name, html] of Object.entries(shapes)) {
+      const start = process.cpuUsage();
+      expect(htmlToMarkdown(html), name).toBeNull();
+      const { user, system } = process.cpuUsage(start);
+      expect((user + system) / 1000, name).toBeLessThan(1500);
+    }
+  });
 });
 
 const model: ContentModel = {
@@ -214,6 +240,26 @@ describe("delivery/static llms export", () => {
     expectOk(await off.exportIndexes());
     expect(blobs.text("site/llms-full.txt")).toBeUndefined();
     expect(blobs.text("site/llms.txt")).toBe("# Website\n");
+  });
+
+  it("lists a page whose HTML nests too deep to be converted without its text, and says so at each export", async () => {
+    const deep = `<main>${"<div>".repeat(500)}${"<p>a".repeat(32 * 1024)}</main>`;
+    const nested: Renderer = { formats: () => ["html"], render: async (input) => ok({ kind: "rendered", data: input.document.title === "Deep" ? deep : "<main><p>Text</p></main>", contentType: "text/html", extension: "html" }) };
+    const { content, put } = fakeContent();
+    const blobs = fakeBlobs();
+    const warnings: unknown[] = [];
+    const logger = { ...fakeLogger(), warn: (message: string, data?: unknown) => void warnings.push([message, data]) };
+    const delivery = await createDeliveryStatic({ ...base, llms: { ...llms, full: true } }, { content, site, renderer: nested, blobs, db: createFakePersistence(), logger });
+    put("pages", "p1", { slug__de: "tief", title__de: "Deep", status__de: "published" });
+    put("pages", "p2", { slug__de: "flach", title__de: "Flat", status__de: "published" });
+    for (const id of ["p1", "p2"]) expectOk(await delivery.publish("pages", id));
+    warnings.length = 0;
+    const said = ["delivery/static: the stored HTML of /tief nests its elements so deep that converting it to Markdown would keep the server busy, so llms-full.txt lists the page without its text", { type: "pages", id: "p1", locale: "de", path: "/tief", hint: "take out elements of the page that only wrap others, then publish it again" }];
+    for (let round = 1; round <= 2; round += 1) {
+      expectOk(await delivery.exportLlmsFull());
+      expect(warnings).toEqual(Array.from({ length: round }, () => said));
+      expect(blobs.text("site/llms-full.txt")).toMatch(/### Flat\n\nSource: \/flach\n\nText\n\n### Deep\n\nSource: \/tief\n$/);
+    }
   });
 
   it("uses the whole body when the renderer emits no <main>", async () => {

@@ -24,9 +24,10 @@ export function reasonText(error: KestrelError): string {
 }
 
 /** What the log says about a page whose stored HTML an export cannot use, with its fix as the `hint`. */
-export function unusableHtml(entry: Pick<IndexEntry, "type" | "docId" | "locale" | "path">, found: "missing" | "foreign", effect: string): [message: string, data: Record<string, unknown>] {
-  const cause = found === "missing" ? "is missing from the blob store" : "is not what the last render of the page stored";
-  return [`delivery/static: the stored HTML of ${entry.path} ${cause}, so ${effect}`, { type: entry.type, id: entry.docId, locale: entry.locale, path: entry.path, hint: `publish the page again, or run delivery.publishAll:${entry.type}` }];
+export function unusableHtml(entry: Pick<IndexEntry, "type" | "docId" | "locale" | "path">, found: "missing" | "foreign" | "too-deep", effect: string): [message: string, data: Record<string, unknown>] {
+  const cause = { missing: "is missing from the blob store", foreign: "is not what the last render of the page stored", "too-deep": "nests its elements so deep that converting it to Markdown would keep the server busy" }[found];
+  const hint = found === "too-deep" ? "take out elements of the page that only wrap others, then publish it again" : `publish the page again, or run delivery.publishAll:${entry.type}`;
+  return [`delivery/static: the stored HTML of ${entry.path} ${cause}, so ${effect}`, { type: entry.type, id: entry.docId, locale: entry.locale, path: entry.path, hint }];
 }
 
 /** The failure that `what` could not be read, with the one `source` answered as its cause. */

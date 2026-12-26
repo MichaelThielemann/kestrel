@@ -465,7 +465,7 @@ async function largeSite(pages: number, options: { main?: string; lastWaits?: bo
 }
 
 function largeSiteLlmsFull(pages: number, main: string): string {
-  const body = htmlToMarkdown(main, { siteUrl: "https://example.org", headingOffset: 3 });
+  const body = htmlToMarkdown(main, { siteUrl: "https://example.org", headingOffset: 3 }) ?? "";
   const listed: LlmsFullPage[] = [];
   for (let i = 0; i < pages; i++) {
     const description = i % 7 === 0 ? {} : { description: `Beschreibung ${i}` };
