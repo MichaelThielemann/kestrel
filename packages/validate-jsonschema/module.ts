@@ -7,6 +7,7 @@ import { defineModule } from "@michaelthielemann/kestrel/defineModule";
 import { ok } from "@michaelthielemann/kestrel/result";
 import { checkStoredWiring, checkArgument } from "./argument.ts";
 import { createValidator, type Validator } from "./impl.ts";
+import { checkHtmlWrites } from "./rawHtml.ts";
 
 export const configSchema = z
   .object({
@@ -14,6 +15,7 @@ export const configSchema = z
     maxDepth: z.number().int().positive().default(32),
     maxNodes: z.number().int().positive().default(20_000),
     watch: z.boolean().default(false),
+    rawHtml: z.record(z.string(), z.string().regex(/\S/, "needs a reason, such as where the HTML comes from")).default({}).meta({ keys: "names" }).describe("The fields, as <type>.<field>, that may store HTML as it was sent, each with the reason: the boot then starts with a pipeline that does not clean the field, and the output of the HTML is up to the site"),
   })
   .strict();
 
@@ -37,6 +39,7 @@ export default defineModule({
   attach: (v, kestrel) => {
     checkStoredWiring(kestrel.describe());
     for (const warning of v.warnings()) kestrel.warn?.(warning);
+    checkHtmlWrites(v, kestrel);
   },
 
   steps: (v) => ({

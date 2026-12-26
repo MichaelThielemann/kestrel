@@ -18,15 +18,19 @@ import { isNode, targetOf, unescapePointer, type Node } from "./pointer.ts";
 import { addRulesKeyword } from "./rules.ts";
 import { sanitize, sanitizeBySchema, textsWithLoss, type UncleanText } from "./sanitize.ts";
 import { mixedTexts } from "./unions.ts";
+import { htmlFields, type HtmlField } from "./writes.ts";
 
 export type { Problem, Validation };
 export type { UncleanText };
+export { fieldText, htmlFields, uncleanedWrites, type HtmlField, type UncleanedWrite, type WritingManifest } from "./writes.ts";
 
 export interface Config {
   schemas: Record<string, string | Record<string, unknown>>;
   maxDepth: number;
   maxNodes: number;
   watch?: boolean;
+  /** Per `<type>.<field>` the reason why pipelines may store its HTML as it was sent; see `Validator.rawHtml`. */
+  rawHtml?: Readonly<Record<string, string>>;
 }
 
 /** A property the schema does not allow: `path` is the object that carries it (`/` for the root), in the form of `Problem.path`. */
@@ -47,6 +51,10 @@ export interface Validator extends Validate, Completeness {
   sanitizeHtml(html: string): string;
   /** The findings of a schema that is valid but can change plain text: see {@link mixedTexts}. */
   warnings(): ModuleWarningInput[];
+  /** The fields whose schema marks HTML, as the schemas were when the module was set up. */
+  htmlFields: readonly HtmlField[];
+  /** The fields the site states as storing HTML as it was sent, each with its reason. A cleaning step cleans them nevertheless. */
+  rawHtml: Readonly<Record<string, string>>;
   close(): void;
 }
 
@@ -317,6 +325,13 @@ function mixedTextWarnings(target: string, schema: Record<string, unknown>): Mod
 const WATCH_DEBOUNCE_MS = 100;
 const RELOAD_RETRY_DELAY_MS = 250;
 
+function checkRawHtml(rawHtml: Readonly<Record<string, string>>, schemas: Config["schemas"], fields: readonly HtmlField[]): void {
+  for (const target of Object.keys(rawHtml)) {
+    if (!Object.hasOwn(schemas, target)) throw new SchemaLoadError(`validate/jsonschema: rawHtml names "${target}", for which schemas has no entry; correct the name or remove it`);
+    if (!fields.some((field) => field.target === target)) throw new SchemaLoadError(`validate/jsonschema: rawHtml names "${target}", whose schema marks nothing with ${HTML_MARK.name}, so there is nothing to state; remove it`);
+  }
+}
+
 export async function createValidator(config: Config, root: string, logger: Logger): Promise<Validator> {
   const compiled = new Map<string, Compiled>();
   const paths = new Map<string, string>();
@@ -342,6 +357,10 @@ export async function createValidator(config: Config, root: string, logger: Logg
       throw new SchemaLoadError(`validate/jsonschema: invalid schema for ${target} at ${path}: ${message}`);
     }
   }
+
+  const fields = htmlFields([...compiled].map(([target, { schema }]) => [target, schema] as const));
+  const rawHtml = config.rawHtml ?? {};
+  checkRawHtml(rawHtml, config.schemas, fields);
 
   async function reloadTarget(target: string): Promise<void> {
     const path = paths.get(target);
@@ -426,6 +445,8 @@ export async function createValidator(config: Config, root: string, logger: Logg
     },
     sanitizeHtml: sanitize,
     warnings: () => [...compiled].flatMap(([target, { schema }]) => mixedTextWarnings(target, schema)),
+    htmlFields: fields,
+    rawHtml,
     inspect: (target, value) => inspect(target, value),
     storedInspector(target) {
       compiledFor(target).unbounded();
