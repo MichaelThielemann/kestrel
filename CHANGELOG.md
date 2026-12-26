@@ -37,7 +37,9 @@ section and later are checked against the rule reference.
   other request was answered meanwhile. Whoever may write such a field or upload an SVG could stop the server that way. The
   refusal takes a few milliseconds. See `docs/api.md` § Nesting limit.
 - `delivery-static`: llms-full.txt lists a page whose elements nest so deep that the conversion to Markdown would take more than about
-  two seconds without its text, and logs a warning with the page, the cause and the fix. In 5.0.0 to 6.1.0 256 KiB of paragraphs
+  two seconds without its text. A sentence in the file says so in place of the text, each export logs a warning with the page, the
+  cause and the fix, and `withoutText` in `exports.llmsFull` of `delivery.readStaleStatus` and in `delivery.readTypeStatus` counts and
+  names these pages. The effort is counted from the HTML and never timed, so the same content gives the same file. In 5.0.0 to 6.1.0 256 KiB of paragraphs
   inside 500 `<div>` kept the server busy for several seconds at each export, 64 KiB of them inside 240 lists for about 40 seconds.
   Sites with `llms.full: true` are concerned.
 

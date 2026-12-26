@@ -4,12 +4,13 @@ import type { Filter } from "@michaelthielemann/kestrel-contracts/query";
 import { nextTurn, sha256 } from "./encoding.ts";
 import { createIndexFiles, type ExportCount, type IndexCandidate, type SeenPages } from "./indexes.ts";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
-import type { Delivery, DeliveryError, ExportOutcome, StateRow, StatusRow } from "./types.ts";
+import type { Delivery, DeliveryError, ExportOutcome, PagesWithoutText, StateRow, StatusRow } from "./types.ts";
 import { APPLIED_OPTIONS, INDEXES_OUTCOME, INDEXES_REQUESTED, LLMS_FULL_OUTCOME, MARKABLE, PENDING_OPTIONS, SEARCH_FILE, SEARCH_OUTCOME, STATE, STATUS } from "./constants.ts";
 import { failedOutcome, hashesOf, keyFor, sourceOf, transientOnly } from "./helpers.ts";
 import { EARLIER_EXPORT_ERROR } from "./leftfiles.ts";
 import { deliveryReasonOf } from "./reasons.ts";
 import type { Runtime } from "./runtime.ts";
+import { countWithoutText, recordedWithoutText, type WithoutText } from "./withouttext.ts";
 
 /** The stored outcome of an export, with what tells whether its files still hold. */
 export interface RecordedOutcome extends ExportOutcome {
@@ -26,6 +27,8 @@ export interface RecordedOutcome extends ExportOutcome {
   wrote: boolean;
   /** Whether this export or one before it listed rendered pages only. */
   recovered: boolean;
+  /** The pages the file of the last llms-full.txt export that succeeded lists without their text. */
+  pagesWithoutText: WithoutText;
 }
 
 /** What the last outcome of an export has to match while its files hold. */
@@ -131,7 +134,7 @@ export function createExportfiles(rt: Runtime) {
       const parsed: unknown = JSON.parse(raw);
       const wrote = isOutcome(parsed) && (parsed.wrote === true || (parsed.error === null && parsed.skipped !== true));
       const reason = isOutcome(parsed) ? deliveryReasonOf(parsed.reason) : null;
-      return ok(isOutcome(parsed) ? { at: parsed.at, entries: parsed.entries, error: parsed.error === null || typeof parsed.startedAt === "number" ? parsed.error : EARLIER_EXPORT_ERROR, ...(reason === null ? {} : { reason }), skipped: parsed.skipped === true, ms: typeof parsed.ms === "number" ? parsed.ms : 0, startedAt: typeof parsed.startedAt === "number" ? parsed.startedAt : 0, key: textOf(parsed.key), seen: textOf(parsed.seen), files: textOf(parsed.files), wrote, recovered: typeof parsed.recovered === "boolean" ? parsed.recovered : wrote } : null);
+      return ok(isOutcome(parsed) ? { at: parsed.at, entries: parsed.entries, error: parsed.error === null || typeof parsed.startedAt === "number" ? parsed.error : EARLIER_EXPORT_ERROR, ...(reason === null ? {} : { reason }), skipped: parsed.skipped === true, ms: typeof parsed.ms === "number" ? parsed.ms : 0, startedAt: typeof parsed.startedAt === "number" ? parsed.startedAt : 0, key: textOf(parsed.key), seen: textOf(parsed.seen), files: textOf(parsed.files), wrote, recovered: typeof parsed.recovered === "boolean" ? parsed.recovered : wrote, pagesWithoutText: recordedWithoutText(parsed.pagesWithoutText) } : null);
     } catch {
       return ok(null);
     }
@@ -155,7 +158,7 @@ export function createExportfiles(rt: Runtime) {
     recovered = false;
     const last = await readRecorded(INDEXES_OUTCOME);
     if (isErr(last)) return last;
-    return last.value?.recovered === true ? writeState(INDEXES_OUTCOME, JSON.stringify({ ...last.value, key: undefined, recovered: false })) : ok();
+    return last.value?.recovered === true ? writeState(INDEXES_OUTCOME, JSON.stringify({ ...last.value, pagesWithoutText: [], key: undefined, recovered: false })) : ok();
   };
 
   const awaitsFirstRender = async (): Promise<boolean> => {
@@ -167,7 +170,13 @@ export function createExportfiles(rt: Runtime) {
     const read = await readRecorded(id);
     if (isErr(read) || read.value === null) return isErr(read) ? read : ok(null);
     const { at, entries, error, reason, skipped } = read.value;
-    return ok({ at, entries, error, ...(reason === undefined ? {} : { reason }), skipped });
+    const withoutText = id === LLMS_FULL_OUTCOME && config.llms.full ? countWithoutText(read.value.pagesWithoutText) : 0;
+    return ok({ at, entries, error, ...(reason === undefined ? {} : { reason }), skipped, ...(withoutText === 0 ? {} : { withoutText }) });
+  };
+
+  const readWithoutText = async (type: string): Promise<Result<PagesWithoutText, DeliveryError>> => {
+    const last = config.llms.full ? await readRecorded(LLMS_FULL_OUTCOME) : ok(null);
+    return isErr(last) ? last : ok(last.value?.pagesWithoutText.get(type) ?? { total: 0, outputs: [] });
   };
 
   const unlisted = [...new Set(config.unlistedPaths)].sort();
@@ -212,7 +221,8 @@ export function createExportfiles(rt: Runtime) {
     const isComplete = wrote && !waiting && (id !== INDEXES_OUTCOME || recovered || !(await awaitsFirstRender()));
     const last = isComplete ? ok(null) : await readRecorded(id);
     const before = isErr(last) ? null : last.value;
-    logged("could not record the outcome of an export", { id })(await writeState(id, JSON.stringify({ ...entry, ...began, seen, files, wrote: wrote || before?.wrote === true, recovered: isComplete || before?.recovered === true })));
+    const pagesWithoutText = (isErr(outcome) ? before?.pagesWithoutText : outcome.value.withoutText) ?? [];
+    logged("could not record the outcome of an export", { id })(await writeState(id, JSON.stringify({ ...entry, ...began, seen, files, wrote: wrote || before?.wrote === true, recovered: isComplete || before?.recovered === true, pagesWithoutText: [...pagesWithoutText] })));
     return isErr(outcome) ? err(transientOnly(outcome.error, "index export")) : ok({ entries: outcome.value.entries });
   };
 
@@ -330,5 +340,5 @@ export function createExportfiles(rt: Runtime) {
     return ok(due);
   };
 
-  return { filterFor, htmlKeyOf, candidateOf, indexFiles, isOutcome, readRecorded, hasRecovered, forgetRecovered, readOutcome, recorded, exportIndexesNow, exportLlmsFullNow, exportSearchIndexNow, recordIndexesRequest, optionsChanged, outdated };
+  return { filterFor, htmlKeyOf, candidateOf, indexFiles, isOutcome, readRecorded, hasRecovered, forgetRecovered, readOutcome, readWithoutText, recorded, exportIndexesNow, exportLlmsFullNow, exportSearchIndexNow, recordIndexesRequest, optionsChanged, outdated };
 }

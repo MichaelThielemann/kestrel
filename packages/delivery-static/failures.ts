@@ -114,12 +114,14 @@ export function createFailures(rt: Runtime) {
     });
     if (isErr(found)) return found;
     const withheld: TypeStatus["withheld"] = { redirected: 0, gone: 0, outputs: [] };
-    if (!deliveredTypes.includes(type)) return ok({ failures, withheld });
+    if (!deliveredTypes.includes(type)) return ok({ failures, withheld, withoutText: { total: 0, outputs: [] } });
+    const withoutText = await rt.exportfiles.readWithoutText(type);
+    if (isErr(withoutText)) return withoutText;
     const listed = await eachWithheld({ type, locale: { in: deliveredLocales } }, (output) => {
       withheld[output.reason] += 1;
       if (withheld[output.reason] <= WITHHELD_LISTED) withheld.outputs.push(output);
     });
-    return isErr(listed) ? listed : ok({ failures, withheld });
+    return isErr(listed) ? listed : ok({ failures, withheld, withoutText: withoutText.value });
   };
 
   return { isModelType, readNumbers, readTypeStatus };

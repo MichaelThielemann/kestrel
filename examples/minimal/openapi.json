@@ -11657,6 +11657,10 @@
                             },
                             "skipped": {
                               "type": "boolean"
+                            },
+                            "withoutText": {
+                              "type": "integer",
+                              "description": "how many pages the file lists without their text, because their elements nest too deep to be converted to Markdown; absent when there is none"
                             }
                           },
                           "required": [
@@ -11978,7 +11982,7 @@
     "/admin/publish-status/pages": {
       "get": {
         "operationId": "pagesDeliveryStatus",
-        "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account → Requires a signed-in caller holding at least one configured role; an account without one may only run the pipelines rolelessPipelines names → Requires permission pages.manage → The outputs of pages that need a look: the newest failed renders and file deletions with their address, error and attempts left, and the redirected and gone ones, each with the number of all. It names entries, so guard it with the permission of the type",
+        "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account → Requires a signed-in caller holding at least one configured role; an account without one may only run the pipelines rolelessPipelines names → Requires permission pages.manage → The outputs of pages that need a look: the newest failed renders and file deletions with their address, error and attempts left, the redirected and gone ones, and the pages llms-full.txt lists without their text, each with the number of all. It names entries, so guard it with the permission of the type",
         "tags": [
           "admin"
         ],
@@ -12188,11 +12192,51 @@
                         "gone",
                         "outputs"
                       ]
+                    },
+                    "withoutText": {
+                      "type": "object",
+                      "description": "the pages llms-full.txt lists without their text, because their elements nest too deep to be converted to Markdown",
+                      "properties": {
+                        "total": {
+                          "type": "integer"
+                        },
+                        "outputs": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "type": {
+                                "type": "string"
+                              },
+                              "docId": {
+                                "type": "string"
+                              },
+                              "locale": {
+                                "type": "string"
+                              },
+                              "path": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "type",
+                              "docId",
+                              "locale",
+                              "path"
+                            ]
+                          }
+                        }
+                      },
+                      "required": [
+                        "total",
+                        "outputs"
+                      ]
                     }
                   },
                   "required": [
                     "failures",
-                    "withheld"
+                    "withheld",
+                    "withoutText"
                   ]
                 }
               }

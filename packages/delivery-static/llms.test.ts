@@ -1,9 +1,9 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import type { Blobstore } from "@michaelthielemann/kestrel-contracts/blobstore";
 import type { Content, ContentDocument, ContentModel } from "@michaelthielemann/kestrel-contracts/content";
 import type { Renderer } from "@michaelthielemann/kestrel-contracts/renderer2";
 import type { Site } from "@michaelthielemann/kestrel-contracts/site";
-import { ok } from "@michaelthielemann/kestrel-contracts/errors";
+import { err, failure, ok } from "@michaelthielemann/kestrel-contracts/errors";
 import { createFakePersistence, matchesFilter } from "@michaelthielemann/kestrel-contracts/testing/fakePersistence";
 import { expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
@@ -56,6 +56,18 @@ describe("llms builders (pure)", () => {
     expect(page.length).toBeGreaterThan(750_000);
     expect(htmlToMarkdown(page)?.match(/link/g)).toHaveLength(1500);
     expect(htmlToMarkdown(`${"<div>".repeat(500)}<p>deep</p>`)).toBe("deep");
+  });
+
+  it("decides by the HTML alone whether it nests too deep, and asks no clock", () => {
+    const page = (paragraphs: number) => `${"<div>".repeat(500)}${"<p>a".repeat(paragraphs)}`;
+    const clocks = [vi.spyOn(Date, "now"), vi.spyOn(performance, "now"), vi.spyOn(process, "hrtime"), vi.spyOn(process.hrtime, "bigint"), vi.spyOn(process, "cpuUsage")];
+    try {
+      expect(htmlToMarkdown(page(9_747))).toHaveLength(9_747 * 3 - 2);
+      expect(htmlToMarkdown(page(9_748))).toBeNull();
+      for (const clock of clocks) expect(clock).not.toHaveBeenCalled();
+    } finally {
+      vi.restoreAllMocks();
+    }
   });
 
   it("answers null in a short time for HTML that nests too deep to be converted in one", { timeout: 120_000 }, () => {
@@ -242,9 +254,9 @@ describe("delivery/static llms export", () => {
     expect(blobs.text("site/llms.txt")).toBe("# Website\n");
   });
 
-  it("lists a page whose HTML nests too deep to be converted without its text, and says so at each export", async () => {
+  it("lists a page whose HTML nests too deep to be converted without its text, and says so in the file, in the status and at each export", async () => {
     const deep = `<main>${"<div>".repeat(500)}${"<p>a".repeat(32 * 1024)}</main>`;
-    const nested: Renderer = { formats: () => ["html"], render: async (input) => ok({ kind: "rendered", data: input.document.title === "Deep" ? deep : "<main><p>Text</p></main>", contentType: "text/html", extension: "html" }) };
+    const nested: Renderer = { formats: () => ["html"], render: async (input) => ok({ kind: "rendered", data: String(input.document.title).startsWith("Deep") ? deep : "<main><p>Text</p></main>", contentType: "text/html", extension: "html" }) };
     const { content, put } = fakeContent();
     const blobs = fakeBlobs();
     const warnings: unknown[] = [];
@@ -253,13 +265,41 @@ describe("delivery/static llms export", () => {
     put("pages", "p1", { slug__de: "tief", title__de: "Deep", status__de: "published" });
     put("pages", "p2", { slug__de: "flach", title__de: "Flat", status__de: "published" });
     for (const id of ["p1", "p2"]) expectOk(await delivery.publish("pages", id));
+    const status = async () => ({ llmsFull: expectOk(await delivery.readStaleStatus()).exports.llmsFull, pages: expectOk(await delivery.readTypeStatus("pages")).withoutText });
+    expect(await status()).toEqual({ llmsFull: null, pages: { total: 0, outputs: [] } });
     warnings.length = 0;
     const said = ["delivery/static: the stored HTML of /tief nests its elements so deep that converting it to Markdown would keep the server busy, so llms-full.txt lists the page without its text", { type: "pages", id: "p1", locale: "de", path: "/tief", hint: "take out elements of the page that only wrap others, then publish it again" }];
     for (let round = 1; round <= 2; round += 1) {
       expectOk(await delivery.exportLlmsFull());
       expect(warnings).toEqual(Array.from({ length: round }, () => said));
-      expect(blobs.text("site/llms-full.txt")).toMatch(/### Flat\n\nSource: \/flach\n\nText\n\n### Deep\n\nSource: \/tief\n$/);
+      expect(blobs.text("site/llms-full.txt")?.split("## pages\n\n")[1]).toBe("### Flat\n\nSource: /flach\n\nText\n\n### Deep\n\nSource: /tief\n\n_The text of this page is left out of this file, because its elements nest too deep to be converted to Markdown. The page itself has all of it._\n");
     }
+    const listed = { total: 1, outputs: [{ type: "pages", docId: "p1", locale: "de", path: "/tief" }] };
+    expect(await status()).toEqual({ llmsFull: { at: expect.any(Number) as unknown, entries: 2, error: null, skipped: false, withoutText: 1 }, pages: listed });
+
+    const write = blobs.put.bind(blobs);
+    blobs.put = async (key, ...rest) => (key.endsWith("llms-full.txt") ? err(failure("TRANSIENT", "the store is away")) : write(key, ...rest));
+    put("pages", "p1", { slug__de: "tief", title__de: "Shallow", status__de: "published" });
+    expectOk(await delivery.publish("pages", "p1"));
+    expect((await delivery.exportLlmsFull()).ok).toBe(false);
+    expect(await status()).toMatchObject({ llmsFull: { error: expect.any(String) as unknown, withoutText: 1 }, pages: listed });
+    blobs.put = write;
+    expectOk(await delivery.exportLlmsFull());
+    expect(await status()).toEqual({ llmsFull: { at: expect.any(Number) as unknown, entries: 2, error: null, skipped: false }, pages: { total: 0, outputs: [] } });
+  });
+
+  it("names the first 20 pages without their text and counts all of them", async () => {
+    const deep: Renderer = { formats: () => ["html"], render: async () => ok({ kind: "rendered", data: `<main>${"<ul><li>".repeat(240)}${"<p>a".repeat(1000)}</main>`, contentType: "text/html", extension: "html" }) };
+    const { content, put } = fakeContent();
+    const delivery = await createDeliveryStatic({ ...base, llms: { ...llms, full: true } }, { content, site, renderer: deep, blobs: fakeBlobs(), db: createFakePersistence(), logger: fakeLogger() });
+    for (let n = 10; n < 33; n += 1) {
+      put("pages", `p${n}`, { slug__de: `seite-${n}`, title__de: `Seite ${n}`, status__de: "published" });
+      expectOk(await delivery.publish("pages", `p${n}`));
+    }
+    expectOk(await delivery.exportLlmsFull());
+    const { total, outputs } = expectOk(await delivery.readTypeStatus("pages")).withoutText;
+    expect([total, outputs.length, outputs[0]?.path]).toEqual([23, 20, "/seite-10"]);
+    expect(expectOk(await delivery.readTypeStatus("settings")).withoutText).toEqual({ total: 0, outputs: [] });
   });
 
   it("uses the whole body when the renderer emits no <main>", async () => {

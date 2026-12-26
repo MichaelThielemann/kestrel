@@ -545,7 +545,7 @@ export default defineModule({
     },
     readTypeStatus: (type: string) => ({
       effect: "read" as const,
-      summary: `The outputs of ${type} that need a look: the newest failed renders and file deletions with their address, error and attempts left, and the redirected and gone ones, each with the number of all. It names entries, so guard it with the permission of the type`,
+      summary: `The outputs of ${type} that need a look: the newest failed renders and file deletions with their address, error and attempts left, the redirected and gone ones, and the pages llms-full.txt lists without their text, each with the number of all. It names entries, so guard it with the permission of the type`,
       reads: [],
       writes: ["result"],
       output: TYPE_STATUS_SCHEMA,

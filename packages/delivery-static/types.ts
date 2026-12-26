@@ -133,6 +133,8 @@ export interface ExportOutcome {
   reason?: DeliveryReason;
   /** The export wrote neither sitemap.xml nor llms.txt (or llms-full.txt, or a search index file), because published documents exist but none has a rendered output yet. */
   skipped: boolean;
+  /** Of an llms-full.txt export, how many pages the file lists without their text because their elements nest too deep to be converted to Markdown; absent when there is none. {@link TypeStatus} names them. */
+  withoutText?: number;
 }
 
 /** How many served outputs of one type and locale were unpublished because the type or the locale is no longer delivered; `locale` is `""` on a site without locales. */
@@ -186,6 +188,14 @@ export interface TypeStatus {
   failures: { total: number; outputs: FailedOutput[] };
   /** The withheld outputs by reason, the first 20 of each in id order; none for a type that is not delivered. */
   withheld: { redirected: number; gone: number; outputs: WithheldOutput[] };
+  /** The pages that llms-full.txt, as its last export wrote it, lists without their text because their elements nest too deep to be converted to Markdown. */
+  withoutText: PagesWithoutText;
+}
+
+/** Pages of one type: the number of all, and the first 20 in the order of the file. */
+export interface PagesWithoutText {
+  total: number;
+  outputs: Array<{ type: string; docId: string; locale: string; path: string }>;
 }
 
 /** A render that failed, or a file that has to go and that the blob store did not delete. */

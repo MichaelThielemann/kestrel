@@ -119,6 +119,7 @@ describe("the status of a type", () => {
       expect(await s.of(type)).toEqual({
         failures: { total: 1, outputs: [{ type, docId: failed[type], locale: "", path: null, failedPath: path, what: "render", error: "a block failed", reason: "render-failed", since: expect.any(Number) as unknown, attemptsLeft: 1 }] },
         withheld: { redirected: 1, gone: 0, outputs: [{ type, docId: moved[type], locale: "", path: target, reason: "redirected", target: "/ziel", filesKept: false }] },
+        withoutText: { total: 0, outputs: [] },
       });
       expect(path).not.toBe(target);
     }
@@ -155,7 +156,7 @@ describe("the status of a type", () => {
 
   it("is empty for a type without pages, and lists the page that stays online after its type left the delivery", async () => {
     const s = await setUp();
-    expect(await s.of("notes")).toEqual({ failures: { total: 0, outputs: [] }, withheld: { redirected: 0, gone: 0, outputs: [] } });
+    expect(await s.of("notes")).toEqual({ failures: { total: 0, outputs: [] }, withheld: { redirected: 0, gone: 0, outputs: [] }, withoutText: { total: 0, outputs: [] } });
     const id = await s.publish("posts", "a");
     await s.recover();
     const next = await s.again({ types: ["pages"] });

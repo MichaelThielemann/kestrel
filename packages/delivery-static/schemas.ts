@@ -44,6 +44,8 @@ export const MARKED = { type: "object", properties: { marked: { type: "integer" 
 
 const EXPORT_OUTCOME = { type: ["object", "null"], properties: { at: { type: "number" }, entries: { type: "integer" }, error: NULLABLE_STRING, reason: REASON, skipped: { type: "boolean" } }, required: ["at", "entries", "error", "skipped"] };
 
+const LLMS_FULL_EXPORT_OUTCOME = { ...EXPORT_OUTCOME, properties: { ...EXPORT_OUTCOME.properties, withoutText: { type: "integer", description: "how many pages the file lists without their text, because their elements nest too deep to be converted to Markdown; absent when there is none" } } };
+
 export const UNDELIVERED_COUNTS = { type: "array", items: { type: "object", properties: { type: { type: "string" }, locale: { type: "string" }, count: { type: "integer" } }, required: ["type", "locale", "count"] } };
 
 export const STALE_STATUS_SCHEMA = {
@@ -55,7 +57,7 @@ export const STALE_STATUS_SCHEMA = {
     unknown: { type: "integer" },
     oldestStaleAt: NULLABLE_NUMBER,
     abandoned: { type: "integer" },
-    exports: { type: "object", properties: { indexes: EXPORT_OUTCOME, llmsFull: EXPORT_OUTCOME, search: EXPORT_OUTCOME, data: EXPORT_OUTCOME }, required: ["indexes", "llmsFull", "search", "data"] },
+    exports: { type: "object", properties: { indexes: EXPORT_OUTCOME, llmsFull: LLMS_FULL_EXPORT_OUTCOME, search: EXPORT_OUTCOME, data: EXPORT_OUTCOME }, required: ["indexes", "llmsFull", "search", "data"] },
     undelivered: { type: ["object", "null"], properties: { at: { type: "number" }, outputs: UNDELIVERED_COUNTS }, required: ["at", "outputs"] },
     orphans: { type: ["object", "null"], properties: { at: { type: "number" }, count: { type: "integer" } }, required: ["at", "count"] },
     withheld: { type: "object", properties: { redirected: { type: "integer" }, gone: { type: "integer" }, redirectedFiles: { type: "string", enum: ["keep", "remove"] } }, required: ["redirected", "gone", "redirectedFiles"] },
@@ -104,8 +106,17 @@ export const TYPE_STATUS_SCHEMA = {
       },
       required: ["redirected", "gone", "outputs"],
     },
+    withoutText: {
+      type: "object",
+      description: "the pages llms-full.txt lists without their text, because their elements nest too deep to be converted to Markdown",
+      properties: {
+        total: { type: "integer" },
+        outputs: { type: "array", items: { type: "object", properties: { type: { type: "string" }, docId: { type: "string" }, locale: { type: "string" }, path: { type: "string" } }, required: ["type", "docId", "locale", "path"] } },
+      },
+      required: ["total", "outputs"],
+    },
   },
-  required: ["failures", "withheld"],
+  required: ["failures", "withheld", "withoutText"],
 };
 
 export const ENTRIES = { type: "object", properties: { entries: { type: "integer" } }, required: ["entries"] };

@@ -13,6 +13,7 @@ import { createOwnedFiles, filesDigest, recordedDigest, stoppedFailure, WRITE_RO
 import { pageUrl } from "./site-url.ts";
 import { createSearchFiles, type SearchFilesConfig, type SearchFilesDeps } from "./searchfiles.ts";
 import { buildLlmsTxt, LLMS_CONTENT_TYPE, LLMS_FULL_KEY, LLMS_KEY, type LlmsConfig, type LlmsHeader, type LlmsSection } from "./llms.ts";
+import type { WithoutText } from "./withouttext.ts";
 import { SEARCH_CONTENT_TYPE, SEARCH_DIRECTORY } from "./search.ts";
 import { dedupeEntries, type IndexCandidate, type IndexEntry } from "./entries.ts";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
@@ -203,6 +204,8 @@ export interface ExportCount {
   seen?: string;
   /** {@link filesDigest} of the files the export wrote. */
   files?: string;
+  /** Of an llms-full.txt export, the pages the file lists without their text. */
+  withoutText?: WithoutText;
 }
 
 export interface IndexFiles {

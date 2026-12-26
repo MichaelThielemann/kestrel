@@ -327,9 +327,11 @@ text cannot introduce a stray line break or start with a heading marker.
 the stored HTML of every rendered entry, restricted to `<main>` (matched greedily up to the last `</main>` tag, so a nested `<main>` does not cut
 it short), converted with turndown: headings shifted three levels, so a page's own top-level heading becomes
 `####` under its `###` page heading and `##` section heading, and root-relative links and images made
-absolute with the origin of `siteUrl`. A page whose elements nest so deep that the conversion would take more than about two
-seconds, such as thousands of paragraphs inside 500 `<div>`, is listed without its text, and each export logs a warning
-that names the page and what to do. Each page's own recorded `html` key is read, falling back to the
+absolute with the origin of `siteUrl`. A page whose elements nest too deep for the conversion, such as thousands of
+paragraphs inside 500 `<div>`, is listed without its text, and a sentence in the file says so in its place. Whether a
+page is one is counted from its elements and characters, about two seconds of work, and never timed, so the same HTML gives the
+same file on every machine. Each export logs a warning that names the page and what to do; `withoutText` in the answers of
+`delivery.readStaleStatus` and `delivery.readTypeStatus:<type>` counts and names these pages. Each page's own recorded `html` key is read, falling back to the
 format-name assumption only when that key does not lie under the page's own path. Without `llms.full`,
 `delivery.exportIndexes` removes a `<prefix>llms-full.txt` only while it holds what an export of this module last
 wrote (its sha256 is recorded in `delivery_state`), and `delivery.exportLlmsFull` writes nothing.
@@ -342,7 +344,8 @@ the first export after a start always writes, and so does one that finds that an
 (see "Two processes at once" below). The result gains `_indexes: { entries }` or
 `_llmsFull: { entries }`; the outcome of each export (`at`, `entries`, `error`, `skipped`) is stored in `delivery_state`
 and answered by `delivery.readStaleStatus` as `exports: { indexes, llmsFull, search, data }`, with `search` as the outcome
-of the search index export and `data` as that of the data files (see below). Every export answers `TRANSIENT` once the process is stopping.
+of the search index export and `data` as that of the data files (see below). `llmsFull` has `withoutText` as well, the number of
+pages the file lists without their text, while there are any. Every export answers `TRANSIENT` once the process is stopping.
 A failed export records `error` and, when the blob store or the database names a cause, its `reason` (see [Reasons](#reasons));
 the step answers the same failure as `TRANSIENT` with `retryable: false` when only the operator can end it. The loop repeats a
 failed export after `dependencies.backoffSeconds` for as long as it fails, so nothing has to be started again after the fix.
@@ -1228,15 +1231,16 @@ is no longer delivered, which stay online until no other page waits for its rend
 and they name no entry and no address.
 
 **The entries behind the numbers** come from `delivery.readTypeStatus:<type>`, one type at a time, so that
-`authz.require:<type>.manage` before it decides who sees them. It answers `{ failures: { total, outputs }, withheld }`,
-both of that type alone. `failures.outputs` holds the 20 newest as `{ type, docId, locale, path, failedPath, failedAsset, what, error,
+`authz.require:<type>.manage` before it decides who sees them. It answers `{ failures: { total, outputs }, withheld,
+withoutText: { total, outputs } }`, all of that type alone. `failures.outputs` holds the 20 newest as `{ type, docId, locale, path, failedPath, failedAsset, what, error,
 reason, since, attemptsLeft }`, and `total` counts all of them. `what` is `"render"` or `"removal"`; for a `"removal"`, `path` is the
 address that is still online, and the entry may no longer exist, so that no editor opens it and sees its publish status.
 `error` is the text the publish status shows, since a renderer can name one failed part per line: as many lines as fit
 into 1000 characters, then `<n> more` for the others. `reason` is that of this `error`, one of the [reasons](#reasons), and
 is left out when the cause is not known. `failedPath` and `failedAsset` are those of the publish status, and are left out for a `"removal"`. `attemptsLeft: 0` means that no attempt is planned, because they
 are used up or because the failure is not repeated (`no public path`); a `"removal"` is still tried by every recovery
-pass.
+pass. `withoutText` names the pages that llms-full.txt, as its last export wrote it, lists without their text because their
+elements nest too deep to be converted: the first 20 as `{ type, docId, locale, path }`, and `total` counts all of them.
 
 The step takes every type of the content model, also one that is no longer delivered, since a page of it stays online
 while the store refuses to delete its file; any other name fails the boot. For a type that has left the content model as
@@ -1329,7 +1333,7 @@ Not included: CDN invalidation, a sitemap index for more than 50 000 URLs.
 | `delivery.resumeStale` | Release expired render claims, unpublish the outputs of types and locales that are no longer delivered, remove old tombstones and orphaned dependency sets, start the re-renders a stopped process or a lost job left marked, and ask for the export of the index files, llms-full.txt, the search index and the data files that miss a change or may hold anything but what their last export wrote | – | `result` | – | { released: integer, swept: integer, dispatched: integer, aged: integer, orphans: integer, undelivered: object[], … } | – | – | no |
 | `delivery.retryStale` | Reset the attempts of every output whose re-render, or the deletion of whose files, failed maxAttempts times and start it again (adds `retried` to the result) | – | `result` | – | { retried: integer, … } | – | – | no |
 | `delivery.readStaleStatus` | How many outputs wait for a re-render, failed it, are rendering or have unknown dependencies, the oldest mark, the renders this process abandoned at the timeout, the last index, llms-full.txt, search index and data exports, the outputs unpublished because their type or locale is no longer delivered, how many paths the last scan found that no status row owns, how many files still have to go, and how many renders and file deletions failed. Counts over every type; it names no entry and no address | – | `result` | – | { stale: integer, failed: integer, rendering: integer, unknown: integer, oldestStaleAt: number \| null, abandoned: integer, exports: object, undelivered: object \| null, orphans: object \| null, withheld: object, failures: object, removals: integer, … } | – | – | yes |
-| `delivery.readTypeStatus:<arg>` | The outputs of <arg> that need a look: the newest failed renders and file deletions with their address, error and attempts left, and the redirected and gone ones, each with the number of all. It names entries, so guard it with the permission of the type | – | `result` | – | { failures: object, withheld: object, … } | – | – | yes |
+| `delivery.readTypeStatus:<arg>` | The outputs of <arg> that need a look: the newest failed renders and file deletions with their address, error and attempts left, the redirected and gone ones, and the pages llms-full.txt lists without their text, each with the number of all. It names entries, so guard it with the permission of the type | – | `result` | – | { failures: object, withheld: object, withoutText: object, … } | – | – | yes |
 | `delivery.readIndexFile:<arg>` | Answer <arg> as the last export stored it under the prefix, with the content type the export writes it with, its sha256 as ETag and `cache-control: no-cache`; no permission check (the file is public) and it never starts an export | – | `result` | – | – | 404 no <arg> has been exported; 503 the blob store could not be read | – | no |
 | `delivery.readSearchIndex` | Answer the search index file params.file, `<locale>.json` of a delivered locale, as the last export stored it, as application/json with its sha256 as ETag and `cache-control: no-cache`; no permission check (the file is public) and it never starts an export | `params.file` | `result` | – | – | 404 the name is not the file of a delivered locale, the search is off or no export has written the file; 503 the blob store could not be read | – | no |
 | `delivery.readData` | Answer the data file params.file (`<locale>.json` or `<locale>.<part>.json`) of the collection params.collection as an export would write it now, built from the stored documents, as application/json with its sha256 as ETag and `cache-control: no-cache`; no permission check (the file is public) | `params.collection`, `params.file` | `result` | – | – | 404 the collection is not in `data.collections`, or it has no part of this name; 503 the documents could not be read | – | no |

@@ -16,7 +16,7 @@ export type { SearchIndexEntry } from "./search.ts";
 export { publishedDataFields } from "./data-fields.ts";
 export { keyFor, reservedMatch } from "./helpers.ts";
 export { DELIVERY_REASONS, type DeliveryReason } from "./reasons.ts";
-export type { Config, DataExportFile, DependenciesConfig, Delivery, DeliveryDeps, DeliveryError, ExportOutcome, FailedOutput, MovedPath, OutputTarget, PublishStatus, RowState, StaleStatus, State, StatusRow, TypeConfig, TypeStatus, UndeliveredCount, Withheld, WithheldOutput, WithheldReason, WithheldStatus } from "./types.ts";
+export type { Config, DataExportFile, DependenciesConfig, Delivery, DeliveryDeps, DeliveryError, ExportOutcome, FailedOutput, MovedPath, OutputTarget, PagesWithoutText, PublishStatus, RowState, StaleStatus, State, StatusRow, TypeConfig, TypeStatus, UndeliveredCount, Withheld, WithheldOutput, WithheldReason, WithheldStatus } from "./types.ts";
 
 const INDEX_OUTCOMES = [INDEXES_OUTCOME, LLMS_FULL_OUTCOME, SEARCH_OUTCOME];
 

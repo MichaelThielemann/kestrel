@@ -80,7 +80,7 @@ describe("examples/minimal: who sees which entries of the delivery", () => {
     const overview = await done<object>("deliveryOverview", accounts.pageEditor);
     expect(overview).toMatchObject({ failures: { total: 1 } });
     for (const name of [post.id, FAILING]) expect(JSON.stringify(overview)).not.toContain(name);
-    expect(await done("pagesDeliveryStatus", accounts.pageEditor)).toEqual({ failures: { total: 0, outputs: [] }, withheld: { redirected: 0, gone: 0, outputs: [] } });
+    expect(await done("pagesDeliveryStatus", accounts.pageEditor)).toEqual({ failures: { total: 0, outputs: [] }, withheld: { redirected: 0, gone: 0, outputs: [] }, withoutText: { total: 0, outputs: [] } });
     expect((await run("postsDeliveryStatus", undefined)).status).toBe(401);
   });
 });

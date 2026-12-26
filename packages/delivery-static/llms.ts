@@ -49,6 +49,9 @@ export const LLMS_CONTENT_TYPE = "text/plain; charset=utf-8";
 
 export const BODY_HEADING_OFFSET = 3;
 
+/** What stands in llms-full.txt in place of the text of a page that nests too deep for {@link htmlToMarkdown}. */
+export const TEXT_LEFT_OUT = "_The text of this page is left out of this file, because its elements nest too deep to be converted to Markdown. The page itself has all of it._";
+
 function oneLine(value: string): string {
   return value.replace(/\s+/g, " ").trim();
 }

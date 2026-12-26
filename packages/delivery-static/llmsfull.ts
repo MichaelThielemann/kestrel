@@ -3,10 +3,11 @@ import { err, isErr, ok, type KestrelError, type Result } from "@michaelthielema
 import { logWarn, type Logger } from "@michaelthielemann/kestrel/logger";
 import type { IndexEntry } from "./entries.ts";
 import type { ExportCount, IndexCollection } from "./indexes.ts";
-import { BODY_HEADING_OFFSET, bodyOf, extractMain, htmlToMarkdown, LLMS_FULL_KEY, llmsFullPieces, type LlmsFullPage, type LlmsHeader } from "./llms.ts";
+import { BODY_HEADING_OFFSET, bodyOf, extractMain, htmlToMarkdown, LLMS_FULL_KEY, llmsFullPieces, TEXT_LEFT_OUT, type LlmsFullPage, type LlmsHeader } from "./llms.ts";
 import { filesDigest, stoppedFailure, WRITE_ROUNDS, type OwnedFiles } from "./ownedfiles.ts";
 import { unusableHtml } from "./helpers.ts";
 import { holdsForeignPage } from "./searchfiles.ts";
+import { addWithoutText, type WithoutText } from "./withouttext.ts";
 
 const LLMS_CACHE_CHARS = 8 * 1024 * 1024;
 
@@ -79,7 +80,7 @@ export function createLlmsFull(deps: LlmsFullDeps): (alone?: boolean) => Promise
       if (holdsForeignPage(entry, hash)) return ok("foreign");
       const main = extractMain(text);
       const markdown = htmlToMarkdown(main ?? bodyOf(text), { ...(deps.siteOrigin === undefined ? {} : { siteUrl: deps.siteOrigin }), headingOffset: BODY_HEADING_OFFSET });
-      const body = markdown ?? "";
+      const body = markdown ?? TEXT_LEFT_OUT;
       const page: PageBody = { revision: entry.revision, key: entry.htmlKey, size: Buffer.byteLength(text), hash, body, tooDeep: markdown === null, missingMain: main === null };
       read.set(entry.rowId, page);
       if (entry.revision !== undefined && entry.htmlKey !== undefined && convertedChars + body.length <= LLMS_CACHE_CHARS) {
@@ -108,6 +109,7 @@ export function createLlmsFull(deps: LlmsFullDeps): (alone?: boolean) => Promise
     const head = await deps.header();
     if (isErr(head)) return head;
     let missingMain = false;
+    const withoutText: WithoutText = new Map();
     const pages = new Map<IndexEntry, LlmsFullPage>();
     for (const entry of entries) {
       if (deps.stopping()) return err(stoppedFailure());
@@ -118,7 +120,10 @@ export function createLlmsFull(deps: LlmsFullDeps): (alone?: boolean) => Promise
       if (page.value === "missing") logger.error(...unusableHtml(entry, "missing", effect));
       else if (page.value === "foreign") logWarn(logger, ...unusableHtml(entry, "foreign", effect));
       else {
-        if (page.value.tooDeep) logWarn(logger, ...unusableHtml(entry, "too-deep", effect));
+        if (page.value.tooDeep) {
+          logWarn(logger, ...unusableHtml(entry, "too-deep", effect));
+          addWithoutText(withoutText, entry);
+        }
         body = page.value.body;
         missingMain ||= page.value.missingMain;
       }
@@ -131,7 +136,7 @@ export function createLlmsFull(deps: LlmsFullDeps): (alone?: boolean) => Promise
     const written = await files.put(LLMS_FULL_KEY, llmsFullPieces({ ...head.value, sections }), "", basis.value);
     if (isErr(written)) return written;
     const { hash, again } = written.value;
-    return ok({ entries: entries.length, seen: seen.html, files: filesDigest([[LLMS_FULL_KEY, hash]]), again });
+    return ok({ entries: entries.length, seen: seen.html, files: filesDigest([[LLMS_FULL_KEY, hash]]), withoutText, again });
   };
 
   return async (alone = false) => {

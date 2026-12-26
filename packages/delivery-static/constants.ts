@@ -85,3 +85,4 @@ export const REMARKABLE: RowState[] = ["live", "error", "withheld"];
 export const ALL_OUTPUTS: RowState[] = ["live", "error", "draft", "withheld"];
 export const WITHHELD_LISTED = 20;
 export const FAILURES_LISTED = 20;
+export const WITHOUT_TEXT_LISTED = 20;
