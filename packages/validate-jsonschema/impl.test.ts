@@ -100,7 +100,7 @@ describe("sanitizeBySchema branch selection", () => {
     expect(sanitizeBySchema(root, { optional: null })).toEqual({ optional: null });
   });
 
-  it("still selects a tagged union by properties.type.const and skips a value with no matching tag", () => {
+  it("still selects a tagged union by properties.type.const and cleans a value with no matching tag as every branch says", () => {
     const root = {
       type: "object",
       properties: {
@@ -113,7 +113,7 @@ describe("sanitizeBySchema branch selection", () => {
       },
     };
     expect(sanitizeBySchema(root, { block: { type: "text", html: EVIL } })).toEqual({ block: { type: "text", html: CLEAN } });
-    expect(sanitizeBySchema(root, { block: { type: "unknown", html: EVIL } })).toEqual({ block: { type: "unknown", html: EVIL } });
+    expect(sanitizeBySchema(root, { block: { type: "unknown", html: EVIL } })).toEqual({ block: { type: "unknown", html: CLEAN } });
   });
 });
 
@@ -263,13 +263,13 @@ describe("validate/jsonschema", () => {
     await expect(createValidator({ ...config, schemas: { body: "blocks.json" } }, dir, stubLogger())).rejects.toThrow(/must look like/);
   });
 
-  it("sanitizes html only at format:html positions, keeping kestrel: links", async () => {
+  it("sanitizes html only at format:html positions, those of a block no schema describes any more included, keeping kestrel: links", async () => {
     const v = await createValidator(config, dir, stubLogger());
     const dirty = '<p onclick="x()">Hi <a href="kestrel:pages:abc" target="_blank">link</a><script>alert(1)</script><img src="javascript:evil()"><a href="https://ok.example">ok</a></p>';
     const out = boundaryCast<{ blocks: Array<Record<string, string>> }>(v.sanitize("pages.body", { blocks: [{ type: "hero", title: dirty }, { type: "text", html: dirty }, { type: "video", html: dirty }] }), "json");
     expect(out.blocks[0]?.title).toBe(dirty);
     expect(out.blocks[1]?.html).toBe('<p>Hi <a href="kestrel:pages:abc" target="_blank" rel="noopener noreferrer">link</a><img /><a href="https://ok.example">ok</a></p>');
-    expect(out.blocks[2]?.html).toBe(dirty);
+    expect(out.blocks[2]?.html).toBe(out.blocks[1]?.html);
     expect(sanitize('<div data-kestrel-broken="pages:1"><a href="#" data-kestrel-broken="pages:1">x</a></div>')).toBe('<div><a href="#" data-kestrel-broken="pages:1">x</a></div>');
     expect(sanitize("<b>ok</b><iframe src=x></iframe>")).toBe("<b>ok</b>");
   });

@@ -302,8 +302,9 @@ depend on this package at runtime (`upgrade` has to run against a project still 
 factory step's argument `target?key=value` into `target`, the converted `fixed` values the content and site steps
 filter on, and the `raw` strings; a key given twice keeps its last entry), `helpers/json-schema` (`resolveSchema`,
 `isSchemaNode`, `jsonTypeOf`, `declaresType`, `typeTag` — what a single node of a JSON Schema says), `helpers/schema-walk`
-(`schemaWalk`, `unreadMarksText` — which schemas judge each string of a value and which members tell the branches of a union apart, for the sanitizer of `validate-jsonschema` and
-the index of `references-default`, and the marks that stand where neither looks), `helpers/schema-marks` (`HTML_MARK`,
+(`schemaWalk`, `WALK_KEYWORDS`, `unreadMarksText` — which schemas judge each string of a value, also of a stored one that no
+longer fits, which members tell the branches of a union apart and which keywords decide it, for the sanitizer of
+`validate-jsonschema` and the index of `references-default`, and the marks that stand where neither looks), `helpers/schema-marks` (`HTML_MARK`,
 `REFERENCE_MARKS`, `FILLED_MARKS` — the keywords such a walk looks for and what follows where one is not read), `helpers/links` (`collectInternalRefs`),
 `helpers/deleteRefusals` (`DeleteRefusal`, `DELETE_REFUSAL_SCHEMA`, `DELETE_REFUSAL_IDS`, `TranslationRefusals`,
 `TRANSLATION_REFUSALS_SCHEMA`, `translationOf`, `deletePipelineSteps`, `missingTranslationAnswers`,

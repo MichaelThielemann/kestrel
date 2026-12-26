@@ -418,7 +418,7 @@ export function createReferencesDefault(config: Config, content: Content, db: Pe
         if (!Object.hasOwn(data, field)) continue;
         const schema = await schemaOf(type, field);
         if (schema === undefined || !acceptIn(schema)) continue;
-        for (const { target, id, path, accept } of schemaRefPositions(schema, data[field])) if (accept !== undefined && mediaTarget(target) === true) want({ field, path, to: target, id, accept });
+        for (const { target, id, path, accept } of schemaRefPositions(schema, data[field], false)) if (accept !== undefined && mediaTarget(target) === true) want({ field, path, to: target, id, accept });
       }
       if (wanted.size === 0 || media === undefined) return ok([]);
       const files = await media.files([...new Set([...wanted.values()].map((ref) => ref.id))]);

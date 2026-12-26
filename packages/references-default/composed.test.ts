@@ -5,6 +5,7 @@ import { expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import { ok } from "@michaelthielemann/kestrel/result";
 import { createReferencesDefault, extractionHash, type References } from "./impl.ts";
+import { schemaRefPositions } from "./schema-refs.ts";
 
 type Schema = Record<string, unknown>;
 
@@ -54,9 +55,21 @@ describe("references in a composed schema", () => {
     });
   }
 
-  it("are not looked for in an entry or a member the schema judges otherwise", async () => {
+  it.each([
+    ["an enum was narrowed", { type: "hero", size: "l", page: TARGET }],
+    ["the type of the block was renamed", { type: "banner", page: TARGET }],
+    ["a member that tells the branches apart moved to another branch", { type: "hero", size: "m", page: TARGET }],
+  ])("are found in content saved before %s", async (_change, block) => {
+    const hero = { type: "object", properties: { type: { const: "hero" }, size: { enum: ["s"] }, page } };
+    const large = { type: "object", properties: { type: { const: "hero" }, size: { enum: ["m"] } }, additionalProperties: false };
+    const refs = setup({ type: "array", items: { oneOf: [hero, large, { type: "object", properties: { type: { const: "note" }, text } }] } }, [block]);
+    expect(expectOk(await refs.index("pages", "from"))).toBe(1);
+    expect(expectOk(await refs.referrers("pages", TARGET)).map(({ id }) => id)).toEqual(["from"]);
+  });
+
+  it("are found also in an entry or a member a more specific schema describes, since it may have been saved before that one", async () => {
     const schema = { type: "object", properties: { list: { prefixItems: [text], items: page } }, patternProperties: { "^plain_": text }, additionalProperties: page };
-    expect(expectOk(await setup(schema, { list: ["a"], plain_a: "b" }).index("pages", "from"))).toBe(0);
+    expect(expectOk(await setup(schema, { list: ["a"], plain_a: "b" }).index("pages", "from"))).toBe(2);
   });
 });
 
@@ -98,6 +111,26 @@ describe("the extraction hash", () => {
   it("changes with a marker under prefixItems and patternProperties", () => {
     expect(hash({ prefixItems: [page] })).not.toBe(hash({ prefixItems: [text] }));
     expect(hash({ patternProperties: { "^a": page } })).not.toBe(hash({ patternProperties: { "^b": page } }));
+  });
+
+  it("changes with every keyword that changes what is found", () => {
+    const ids = (schema: Schema, value: unknown): string => JSON.stringify(schemaRefPositions(schema, value));
+    const values = [{ type: "gone", size: "s", page: TARGET }, { type: "a", page: TARGET }, { page: TARGET }, [TARGET, TARGET], TARGET];
+    const branch = (type: Schema): Schema => ({ type: "object", properties: { type, page } });
+    const sized = (sizes: string[]): Schema => ({ properties: { size: { enum: sizes } } });
+    const pairs: Array<[Schema, Schema]> = [
+      [{ oneOf: [branch({ const: "a" }), sized(["s"])] }, { oneOf: [branch({ const: "a" }), sized(["m"])] }],
+      [{ oneOf: [branch({ const: "a" }), {}] }, { oneOf: [branch({ const: "b" }), {}] }],
+      [{ anyOf: [{ ...branch({}), type: "object" }] }, { anyOf: [{ ...branch({}), type: "array" }] }],
+      [{ properties: { page: { $ref: "#a" }, x: { $anchor: "a", ...page } } }, { properties: { page: { $ref: "#a" }, x: { ...page }, y: { $anchor: "a" } } }],
+      [{ prefixItems: [text, page] }, { prefixItems: [page] }],
+      [{ items: page }, { prefixItems: [page] }],
+      [{ additionalProperties: page }, { patternProperties: { "^k": page } }],
+    ];
+    for (const [before, after] of pairs) {
+      expect(values.some((value) => ids(before, value) !== ids(after, value)), JSON.stringify(after)).toBe(true);
+      expect(hash(before), JSON.stringify(after)).not.toBe(hash(after));
+    }
   });
 
   it("changes with a marker a $ref leads to, wherever it is kept, and not with a title there", () => {

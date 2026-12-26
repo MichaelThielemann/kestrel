@@ -205,7 +205,7 @@ export function mixedTexts(schema: SchemaNode, limit = STEP_LIMIT): MixedTexts {
   };
 
   const descend = (judging: ReadonlyMap<SchemaNode, string | undefined>, match: Match): void => {
-    const nodes = new Set([...judging.keys(), ...match.must]);
+    const nodes = new Set([...judging.keys(), ...match.must, ...match.may]);
     const names = (keyword: string): Set<string> => new Set([...nodes].flatMap((node) => keysOf(node[keyword])));
     if (match.kind === "object") {
       for (const name of names("properties")) goTo(judging, match, (node) => walk.membersOf(node, name));

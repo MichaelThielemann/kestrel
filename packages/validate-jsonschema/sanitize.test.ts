@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { sanitize, sanitizeBySchema, uncleanTexts } from "./sanitize.ts";
+import { uncleanTexts } from "./impl.ts";
+import { sanitize, sanitizeBySchema } from "./sanitize.ts";
 
 describe("sanitize links", () => {
   it("forces rel noopener noreferrer for target _BLANK, a named target and _parent, and removes opener", () => {

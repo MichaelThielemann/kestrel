@@ -899,11 +899,10 @@ section and later are checked against the rule reference.
 
 - `validate-jsonschema`: the boot and `kestrel check` report a union in which one branch takes a string as HTML and
   another as plain text (`html-or-plain-text`), because such a string is cleaned. A `const` or an `enum` under one property
-  that the branches require, such as `type` or `kind`, tells them apart, also for `validate.sanitize` and the reference
-  index. `uncleanTexts` of `./impl` lists what
-  cleaning would take out of a value.
-- `contracts`: `helpers/schema-walk` with the walk through a JSON Schema that the sanitizer and the reference index share,
-  and `helpers/schema-marks` with the marks it looks for.
+  that the branches require, such as `type` or `kind`, tells them apart, also for `validate.sanitize`.
+  `uncleanTexts` of `./impl` lists what cleaning would take out of a stored value.
+- `contracts`: `helpers/schema-walk` with the walk through a JSON Schema that the sanitizer and the reference index share
+  and the keywords it depends on (`WALK_KEYWORDS`), and `helpers/schema-marks` with the marks it looks for.
 - `redirects-default`: a refusal of `redirects.validate` carries `details.fields`, `[{ field, path, message }]`, with the
   list field of its `field` config and the JSON Pointer to the refused value, such as `/rules/1/to`, or `/rules` for a
   list refused as a whole. The other members of `details` are unchanged.
@@ -2147,6 +2146,11 @@ section and later are checked against the rule reference.
   `$anchor` or beside `properties`, and in a branch told by a `const` under `properties.type` when the value has no `type` is
   indexed, so its target cannot be deleted while it is used, and an import gives it the new id. 6.0.0 to 6.1.0 missed it.
   The first start rebuilds the index once.
+- `references-default`: an id in a block that fits no branch of its schema any more, such as one whose `type` was renamed,
+  stays in the index, so its target cannot be deleted. Up to 6.1.0 it left the index with the next save or rebuild.
+- `references-default`: `references.check` holds a file to the `x-kestrel-accept` of its own block where the branches of a
+  union differ in a `const` or an `enum` other than `type`, such as `kind`. Up to 6.1.0 it asked for the types of every branch
+  and answered `MEDIA_TYPE_NOT_ACCEPTED` for an accepted file.
 - `content-default`: a `date` field written over HTTP as an ISO date or date-time is accepted, as documented; the
   declared input of the write steps refused every string with `expected number, got string`. The answer stays
   milliseconds. A step of a project's own behind `content.validate`, `content.planImport` or a write step now sees the

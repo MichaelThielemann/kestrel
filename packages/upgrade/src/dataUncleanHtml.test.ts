@@ -74,6 +74,23 @@ describe("data/unclean-html", () => {
     expect(uncleanHtmlFindings(file, dir, undefined, undefined)).toEqual([]);
   });
 
+  it("finds a script in an entry that no longer fits its schema, and in a branch it would fit were the rest of it right", async () => {
+    const html = { type: "string", format: "html" };
+    const card = (kind: string, text: unknown) => ({ type: "object", required: ["kind", "title"], properties: { kind: { const: kind }, title: { type: "string" }, text } });
+    const hero = { type: "object", properties: { kind: { enum: ["hero"] }, size: { enum: ["s"] }, text: html } };
+    const root = await projectRoot({ "notes.body": { type: "array", items: { oneOf: [hero, card("rich", html), card("plain", { type: "string" })] } } });
+    const db = createPersistenceSqlite({ file });
+    await db.ensureCollection("notes", { body__de: "json", body__en: "json", teaser: "string" });
+    await db.createOne("notes", { id: "narrowed", body__de: [{ kind: "hero", size: "l", text: EVIL }], body__en: null });
+    await db.createOne("notes", { id: "split", body__de: [{ kind: "plain", text: EVIL }], body__en: null });
+    await db.createOne("notes", { id: "valid", body__de: [{ kind: "plain", title: "T", text: EVIL }], body__en: null });
+    db.close();
+    const message = (await runDataStep(file, root)).report?.findings.find(({ rule }) => rule === "data/unclean-html")?.message;
+    expect(message).toContain("narrowed (body__de/0/text: onclick on <p>, <script>)");
+    expect(message).toContain("split (body__de/0/text: ");
+    expect(message).not.toContain("valid (");
+  });
+
   it("prints stored names without a character a terminal acts on, and cuts them", async () => {
     const attributes = Array.from({ length: 3000 }, (_, index) => `x\u001b[2J${index}="1"`).join(" ");
     const db = createPersistenceSqlite({ file });

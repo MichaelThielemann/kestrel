@@ -16,11 +16,11 @@ import { compileWithGaps, type CompiledWithGaps } from "./gaps.ts";
 import { compilePattern, matchesPattern, PatternError, schemaPatterns, unfollowedRefs } from "./patterns.ts";
 import { isNode, targetOf, unescapePointer, type Node } from "./pointer.ts";
 import { addRulesKeyword } from "./rules.ts";
-import { sanitize, sanitizeBySchema } from "./sanitize.ts";
+import { sanitize, sanitizeBySchema, textsWithLoss, type UncleanText } from "./sanitize.ts";
 import { mixedTexts } from "./unions.ts";
 
 export type { Problem, Validation };
-export { uncleanTexts, type UncleanText } from "./sanitize.ts";
+export type { UncleanText };
 
 export interface Config {
   schemas: Record<string, string | Record<string, unknown>>;
@@ -265,6 +265,36 @@ function compileSchema(schema: Record<string, unknown>): Compiled {
   checkMarks(schema);
   let unbounded: ValidateFunction | undefined;
   return { schema, ...compiled, unbounded: () => (unbounded ??= compileChecked(withoutBounds(schema)).fn) };
+}
+
+const validators = new WeakMap<Record<string, unknown>, ValidateFunction | null>();
+
+function compiledOrNull(schema: Record<string, unknown>): ValidateFunction | null {
+  try {
+    return compileChecked(schema).fn;
+  } catch {
+    return null;
+  }
+}
+
+function isValid(schema: Record<string, unknown>, value: unknown): boolean {
+  const known = validators.get(schema);
+  const validate = known === undefined ? compiledOrNull(schema) : known;
+  if (known === undefined) validators.set(schema, validate);
+  try {
+    return validate?.(value) === true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The texts of a stored `value` that lose something when `validate.sanitize` cleans it. A value that no longer fits the
+ * schema, such as one saved before an `enum` was narrowed, is searched in every branch of a union it may have been
+ * saved for; so is every value of a schema that does not compile. `schema` must not change any more.
+ */
+export function uncleanTexts(schema: Record<string, unknown>, value: unknown): UncleanText[] {
+  return textsWithLoss(schema, value, !isValid(schema, value));
 }
 
 async function loadSchema(path: string): Promise<Compiled> {

@@ -535,8 +535,8 @@ root or an inline schema). Every non-empty string at a position whose schema car
 ```
 
 The walk follows a `$ref` by JSON Pointer or `$anchor` (a marker next to a `$ref` counts), every `allOf` member, every
-`oneOf`/`anyOf` branch the value can match, and descends `properties`, `patternProperties`, `additionalProperties`,
-`prefixItems` and `items`, so nested blocks and repeaters are covered. A marker at any other place, such as under `then`,
+`oneOf`/`anyOf` branch the value can match, or every one when a stored block fits none any more, and descends
+`properties`, `patternProperties`, `additionalProperties`, `prefixItems` and `items`, so nested blocks and repeaters are covered. A marker at any other place, such as under `then`,
 stops the boot. A schema file is read at setup, and with `watch: true` again whenever its modification time changes. The
 index rebuilds itself at boot whenever the extraction config — targets, `ref` and `json` fields,
 locales, the walked part of each schema — differs from the one it was built with, so documents

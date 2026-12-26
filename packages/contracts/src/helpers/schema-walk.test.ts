@@ -6,14 +6,14 @@ import { schemaWalk, unreadMarksText } from "./schema-walk.ts";
 const matches = (pattern: string, value: string): boolean => value.startsWith(pattern);
 const mark = (name: string) => ({ type: "string", mark: name });
 
-function marksAt(schema: SchemaNode, value: unknown): Record<string, unknown[]> {
-  const found: Record<string, unknown[]> = {};
+function marksAt(schema: SchemaNode, value: unknown, isStored = false): Record<string, unknown[]> {
+  const found = new Map<string, unknown[]>();
   schemaWalk(schema, matches).mapStrings(value, (text, judges, path) => {
     const names = judges.flatMap((judge) => judge.flatMap((node) => (typeof node.mark === "string" ? [node.mark] : [])));
-    if (names.length > 0) found[path.join("/")] = names;
+    if (names.length > 0) found.set(path.join("/"), names);
     return text;
-  });
-  return found;
+  }, isStored);
+  return Object.fromEntries(found);
 }
 
 const unread = (schema: SchemaNode, marks = [HTML_MARK]): string[] => schemaWalk(schema, matches).unread(marks).map(({ place }) => place);
@@ -30,6 +30,13 @@ describe("mapStrings", () => {
     expect(marksAt({ prefixItems: [mark("first"), true], items: mark("rest") }, ["x", "x", "x"])).toEqual({ "0": ["first"], "2": ["rest"] });
   });
 
+  it("leads a stored value to the rest as well where a more specific schema may be newer than the value", () => {
+    expect(marksAt({ properties: { ab: mark("name") }, patternProperties: { a: mark("a") }, additionalProperties: mark("rest") }, { ab: "x", aa: "x" }, true)).toEqual({ ab: ["name", "a"], aa: ["a", "rest"] });
+    expect(marksAt({ prefixItems: [mark("first")], items: mark("rest") }, ["x"], true)).toEqual({ "0": ["first", "rest"] });
+    const beside = { $ref: "#/$defs/base", properties: { b: mark("b") }, $defs: { base: { properties: { a: mark("a") }, additionalProperties: mark("rest") } } };
+    expect([marksAt(beside, { a: "x", b: "x" }), marksAt(beside, { a: "x", b: "x" }, true)]).toEqual([{ a: ["a"], b: ["b", "rest"] }, { a: ["a", "rest"], b: ["b", "rest"] }]);
+  });
+
   it("leaves a branch out only for a type that contradicts the value", () => {
     const branch = (type: unknown, name: string) => ({ type: "object", properties: { type: { const: type }, text: mark(name) } });
     const schema = { oneOf: [branch("a", "a"), branch("b", "b"), branch(["c"], "c"), { type: "array", items: mark("list") }] };
@@ -42,7 +49,49 @@ describe("mapStrings", () => {
     const branch = (kind: unknown, name: string) => ({ properties: { kind, text: mark(name) } });
     const schema = { oneOf: [branch({ const: "a" }, "a"), branch({ enum: ["b", null] }, "b"), branch({ $ref: "#/$defs/c" }, "c"), branch({ enum: ["d", {}] }, "open")], $defs: { c: { const: "c" } } };
     expect(["a", "b", null, "c", "x"].map((kind) => marksAt(schema, { kind, text: "x" })["text"])).toEqual([["a", "open"], ["b", "open"], ["b", "open"], ["c", "open"], ["open"]]);
+    expect(marksAt({ oneOf: schema.oneOf.slice(0, 2) }, { kind: "a", text: "x" })).toEqual({ text: ["a"] });
     expect(schemaWalk(schema, matches).fixedOf({ properties: { kind: { const: 1 } } })).toEqual([{ name: "kind", values: [1] }]);
+  });
+
+  it("takes every branch of the right type when the value fits none of a union, as content saved before the schema was narrowed", () => {
+    const branch = (properties: SchemaNode, name: string) => ({ type: "object", properties: { ...properties, text: mark(name) } });
+    const hero = branch({ type: { const: "hero" }, size: { enum: ["s", "m"] } }, "hero");
+    const schema = { oneOf: [hero, branch({ type: { const: "note" } }, "note"), { type: "array", items: mark("list") }] };
+    expect(marksAt(schema, { type: "hero", size: "l", text: "x" })).toEqual({ text: ["hero", "note"] });
+    expect(marksAt(schema, { type: "gone", text: "x" })).toEqual({ text: ["hero", "note"] });
+    expect(marksAt(schema, { type: "hero", size: "s", text: "x" })).toEqual({ text: ["hero"] });
+  });
+
+  it("takes a branch for fitting only when its own unions and members of allOf have one that fits", () => {
+    const group = (...kinds: string[]) => ({ allOf: [{ oneOf: kinds.map((kind) => ({ properties: { kind: { const: kind }, text: mark(kind) } })) }] });
+    const schema = { oneOf: [{ $ref: "#/$defs/first" }, { $ref: "#/$defs/second" }], $defs: { first: group("a", "b"), second: group("c", "d") } };
+    expect(marksAt(schema, { kind: "c", text: "x" })).toEqual({ text: ["c"] });
+    expect(marksAt(schema, { kind: "gone", text: "x" })).toEqual({ text: ["a", "b", "c", "d"] });
+  });
+
+  it("does not take another branch of a value that fits only because one of several unions has none for it", () => {
+    const group = (...types: string[]) => ({ oneOf: types.map((type) => ({ type: "object", properties: { type: { const: type }, text: mark(type) } })) });
+    const grouped = { oneOf: [{ $ref: "#/$defs/first" }, { $ref: "#/$defs/second" }], $defs: { first: group("a", "b"), second: group("c", "d") } };
+    expect([false, true].map((isStored) => marksAt(grouped, { type: "c", text: "x" }, isStored))).toEqual([{ text: ["c"] }, { text: ["c"] }]);
+    const closed = { oneOf: [{ properties: { part: { properties: { type: { const: "e" }, text: { type: "string" } } } } }, { properties: { part: group("a") }, required: ["other"] }] };
+    expect([false, true].map((isStored) => marksAt(closed, { part: { type: "e", text: "x" } }, isStored))).toEqual([{}, { "part/text": ["a"] }]);
+    const twice = { properties: { part: { type: "object" } }, allOf: [{ properties: { part: group("a") } }] };
+    expect(marksAt(twice, { part: { type: "e", text: "x" } }, true)).toEqual({ "part/text": ["a"] });
+  });
+
+  it("takes for a stored value also a branch another member than type tells apart, since the value may fit none for a reason the walk does not know", () => {
+    const branch = (properties: SchemaNode, name: string) => ({ properties: { ...properties, text: mark(name) } });
+    const schema = { oneOf: [branch({ kind: { const: "a" } }, "a"), branch({ kind: { const: "b" } }, "b"), branch({ type: { const: "c" } }, "c")] };
+    expect(marksAt(schema, { kind: "a", type: "d", text: "x" })).toEqual({ text: ["a"] });
+    expect(marksAt(schema, { kind: "a", type: "d", text: "x" }, true)).toEqual({ text: ["a", "b"] });
+  });
+
+  it("reads a member named __proto__ as the validator does, which leaves such an entry of a schema out", () => {
+    const named = (keyword: string, part: SchemaNode): SchemaNode => ({ [keyword]: Object.fromEntries([["__proto__", part]]) });
+    const value: unknown = JSON.parse('{ "__proto__": "b", "text": "x" }');
+    const branch = { ...named("properties", { const: "a" }), type: "object", additionalProperties: mark("rest") };
+    expect(marksAt({ oneOf: [branch, { type: "object" }] }, value)).toEqual({ ["__proto__"]: ["rest"], text: ["rest"] });
+    expect(marksAt({ ...named("patternProperties", mark("ignored")), additionalProperties: mark("rest") }, value)).toEqual({ ["__proto__"]: ["rest"], text: ["rest"] });
   });
 
   it("answers a copy with the strings replaced and everything else as it was, a member named __proto__ included", () => {

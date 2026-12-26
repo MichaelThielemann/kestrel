@@ -23,6 +23,8 @@ describe("mixedTexts", () => {
     expect(both({ patternProperties: { "^a": text } }, { patternProperties: { "^a": html } })).toEqual([["#/oneOf/1/patternProperties/^a", "#/oneOf/0/patternProperties/^a"]]);
     expect(both({ items: html }, { prefixItems: [none, text] })).toEqual([["#/oneOf/0/items", "#/oneOf/1/prefixItems/1"]]);
     expect(both({ allOf: [{ properties: { a: html } }] }, { anyOf: [{ properties: { a: text } }, none] })).toEqual([["#/oneOf/0/allOf/0/properties/a", "#/oneOf/1/anyOf/0/properties/a"]]);
+    expect(both({ additionalProperties: html }, { oneOf: [{ properties: { a: text } }] })).toEqual([["#/oneOf/0/additionalProperties", "#/oneOf/1/oneOf/0/properties/a"]]);
+    expect(both({ items: html }, { oneOf: [{ prefixItems: [none, text] }] })).toEqual([["#/oneOf/0/items", "#/oneOf/1/oneOf/0/prefixItems/1"]]);
   });
 
   it("finds two branches with different types when one of them does not require its type", () => {

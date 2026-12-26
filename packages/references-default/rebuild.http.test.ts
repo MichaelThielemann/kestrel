@@ -4,7 +4,7 @@ import { z } from "zod";
 import { CONTENT, type Content } from "@michaelthielemann/kestrel-contracts/content";
 import { MEDIA } from "@michaelthielemann/kestrel-contracts/media";
 import { MIGRATIONS, type Migrations } from "@michaelthielemann/kestrel-contracts/migrations";
-import { PERSISTENCE } from "@michaelthielemann/kestrel-contracts/persistence2";
+import { PERSISTENCE, type Persistence } from "@michaelthielemann/kestrel-contracts/persistence2";
 import { createFakeMedia } from "@michaelthielemann/kestrel-contracts/testing/fakeMedia";
 import { createFakePersistence } from "@michaelthielemann/kestrel-contracts/testing/fakePersistence";
 import { boot, defineModule, definePipeline, silentLogger, type Kestrel } from "@michaelthielemann/kestrel";
@@ -17,15 +17,22 @@ afterEach(async () => {
   for (const close of closers.splice(0).reverse()) await close();
 });
 
-async function booted(content: Content, migrate?: () => Migrations): Promise<Kestrel> {
-  const db = createFakePersistence();
+interface Kept {
+  db: Persistence;
+  schema: Record<string, unknown>;
+}
+
+async function booted(content: Content, migrate?: () => Migrations, { db, schema }: Kept = { db: createFakePersistence(), schema: {} }): Promise<Kestrel> {
   const media = createFakeMedia();
   const configSchema = z.object({}).strict();
   const kestrel = await boot({
     config: {
       http: { port: 0, host: "127.0.0.1" },
-      modules: [{ use: "store", config: {} }, { use: "content", config: {} }, { use: "media", config: {} }, { use: "references", config: { targets } }, ...(migrate === undefined ? [] : [{ use: "migrations", config: {} }])],
-      triggers: [{ http: "GET /used/:id", pipeline: "used" }],
+      modules: [{ use: "store", config: {} }, { use: "content", config: {} }, { use: "media", config: {} }, { use: "references", config: { targets, schemas: { "pages.body": schema } } }, ...(migrate === undefined ? [] : [{ use: "migrations", config: {} }])],
+      triggers: [
+        { http: "GET /used/:id", pipeline: "used" },
+        { http: "DELETE /files/:id", pipeline: "removeFile" },
+      ],
     },
     modules: {
       store: defineModule({ name: "persistence/test", provides: [PERSISTENCE], requires: [], configSchema, setup: async () => db }),
@@ -34,7 +41,7 @@ async function booted(content: Content, migrate?: () => Migrations): Promise<Kes
       references,
       migrations: defineModule({ name: "migrations/test", provides: [MIGRATIONS], requires: [CONTENT], configSchema, setup: async () => migrate?.() ?? Promise.reject(new Error("not configured")) }),
     },
-    pipelines: [definePipeline({ name: "used", steps: ["references.referrers:media"] })],
+    pipelines: [definePipeline({ name: "used", steps: ["references.referrers:media"] }), definePipeline({ name: "removeFile", steps: ["references.guard:media"] })],
     logger: silentLogger,
   });
   closers.push(() => kestrel.stop());
@@ -82,6 +89,24 @@ describe("a server whose reference index has to be built", () => {
     const used = await fetch(`${base}/used/m1`);
     expect(used.status).toBe(200);
     expect(await used.json()).toMatchObject({ referrers: expect.objectContaining({ length: 40 }) as unknown });
+  });
+
+  it("refuses to delete a file used in a block that no longer fits its schema after a restart with fewer allowed values", async () => {
+    const { content, docs, add } = site();
+    const id = add({ body: [{ type: "image", size: "l", file: "m9" }] });
+    docs.set(id, { ...docs.get(id)!, hero: null });
+    const db = createFakePersistence();
+    const answers: number[] = [];
+    for (const size of [{ enum: ["s", "l"] }, { const: "s" }]) {
+      const image = { type: "object", properties: { type: { const: "image" }, size, file: { type: "string", "x-kestrel-ref": "media" } } };
+      const kestrel = await booted(content, undefined, { db, schema: { type: "array", items: { oneOf: [image, { type: "object", properties: { type: { const: "note" } } }] } } });
+      const { http } = await kestrel.start();
+      const base = `http://127.0.0.1:${http?.port ?? 0}`;
+      await vi.waitFor(async () => expect(await (await fetch(`${base}/health`)).json()).toEqual({ ok: true, restartRequired: false }));
+      answers.push((await fetch(`${base}/files/m9`, { method: "DELETE" })).status, (await fetch(`${base}/files/m8`, { method: "DELETE" })).status);
+      await kestrel.stop();
+    }
+    expect(answers).toEqual([409, 200, 409, 200]);
   });
 
   it("indexes what a migration of the same start left, wherever the config lists it", async () => {

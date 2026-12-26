@@ -105,12 +105,12 @@ async function indexed(db: ReturnType<typeof createFakePersistence>, fromId: str
 }
 
 describe("collectSchemaRefs", () => {
-  it("finds ids only at positions the schema marks, through $ref, oneOf by type and anyOf by kind", () => {
+  it("finds ids only at positions the schema marks, through $ref, oneOf by type and anyOf by kind, and in a block no branch describes any more", () => {
     const body = [
       { type: "hero", props: { image: "m1", caption: "m9" } },
       { type: "gallery", props: { images: ["m2", "m3"], slides: [{ picture: "m4", label: "m9" }, { picture: null }] } },
       { type: "section", slots: { children: [{ type: "section", slots: { children: [{ type: "hero", props: { image: "m5" } }] } }] } },
-      { type: "unknown", props: { image: "m9" } },
+      { type: "removed", props: { image: "m6", caption: "m9" } },
       { type: "teaser", props: { target: "p1", related: ["p2"] } },
     ];
     expect(collectSchemaRefs(bodySchema, body)).toEqual([
@@ -119,6 +119,7 @@ describe("collectSchemaRefs", () => {
       { target: "media", id: "m3" },
       { target: "media", id: "m4" },
       { target: "media", id: "m5" },
+      { target: "media", id: "m6" },
       { target: "pages", id: "p1" },
       { target: "pages", id: "p2" },
     ]);

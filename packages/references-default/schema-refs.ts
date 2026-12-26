@@ -1,7 +1,7 @@
 import { isSchemaNode, type SchemaNode } from "@michaelthielemann/kestrel-contracts/helpers/json-schema";
 import { isMediaTypePattern, mediaTypeEssence } from "@michaelthielemann/kestrel-contracts/helpers/mediaType";
 import { REFERENCE_MARKS } from "@michaelthielemann/kestrel-contracts/helpers/schema-marks";
-import { schemaWalk, unreadMarksText, type Judge, type ValuePath } from "@michaelthielemann/kestrel-contracts/helpers/schema-walk";
+import { schemaWalk, unreadMarksText, WALK_KEYWORDS, type Judge, type ValuePath } from "@michaelthielemann/kestrel-contracts/helpers/schema-walk";
 import { matchesPattern } from "./patterns.ts";
 
 export type { ValuePath } from "@michaelthielemann/kestrel-contracts/helpers/schema-walk";
@@ -38,7 +38,7 @@ function acceptList(value: unknown): readonly string[] {
   return Array.isArray(value) ? value.filter((pattern): pattern is string => typeof pattern === "string") : [];
 }
 
-const WALKED_KEYWORDS = new Set(["$id", "$anchor", "$dynamicAnchor", "$ref", "$defs", "definitions", "oneOf", "anyOf", "allOf", "properties", "patternProperties", "additionalProperties", "prefixItems", "items", "type", "const", REF_KEYWORD]);
+const HASHED_KEYWORDS = new Set([...WALK_KEYWORDS, REF_KEYWORD]);
 const NAME_MAPS = new Set(["$defs", "definitions", "properties", "patternProperties"]);
 
 function nearest(judge: Judge, keyword: string): unknown {
@@ -48,7 +48,8 @@ function nearest(judge: Judge, keyword: string): unknown {
 /**
  * Every non-empty string in `value` whose position in `schema` carries `"x-kestrel-ref": "<target>"`, deduped.
  * The walk is `mapStrings` of `kestrel-contracts/helpers/schema-walk`; a marker next to a `$ref` wins over one at its
- * target. It errs towards finding an id: every branch of a union the value can match is walked.
+ * target. It errs towards finding an id, since an unnoticed one lets its target be deleted: `value` is read as stored
+ * content that may no longer fit the schema.
  */
 export function collectSchemaRefs(schema: Record<string, unknown>, value: unknown): SchemaRef[] {
   const out = new Map<string, SchemaRef>();
@@ -56,8 +57,11 @@ export function collectSchemaRefs(schema: Record<string, unknown>, value: unknow
   return [...out.values()];
 }
 
-/** Every position `collectSchemaRefs` finds an id at, in walk order, one entry per schema that marks it and not deduped. */
-export function schemaRefPositions(schema: Record<string, unknown>, value: unknown): SchemaRefAt[] {
+/**
+ * Every position `collectSchemaRefs` finds an id at, in walk order, one entry per schema that marks it and not deduped.
+ * With `isStored` false only the branches count that `value`, about to be saved, can match.
+ */
+export function schemaRefPositions(schema: Record<string, unknown>, value: unknown, isStored = true): SchemaRefAt[] {
   const out: SchemaRefAt[] = [];
   schemaWalk(schema, matchesPattern).mapStrings(value, (id, judges, path) => {
     for (const judge of id === "" ? [] : judges) {
@@ -67,7 +71,7 @@ export function schemaRefPositions(schema: Record<string, unknown>, value: unkno
       out.push({ target, id, path, ...(accept === undefined ? {} : { accept: acceptList(accept) }) });
     }
     return id;
-  });
+  }, isStored);
   return out;
 }
 
@@ -76,7 +80,7 @@ function walkedKeywords(schema: unknown): unknown {
   if (!isSchemaNode(schema)) return schema;
   const out: SchemaNode = {};
   for (const [key, value] of Object.entries(schema)) {
-    if (!WALKED_KEYWORDS.has(key)) continue;
+    if (!HASHED_KEYWORDS.has(key)) continue;
     out[key] = NAME_MAPS.has(key) && isSchemaNode(value) ? Object.fromEntries(Object.entries(value).map(([name, child]) => [name, walkedKeywords(child)])) : walkedKeywords(value);
   }
   return out;

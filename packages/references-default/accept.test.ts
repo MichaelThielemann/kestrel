@@ -179,6 +179,13 @@ describe("references/default: the media types a field accepts", () => {
     expect(reads).toBe(1);
   });
 
+  it("holds a file to the types of its own branch when any member with a const tells the branches apart", async () => {
+    const part = (kind: string, accept: string) => ({ type: "object", required: ["kind"], properties: { kind: { const: kind }, file: { type: "string", [REF_KEYWORD]: "media", [ACCEPT_KEYWORD]: [accept] } } });
+    const refs = setup({ schemas: { "pages.body": { schema: { type: "array", items: { oneOf: [part("clip", "video/*"), part("picture", "image/*")] } } } } });
+    expect(expectOk(await refs.refused("pages", { body: [{ kind: "clip", file: "v1" }, { kind: "picture", file: "i1" }] }))).toEqual([]);
+    expect(expectOk(await refs.refused("pages", { body: [{ kind: "clip", file: "i1" }] }))).toEqual([expect.objectContaining({ id: "i1", accept: ["video/*"] })]);
+  });
+
   it("ignores x-kestrel-accept next to a marker whose target is not configured, as it ignores the marked id", async () => {
     const schema = { type: "object", properties: { tag: { type: "string", [REF_KEYWORD]: "tags", [ACCEPT_KEYWORD]: ["video/*"] } } };
     const refs = setup({ schemas: { "pages.body": { schema } } });

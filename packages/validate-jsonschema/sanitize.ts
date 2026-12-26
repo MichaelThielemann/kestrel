@@ -30,8 +30,9 @@ const isHtml = (judges: readonly Judge[]): boolean => judges.some((judge) => jud
  * `value` with every string cleaned that a schema judging it marks with `format: "html"`, one of the branches it can
  * match included. Cleaning a member that tells branches apart can make the value match another one, so it is walked
  * until nothing changes; a cleaned string is not cleaned again, which ends it. `onChange` gets each string it changes.
+ * `isStored` reads the value as `mapStrings` of `kestrel-contracts/helpers/schema-walk` reads one that breaks its schema.
  */
-export function sanitizeBySchema(schema: SchemaNode, value: unknown, onChange?: (text: string, cleaned: string, path: ValuePath) => void): unknown {
+export function sanitizeBySchema(schema: SchemaNode, value: unknown, onChange?: (text: string, cleaned: string, path: ValuePath) => void, isStored = false): unknown {
   const walk = schemaWalk(schema, matchesPattern);
   const done = new Set<string>();
   let isChanged = true;
@@ -47,7 +48,7 @@ export function sanitizeBySchema(schema: SchemaNode, value: unknown, onChange?: 
   let current = value;
   while (isChanged) {
     isChanged = false;
-    current = walk.mapStrings(current, clean);
+    current = walk.mapStrings(current, clean, isStored);
   }
   return current;
 }
@@ -92,12 +93,12 @@ function lostIn(text: string, cleaned: string): string[] {
   return endsInMarkup(text) ? ['the text from a "<" on'] : [];
 }
 
-/** The texts of `value` that lose something when {@link sanitizeBySchema} cleans it. */
-export function uncleanTexts(schema: SchemaNode, value: unknown): UncleanText[] {
+/** The texts of `value` that lose something when {@link sanitizeBySchema} cleans it, with the same meaning of `isStored`. */
+export function textsWithLoss(schema: SchemaNode, value: unknown, isStored: boolean): UncleanText[] {
   const found: UncleanText[] = [];
   sanitizeBySchema(schema, value, (text, cleaned, path) => {
     const removed = text.includes("<") ? lostIn(text, cleaned) : [];
     if (removed.length > 0) found.push({ path, removed });
-  });
+  }, isStored);
   return found;
 }

@@ -840,7 +840,13 @@ A pattern of `patternProperties` in a schema of `references-default` is RE2 synt
 [Patterns of your own schemas](#patterns-of-your-own-schemas).
 
 In 6.x `items` and `additionalProperties` also cleaned an entry `prefixItems` describes and a member `patternProperties`
-describes, although only the more specific schema counts for them; a plain text there now stays as it was sent.
+describes, although only the more specific schema counts for them; a plain text there now stays as it was sent. The
+reference index still takes an id there for one, as 6.x did, because the entry may have been saved before the more specific
+schema was added.
+
+Stored content may no longer fit its schema, for example after an `enum` was narrowed or the `type` of a block was renamed.
+From 7.0 on the reference index and `data/unclean-html` then look in every branch such a block may have been saved for, so its
+ids still protect their targets.
 
 [`data/unclean-html`](#data-unclean-html) lists stored HTML that 7.0 would clean. The first start rebuilds the reference
 index once, so an id at a place 6.x did not read keeps its target from being deleted from then on.
@@ -2255,10 +2261,11 @@ fields of its content; one without a `type` is read as text and as JSON. The too
 
 #### data-unclean-html
 `data/unclean-html` reads, for every field with a schema in the `validate-jsonschema` config, the stored values, one column
-per locale for a localized field, and cleans each text at a `format: "html"` place as `validate.sanitize` does in 7.0. One
-finding per field names the number of texts that lose something and the first ten with their entry `id`, place and the first
+per locale for a localized field, and cleans each text at a `format: "html"` place as `validate.sanitize` does in 7.0. In a
+value that no longer fits its schema, such as one saved before an `enum` was narrowed, it looks in every branch of a union
+the value may have been saved for. One finding per field names the number of texts that lose something and the first ten with their entry `id`, place and the first
 five parts that are taken out, such as `<script>` or `onclick on <p>`; `kestrel upgrade data --all` names every text. 50,000
-entries with five texts each take 6 to 20 seconds. 6.x stored HTML at some places of a composed schema as it was sent, see
+entries with five short texts each take 6 to 20 seconds. 6.x stored HTML at some places of a composed schema as it was sent, see
 [HTML and references in composed schemas](#html-and-references-in-composed-schemas). Look at each entry, then save it once
 under 7.0, which stores the cleaned text; until then a page shows what is stored. Older versions of an entry are not read:
 restoring one runs `validate.sanitize` where the restore pipeline has it. A field whose schema cannot be used is named as
