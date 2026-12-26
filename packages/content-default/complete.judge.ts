@@ -88,6 +88,8 @@ export interface Save {
   given: Readonly<Record<string, unknown>>;
   /** Languages other entries of the same file bring the document in, for a check that writes nothing; a write leaves them out and judges what is stored. */
   elsewhere?: readonly string[];
+  /** Whether the write of a single keeps the stored value of a field `given` leaves out, as the write of an import does. */
+  keeps?: boolean;
   /** Whether another write stores the document first, so that a shared field this one leaves out may be filled by then. */
   follows?: boolean;
   /** The fields the write leaves as they are: they are judged by what is stored, and their gaps stand apart. */
@@ -161,9 +163,9 @@ export function createJudge(content: JudgingInstance, { type, status, address }:
 
   const isLive: Judge["isLive"] = (document) => document !== null && (status === undefined || document[status.field] === status.live);
 
-  const standingLive = ({ saved, stored, given, elsewhere = [], follows = false }: Save): JudgedDocument[] => {
+  const standingLive = ({ saved, stored, given, keeps = false, elsewhere = [], follows = false }: Save): JudgedDocument[] => {
     const before = stored?.(saved) ?? null;
-    const replaces = single || before === null;
+    const replaces = (single && !keeps) || before === null;
     const patch = new Map(names.flatMap((name) => {
       const value = Object.hasOwn(given, name) ? given[name] : undefined;
       return replaces || value !== undefined ? [[name, value ?? null] as const] : [];

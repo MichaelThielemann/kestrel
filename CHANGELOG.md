@@ -2393,6 +2393,12 @@ section and later are checked against the rule reference.
   value and the fix. In 6.1.0 it named the first one and said only that it would not be read back (`invalid-entry`).
 - `transfer-default`: `transfer.sweep` no longer removes an expired upload while `transfer.stage` reads it, which answered
   `404` and left the entries already staged without a job. Affected: 6.1.0.
+- `content-default`, `transfer-default`: an import of a single entry, such as the settings, keeps what its file leaves
+  out, as an import of an entry of a collection does; it emptied such a field without a word when another one differed,
+  and refused the entry when the field was required. A field the file names empty (`null`, `""`) is emptied, and one that
+  would leave live content with a gap is reported as `incomplete`. The derived import of a single runs
+  `content.set:<type>?origin=import`, and `content.complete` and `content.planComplete` judge what the file names over
+  what is stored. Affected: 6.1.0.
 - `media-default`: a rename no longer stores white space at the edges of a name as `-` (`a.jpg ` became `a.jpg-`), an
   unlisted type keeps its name ending in `.bin` when it is uploaded again (`x-html.bin` became `x-html-bin.bin`), and a
   name in another script is no longer reduced to its extension.

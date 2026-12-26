@@ -117,7 +117,7 @@ describe("deriveTransferPipelines", () => {
     const derived = deriveTransferPipelines(save, routes, { moduleOf }).pipelines;
     const of = (name: string) => derived.find((pipeline) => pipeline.name === name)?.steps;
     expect(of("importUpdatePage")).toEqual(["transfer.loadEntry:importUpdatePage", "authn.identifyActor", { atomic: ["workflow.guard:pages?origin=import", "content.update:pages", "transfer.recordWrite", "site.indexPath:pages"] }]);
-    expect(of("importSetSettings")).toEqual(["transfer.loadEntry:importSetSettings", "authn.identifyActor", "content.set:settings", "transfer.recordWrite"]);
+    expect(of("importSetSettings")).toEqual(["transfer.loadEntry:importSetSettings", "authn.identifyActor", "content.set:settings?origin=import", "transfer.recordWrite"]);
     expect(of("checkUpdatePage")).toContain("content.planImport:pages");
     expect(of("checkSetSettings")).toContain("content.planImport:settings?completeWhen=true");
   });

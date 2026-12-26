@@ -616,8 +616,8 @@ describe("transfer/default refusing an entry in the check whose document is stor
   });
 
   it("imports the other language of a stored single", async () => {
-    const job = await Job.checked(await storing({ settings: { de: { title: "Alt" } } }), { settings: { de: {}, en: { title: "New" } } });
-    expect(outcomes(await job.confirm("overwrite"))).toEqual(["skipped: check-failed", "updated"]);
+    const job = await Job.checked(await storing({ settings: { de: { title: "Alt" } } }), { settings: { de: { title: null }, en: { title: "New" } } });
+    expect(outcomes(await job.confirm("overwrite"))).toEqual(["skipped: incomplete", "updated"]);
     expect(await job.stored("settings")).toMatchObject({ title: "Alt" });
     expect(await job.stored("settings", undefined, "en")).toMatchObject({ title: "New" });
   });

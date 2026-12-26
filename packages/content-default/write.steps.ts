@@ -54,22 +54,27 @@ export function planImportStep(content: ContentDefault) {
       if (!single && !ctx.params.id) return ctx.fail("VALIDATION", "missing id");
       const given = writtenOf(ctx, content.model(), type);
       if (isErr(given)) return given;
-      const planned = await content.imports.planImport(type, single ? undefined : ctx.params.id, given.value, { ...localeOf(ctx), keptFields: ctx.keptFields, creates, completes, stored: ctx.unofferedRestore !== undefined });
+      const first = single ? ctx.importedDocument?.locales[0] : undefined;
+      const translates = first !== undefined && first !== localeOf(ctx).locale;
+      const planned = await content.imports.planImport(type, single ? undefined : ctx.params.id, given.value, { ...localeOf(ctx), keptFields: ctx.keptFields, creates, completes, translates, stored: ctx.unofferedRestore !== undefined });
       if (isErr(planned)) return ctx.fail(planned.error);
       return ok({ ...ctx, importCheck: planned.value });
     };
   };
 }
 
-/** The step `content.set:<type>`. */
+/** The step `content.set:<type>[?origin=import]`. With `origin=import` a stored document is updated, so that a field the payload leaves out stays. */
 export function setStep(content: ContentDefault) {
   return (arg: string) => async (ctx: Context) => {
-    const { type } = writeArgument("set", arg);
+    const { type, imports } = writeArgument("set", arg);
     const expected = expectedOf(ctx);
     if (isErr(expected)) return expected;
     const given = writtenOf(ctx, content.model(), type);
     if (isErr(given)) return given;
-    const stored = await content.guarded.set(type, given.value, { ...localeOf(ctx), ...expected.value, keptFields: ctx.keptFields });
+    const options = { ...localeOf(ctx), ...expected.value, keptFields: ctx.keptFields };
+    const found = imports ? await content.stored(type, undefined) : ok(null);
+    if (isErr(found)) return ctx.fail(found.error);
+    const stored = found.value === null ? await content.guarded.set(type, given.value, options) : await content.guarded.update(type, found.value().id, given.value, options);
     if (isErr(stored)) return ctx.fail(stored.error);
     return answered(ctx, type, stored.value);
   };

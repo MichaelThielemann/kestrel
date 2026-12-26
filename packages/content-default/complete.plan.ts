@@ -36,7 +36,7 @@ export function planCompleteStep(content: JudgingInstance) {
       const state = status === undefined ? null : (before?.[status.field] ?? null);
       const given = { ...payloadOf(ctx), ...(status !== undefined && extra.guarded === "true" && state !== null ? { [status.field]: state } : {}) };
       const elsewhere = (ctx.importedDocument?.locales ?? []).filter((locale) => locale !== saved.value);
-      const save = { saved: saved.value, stored, elsewhere, keptFields: ctx.keptFields, follows: before === null && ctx.importedDocument?.locales[0] !== undefined && ctx.importedDocument.locales[0] !== saved.value };
+      const save = { saved: saved.value, stored, keeps: true, elsewhere, keptFields: ctx.keptFields, follows: before === null && ctx.importedDocument?.locales[0] !== undefined && ctx.importedDocument.locales[0] !== saved.value };
 
       const judgement = judged(() => {
         const { incomplete, shown } = judge.judge({ ...save, given });

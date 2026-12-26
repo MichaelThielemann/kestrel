@@ -40,6 +40,8 @@ export interface WriteArgument {
   required: boolean;
   /** Whether the write brings a translation back from the trash. */
   restores: boolean;
+  /** Whether the write takes an entry of a transfer file, so that a field its payload leaves out stays as stored. */
+  imports: boolean;
 }
 
 /** Reads `<type>[?optional]` of `content.expect`: whether a run without {@link EXPECTED} passes; fails the boot for another argument. */
@@ -49,9 +51,10 @@ export function expectArgument(arg: string): { type: string; optional: boolean }
   return { type, optional: raw.optional !== undefined };
 }
 
-/** Reads `<type>[?expectedUpdatedAt=required]`, for `update` also with `origin=trash`; fails the boot for another argument. */
+/** Reads `<type>[?expectedUpdatedAt=required]`, for `update` also with `origin=trash` and for `set` with `origin=import`; fails the boot for another argument. */
 export function writeArgument(verb: string, arg: string): WriteArgument {
   const updates = verb === "update";
-  const { type, raw } = readArgument(verb, arg, { [EXPECTED]: ["required"], ...(updates ? { origin: ["trash"] } : {}) }, `${EXPECTED}=required, which makes the precondition required${updates ? " and origin=trash, which brings a translation back from the trash" : ""}`);
-  return { type, required: raw[EXPECTED] !== undefined, restores: raw.origin !== undefined };
+  const sets = verb === "set";
+  const { type, raw } = readArgument(verb, arg, { [EXPECTED]: ["required"], ...(updates ? { origin: ["trash"] } : {}), ...(sets ? { origin: ["import"] } : {}) }, `${EXPECTED}=required, which makes the precondition required${updates ? " and origin=trash, which brings a translation back from the trash" : ""}${sets ? " and origin=import, which keeps what an imported entry leaves out" : ""}`);
+  return { type, required: raw[EXPECTED] !== undefined, restores: raw.origin === "trash", imports: raw.origin === "import" };
 }

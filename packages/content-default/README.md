@@ -94,6 +94,7 @@ single type, `set` on a multi type, a filter on an unknown field).
 |---|---|---|---|
 | `content.validate:<t>` | – | – | VALIDATION (`details.fields`) |
 | `content.create:<t>` | – | `result` | VALIDATION (`details.fields`), CONFLICT, TRANSIENT |
+| `content.set:<t>?origin=import` | – | `result` | as `content.set:<t>`; over a stored document it writes the fields the payload names and keeps the others, `null` and `""` emptying one |
 | `content.set:<t>` | – | `result` | VALIDATION (`details.fields`), CONFLICT (stale), TRANSIENT |
 | `content.get:<t>` | `params.id` (multi types only) | `result` | VALIDATION, NOT_FOUND, TRANSIENT |
 | `content.list:<t>` | – | `result` | VALIDATION, TRANSIENT |
@@ -230,7 +231,7 @@ judges the request alone: a route such as `POST /categories/:id/pages` sets `par
 The argument names the `enum` field that holds the state, its live value, and the state a document starts in. A type
 without such a field takes none (`content.complete:settings`): it is live as soon as it is stored, so every save of it is
 judged. Judged is the document as the write would leave it: for `content.update` the payload over what is stored, for
-`content.create` and `content.set` the payload alone. The first write of a document is judged in whatever language it
+`content.create` and `content.set` the payload alone (with `origin=import`, a single is judged as for `content.update`). The first write of a document is judged in whatever language it
 comes. A required field is empty when it is missing, `null`, `""` or `[]`.
 With a `completeness@1` provider, such as `validate-jsonschema`, the required places inside a field count too, at any
 depth; without one the fields alone are judged. A refused run answers `VALIDATION` (400) and writes nothing:
@@ -283,7 +284,7 @@ the step would not judge what is stored:
   that is stored is not the one that was judged; put that step before `content.complete`;
 - one of the two stands in an atomic group without the other, so the stored document may change in between;
 - the origin does not fit the write: `new` for `content.create`, `trash` or `import` for `content.createWithId`, none,
-  `revision` or `import` for `content.update` and `content.set`. `trash` also goes before the `content.update` of a
+  `revision` or `import` for `content.update` and `content.set`, whose own argument takes `origin=import` with `import`. `trash` also goes before the `content.update` of a
   translation;
 - `origin=trash` without `content.loadTrash:<type>` before it and `content.dropTrash:<type>` after it, or `origin=import`
   without a step before it that loads the entry of a transfer job;

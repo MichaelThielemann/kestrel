@@ -88,7 +88,10 @@ const signIn = defineModule({
 
 const PAGES = { kind: "multi" as const, fields: { title: { type: "text" as const, required: true, localized: true }, parent: { type: "ref" as const, to: "pages" }, related: { type: "ref" as const, to: "pages" }, body: { type: "json" as const } } };
 
+const SETTINGS = { kind: "single" as const, fields: { title: { type: "text" as const, localized: true }, claim: { type: "text" as const, localized: true }, phone: { type: "text" as const }, owner: { type: "text" as const, required: true } } };
+
 const SAVE: PipelineDefinition[] = [
+  definePipeline({ name: "setSettings", steps: ["authn.requireUser", "authz.requireRole", "authz.require:pages.write", "authz.keepFields:settings", { atomic: ["content.complete:settings", "content.set:settings"] }, "authz.fields:settings?shape=item"] }),
   definePipeline({ name: "createPage", steps: ["authn.requireUser", "authz.requireRole", "authz.require:pages.write", "test.note", "test.lock", { atomic: ["references.check:pages", "content.create:pages", "references.index:pages"] }, "test.flaky"] }),
   definePipeline({ name: "updatePage", steps: ["authn.requireUser", "authz.requireRole", "authz.require:pages.write", { atomic: ["references.check:pages", "content.update:pages", "references.index:pages"] }] }),
   definePipeline({ name: "createUser", steps: ["authn.requireUser", "authz.requireRole", "authz.require:users.manage", "authn.requireRecentAuth:300", "authn.createUser"] }),
@@ -98,6 +101,7 @@ const SAVE: PipelineDefinition[] = [
 ];
 
 const ROUTES: TransferRoute[] = [
+  { pipeline: "importSetSettings", save: "setSettings", kind: "set", collection: "settings" },
   { pipeline: "importCreatePage", save: "createPage", kind: "create", collection: "pages" },
   { pipeline: "importUpdatePage", save: "updatePage", kind: "update", collection: "pages" },
   { pipeline: "importUser", save: "createUser", kind: "user" },
@@ -108,6 +112,7 @@ const ROUTES: TransferRoute[] = [
 
 const TRANSFER: PipelineDefinition[] = [
   definePipeline({ name: "seedUser", steps: ["authn.createUser"] }),
+  definePipeline({ name: "getSettings", steps: ["authn.identifyUser", "content.get:settings", "authz.fields:settings?shape=item"] }),
   definePipeline({ name: "createUpload", steps: ["test.as", "transfer.createUpload"] }),
   definePipeline({ name: "uploadPart", steps: ["test.as", "transfer.uploadPart"] }),
   definePipeline({ name: "stage", steps: ["test.as", "transfer.stage"] }),
@@ -120,7 +125,7 @@ const TRANSFER: PipelineDefinition[] = [
   definePipeline({ name: "advanceTransfers", steps: ["transfer.advance"] }),
 ];
 
-const LOOKUP = { moduleOf: moduleOfSteps([{ name: "authz/roles", steps: ["authz.requireRole", "authz.require"] }]) };
+const LOOKUP = { moduleOf: moduleOfSteps([{ name: "authz/roles", steps: ["authz.requireRole", "authz.require", "authz.keepFields"] }]) };
 
 type Delivery = "direct" | "queue" | "queue that retries on call";
 const booted: Kestrel[] = [];
@@ -141,9 +146,9 @@ async function boot(delivery: Delivery = "direct", save: PipelineDefinition[] = 
       modules: [
         { use: "@michaelthielemann/kestrel-persistence-sqlite", config: { file: ":memory:" } },
         { use: "./blobstore.ts", config: {} },
-        { use: "@michaelthielemann/kestrel-content-default", config: { locales: ["de", "en"], defaultLocale: "de", types: { pages: PAGES } } },
+        { use: "@michaelthielemann/kestrel-content-default", config: { locales: ["de", "en"], defaultLocale: "de", types: { pages: PAGES, settings: SETTINGS } } },
         { use: "@michaelthielemann/kestrel-references-default", config: { targets: { pages: { content: "pages" } } } },
-        { use: "@michaelthielemann/kestrel-authz-roles", config: { roles: { admin: ["pages.*", "users.*"], editor: ["pages.*"] } } },
+        { use: "@michaelthielemann/kestrel-authz-roles", config: { roles: { admin: ["pages.*", "users.*"], editor: ["pages.*"], clerk: ["pages.*"] }, fields: { clerk: { settings: ["title", "claim", "owner"] } } } },
         { use: "@michaelthielemann/kestrel-authn-multi", config: {} },
         { use: "./signIn.ts", config: {} },
         { use: "@michaelthielemann/kestrel-events-inmemory", config: {} },
@@ -268,6 +273,98 @@ async function run(kestrel: Kestrel, admin: string, file: Uint8Array, mode: "mig
   const job = await until(kestrel, admin, id, "finished");
   return { id, job, entries: await report(kestrel, admin, id) };
 }
+
+describe("transfer/default import of a file that leaves fields out", () => {
+  type Values = Record<string, unknown>;
+
+  const fileOf = (settings: Record<string, Values>): Uint8Array => {
+    const manifest = { format: "kestrel-transfer", formatVersion: 1, kestrelVersion: "6.1.0", createdAt: "2026-12-01T10:00:00.000Z", areas: { content: { settings: { kind: "single", locales: ["de", "en"], fields: { title: "text", claim: "text", phone: "text", owner: "text" }, count: 1 } } } };
+    return encode(JSON.stringify({ manifest, content: { settings: [{ locales: settings }] } }));
+  };
+
+  const full = { de: { title: "T", claim: "C", phone: "1", owner: "O" }, en: { title: "Te", claim: "Ce", phone: "1", owner: "O" } };
+
+  async function stored() {
+    const kestrel = await boot();
+    const admin = await seedAdmin(kestrel);
+    await run(kestrel, admin, fileOf(full), "migration", "overwrite", true);
+    const content = kestrel.contracts.get(CONTENT);
+    const read = async (locale: string) => {
+      const settings = expectOk(await content.get("settings", undefined, { locale }));
+      return { title: settings?.title, claim: settings?.claim, phone: settings?.phone, owner: settings?.owner };
+    };
+    const imported = async (file: Record<string, Values>) => (await run(kestrel, admin, fileOf(file), "migration", "overwrite", true)).entries.map(({ locale, check, outcome }) => ({ locale, check, outcome }));
+    return { read, imported };
+  }
+
+  it("reports a single entry that differs only by what the file leaves out as unchanged", async () => {
+    const { read, imported } = await stored();
+
+    expect(await imported({ de: { title: "T" }, en: { title: "Te" } })).toEqual([
+      { locale: "de", check: "unchanged", outcome: "unchanged" },
+      { locale: "en", check: "unchanged", outcome: "unchanged" },
+    ]);
+    expect(await read("de")).toEqual(full.de);
+  });
+
+  it("keeps the fields the file leaves out when another field of a single entry differs, required and shared ones included", async () => {
+    const { read, imported } = await stored();
+
+    expect(await imported({ de: { title: "T2" }, en: { claim: "Ce2" } })).toEqual([
+      { locale: "de", check: "changed", outcome: "updated" },
+      { locale: "en", check: "changed", outcome: "updated" },
+    ]);
+    expect(await read("de")).toEqual({ ...full.de, title: "T2" });
+    expect(await read("en")).toEqual({ ...full.en, claim: "Ce2" });
+  });
+
+  it("leaves a language of a single entry alone that the file leaves out", async () => {
+    const { read, imported } = await stored();
+
+    expect(await imported({ de: { title: "T3" } })).toEqual([{ locale: "de", check: "changed", outcome: "updated" }]);
+    expect(await read("de")).toEqual({ ...full.de, title: "T3" });
+    expect(await read("en")).toEqual(full.en);
+  });
+
+  it("treats an entry of a collection the same way", async () => {
+    const kestrel = await boot();
+    const admin = await seedAdmin(kestrel);
+    const pageFile = (de: Values): Uint8Array => {
+      const manifest = { format: "kestrel-transfer", formatVersion: 1, kestrelVersion: "6.1.0", createdAt: "2026-12-01T10:00:00.000Z", areas: { content: { pages: { kind: "multi", locales: ["de"], fields: { title: "text", body: "json" }, count: 1 } } } };
+      return encode(JSON.stringify({ manifest, content: { pages: [{ id: A, locales: { de } }] } }));
+    };
+    await run(kestrel, admin, pageFile({ title: "P", body: "x" }), "migration", "overwrite", true);
+
+    await run(kestrel, admin, pageFile({ title: "P2" }), "migration", "overwrite", true);
+    expect(await page(kestrel, A, "de")).toMatchObject({ title: "P2", body: "x" });
+
+    await run(kestrel, admin, pageFile({ body: null }), "migration", "overwrite", true);
+    expect(await page(kestrel, A, "de")).toMatchObject({ title: "P2", body: null });
+  });
+
+  it("empties the fields of a single entry that the file names empty", async () => {
+    const { read, imported } = await stored();
+
+    await imported({ de: { claim: null, phone: "" }, en: { claim: "" } });
+
+    expect(await read("de")).toEqual({ ...full.de, claim: null, phone: "" });
+    expect(await read("en")).toEqual({ ...full.en, claim: "", phone: "" });
+  });
+
+  it("keeps a field the importing account does not see, and names its value nowhere", async () => {
+    const kestrel = await boot();
+    const admin = await seedAdmin(kestrel);
+    const hidden = "0171 555";
+    await run(kestrel, admin, fileOf({ de: { ...full.de, phone: hidden } }), "migration", "overwrite", true);
+    const seeded = await kestrel.run("seedUser", { trigger: http, body: { username: "clerk", password: "a long enough password", roles: ["clerk"] } });
+
+    const done = await run(kestrel, String(record(seeded.result).id), fileOf({ de: { title: "Clerk" } }), "migration", "overwrite", true);
+
+    expect(done.entries.map(({ check, outcome }) => ({ check, outcome }))).toEqual([{ check: "changed", outcome: "updated" }]);
+    expect(JSON.stringify([done.job, done.entries])).not.toContain(hidden);
+    expect(expectOk(await kestrel.contracts.get(CONTENT).get("settings", undefined, { locale: "de" }))).toMatchObject({ title: "Clerk", phone: hidden });
+  });
+});
 
 describe("transfer/default import", () => {
   it("migrates pages with their ids, cuts the cycle of optional references and relinks it", async () => {

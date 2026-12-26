@@ -113,7 +113,7 @@ function withoutPrecondition(spec: string): string {
 
 function substitute(spec: string): string | null {
   const name = stepNameOf(spec);
-  if (GUARDED_WRITES.has(name)) return withoutPrecondition(spec);
+  if (GUARDED_WRITES.has(name)) return name === "content.set" ? withOriginImport(withoutPrecondition(spec)) : withoutPrecondition(spec);
   if (IDENTIFYING_STEPS.has(name)) return "authn.identifyActor";
   if (name === "authn.requireRecentAuth" || name === "revisions.dropCopy" || name === "media.expectTexts" || name === "images.expectFraming") return null;
   if (name === "content.create") return withOriginImport(`content.createWithId${spec.slice(name.length)}`);

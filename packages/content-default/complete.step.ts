@@ -79,7 +79,7 @@ export function completeStep(content: JudgingInstance) {
       const current = stored?.().updatedAt ?? NEVER_STORED;
       if ((stored !== null || judge.single) && (expected.value.expectedUpdatedAt ?? current) !== current) return ok(ctx);
 
-      const save = { saved: saved.value, stored, given: given.value, keptFields: ctx.keptFields };
+      const save = { saved: saved.value, stored, given: given.value, keeps: origin === "import", keptFields: ctx.keptFields };
       const tooDeep = tooDeepRefusal(type, save.given, ctx.keptFields, origin === "trash");
       if (tooDeep !== undefined) return ctx.fail(tooDeep);
       const name = judge.single ? type : id === undefined ? `a new ${type} entry` : `${type}/${id}`;

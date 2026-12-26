@@ -75,7 +75,7 @@ export interface ImportWrites {
    * `completes`, one that would change the stored document is refused as `completeWhen` refuses the write. An entry
    * that is `stored` already, as one of the trash, is not held to the options of a choice. Writes nothing.
    */
-  planImport(type: string, id: string | undefined, data: Record<string, unknown>, options?: LocaleOptions & KeepingOptions & { creates?: boolean; completes?: boolean; stored?: boolean }): Promise<Result<ImportCheck, ContentError>>;
+  planImport(type: string, id: string | undefined, data: Record<string, unknown>, options?: LocaleOptions & KeepingOptions & { creates?: boolean; completes?: boolean; stored?: boolean; translates?: boolean }): Promise<Result<ImportCheck, ContentError>>;
 }
 
 /** The write that brings an entry of the trash back; not part of `content@1`. */
@@ -333,9 +333,10 @@ export async function createContentDefault(model: ContentModel, db: Persistence,
     const locale = localeOf(options);
     if (isErr(locale)) return locale;
     const isSingle = typeOf(typeName).kind === "single";
-    const before = isSingle && options?.keptFields !== undefined ? await single(typeName) : ok(null);
+    const before = isSingle ? await single(typeName) : ok(null);
     if (isErr(before)) return before;
-    const validation = judgedFields(typeName, data, isSingle ? "create" : "update", options, { held: heldOf(typeName, options?.keptFields, before.value, data, locale.value), row: before.value, stored: options?.stored });
+    const presence = isSingle && before.value === null && options?.translates !== true ? "create" : "update";
+    const validation = judgedFields(typeName, data, presence, options, { held: heldOf(typeName, options?.keptFields, before.value, data, locale.value), row: before.value, stored: options?.stored });
     if (isErr(validation)) return validation;
     const fields = validation.value;
     const match = await matchingDocument(typeName, id, fields, locale.value);
@@ -343,7 +344,7 @@ export async function createContentDefault(model: ContentModel, db: Persistence,
     const { stored, clash } = match.value;
     if (clash) return ok({ status: "conflict", ...(stored === null ? {} : { existingId: stored.id }), reason: "unique" });
     const held = heldOf(typeName, options?.keptFields, stored, data, locale.value);
-    const completes = (row: Document | null) => (options?.completes === true ? assertComplete(typeName, { ...(isSingle ? {} : row), ...toRow(typeName, { ...held, ...fields }, locale.value) }, locale.value, options.keptFields) : ok());
+    const completes = (row: Document | null) => (options?.completes === true ? assertComplete(typeName, { ...row, ...toRow(typeName, { ...held, ...fields }, locale.value) }, locale.value, options.keptFields) : ok());
     if (stored === null) {
       const first = options?.creates === true ? judgedFields(typeName, data, "draft", options, { held }) : validation;
       const complete = completes(null);

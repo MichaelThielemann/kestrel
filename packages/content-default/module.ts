@@ -229,14 +229,14 @@ function describeContent(content: ContentInstance) {
     planImport: (arg: string) => ({
       effect: "read" as const,
       summary: `Compare a ${typeOf(arg)} to import with the stored document of params.id, else with the one holding the same value in a unique field, and write the verdict to importCheck${planArgument(arg).creates ? "; when none is stored, refuse what content.createWithId with origin=import refuses" : ""}${planArgument(arg).completes ? "; refuse what completeWhen keeps from being written" : ""}; writes nothing else`,
-      reads: model.types[typeOf(arg)]?.kind === "single" ? ["unofferedRestore?"] : ["params.id", "unofferedRestore?"],
+      reads: model.types[typeOf(arg)]?.kind === "single" ? ["importedDocument?", "unofferedRestore?"] : ["params.id", "unofferedRestore?"],
       writes: ["importCheck"],
       input: writeSchema(typeOf(arg), "update", true),
       query: localeQuery(),
       errors: { 400: `validation failed, an unknown locale, or params.id is not a lower-case UUID${SENDS_KEPT}` },
       atomicSafe: true,
     }),
-    set: (arg: string) => ({ effect: "write" as const, summary: `Replace the ${typeOf(arg)} document`, reads: [], writes: WRITES, input: writeSchema(typeOf(arg), "create"), requiredUnless: KEPT, query: writeQuery(", or 0 for a single that was never stored"), requiredQuery: requiredQuery("set", arg), output: answerSchema(typeOf(arg)), errors: { 400: `validation failed${missing("set", arg)}${SENDS_KEPT}`, 409: STALE }, atomicSafe: true }),
+    set: (arg: string) => ({ effect: "write" as const, summary: `Replace the ${typeOf(arg)} document`, reads: [], writes: WRITES, input: writeSchema(typeOf(arg), writeArgument("set", arg).imports ? "update" : "create"), requiredUnless: KEPT, query: writeQuery(", or 0 for a single that was never stored"), requiredQuery: requiredQuery("set", arg), output: answerSchema(typeOf(arg)), errors: { 400: `validation failed${missing("set", arg)}${SENDS_KEPT}`, 409: STALE }, atomicSafe: true }),
     get: (arg: string) => ({
       effect: "read" as const,
       summary: `One ${typeOf(arg)} document`,

@@ -112,6 +112,8 @@ leaves them as they are, `overwrite` writes over them, `stop` refuses to start w
 previous one has settled; a cycle of optional references is cut and the references are filled in at the end by a
 relink pass. An import is not undone: cancelling stops further entries and keeps what was written. A user account is
 created deactivated and without a usable password, and the importing account itself is never changed.
+A field or a language that the file leaves out stays as stored, in a single as in a collection; a field it names empty
+(`null` or `""`) is emptied, and an entry that differs only by what it leaves out is `unchanged`.
 An import never deletes a working copy, on a live or an offline page: the derived pipeline leaves
 `revisions.dropCopy` out, and the copy stays to be applied or discarded.
 
