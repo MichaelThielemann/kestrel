@@ -17,7 +17,9 @@ import { createSiteDefault, createSitePaths, routesConfig } from "@michaelthiele
 import { silentLogger } from "@michaelthielemann/kestrel/logger";
 import { createDeliveryStatic, keyFor, STATE, STATUS, type Delivery, type StatusRow } from "./impl.ts";
 import { statusIdOf } from "./keys.ts";
-import { buildLlmsFullTxt, htmlToMarkdown, type LlmsFullPage } from "./llms.ts";
+import { parseHtml } from "./html.ts";
+import { buildLlmsFullTxt, type LlmsFullPage } from "./llms.ts";
+import { markdownOf } from "./markdown.ts";
 import { configSchema } from "./module.ts";
 
 const GOLDEN = join(import.meta.dirname, "__fixtures__", "index-files");
@@ -465,7 +467,7 @@ async function largeSite(pages: number, options: { main?: string; lastWaits?: bo
 }
 
 function largeSiteLlmsFull(pages: number, main: string): string {
-  const body = htmlToMarkdown(main, { siteUrl: "https://example.org", headingOffset: 3 }) ?? "";
+  const body = markdownOf(parseHtml(main), { siteUrl: "https://example.org", headingOffset: 3 }) ?? "";
   const listed: LlmsFullPage[] = [];
   for (let i = 0; i < pages; i++) {
     const description = i % 7 === 0 ? {} : { description: `Beschreibung ${i}` };

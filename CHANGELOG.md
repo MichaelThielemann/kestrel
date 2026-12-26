@@ -42,12 +42,27 @@ section and later are checked against the rule reference.
   an `<iframe>` of an SVG file, where 2 MiB took about 16 seconds.
 - `sanitize-svg`: an upload of several SVG files lets other requests in between two files. Before, up to 10 MiB of them were read
   in one go.
-- `delivery-static`: llms-full.txt lists a page whose elements nest so deep that the conversion to Markdown would take more than about
-  two seconds without its text. A sentence in the file says so in place of the text, each export logs a warning with the page, the
-  cause and the fix, and `withoutText` in `exports.llmsFull` of `delivery.readStaleStatus` and in `delivery.readTypeStatus` counts and
-  names these pages. The effort is counted from the HTML and never timed, so the same content gives the same file. In 5.0.0 to 6.1.0 256 KiB of paragraphs
-  inside 500 `<div>` kept the server busy for several seconds at each export, 64 KiB of them inside 240 lists for about 40 seconds.
-  Sites with `llms.full: true` are concerned.
+- `delivery-static`: the search index and llms-full.txt read a page in the time its length takes, however deep its elements stand
+  inside each other. In 5.0.0 to 6.1.0 256 KiB of paragraphs inside 500 `<div>` kept the server busy for several seconds at each
+  export of llms-full.txt, and 64 KiB of them inside 240 lists for about 40 seconds. The module reads HTML and writes Markdown on
+  its own; it depends on `htmlparser2`, which `sanitize-html` brings along anyway, and no longer on `turndown`.
+- `delivery-static`: llms-full.txt lists a page without its text when its lists, quotes or formatted texts nest so deep that the
+  indents of its Markdown would have more than 1,000,000 characters. A sentence in the file says so in place of the text, each export
+  logs a warning with the page, the cause and the fix, and `withoutText` in `exports.llmsFull` of `delivery.readStaleStatus` and in
+  `delivery.readTypeStatus` counts and names these pages. The characters are counted and nothing is timed, so the same content
+  gives the same file. Sites with `llms.full: true` are concerned.
+- `delivery-static`: the Markdown in llms-full.txt changes in these places only. An element that is left out, such as a `<button>`,
+  leaves no second space and no empty list item. Code in a line holds its text alone; markup inside it stood there as `**` and
+  `[…](…)`. A `<br>` in a block of code is a line break. A list whose `start` is no whole number counts from 1, not from `NaN`.
+  U+2028 and U+2029 start no new line of a quote. What stands between two `<main>` elements is left out, and a `</main>` in a script
+  does not end one.
+- `delivery-static`: a page whose tags are not closed in the order they were opened can lose text in llms-full.txt and in the search
+  index. An end tag closes everything that was opened inside its element, a `<main>` as well, and what follows is no longer part of
+  that `<main>`: `<b><main>a</b>b</main>` loses "b" in both, and `<div><main>a</div>b` now loses it in llms-full.txt too, as it did
+  in the search index. A formatting element closed that way is not begun again after it, so its marks are missing in the Markdown,
+  and in the text of the search index a space can stand where two parts were joined, as in `<b><p>a</b>b</p>`. Only HTML that a
+  template of the site writes unclosed is concerned; the HTML of a field is closed in order when it is cleaned. Close the elements of the
+  template in the order they were opened.
 - `sanitize-svg` and `validate-jsonschema` require `sanitize-html` ^2.19.0 (was ^2.18.1), which fixes a published advisory on
   `<noscript>` inside an element that cleaning takes out. For such a text or file more is taken out than before. An SVG file loses
   what stands in `<Style>`, `<SCRIPT>`, `<Iframe>`, `<Textarea>`, `<Option>`, `<XMP>` and `<foreignobject>` in any spelling, as it

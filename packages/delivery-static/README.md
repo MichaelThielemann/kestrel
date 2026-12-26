@@ -324,13 +324,14 @@ too, the same rule `delivery.publish` applies. Titles and descriptions are escap
 text cannot introduce a stray line break or start with a heading marker.
 
 **llms-full.txt** (with `llms.full: true`, which needs `"html"` in `formats`; removed while no page is rendered) holds
-the stored HTML of every rendered entry, restricted to `<main>` (matched greedily up to the last `</main>` tag, so a nested `<main>` does not cut
-it short), converted with turndown: headings shifted three levels, so a page's own top-level heading becomes
-`####` under its `###` page heading and `##` section heading, and root-relative links and images made
-absolute with the origin of `siteUrl`. A page whose elements nest too deep for the conversion, such as thousands of
-paragraphs inside 500 `<div>`, is listed without its text, and a sentence in the file says so in its place. Whether a
-page is one is counted from its elements and characters, about two seconds of work, and never timed, so the same HTML gives the
-same file on every machine. Each export logs a warning that names the page and what to do; `withoutText` in the answers of
+the stored HTML of every rendered entry, restricted to its `<main>` elements and converted to Markdown: headings shifted three
+levels, so a page's own top-level heading becomes `####` under its `###` page heading and `##` section heading, and
+root-relative links and images made absolute with the origin of `siteUrl`. Scripts, styles, forms, buttons, drawings and
+`<iframe>` elements leave no trace. Code keeps its text alone, without markup inside it, and a block of code keeps its line
+breaks. A list item and a quote put their indent before every line inside them, so the Markdown of a page that nests them deep
+can become much longer than the page. A page whose indents, with the white space that moves out of formatted texts, would have
+more than 1,000,000 characters is listed without its text, and a sentence in the file says so in its place. The characters are
+counted and nothing is timed, so the same HTML gives the same file on every machine. Each export logs a warning that names the page and what to do; `withoutText` in the answers of
 `delivery.readStaleStatus` and `delivery.readTypeStatus:<type>` counts and names these pages. Each page's own recorded `html` key is read, falling back to the
 format-name assumption only when that key does not lie under the page's own path. Without `llms.full`,
 `delivery.exportIndexes` removes a `<prefix>llms-full.txt` only while it holds what an export of this module last

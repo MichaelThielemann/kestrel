@@ -6,6 +6,7 @@ import { statusIdOf, type OutputRef } from "./keys.ts";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 import { storageCauseOf } from "./reasons.ts";
 import type { Change, DeliveryError, ExportOutcome, SetPlan, StatusRow, WithheldReason } from "./types.ts";
+import { MARKDOWN_GROWTH_LIMIT } from "./markdownwriter.ts";
 import { INDEX_FILE, MOVED_CHANGE, PATH_CHANGE, SEQUENCE_WIDTH, WITHHELD_CHANGE } from "./constants.ts";
 
 export function isTransientError(error: KestrelError): error is DeliveryError {
@@ -25,8 +26,8 @@ export function reasonText(error: KestrelError): string {
 
 /** What the log says about a page whose stored HTML an export cannot use, with its fix as the `hint`. */
 export function unusableHtml(entry: Pick<IndexEntry, "type" | "docId" | "locale" | "path">, found: "missing" | "foreign" | "too-deep", effect: string): [message: string, data: Record<string, unknown>] {
-  const cause = { missing: "is missing from the blob store", foreign: "is not what the last render of the page stored", "too-deep": "nests its elements so deep that converting it to Markdown would keep the server busy" }[found];
-  const hint = found === "too-deep" ? "take out elements of the page that only wrap others, then publish it again" : `publish the page again, or run delivery.publishAll:${entry.type}`;
+  const cause = { missing: "is missing from the blob store", foreign: "is not what the last render of the page stored", "too-deep": `nests its elements so deep that the indents of its Markdown would have more than ${MARKDOWN_GROWTH_LIMIT} characters` }[found];
+  const hint = found === "too-deep" ? "take out levels of the lists, quotes or formatted texts inside each other, then publish the page again" : `publish the page again, or run delivery.publishAll:${entry.type}`;
   return [`delivery/static: the stored HTML of ${entry.path} ${cause}, so ${effect}`, { type: entry.type, id: entry.docId, locale: entry.locale, path: entry.path, hint }];
 }
 

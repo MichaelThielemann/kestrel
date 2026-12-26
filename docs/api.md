@@ -1150,7 +1150,7 @@ base path logs a warning at boot.
 `llms-full.txt` only with `llms.full: true` (opt-in — this file bundles the entire site into one
 document and reads every rendered page): per page `### <Title>`, `Source: <URL>`, the description,
 then the stored HTML (`site/<path>/index.html`, which is why `full` requires the `html` format)
-restricted to the `<main>` element and converted to Markdown with turndown (headings pushed three
+restricted to its `<main>` elements and converted to Markdown (headings pushed three
 levels deeper, root-relative links and images made absolute with the origin of `siteUrl`, `#`
 anchors lose their link, `script`/`style`/`nav` chrome outside `<main>` is absent; without a
 `<main>`, the whole `<body>`, logged). It is exported after the re-renders, since it reads their

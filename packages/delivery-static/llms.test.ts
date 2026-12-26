@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from "vitest";
+import { describe, it, expect } from "vitest";
 import type { Blobstore } from "@michaelthielemann/kestrel-contracts/blobstore";
 import type { Content, ContentDocument, ContentModel } from "@michaelthielemann/kestrel-contracts/content";
 import type { Renderer } from "@michaelthielemann/kestrel-contracts/renderer2";
@@ -10,7 +10,11 @@ import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import type { Logger } from "@michaelthielemann/kestrel/logger";
 import { createDeliveryStatic, type Config } from "./impl.ts";
 import { configSchema } from "./module.ts";
-import { absolutize, buildLlmsFullTxt, buildLlmsTxt, extractMain, htmlToMarkdown } from "./llms.ts";
+import { parseHtml } from "./html.ts";
+import { buildLlmsFullTxt, buildLlmsTxt } from "./llms.ts";
+import { absolutize, markdownOf, type MarkdownOptions } from "./markdown.ts";
+
+const htmlToMarkdown = (html: string, options?: MarkdownOptions) => markdownOf(parseHtml(html), options);
 
 describe("llms builders (pure)", () => {
   it("writes llms.txt with header, blockquote and one section per type", () => {
@@ -28,11 +32,6 @@ describe("llms builders (pure)", () => {
   it("writes llms-full.txt with Source lines and bodies", () => {
     const out = buildLlmsFullTxt({ siteName: "Site", sections: [{ heading: "pages", pages: [{ title: "Home", url: "/", description: "- lead", body: "#### Intro\n\nText" }, { title: "Empty", url: "/e", body: "" }] }] });
     expect(out).toBe("# Site\n\n## pages\n\n### Home\n\nSource: /\n\n\\- lead\n\n#### Intro\n\nText\n\n### Empty\n\nSource: /e\n");
-  });
-
-  it("extracts the <main> element greedily", () => {
-    expect(extractMain('<body><nav>x</nav><main class="a"><p>1</p><main>2</main></main><footer/></body>')).toBe("<p>1</p><main>2</main>");
-    expect(extractMain("<body><p>no main</p></body>")).toBeNull();
   });
 
   it("absolutizes root-relative URLs only", () => {
@@ -56,36 +55,6 @@ describe("llms builders (pure)", () => {
     expect(page.length).toBeGreaterThan(750_000);
     expect(htmlToMarkdown(page)?.match(/link/g)).toHaveLength(1500);
     expect(htmlToMarkdown(`${"<div>".repeat(500)}<p>deep</p>`)).toBe("deep");
-  });
-
-  it("decides by the HTML alone whether it nests too deep, and asks no clock", () => {
-    const page = (paragraphs: number) => `${"<div>".repeat(500)}${"<p>a".repeat(paragraphs)}`;
-    const clocks = [vi.spyOn(Date, "now"), vi.spyOn(performance, "now"), vi.spyOn(process, "hrtime"), vi.spyOn(process.hrtime, "bigint"), vi.spyOn(process, "cpuUsage")];
-    try {
-      expect(htmlToMarkdown(page(9_747))).toHaveLength(9_747 * 3 - 2);
-      expect(htmlToMarkdown(page(9_748))).toBeNull();
-      for (const clock of clocks) expect(clock).not.toHaveBeenCalled();
-    } finally {
-      vi.restoreAllMocks();
-    }
-  });
-
-  it("answers null in a short time for HTML that nests too deep to be converted in one", { timeout: 120_000 }, () => {
-    const filled = (part: string, chars: number) => part.repeat(Math.floor(chars / part.length));
-    const shapes = {
-      paragraphs: "<div>".repeat(500) + filled("<p>a", 256 * 1024),
-      lists: "<ul><li>".repeat(240) + filled("<p>a", 64 * 1024),
-      quotes: "<blockquote>".repeat(490) + filled("<p>a", 32 * 1024),
-      lines: `${"<ul><li>".repeat(240)}<pre>${"a\n".repeat(16 * 1024)}`,
-      empty: "<span>".repeat(490) + filled("<i></i>", 256 * 1024),
-      text: "<b>".repeat(490) + filled("word ", 1024 * 1024),
-    };
-    for (const [name, html] of Object.entries(shapes)) {
-      const start = process.cpuUsage();
-      expect(htmlToMarkdown(html), name).toBeNull();
-      const { user, system } = process.cpuUsage(start);
-      expect((user + system) / 1000, name).toBeLessThan(1500);
-    }
   });
 });
 
@@ -255,7 +224,7 @@ describe("delivery/static llms export", () => {
   });
 
   it("lists a page whose HTML nests too deep to be converted without its text, and says so in the file, in the status and at each export", async () => {
-    const deep = `<main>${"<div>".repeat(500)}${"<p>a".repeat(32 * 1024)}</main>`;
+    const deep = `<main>${"<ul><li>".repeat(240)}${"<p>a".repeat(1000)}</main>`;
     const nested: Renderer = { formats: () => ["html"], render: async (input) => ok({ kind: "rendered", data: String(input.document.title).startsWith("Deep") ? deep : "<main><p>Text</p></main>", contentType: "text/html", extension: "html" }) };
     const { content, put } = fakeContent();
     const blobs = fakeBlobs();
@@ -268,7 +237,7 @@ describe("delivery/static llms export", () => {
     const status = async () => ({ llmsFull: expectOk(await delivery.readStaleStatus()).exports.llmsFull, pages: expectOk(await delivery.readTypeStatus("pages")).withoutText });
     expect(await status()).toEqual({ llmsFull: null, pages: { total: 0, outputs: [] } });
     warnings.length = 0;
-    const said = ["delivery/static: the stored HTML of /tief nests its elements so deep that converting it to Markdown would keep the server busy, so llms-full.txt lists the page without its text", { type: "pages", id: "p1", locale: "de", path: "/tief", hint: "take out elements of the page that only wrap others, then publish it again" }];
+    const said = ["delivery/static: the stored HTML of /tief nests its elements so deep that the indents of its Markdown would have more than 1000000 characters, so llms-full.txt lists the page without its text", { type: "pages", id: "p1", locale: "de", path: "/tief", hint: "take out levels of the lists, quotes or formatted texts inside each other, then publish the page again" }];
     for (let round = 1; round <= 2; round += 1) {
       expectOk(await delivery.exportLlmsFull());
       expect(warnings).toEqual(Array.from({ length: round }, () => said));

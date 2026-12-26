@@ -3,7 +3,9 @@ import { err, isErr, ok, type KestrelError, type Result } from "@michaelthielema
 import { logWarn, type Logger } from "@michaelthielemann/kestrel/logger";
 import type { IndexEntry } from "./entries.ts";
 import type { ExportCount, IndexCollection } from "./indexes.ts";
-import { BODY_HEADING_OFFSET, bodyOf, extractMain, htmlToMarkdown, LLMS_FULL_KEY, llmsFullPieces, TEXT_LEFT_OUT, type LlmsFullPage, type LlmsHeader } from "./llms.ts";
+import { BODY_HEADING_OFFSET, LLMS_FULL_KEY, llmsFullPieces, TEXT_LEFT_OUT, type LlmsFullPage, type LlmsHeader } from "./llms.ts";
+import { contentOf, parseHtml } from "./html.ts";
+import { markdownOf } from "./markdown.ts";
 import { filesDigest, stoppedFailure, WRITE_ROUNDS, type OwnedFiles } from "./ownedfiles.ts";
 import { unusableHtml } from "./helpers.ts";
 import { holdsForeignPage } from "./searchfiles.ts";
@@ -78,10 +80,10 @@ export function createLlmsFull(deps: LlmsFullDeps): (alone?: boolean) => Promise
       if (stored.value === null) return ok("missing");
       const { text, hash } = stored.value;
       if (holdsForeignPage(entry, hash)) return ok("foreign");
-      const main = extractMain(text);
-      const markdown = htmlToMarkdown(main ?? bodyOf(text), { ...(deps.siteOrigin === undefined ? {} : { siteUrl: deps.siteOrigin }), headingOffset: BODY_HEADING_OFFSET });
+      const { content, hasMain } = contentOf(parseHtml(text));
+      const markdown = markdownOf(content, { ...(deps.siteOrigin === undefined ? {} : { siteUrl: deps.siteOrigin }), headingOffset: BODY_HEADING_OFFSET });
       const body = markdown ?? TEXT_LEFT_OUT;
-      const page: PageBody = { revision: entry.revision, key: entry.htmlKey, size: Buffer.byteLength(text), hash, body, tooDeep: markdown === null, missingMain: main === null };
+      const page: PageBody = { revision: entry.revision, key: entry.htmlKey, size: Buffer.byteLength(text), hash, body, tooDeep: markdown === null, missingMain: !hasMain };
       read.set(entry.rowId, page);
       if (entry.revision !== undefined && entry.htmlKey !== undefined && convertedChars + body.length <= LLMS_CACHE_CHARS) {
         converted.set(entry.rowId, page);
