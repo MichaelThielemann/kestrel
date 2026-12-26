@@ -2282,6 +2282,9 @@ section and later are checked against the rule reference.
 
 ### Fixed
 
+- `transfer-default`: an import with `events-direct` lets the server answer between two entries, in the check and in the
+  import; a pass ran up to `raiseBatch` entries in one go, during which no request was answered, the health check
+  included. Affected: 6.1.0. `delivery.publishAll` gives the server its turn between two documents as well.
 - `transfer-default`, `cli`: an export that a stored value of a `ref` field keeps from being written, such as a text a script
   wrote into the logo of the settings, fails with the reason `not-a-reference` and names every such entry and field with the
   value and the fix. In 6.1.0 it named the first one and said only that it would not be read back (`invalid-entry`).

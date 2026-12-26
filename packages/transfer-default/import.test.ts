@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { boot as bootKestrel, defineModule, type Kestrel } from "@michaelthielemann/kestrel";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
@@ -447,6 +447,65 @@ describe("transfer/default import", () => {
     expect((await kestrel.run("importCreatePage", envelope)).status).toBe(403);
     expect((await kestrel.run("importCreatePage", { trigger: http, payload: { jobId: randomUUID(), entry: 0, pass: "import", nonce: "x", generation: 1 } })).status).toBe(403);
     expect((await kestrel.run("importCreatePage", { trigger: { kind: "event", name: "page.created" }, payload: {} })).status).toBe(403);
+  });
+
+  it("lets the server answer between two entries of the check and of the import with events-direct", async () => {
+    let raised = 0;
+    const kestrel = await boot("direct", SAVE, deriveTransferPipelines(SAVE, ROUTES, LOOKUP).pipelines, (instance) => {
+      for (const { event } of deriveTransferPipelines(SAVE, ROUTES, LOOKUP).triggers) instance.contracts.get(EVENTS).on(event, async () => void (raised += 1));
+    });
+    const admin = await seedAdmin(kestrel);
+    let clock = 0;
+    const now = vi.spyOn(performance, "now").mockImplementation(() => (clock += 1000));
+    let seen = 0;
+    let most = 0;
+    let watching = true;
+    const watch = (): void => {
+      most = Math.max(most, raised - seen);
+      seen = raised;
+      if (watching) setImmediate(watch);
+    };
+    setImmediate(watch);
+    try {
+      await run(kestrel, admin, transferFile([]), "migration");
+    } finally {
+      watching = false;
+      now.mockRestore();
+    }
+    most = Math.max(most, raised - seen);
+    expect(raised).toBeGreaterThanOrEqual(7);
+    expect(most).toBe(1);
+  });
+
+  it("writes no further entry once a cancel is answered between two entries with events-direct", async () => {
+    let written = 0;
+    const kestrel = await boot("direct", SAVE, deriveTransferPipelines(SAVE, ROUTES, LOOKUP).pipelines, (instance) => {
+      instance.contracts.get(EVENTS).on(scheduledEvent("importCreatePage"), async () => void (written += 1));
+    });
+    const admin = await seedAdmin(kestrel);
+    const as = { "x-user-id": admin };
+    const id = await staged(kestrel, admin, transferFile([]));
+    expect((await kestrel.run("checkTransfer", { trigger: http, headers: as, params: { id }, body: { mode: "migration" } })).status).toBe(200);
+    await until(kestrel, admin, id, "checked");
+    let clock = 0;
+    const now = vi.spyOn(performance, "now").mockImplementation(() => (clock += 1000));
+    try {
+      const cancelled = new Promise<number>((resolve) => {
+        const cancel = (): void => {
+          if (written === 0) return void setImmediate(cancel);
+          const at = written;
+          void kestrel.run("cancelTransfer", { trigger: http, headers: as, params: { id } }).then(() => resolve(at));
+        };
+        setImmediate(cancel);
+      });
+      expect((await kestrel.run("confirmTransfer", { trigger: http, headers: as, params: { id }, body: { conflictMode: "skip" } })).status).toBe(200);
+      expect(await cancelled).toBe(1);
+      await until(kestrel, admin, id, "cancelled");
+    } finally {
+      now.mockRestore();
+    }
+    const stored = [await page(kestrel, A), await page(kestrel, B), await page(kestrel, C)].filter((one) => one !== null);
+    expect(stored).toHaveLength(1);
   });
 
   it("imports through events-queue as through events-direct", async () => {

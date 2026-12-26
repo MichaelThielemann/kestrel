@@ -4,6 +4,7 @@ import { failure, type KestrelError } from "@michaelthielemann/kestrel/errors";
 import { errorData, type Logger } from "@michaelthielemann/kestrel/logger";
 import type { RunEndEvent } from "@michaelthielemann/kestrel";
 import { err, isErr, ok, type Result } from "@michaelthielemann/kestrel/result";
+import { createPacer } from "@michaelthielemann/kestrel-contracts/helpers/background-work";
 import type { Blobstore } from "@michaelthielemann/kestrel-contracts/blobstore";
 import type { Content } from "@michaelthielemann/kestrel-contracts/content";
 import type { Events } from "@michaelthielemann/kestrel-contracts/events";
@@ -97,6 +98,8 @@ export function createScheduler(config: TransferConfig, deps: SchedulerDeps, inf
     return idOf(job, primary, row.sourceId, key, pass);
   };
 
+  const pace = createPacer();
+
   const remapOf = async (job: JobRow, refs: readonly FoundRef[]): Promise<Result<Record<string, string>, KestrelError>> => {
     const ids: Record<string, string> = {};
     const byTarget = new Map<string, Set<string>>();
@@ -155,6 +158,7 @@ export function createScheduler(config: TransferConfig, deps: SchedulerDeps, inf
     if (isErr(batch)) return batch;
     let raised = false;
     for (const row of batch.value.items) {
+      await pace();
       if (advancing.stopped()) break;
       const route = await checkRoute(job, row);
       if (isErr(route)) return route;
@@ -315,6 +319,7 @@ export function createScheduler(config: TransferConfig, deps: SchedulerDeps, inf
     if (isErr(batch)) return batch;
     let raised = false;
     for (const row of batch.value.items) {
+      await pace();
       if (advancing.stopped()) break;
       const missing = await parentMissing(job, row);
       if (isErr(missing)) return missing;

@@ -1,3 +1,4 @@
+import { createPacer } from "@michaelthielemann/kestrel-contracts/helpers/background-work";
 import { err, isErr, ok } from "@michaelthielemann/kestrel-contracts/errors";
 import { errorData, logWarn } from "@michaelthielemann/kestrel/logger";
 import { INDEX_FILE_NAMES, isIndexFileName, readIndexFile, readSearchFile } from "./indexes.ts";
@@ -91,10 +92,12 @@ export async function createDeliveryStatic(config: Config, deps: DeliveryDeps, n
       let live = 0;
       let errors = 0;
       let withheld = 0;
+      const pace = createPacer();
       for (let offset = 0; ; offset += PAGE) {
         const page = await content.list(type, {}, { limit: PAGE, offset });
         if (isErr(page)) return err(transientOnly(page.error, "content@1"));
         for (const doc of page.value.items) {
+          await pace();
           documents += 1;
           const statuses = await rt.render.publish(type, doc.id);
           if (isErr(statuses)) return statuses;

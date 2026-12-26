@@ -2,6 +2,7 @@ import type { RunEndEvent } from "@michaelthielemann/kestrel";
 import type { ContextInput, Trigger } from "@michaelthielemann/kestrel/context";
 import { failure, type KestrelError } from "@michaelthielemann/kestrel/errors";
 import { err, isErr, ok, type Result } from "@michaelthielemann/kestrel/result";
+import { createPacer } from "@michaelthielemann/kestrel-contracts/helpers/background-work";
 import type { Content } from "@michaelthielemann/kestrel-contracts/content";
 import type { DetachedTranslation } from "@michaelthielemann/kestrel-contracts/detachedTranslations";
 import { contentFieldDefinition } from "@michaelthielemann/kestrel-contracts/helpers/content-schema";
@@ -77,6 +78,8 @@ export function createRuns(config: BulkConfig, { db, events, logger, now, conten
     return isErr(noted) ? noted : ok(undefined);
   };
 
+  const pace = createPacer();
+
   const raise = async (job: JobRow, row: EntryRow, pipeline: string): Promise<Result<boolean, KestrelError>> => {
     const raised = await entries.raise(row, { runId: null });
     if (isErr(raised) || raised.value === null) return isErr(raised) ? raised : ok(true);
@@ -105,6 +108,7 @@ export function createRuns(config: BulkConfig, { db, events, logger, now, conten
     const batch = await db.findMany<EntryRow>(ENTRIES, { jobId: job.id, state: "pending" }, { sort: { position: "asc" }, limit: room });
     if (isErr(batch)) return batch;
     for (const row of batch.value.items) {
+      await pace();
       if (advancing.stopped()) return ok(WAITS);
       const current = await db.findOne<JobRow>(JOBS, { id: job.id });
       if (isErr(current)) return current;

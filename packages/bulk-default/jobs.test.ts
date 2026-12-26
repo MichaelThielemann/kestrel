@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { definePipeline, type PipelineDefinition } from "@michaelthielemann/kestrel/definePipeline";
 import { failure } from "@michaelthielemann/kestrel/errors";
 import { PERSISTENCE } from "@michaelthielemann/kestrel-contracts/persistence2";
@@ -22,6 +22,37 @@ describe.each(["direct", "queue"] as const)("a bulk job with events-%s", (delive
     await expect.poll(() => site.audited()).toHaveLength(3);
     expect(new Set(await site.audited())).toEqual(new Set(pages.map(({ id }) => `page.updated ${id}`)));
     expect(site.delivered.map(({ name }) => name)).toEqual(["page.updated", "page.updated", "page.updated"]);
+  });
+
+  it("lets the server answer between two entries with events-direct and events-queue alike", async () => {
+    const site = await bootSite({ delivery });
+    const pages = await site.addPages(["One", "Two", "Three", "Four", "Five", "Six"]);
+    let ran = 0;
+    site.hooks.before = () => {
+      ran += 1;
+      return undefined;
+    };
+    let clock = 0;
+    const now = vi.spyOn(performance, "now").mockImplementation(() => (clock += 1000));
+    let seen = 0;
+    let most = 0;
+    let watching = true;
+    const watch = (): void => {
+      most = Math.max(most, ran - seen);
+      seen = ran;
+      if (watching) setImmediate(watch);
+    };
+    setImmediate(watch);
+    try {
+      const { id } = await site.start("startPublishPages", "owner", pages);
+      await site.until("owner", id, "finished");
+    } finally {
+      watching = false;
+      now.mockRestore();
+    }
+    most = Math.max(most, ran - seen);
+    expect(ran).toBe(6);
+    expect(most).toBe(1);
   });
 
   it("passes the body of the action to every entry", async () => {

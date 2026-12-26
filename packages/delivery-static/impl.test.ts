@@ -181,6 +181,33 @@ describe("delivery/static", () => {
     expect(expectOk(await delivery.publishAll("pages"))).toEqual({ documents: 3, live: 1, errors: 1, withheld: 0 });
   });
 
+  it("publishAll lets the server answer between two documents", async () => {
+    const { content, put } = fakeContent();
+    const renderer = fakeRenderer();
+    const delivery = await createDeliveryStatic(config, { content, site, renderer, blobs: fakeBlobs(), db: createFakePersistence(), logger: fakeLogger() });
+    for (const id of ["p1", "p2", "p3", "p4"]) put(id, { slug__de: id, title__de: id, status__de: "published" });
+    let clock = 0;
+    const now = vi.spyOn(performance, "now").mockImplementation(() => (clock += 1000));
+    let seen = 0;
+    let most = 0;
+    let watching = true;
+    const watch = (): void => {
+      most = Math.max(most, renderer.calls.length - seen);
+      seen = renderer.calls.length;
+      if (watching) setImmediate(watch);
+    };
+    setImmediate(watch);
+    try {
+      expectOk(await delivery.publishAll("pages"));
+    } finally {
+      watching = false;
+      now.mockRestore();
+    }
+    most = Math.max(most, renderer.calls.length - seen);
+    expect(renderer.calls.length).toBeGreaterThanOrEqual(4);
+    expect(most).toBe(renderer.calls.length / 4);
+  });
+
   it("answers a transient persistence failure with a retryable TRANSIENT", async () => {
     const { content, put } = fakeContent();
     const db = createFakePersistence();
