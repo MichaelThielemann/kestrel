@@ -27,7 +27,7 @@ describe("documentGaps", () => {
   });
 
   it("names the place in the document, and the language, of a text that a rule cannot read", () => {
-    const completeness = { targets: () => ["notes.a/b"], gaps: () => { throw new MarkupRefused("markup-too-deep", "/0/text"); } };
+    const completeness = { targets: () => ["notes.a/b"], gaps: () => { throw new MarkupRefused("markup-too-deep", "/0/text"); }, withoutEmptyTexts: (_target: string, value: unknown) => value };
     const rules: GapRules = { type: "notes", fields: { "a/b": "json" }, completeness };
     expect(() => documentGaps(rules, { "a/b": [{}] })).toThrow(new MarkupRefused("markup-too-deep", "/a~1b/0/text"));
     let thrown: unknown;

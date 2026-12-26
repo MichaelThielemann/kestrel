@@ -1,6 +1,6 @@
 import type { ContentModel, FieldDefinition } from "@michaelthielemann/kestrel-contracts/content";
 import { localeColumnKey } from "@michaelthielemann/kestrel-contracts/helpers/content-locale";
-import { contentFieldDefinition } from "@michaelthielemann/kestrel-contracts/helpers/content-schema";
+import { contentFieldDefinition, isTextField } from "@michaelthielemann/kestrel-contracts/helpers/content-schema";
 import { FIELD_STORAGE } from "./check.ts";
 import { MODEL_COLLECTION } from "./model.ts";
 import { TRASH_COLLECTION } from "./trash.ts";
@@ -17,13 +17,13 @@ export const RESERVED_FIELDS: ReadonlySet<string> = new Set(["sortable", "filter
  * field alone that the data does not name and refuses a `null` only in a field without languages, and only under
  * `rejectNullRequired`. `draft` creates a document with the `null` values such an update can leave behind; a field left
  * out is refused as by `create`, since nothing says that it is empty. `restore` refuses neither, since it brings back
- * what was stored before.
+ * what was stored before. A `null` in a text is no missing value but the empty text, so no write refuses it.
  */
 export type Presence = "create" | "update" | "draft" | "restore";
 
 /** Whether a write under `presence` refuses the required field for being `null` or, as `undefined`, left out. */
-export function refusesEmpty({ required, localized }: Pick<FieldDefinition, "required" | "localized">, value: null | undefined, presence: Presence, rejectNullRequired: boolean): boolean {
-  if (required !== true || presence === "restore") return false;
+export function refusesEmpty({ type, required, localized }: Pick<FieldDefinition, "type" | "required" | "localized">, value: null | undefined, presence: Presence, rejectNullRequired: boolean): boolean {
+  if (required !== true || presence === "restore" || (value === null && isTextField(type))) return false;
   if (presence === "create" || (presence === "draft" && value === undefined)) return true;
   return rejectNullRequired && localized !== true && value === null;
 }

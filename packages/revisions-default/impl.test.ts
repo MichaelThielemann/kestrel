@@ -29,6 +29,22 @@ const entry = (patch: Partial<NewRevision> = {}): NewRevision => {
 revisionsContractTests(async (options) => make({ keep: options.keep }));
 
 describe("revisions/default", () => {
+  it("does not record a save that differs from the head only in null where an empty text was, at any depth", async () => {
+    const revisions = await make();
+    const first = expectOk(await revisions.record(entry({ fields: { title: "A", teaser: "", body: [{ heading: "", rows: [{ label: "" }] }] } })));
+    const saved = await revisions.record(entry({ fields: { title: "A", teaser: null, body: [{ heading: null, rows: [{ label: null }] }] } }));
+    expect(expectOk(saved).id).toBe(first.id);
+    for (const teaser of [" ", "0", []]) expect(expectOk(await revisions.record(entry({ fields: { title: "A", teaser, body: [] } }))).id).not.toBe(first.id);
+  });
+
+  it("records a save in which an empty text that stands for itself becomes null", async () => {
+    const revisions = await createRevisionsDefault(config(), { db: createFakePersistence(), logger: silentLogger, keptEmptyTexts: (collection, locale) => (collection === "pages" && locale === "en" ? ["teaser"] : []) });
+    const fields = (teaser: unknown, body: unknown) => ({ title: "A", teaser, body });
+    const first = expectOk(await revisions.record(entry({ locale: "en", fields: fields("", [{ heading: "" }]) })));
+    expect(expectOk(await revisions.record(entry({ locale: "en", fields: fields("", [{ heading: null }]) }))).id).toBe(first.id);
+    expect(expectOk(await revisions.record(entry({ locale: "en", fields: fields(null, [{ heading: null }]) }))).id).not.toBe(first.id);
+  });
+
   it("prunes on write when configured, keeping the newest, the head and every tip", async () => {
     const revisions = await make({ keep: 2, pruneOnWrite: true });
     const first = expectOk(await revisions.record(entry()));

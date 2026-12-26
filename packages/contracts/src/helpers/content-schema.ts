@@ -21,6 +21,34 @@ export function contentFieldDefinition(raw: FieldType | FieldDefinition): FieldD
   return typeof raw === "string" ? { type: raw } : raw;
 }
 
+/** Whether a field of `type` holds a text a person types, which is `null` when it is empty: `text` and `richtext`. */
+export function isTextField(type: FieldType): boolean {
+  return type === "text" || type === "richtext";
+}
+
+/** The localized fields that make a translation: the required ones, or all of them where none is required. */
+export function decisiveFields(fields: Readonly<Record<string, FieldType | FieldDefinition>>): string[] {
+  const localized = Object.entries(fields).map(([name, declared]) => ({ ...contentFieldDefinition(declared), name })).filter((field) => field.localized === true);
+  const required = localized.filter((field) => field.required === true);
+  return (required.length > 0 ? required : localized).map(({ name }) => name);
+}
+
+/**
+ * The text fields whose empty text is kept as `""` in `locale` instead of becoming `null`, because `null` says something
+ * else there: in another locale than `defaultLocale` that the field has no translation, which shows the default
+ * locale's text, so all localized texts; in the default locale itself, for the {@link decisiveFields}, that the document
+ * does not exist in it; and in every locale, for the fields `conditions` names, that the document no longer meets a
+ * declared condition or meets one it did not. `conditions` are those `emptyTextConditions` of `helpers/empty-text-conditions`
+ * finds for the type.
+ */
+export function keptEmptyTexts(fields: Readonly<Record<string, FieldType | FieldDefinition>>, locale: string | undefined, defaultLocale: string | undefined, conditions: { has(field: string): boolean } = new Set<string>()): string[] {
+  const decisive = new Set(locale === undefined || locale === defaultLocale ? decisiveFields(fields) : Object.keys(fields));
+  return Object.keys(fields).filter((name) => {
+    const { type, localized } = contentFieldDefinition(fields[name] ?? "json");
+    return isTextField(type) && (conditions.has(name) || (localized === true && decisive.has(name)));
+  });
+}
+
 export function fieldSchema(raw: FieldType | FieldDefinition, nullable: boolean): JsonSchema {
   const def = contentFieldDefinition(raw);
   const base: JsonSchema = { ...FIELD_SCHEMA[def.type] };

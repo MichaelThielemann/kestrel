@@ -5,7 +5,7 @@ import type { NewRevision, PruneReport, PruneScope, RestoreReport, Revision, Rev
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import { logWarn, type Logger } from "@michaelthielemann/kestrel/logger";
 import { storableTexts } from "@michaelthielemann/kestrel-contracts/helpers/corrections.texts";
-import { deepEqual } from "@michaelthielemann/kestrel-contracts/helpers/guards";
+import { areBothEmptyText, deepEqual } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 import { COPIES, createCopies, type Copies } from "./copies.ts";
 export { REVISIONS_REASONS, type RevisionsReason } from "./reasons.ts";
 
@@ -54,6 +54,8 @@ export interface RevisionsDeps {
   db: Persistence;
   logger: Logger;
   now?: () => number;
+  /** The fields of a collection in which an empty text says something else than `null` in `locale`. Default: none. */
+  keptEmptyTexts?: (collection: string, locale: string) => readonly string[];
 }
 
 /** `revisions@1` plus what only this submodule can do: rewrite the author reference of a whole history. */
@@ -116,6 +118,10 @@ export function survivingParent(parentId: string | null, kept: ReadonlySet<strin
   let current = parentId;
   while (current !== null && !kept.has(current)) current = parents.get(current) ?? null;
   return current;
+}
+
+function isSameSnapshot(fields: Record<string, unknown>, before: Record<string, unknown> | null, kept: readonly string[]): boolean {
+  return deepEqual(fields, before, areBothEmptyText) && kept.every((field) => fields[field] === before?.[field] || !areBothEmptyText(fields[field], before?.[field]));
 }
 
 export async function createRevisionsDefault(config: RevisionsConfig, deps: RevisionsDeps): Promise<RevisionsDefault> {
@@ -234,7 +240,7 @@ export async function createRevisionsDefault(config: RevisionsConfig, deps: Revi
       }
       if (entry.kind === "save" && parentId === head.value && parentRow && !parentRow.skipped && !skipped) {
         const status = entry.status ?? null;
-        if (status === parentRow.status && deepEqual(entry.fields, parentRow.snapshot)) {
+        if (status === parentRow.status && isSameSnapshot(entry.fields, parentRow.snapshot, deps.keptEmptyTexts?.(entry.collection, entry.locale) ?? [])) {
           return ok(summaryOf(parentRow));
         }
       }

@@ -1,10 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import { silentLogger } from "@michaelthielemann/kestrel/logger";
 import { err, failure, ok, type Result } from "../errors.ts";
 import type { Content, ContentDocument } from "../content.ts";
+import type { Filter, FindManyOptions, Persistence } from "../persistence2.ts";
 import { matchesFilter } from "../testing/fakePersistence.ts";
 import { expectErr, expectOk } from "../testing/result.ts";
-import { createBesideWork, createEntryTurns, createPacer, eachEntryPage, progressText, runAtOnce, runPaced } from "./background-work.ts";
+import { createBesideWork, createEntryTurns, createPacer, eachEntryPage, eachRowPage, progressText, runAtOnce, runPaced } from "./background-work.ts";
 
 const idOf = (n: number): string => String(n).padStart(4, "0");
 
@@ -41,6 +43,39 @@ describe("eachEntryPage", () => {
     const busy = failure("TRANSIENT", "busy");
     expect(expectErr(await eachEntryPage({ list }, "pages", { pace: createPacer() }, async () => err(busy)), "TRANSIENT")).toBe(busy);
     expect(expectErr(await eachEntryPage({ list: async () => err(busy) }, "pages", { pace: createPacer() }, async () => ok()), "TRANSIENT")).toBe(busy);
+  });
+});
+
+describe("eachRowPage", () => {
+  const store = (count: number, readMs: number) => {
+    const { ids } = entries(count);
+    const limits: number[] = [];
+    const findMany = boundaryCast<Persistence["findMany"]>(async (_collection: string, filter: Filter, { limit = 0 }: FindManyOptions) => {
+      limits.push(limit);
+      vi.advanceTimersByTime(readMs);
+      return ok({ items: ids.filter((id) => matchesFilter({ id }, filter)).slice(0, limit).map((id) => ({ id })), total: count });
+    }, "host");
+    return { ids, limits, findMany };
+  };
+  const now = async (): Promise<void> => {};
+
+  beforeEach(() => void vi.useFakeTimers({ toFake: ["performance"] }));
+  afterEach(() => void vi.useRealTimers());
+
+  it("starts with ten rows and reads up to a hundred at a time while the reads are quick", async () => {
+    const db = store(400, 1);
+    const seen: string[] = [];
+    expectOk(await eachRowPage(db, "pages", { pace: now }, async (rows) => ok(void seen.push(...rows.map(({ id }) => id)))));
+    expect(seen).toEqual(db.ids);
+    expect(db.limits).toEqual([10, 20, 40, 80, 100, 100, 100]);
+  });
+
+  it("reads half as many rows after a slow read, down to one", async () => {
+    const db = store(22, 50);
+    const seen: string[] = [];
+    expectOk(await eachRowPage(db, "pages", { pace: now }, async (rows) => ok(void seen.push(...rows.map(({ id }) => id)))));
+    expect(seen).toEqual(db.ids);
+    expect(db.limits).toEqual([10, 5, 2, 1, 1, 1, 1, 1, 1]);
   });
 });
 
@@ -122,6 +157,31 @@ describe("createBesideWork", () => {
     await vi.advanceTimersByTimeAsync(60 * 60_000);
     expect(waits).toEqual([5000, 10_000, 20_000, 40_000, 80_000, 160_000, 300_000, 300_000]);
     expect(done).toEqual(["at last"]);
+  });
+
+  it("is settled once it succeeded, and rejects with the cause while a failed attempt waits for the next one, where idle resolves", async () => {
+    let attempts = 0;
+    const { done, work } = working(async () => (++attempts < 2 ? err(failure("TRANSIENT", "still busy")) : ok("at last")));
+    await work.settled();
+    work.follow(async () => err(failure("TRANSIENT", "busy")));
+    await work.idle();
+    await expect(work.settled()).rejects.toThrow(/^busy$/);
+    await vi.advanceTimersByTimeAsync(5000);
+    await expect(work.settled()).rejects.toThrow(/^still busy$/);
+    await vi.advanceTimersByTimeAsync(10_000);
+    await work.settled();
+    expect(done).toEqual(["at last"]);
+  });
+
+  it("is not settled when it was ended before it was done", async () => {
+    const { done, work } = working();
+    let cutOff: (value: Result<string, unknown>) => void = () => {};
+    work.follow(() => new Promise((resolve) => (cutOff = resolve)));
+    const settled = work.settled();
+    const ended = work.end(() => cutOff(err(failure("TRANSIENT", "ended"))));
+    await expect(settled).rejects.toThrow(/^ended$/);
+    await ended;
+    expect(done).toEqual([]);
   });
 
   it("makes no further attempt once it has ended", async () => {

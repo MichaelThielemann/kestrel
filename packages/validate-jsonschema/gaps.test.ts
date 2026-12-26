@@ -21,10 +21,13 @@ const make = (schemas: Record<string, Schema | string>, limits: { maxDepth?: num
   createValidator({ schemas, maxDepth: 32, maxNodes: 20_000, ...limits }, dir, silentLogger);
 
 function schemaOf(places: RequiredPlaces): Schema {
-  const properties = Object.fromEntries(Object.entries(places.members ?? {}).map(([name, member]) => [name, schemaOf(member)]));
+  const properties = Object.fromEntries<Schema>([
+    ...(places.texts ?? []).map((name): [string, Schema] => [name, { type: ["string", "null"] }]),
+    ...Object.entries(places.members ?? {}).map(([name, member]): [string, Schema] => [name, schemaOf(member)]),
+  ]);
   return {
     ...(places.required === undefined ? {} : { "x-kestrel-filled": places.required }),
-    ...(places.members === undefined ? {} : { properties }),
+    ...(places.members === undefined && places.texts === undefined ? {} : { properties }),
     ...(places.entries === undefined ? {} : { items: schemaOf(places.entries) }),
   };
 }

@@ -2,14 +2,13 @@ import type { Completeness } from "@michaelthielemann/kestrel-contracts/complete
 import type { ContentError, ContentModel } from "@michaelthielemann/kestrel-contracts/content";
 import { failure } from "@michaelthielemann/kestrel-contracts/errors";
 import { incompleteIn, isEmptyMember, isEmptyValue, type Incomplete, type JudgedDocument } from "@michaelthielemann/kestrel-contracts/helpers/completeness";
-import { contentFieldDefinition } from "@michaelthielemann/kestrel-contracts/helpers/content-schema";
+import { contentFieldDefinition, decisiveFields } from "@michaelthielemann/kestrel-contracts/helpers/content-schema";
 import { deepEqual } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 import { MARKUP_FIXES, MarkupRefused, unjudgedFailure } from "@michaelthielemann/kestrel-contracts/helpers/markup";
 import { parseStepArgument } from "@michaelthielemann/kestrel-contracts/helpers/step-argument";
 import { KestrelBootError, type KestrelError } from "@michaelthielemann/kestrel/errors";
 import { err, ok, type Result } from "@michaelthielemann/kestrel/result";
 import type { ContentDefault, StoredDocument } from "./impl.ts";
-import { decisiveFields } from "./state.ts";
 
 /** What judging needs of the module's instance. */
 export type JudgingInstance = ContentDefault & { completeness?: Completeness };

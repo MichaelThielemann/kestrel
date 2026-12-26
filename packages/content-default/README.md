@@ -12,7 +12,9 @@ localized, and when a model with a localized field has two codes that give the s
 `de-CH` and `de-ch`, since a column name ignores case). The locale comes from `params.locale` or `payload.locale`. Reads are strict:
 a missing translation is `null`; `fallback: true` (step argument `?fallback=true`) fills it from
 the default locale and reports the origin per field in `_locales`; `_translations` says per locale
-whether the required localized fields are present. `completeWhen: { field: "status", equals: "published" }` on a type refuses to set that value for
+whether the required localized fields are present. When `defaultLocale` changes, a text that was emptied in the former
+default language shows the text of the new one there, which the boot finding `empty-text-default-language-changed` names.
+`completeWhen: { field: "status", equals: "published" }` on a type refuses to set that value for
 a locale whose required localized fields are missing (`VALIDATION` naming them). Without it, a locale can
 take that value with required localized fields still empty, since an update checks only the fields it
 writes; a fallback read then fills them from the default locale while `_translations` reports the locale
@@ -24,7 +26,7 @@ draft (`origin=import`, below) takes a `null` that an update may leave behind. A
 must hold something: `""` and `[]` are stored in a draft, and `content.complete` refuses them in live content (see
 **Required fields of live content**). With the
 config key `rejectNullRequired` (default `true`) an update that sets a required field to an explicit `null` is
-`VALIDATION`, for fields that are not `localized` (`content.update` answers 400 from the input schema, with
+`VALIDATION`, for fields that are neither `localized` nor a text (`content.update` answers 400 from the input schema, with
 `details.problems`; calling `update()` directly gives `details.fields`), and the update input schema of the step does
 not list `null` for them. A localized required field stays clearable in a draft; `completeWhen` checks that it is there
 when the locale takes the published state. With `rejectNullRequired: false` an explicit `null` clears any field, whatever
@@ -32,6 +34,43 @@ when the locale takes the published state. With `rejectNullRequired: false` an e
 `transfer-default` derives for a create pipeline, takes `null` where an update takes it. `content.planImport:<type>?origin=new`
 refuses in the check of an import what that write would refuse for an entry that is not stored yet, and `completeWhen=true`
 beside it, or alone, what the type's `completeWhen` keeps from being written.
+**Empty texts.** An empty text is stored as `null`, required or not, and the answer shows it: in a `text` or `richtext`
+field, and, with a `completeness@1` provider such as `validate-jsonschema`, inside a JSON field wherever its schema lets
+a text be `null`. Without a provider the texts inside JSON fields stay as they were sent, and so do white space, `<p></p>`, `[]`
+and `""` as the whole value of a JSON field. A `null` in a text is therefore no missing value: every write takes it
+where it takes `""`, also for a required text, on create and with `rejectNullRequired: true`. A required text that is
+left out of a create or a `set` is still refused, and `content.complete` still refuses an empty one in live content.
+Three kinds of texts keep `""`, because `null` says something else there (`keptEmptyTexts` of `helpers/content-schema`).
+In a further language, one other than the default language, an emptied localized text stays `""` and shows nothing,
+whatever type it belongs to; `null` there shows the default language's text with a fallback, so a caller who wants that
+text sends `null`. In the default language the localized texts that decide `_translations` stay, the required ones or all
+of them in a type that requires none. And in every language those of a field that a declared condition reads and answers
+differently for `""` than for `null`, such as `{ ne: "intern" }`: a `liveWhen` in any module config, a `statusField` with
+its `publishedValue`, or a fixed value in a step argument (`helpers/empty-text-conditions`). A filter in code is not seen.
+What the manifest cuts off of an option that can hold a condition counts as one, for all text fields of the types it no
+longer shows. The boot finding `empty-text-condition` names each such condition with its fields and how to state it so
+that both get the same answer.
+The first start on a database of an earlier release stores the texts that are `""` there as `null`, by the same rules,
+beside the running server and once per database (the storage migration `content-default:empty-texts`, recorded as
+`content/default` in `kestrel_storage_versions`). It begins after every check of the boot, so neither a refused boot nor
+`checkBoot()` converts anything. Until it is done, reads answer `null` for what is still stored as `""`, and a save, also
+one of another process, wins over what the conversion read. A failed attempt is logged with its cause and repeated after 5
+s, then after longer pauses up to 5 min. It changes no `updatedAt`, raises no event and logs one line; versions, the trash
+and working copies stay as they are until they are written back. A conversion that is cut off goes on at the next start.
+The migration needs the content model and the schemas of the project, so the module runs it itself and the package has no
+`./storage` export for `kestrel upgrade migrate`. `kestrel upgrade data` counts the texts beforehand (`data/empty-texts`).
+How each column holds its empty texts stands in `emptyTexts` of the collection `content_model`: `"null"`; `"condition"`,
+as `""` for a declared condition alone; `"content"`, as `""` because `null` says something else in a further language or
+about the existence of the entry; `"left"`, as `null` from now on, while the `""` kept for `"content"` before stays. A
+later start converts a column in two cases only: no condition keeps its empty texts any more and nothing else ever did, or
+nothing is recorded about it yet, as for a JSON field that got its first schema. A text kept for its language or for the
+existence of the entry stays `""` when the language becomes the default one or the field no longer decides, until a write
+sends the field again. So once such a change of the model is taken back, these texts show what they showed before. The
+other way round nothing is written, since a `null` does not tell an emptied text from one that was never entered; when at least one entry
+holds it, the start says so with the field, the cause, the fix and the number of entries:
+`empty-text-default-language-changed` and `empty-text-decides-existence` are boot findings, both marked `stopsDeploy`, and
+`empty-text-condition-added` is a line in the log. The record is instance state that an update does not take over from its
+copy, so the first start after the update from 6.x reads the content once more and finds nothing to write.
 The config key `indexes` declares secondary indexes per type: `{ pages: [["slug"], ["title", "updatedAt"]] }`, lists of
 field names of the model or `createdAt` and `updatedAt`. An index naming a localized field is built once per locale,
 each time with that locale's column for every localized field in it. A type or field the model does not have fails

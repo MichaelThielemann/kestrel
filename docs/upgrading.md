@@ -616,15 +616,92 @@ values the change is harmless and goes through.
 ### Writing `null` to a required field and zoneless dates
 
 - `rejectNullRequired` of `content-default` is `true` by default: an update that sends `null` for a required field that
-  is not localized is `400`. Make the client send a value, or set `rejectNullRequired: false` in the module's config.
-  Before the switch, count the stored documents that hold `null` in such a field: this change refuses new nulls and
-  does not touch stored ones.
+  is not localized is `400`. Make the client send a value, or set `rejectNullRequired: false` in the module's config. A
+  `text` or `richtext` field takes `null` all the same, see the next section. Before the switch, count the stored documents
+  that hold `null` in such a field: this change refuses new nulls and does not touch stored ones.
 - A direct call of the content module that writes a `date` value as a string is refused unless it is a plain date
   (`2024-05-01`, midnight UTC) or an ISO date-time ending in `Z` or `±hh:mm`; `2024-05-01T10:00`, `2024/05/01 10:00`
   and `May 1, 2024` are refused. A caller sends the ISO form with the offset it means, or milliseconds.
 - Over HTTP a `date` field takes these ISO forms as well as milliseconds, where 6.x took only milliseconds. A step of
   your own behind `content.validate`, `content.planImport` or a write step sees the text as sent in `ctx.payload`: read
   the milliseconds from `ctx.result` behind a write, or accept both forms.
+
+### An emptied text is stored as `null`
+
+`content-default` stores an empty text as `null`, whether the field is required or not. That holds for a field of the
+type `text` or `richtext`, and for a text inside a JSON field where the schema of `validate-jsonschema` lets it be
+`null`, as `{ "type": ["string", "null"] }` does. The answer of the write and every read after it show `null`. White
+space, an empty paragraph such as `<p></p>`, an empty list, a slug and a choice stay as they were sent, and so does a JSON
+field without a schema.
+
+Three kinds of texts stay `""` as in 6.x, because `null` says something else there:
+
+- in a further language, one other than the default language, every localized field: an emptied text stays `""` there and
+  shows nothing, as in 6.x; to show the default language's text, enter it, or send `null`, which follows that text;
+- in the default language, the localized fields that decide whether a document exists in it: the required ones, or all of
+  them in a type that requires none;
+- a field that a condition of the project reads and answers differently for `""` than for `null`. `{ ne: "intern" }`
+  holds for `""` and never for `null`, so a page with an empty `section` would otherwise go offline with
+  `liveWhen: { section: { ne: "intern" } }`. `""` as the value and `in` with `""` in the list are such conditions as well;
+  `published` alone is none. Such a condition is a `liveWhen` in the config of any module, a `statusField` with its
+  `publishedValue`, or a fixed value in a step argument, as in `content.list:pages?section=`.
+
+The first start of 7.0 converts the stored texts once. **Take a backup of the database before it**, since this is the
+only way back to the state before. The conversion begins once every check of the start has passed, so a start that is
+refused changes nothing, and it goes on while the server answers: every read shows `null` from the first request, and
+a save wins over what the conversion read. Only a filter for `null` misses the texts it has not reached yet. 50,000
+documents of 16 KB, half of them with empty texts, take ten to forty seconds, depending on the schemas and on what else
+the machine does, and a request waits 30 ms longer at most as a rule meanwhile.
+
+`updatedAt` stays, so no open form gets a conflict; no version is added and nothing is published again. Versions, the
+trash and working copies are not rewritten: an empty text in them becomes `null` when it is written back. A conversion
+that is cut off is continued by the next start, one that fails is tried again and logs why. Later starts convert only a
+field whose empty texts nothing but a condition kept until then, and a JSON field that gets its first schema. A line in the
+log says when it is done. `kestrel upgrade data --db <copy>` counts the texts beforehand as
+[`data/empty-texts`](#data-empty-texts). What to change in a project:
+
+- **Code that reads a text** without a guard, such as `text.length`, `text.trim()` or a type that is `string` alone,
+  takes `null`: `text ?? ""`.
+- **A filter for `""`** no longer finds the documents whose text is `null` now. Filter for `null`. A filter with `ne` in
+  code of yours, such as `content.list("pages", { section: { ne: "intern" } })` in a step or a module, no longer finds them
+  either, and the start cannot see it there. Move the condition to a `liveWhen` in the config of that module, which keeps
+  the empty text, or name the values that count with `in`.
+- **A condition you add later** finds `null` in the texts that were converted before. The start then logs a warning with the
+  field, the number of entries and the fix (`empty-text-condition-added`). One you remove, or state so that `""` and `null` get
+  the same answer, sets the texts free that it alone kept: the next start stores them as `null`. `kestrel check` names each field a
+  condition keeps, with the condition and how to state it (`empty-text-condition`).
+- **Another default language.** A text that was emptied while its language was the default one holds `null`. When you change
+  `defaultLocale` after the conversion, that language is a further one, and with a fallback the text shows what the new default
+  language has, where 6.x showed nothing. The database cannot tell such a text from one that was never entered.
+  `kestrel check --db <copy>` names each of these fields with the number of its entries (`empty-text-default-language-changed`),
+  and `kestrel update prepare` asks before a release with the change goes live. Save the texts that are to stay empty again
+  after the update: they are stored as `""` from then on. In the language that becomes the default one, the emptied texts
+  stay `""` until a write sends them again, so with `defaultLocale` set back every page shows what it showed before.
+- **Another required field.** The localized fields that are required, or all of them where none is, decide whether an entry
+  exists in the default language. When a change of the model makes a field decide, an entry that holds `null` there no longer
+  exists in it. `kestrel check --db <copy>` names the field with the number of entries (`empty-text-decides-existence`), and
+  `kestrel update prepare` asks. A field that no longer decides keeps its `""` until a write sends it again.
+- **A `unique` field** takes any number of documents without a text, where a second empty one was refused.
+- **An alternative text** that an editor empties in a block arrives as `null`. In HTML, `alt=""` marks a decorative image.
+  Where a component of yours shows the text of the file for `null`, the image now has that text. To keep it decorative, give the
+  block a switch of its own, and let the component set `alt=""` when it is on. The rule names how many stored `alt` are
+  concerned.
+- **A schema of your own** decides per text: write `["string", "null"]` where an emptied text is to become `null`. A text
+  declared as `"string"` alone stays `""`, and so does one that a condition of the schema, such as `if` or `contains`, tells
+  from `null`. Where a schema refuses `null` for one of these texts by another rule than its type, such as `then`, the whole
+  value of that JSON field keeps its empty texts, so that it stays valid.
+- **A client that sends back what it read** needs no change: `null` is accepted for a required text wherever `""` is, also when
+  a document is created and with `rejectNullRequired: true`. A required text that is left out of a new document is still
+  refused, and an empty one still keeps a document from going live.
+
+**Going back to 6.x** is best done with that backup. 6.1.0 also starts on the converted database and reads `null` where
+`""` was, and every document keeps its languages. Its saves are stricter, though: they refuse a block with `null` in a
+text that the schemas of that release declare as `"string"` alone, and with `rejectNullRequired: true` a `null` in a
+required field without languages. Enter a text there, or an empty one. What 6.x then stores as `""` stays after the next
+update, because the conversion counts as done. To have it run again at the next start of 7.0, delete its record from the
+stopped database: `DELETE FROM kestrel_storage_versions WHERE module = 'content/default'`. A JSON field that gets its
+first schema later is converted by the next start on its own; one whose schema changes is not. `kestrel update rollback`
+counts the converted documents among those the release changed.
 
 ### Publishing a translation that has a slug and no title
 
@@ -1800,6 +1877,7 @@ old entry's `defaults`, because they belong to the module being removed.
 | [`data/unstorable-characters`](#data-unstorable-characters) | data | manual (warning) / none (info) | a stored text with U+0000, which reads as ended there and loses the rest with its next save (warning, with the full text), or with a surrogate without its partner (info) |
 | [`data/unclean-html`](#data-unclean-html) | data | none (warning) | a stored text at a `format: "html"` place of a `validate-jsonschema` schema or in a `richtext` field that loses markup, such as a script, when it is cleaned |
 | [`data/deep-html`](#data-deep-html) | data | none (warning) | a stored text at such a place, or in a `richtext` field, with more than 512 elements inside each other, which a write refuses |
+| [`data/empty-texts`](#data-empty-texts) | data | none (info) | stored empty texts, counted per field and language: those 7.0 stores as `null` after its first start, the alternative texts among them, and those that stay, with the condition that keeps them |
 | [`data/column-type`](#data-column-type) | data | none (error) | a field of the content model whose `persistence-sqlite` column is stored as the other kind of type, text against number, which 7.0 refuses to open |
 | [`data/password-hash`](#data-password-hash) | data | none (error / warning) | an `authn-multi` account whose stored password hash checks no password: a `scrypt$` hash with more than three parts, which can no longer sign in from 7.0 (error), or one that already fails on 6.x (warning) |
 | [`data/username-fold`](#data-username-fold) | data | none (error) | `authn-multi` accounts whose names differ only by letter case, Unicode form or surrounding spaces, for which the storage migration `authn-multi:username-key` of 7.0 refuses to run |
@@ -2417,6 +2495,27 @@ The texts of entries in the trash are counted in a finding of their own, `data/d
 the deleted entry. Such an entry cannot be brought back, and no step changes what the trash holds, so there is nothing to
 correct; the entry goes for good when its time in the trash ends.
 
+#### data-empty-texts
+`data/empty-texts` counts the stored empty texts of the content model per field and language, in up to five infos per
+collection. None of them needs an action before the update; they say what [the first
+start](#an-emptied-text-is-stored-as-null) changes and what it leaves:
+
+- The texts that become `null`: for a text field their number, for a JSON field with a schema in `validate-jsonschema` the
+  number of stored values that hold at least one. A value whose schema refuses `null` for one of them by a rule beside the
+  type, such as `then`, keeps all of them and is not counted, and neither is a text that a condition of the schema keeps.
+- The members named `alt` among them. An image whose alternative text was emptied to mark it as decorative can show the
+  text of the file afterwards, depending on the component.
+- The texts a further language lacks although the default language has them: the empty ones, which show nothing, and those
+  without a value in a document that exists in that language, which show the default language's text. Neither changes, now or
+  later.
+- The empty texts that decide whether a document exists in the default language. They stay `""`.
+- The empty texts in a field that a condition reads and answers differently for `""` than for `null`, with the condition
+  and its place, such as `routes.pages.liveWhen.section of site-default: {"ne":"intern"}`. They stay `""` as long as the
+  condition is stated that way; the suggestion says how to state it so that they become `null`.
+
+A schema that cannot be read is named, and its field is left out of the count. A plugin's `dataModel` marks the
+text fields with `text: true` and the required ones with `required: true`. The tool reads the verified copy only.
+
 #### data-json-body-limit
 `data/json-body-limit` sums, for every collection of the content model, the stored size of every column of each row
 (`length` of the value as bytes, a localized field counted once per locale column) and reports the collections that hold
@@ -2834,9 +2933,9 @@ classification never imports a plugin.
   the exact built-in search runs for that target instead — a plugin's locator only needs to answer for
   the layouts it actually recognizes.
 - `dataModel?(root): Promise<DataContentModel | undefined>` — supplies the content model the `data`
-  command's underscore-field counter needs (`types`, each with a `fields` map of `{ localized?, type?, slug?, reference? }`,
+  command's underscore-field counter needs (`types`, each with a `fields` map of `{ localized?, required?, type?, slug?, reference?, text? }`,
   plus optional `locales`, `defaultLocale`, `routes`, `mounts`, `use` and `file`; `routes` names the
-  types whose paths come from a slug per locale (a field marked `slug: true` is measured by `data/slug-length`, one marked `reference: true` judged by `data/not-a-reference`), with `slugField`, `liveWhen`, `parentField` and
+  types whose paths come from a slug per locale (a field marked `slug: true` is measured by `data/slug-length`, one marked `reference: true` judged by `data/not-a-reference`, one marked `text: true` counted by `data/empty-texts`), with `slugField`, `liveWhen`, `parentField` and
   `mount`, and `mounts` where the pages of mounted types are assigned, for `data/translation-slug`), for
   a project layout where it cannot be read from a
   `content-default` module's config on `kestrel.config.ts`. Consulted through the same `detect()` used
@@ -2939,7 +3038,8 @@ without running the CLI: `root` and `scratch` default to the directory of `proje
 test built on it keeps compiling.
 
 `PLUGIN_API_VERSION` is the version of this plugin API: `9`, which keys `modules` of the `BootInput` in
-`LoadedProject.input` by the `use` of the `config.modules` entry instead of listing them in config order
+`LoadedProject.input` by the `use` of the `config.modules` entry instead of listing them in config order and adds
+`text` and `required` to `DataContentField`
 (`8` added `from` to `RuleContext` and `SourceRuleContext` and `type` to `DataContentField`, 6.1.0 ships `7`,
 which added `Rule.since`, and 6.0.x ships `6`). It covers every type
 `./plugin` exports, the ones a plugin returns to the engine as much as the ones it receives:

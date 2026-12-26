@@ -5,7 +5,7 @@ import { contentFieldDefinition } from "@michaelthielemann/kestrel-contracts/hel
 import { deepEqual, isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 import type { Document, FieldType as StorageType, Persistence, Schema } from "@michaelthielemann/kestrel-contracts/persistence2";
 import { KestrelBootError } from "@michaelthielemann/kestrel/errors";
-import { isErr } from "@michaelthielemann/kestrel/result";
+import { isErr, ok } from "@michaelthielemann/kestrel/result";
 import { FIELD_STORAGE } from "./check.ts";
 import { BASED_ON, CHANGED, stampColumn } from "./state.ts";
 
@@ -13,8 +13,8 @@ import { BASED_ON, CHANGED, stampColumn } from "./state.ts";
 export const MODEL_COLLECTION = "content_model";
 /** The row shape this release writes and understands. */
 export const MODEL_FORMAT = 1;
-/** The persistence schema of {@link MODEL_COLLECTION}: one row per content type. */
-export const MODEL_SCHEMA: Schema = { type: { type: "string", unique: true }, format: "number", fields: "json", locales: "json", recordedAt: "number" };
+/** The persistence schema of {@link MODEL_COLLECTION}: one row per content type. `emptyTexts` says per column how its empty texts are stored: as `null` or, and why, as `""`. */
+export const MODEL_SCHEMA: Schema = { type: { type: "string", unique: true }, format: "number", fields: "json", locales: "json", recordedAt: "number", emptyTexts: "json" };
 
 const COMPARISON_CLASS: Readonly<Record<StorageType, "text" | "number">> = { string: "text", json: "text", number: "number", boolean: "number" };
 
@@ -310,17 +310,21 @@ export async function refuseStoredValues(db: Persistence, plan: ModelPlan): Prom
   }
 }
 
-/** Records the planned rows: creates the missing ones, updates the ones that differ, deletes the acknowledged ones; a row that is unchanged is not written. */
+/** Records the planned rows: creates the missing ones, updates the ones that differ, also one that another process created since `rows` were read, deletes the acknowledged ones; a row that is unchanged is not written. */
 export async function writeModel(db: Persistence, plan: ModelPlan, rows: readonly StoredModelRow[]): Promise<void> {
   const fail = (what: string, message: string): never => {
     throw new Error(`content/default: cannot ${what} the stored content model: ${message}`);
   };
   for (const [type, want] of plan.desired) {
-    const row = rows.find((candidate) => candidate.type === type);
+    let row = rows.find((candidate) => candidate.type === type);
     if (row === undefined) {
       const created = await db.createOne(MODEL_COLLECTION, { type, format: MODEL_FORMAT, fields: want.fields, locales: want.locales, recordedAt: Date.now() });
-      if (isErr(created)) fail("record", created.error.message);
-    } else if (!deepEqual(row.fields, want.fields) || !deepEqual(row.locales, want.locales) || row.format !== MODEL_FORMAT) {
+      if (!isErr(created)) continue;
+      const other = created.error.code === "CONFLICT" ? await db.findOne<StoredModelRow>(MODEL_COLLECTION, { type }) : ok(null);
+      if (isErr(other) || other.value === null) return fail("record", created.error.message);
+      row = other.value;
+    }
+    if (!deepEqual(row.fields, want.fields) || !deepEqual(row.locales, want.locales) || row.format !== MODEL_FORMAT) {
       const updated = await db.updateOne(MODEL_COLLECTION, row.id, { format: MODEL_FORMAT, fields: want.fields, locales: want.locales, recordedAt: Date.now() });
       if (isErr(updated)) fail("update", updated.error.message);
     }

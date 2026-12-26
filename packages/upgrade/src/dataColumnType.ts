@@ -2,6 +2,7 @@ import { localizedColumn } from "@michaelthielemann/kestrel-contracts/helpers/co
 import type { FieldDefinition, FieldType } from "@michaelthielemann/kestrel-contracts/persistence2";
 import { COLUMN_TYPE, incompatibleColumns } from "@michaelthielemann/kestrel-persistence-sqlite/impl";
 import { existingColumnTypes } from "./dataColumns.ts";
+import { isRecord } from "./guards.ts";
 import type { DataContentField, DataContentModel } from "./plugin.ts";
 import type { Finding } from "./report.ts";
 import { upgradingDocs } from "./ruleHelpers.ts";
@@ -14,10 +15,19 @@ export function storageTypeOf(contentType: unknown): FieldType | undefined {
   return typeof contentType === "string" ? CONTENT_FIELD_STORAGE[contentType] : undefined;
 }
 
-/** What a `content-default` field given as its type name adds to its `DataContentField`: the storage type, and the mark of a `slug`, `ref` or `richtext` field. */
-export function declaredFieldOf(contentType: unknown): DataContentField {
-  const stored = storageTypeOf(contentType);
-  return { ...(stored === undefined ? {} : { type: stored }), ...(contentType === "slug" && { slug: true }), ...(contentType === "ref" && { reference: true }), ...(contentType === "richtext" && { richtext: true }) };
+/** The `DataContentField` of a `content-default` field, given as its type name or as an object: whether it is localized and required, the storage type, and the marks of a `slug`, a `ref`, a `richtext` and any text field. */
+export function declaredFieldOf(declared: unknown): DataContentField {
+  const { type, localized, required } = isRecord(declared) ? declared : { type: declared };
+  const stored = storageTypeOf(type);
+  return {
+    localized: localized === true,
+    ...(required === true && { required }),
+    ...(stored === undefined ? {} : { type: stored }),
+    ...(type === "slug" && { slug: true }),
+    ...(type === "ref" && { reference: true }),
+    ...(type === "richtext" && { richtext: true }),
+    ...((type === "text" || type === "richtext") && { text: true }),
+  };
 }
 
 interface Declared {

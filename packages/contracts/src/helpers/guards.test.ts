@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { deepEqual, isRecord } from "./guards.ts";
+import { areBothEmptyText, deepEqual, isRecord } from "./guards.ts";
 
 describe("isRecord", () => {
   it("accepts plain objects, including an empty one", () => {
@@ -35,5 +35,13 @@ describe("deepEqual", () => {
     expect(deepEqual([], {})).toBe(false);
     expect(deepEqual({}, [])).toBe(false);
     expect(deepEqual({ 0: 1 }, [1])).toBe(false);
+  });
+
+  it("takes the values isAlike holds for as equal, at any depth", () => {
+    const [emptied, stored] = [{ title: "", rows: [{ label: "", count: 0 }] }, { title: null, rows: [{ label: null, count: 0 }] }];
+    expect(deepEqual(emptied, stored)).toBe(false);
+    expect(deepEqual(emptied, stored, areBothEmptyText)).toBe(true);
+    expect(deepEqual(emptied, { ...stored, rows: [{ label: null, count: null }] }, areBothEmptyText)).toBe(false);
+    for (const value of [" ", 0, false, undefined, []]) expect(deepEqual({ title: value }, { title: "" }, areBothEmptyText)).toBe(false);
   });
 });

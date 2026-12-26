@@ -164,7 +164,7 @@ describe("content/default module steps", () => {
     expect(boundaryCast<ContentDocument>(res.result, "host").title).toBe("My Site");
   });
 
-  it("accepts null for optional fields on create and set, and for every field on update, but not for a required field on create", async () => {
+  it("accepts null for optional fields and texts on create and set, and for every field on update, but not for another required field on create", async () => {
     const { instance } = await boot();
     const settings = await run(["content.set:settings"], { body: { title: null } }, instance);
     expect(settings.status).toBe(200);
@@ -173,9 +173,13 @@ describe("content/default module steps", () => {
     expect(created.status).toBe(200);
     const cleared = await run(["content.update:notes"], { params: { id: boundaryCast<ContentDocument>(created.result, "host").id }, body: { title: null } }, instance);
     expect(cleared.status).toBe(200);
-    const missing = await run(["content.create:notes"], { body: { slug: "b", title: null, status: "draft" } }, instance);
+    const untitled = await run(["content.create:notes"], { body: { slug: "b", title: null, status: "draft" } }, instance);
+    expect(boundaryCast<ContentDocument>(untitled.result, "host").title).toBeNull();
+    const missing = await run(["content.create:notes"], { body: { slug: null, title: "B", status: "draft" } }, instance);
     expect(missing).toMatchObject({ status: 400, code: "VALIDATION", step: "content.create:notes" });
-    expect(missing.details?.problems).toEqual([{ path: "$.title", message: "expected string, got null" }]);
+    expect(missing.details?.problems).toEqual([{ path: "$.slug", message: "expected string, got null" }]);
+    const without = await run(["content.create:notes"], { body: { slug: "c", status: "draft" } }, instance);
+    expect(without).toMatchObject({ status: 400, code: "VALIDATION", step: "content.create:notes" });
   });
 
   describe("a list without limit", () => {

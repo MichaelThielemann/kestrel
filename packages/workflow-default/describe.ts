@@ -106,7 +106,7 @@ export const APPLY_QUERY: Record<string, JsonSchema> = {
 export function historyQuery(maxLimit: number): Record<string, JsonSchema> {
   return { ...LOCALE_QUERY, limit: { type: "integer", minimum: 1, maximum: maxLimit }, offset: { type: "integer", minimum: 0 } };
 }
-export const APPLY_INPUT: JsonSchema = { type: "object", properties: { comment: { type: "string", maxLength: 2000 } }, required: [], additionalProperties: false };
+export const APPLY_INPUT: JsonSchema = { type: "object", properties: { comment: { type: ["string", "null"], maxLength: 2000 } }, required: [], additionalProperties: false };
 export const SCHEDULE_INPUT: JsonSchema = { type: "object", properties: { at: { type: "number", description: "when the transition runs, in milliseconds since the epoch" } }, required: ["at"], additionalProperties: false };
 export const EVENT_INPUT: JsonSchema = { type: "object", additionalProperties: true };
 export const DUE_OUTPUT: JsonSchema = {

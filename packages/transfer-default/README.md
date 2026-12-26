@@ -167,8 +167,9 @@ per area of `summary`, as `{ skipped, skippedOverwrite }`: by an import with `co
 above 0, without paging through the report. Like `overwrite`, it is `null` before the check pass and for an export.
 
 **Drafts with cleared required fields.** An import takes what saving a draft on this site takes: `null` in a localized
-required field arrives, `null` in a field without languages only where `content-default` runs with
-`rejectNullRequired: false`. A required field the file leaves out, and one that is `null` in a single, is refused. The check
+required field or in a required text arrives, `null` in any other field without languages only where `content-default`
+runs with `rejectNullRequired: false`. A required field the file leaves out is refused, and so is one other than a text
+that is `null` in a single. The check
 pass names what is refused as `invalid`, with the fields in the entry's failure, also what `completeWhen` of a type refuses.
 The refusal by `completeWhen` shows only in the report of the import where the save pipelines run `workflow.guard` without
 `content.complete`: the guard may write the entry in another state than the file names, so the check cannot know it.

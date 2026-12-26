@@ -920,6 +920,10 @@ stops is safe: `delivery.publishAll` waits until the paths are complete, for ten
 stores them itself, and saves of routed entries are refused meanwhile, for about a second with 10,000 entries that all changed and
 half a minute with 50,000.
 
+The first start of 7.0 also stores [emptied texts as `null`](upgrading.md#an-emptied-text-is-stored-as-null), beside the running
+server and once per database. It takes one row after the other and gives requests their turn between two of them, but converts the
+JSON fields of a row in one go: an entry with two of them of 1 MB each kept every request waiting for a second.
+
 ### Rollback
 
 A rollback reads the cutover backup's database, stops the app if it runs, waits for the seal, promotes that database

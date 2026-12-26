@@ -7,6 +7,7 @@ import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import { noteRead } from "@michaelthielemann/kestrel/reads";
 import type { Err } from "@michaelthielemann/kestrel/result";
 import type { Document, Filter, FindOptions, Persistence, PersistenceError, Schema } from "@michaelthielemann/kestrel-contracts/persistence2";
+import type { Completeness } from "@michaelthielemann/kestrel-contracts/completeness";
 import { contentFieldDefinition } from "@michaelthielemann/kestrel-contracts/helpers/content-schema";
 import { storableTexts } from "@michaelthielemann/kestrel-contracts/helpers/corrections.texts";
 import { deepEqual } from "@michaelthielemann/kestrel-contracts/helpers/guards";
@@ -14,6 +15,7 @@ import { isGeneratedId } from "@michaelthielemann/kestrel-contracts/helpers/tran
 import type { ImportCheck } from "@michaelthielemann/kestrel-contracts/transferContext";
 import { collectionIndexes, type TypeIndexes } from "./indexes.ts";
 import { check, FIELD_STORAGE } from "./check.ts";
+import { emptyTextsOf, type EmptyTexts } from "./emptyTexts.ts";
 import { loadModelPlan, refuseStoredValues, settleRenames, writeModel, type Acknowledgements, type ModelFinding } from "./model.ts";
 import { SYSTEM_FIELDS, validateModel, refusesEmpty, type Presence } from "./modelRules.ts";
 import { createContentTrash, type ContentTrash, type TrashEntry, type TrashOptions } from "./trash.ts";
@@ -98,12 +100,16 @@ export type ContentDefault = Content & TrashRestores & { guarded: GuardedWrites;
 
 /** Behaviour switches of `createContentDefault` that are not part of the `content@1` model. */
 export interface ContentDefaultOptions extends TrashOptions {
-  /** An update that sets a required field to an explicit `null` is refused for fields that are not localized. Default `false`. */
+  /** An update that sets a required field to an explicit `null` is refused for fields that are neither localized nor a text. Default `false`. */
   rejectNullRequired?: boolean;
   /** Secondary indexes per type, as lists of field names of the model (or `createdAt`, `updatedAt`). An index on a localized field is built for every locale. Every type has an index on `updatedAt` besides. */
   indexes?: TypeIndexes;
   /** What the project gave up on purpose: renamed and dropped fields, dropped types and locales. Keeps the comparison with the stored content model quiet about them. */
   acknowledged?: Partial<Acknowledgements>;
+  /** Knows the texts inside JSON fields: an empty one is stored as `null`. Without it they are stored as they were sent. */
+  completeness?: Completeness;
+  /** Decides over the empty texts instead of `completeness` alone, for a caller that converts stored ones as well. */
+  emptyTexts?: EmptyTexts;
 }
 
 export async function createContentDefault(model: ContentModel, db: Persistence, now: () => number = Date.now, options: ContentDefaultOptions = {}): Promise<ContentDefault> {
@@ -111,6 +117,7 @@ export async function createContentDefault(model: ContentModel, db: Persistence,
   const locales = model.locales ?? [];
   const defaultLocale = model.defaultLocale;
   const rejectNullRequired = options.rejectNullRequired === true;
+  const emptyTexts = options.emptyTexts ?? emptyTextsOf(model, options.completeness);
 
   const typeOf = (name: string): TypeDefinition => {
     const type = Object.hasOwn(model.types, name) ? model.types[name] : undefined;
@@ -163,7 +170,7 @@ export async function createContentDefault(model: ContentModel, db: Persistence,
     }
     for (const [field, raw] of Object.entries(type.fields)) {
       const def = contentFieldDefinition(raw);
-      const value = storableTexts(data[field]);
+      const value = emptyTexts.stored(typeName, field, storableTexts(data[field]), localeOptions?.locale);
       if (value === undefined || value === null) {
         if (refusesEmpty(def, value, presence, rejectNullRequired)) errors.push({ field, message: "required" });
         else if (value === null) out[field] = null;
@@ -187,7 +194,7 @@ export async function createContentDefault(model: ContentModel, db: Persistence,
 
   const stampPatch = (typeName: string, existing: Document | null, fields: Record<string, unknown>, locale: string | undefined, at: number, replace: boolean): Record<string, unknown> => {
     if (locale === undefined || defaultLocale === undefined || !isTracked(typeName)) return {};
-    const changed = localizedFieldsOf(typeName).some(([field, def]) => def.type !== "enum" && (replace || Object.hasOwn(fields, field)) && !deepEqual(fields[field] ?? null, existing?.[column(field, def, locale)] ?? null));
+    const changed = localizedFieldsOf(typeName).some(([field, def]) => def.type !== "enum" && (replace || Object.hasOwn(fields, field)) && !deepEqual(fields[field] ?? null, emptyTexts.stored(typeName, field, existing?.[column(field, def, locale)], locale) ?? null));
     if (!changed) return {};
     return stampsOf(existing, locale, defaultLocale, at);
   };
@@ -199,16 +206,16 @@ export async function createContentDefault(model: ContentModel, db: Persistence,
     for (const [field, raw] of Object.entries(type.fields)) {
       const def = contentFieldDefinition(raw);
       if (!def.localized) {
-        doc[field] = row[field] ?? null;
+        doc[field] = emptyTexts.shown(typeName, field, row[field], undefined) ?? null;
         continue;
       }
-      const own = row[column(field, def, locale)];
+      const own = emptyTexts.shown(typeName, field, row[column(field, def, locale)], locale);
       if (own !== undefined && own !== null) {
         doc[field] = own;
         if (fallback && locale !== undefined) origins[field] = locale;
         continue;
       }
-      const inherited = fallback ? row[column(field, def, defaultLocale)] : undefined;
+      const inherited = fallback ? emptyTexts.shown(typeName, field, row[column(field, def, defaultLocale)], defaultLocale) : undefined;
       doc[field] = inherited ?? null;
       if (fallback && inherited !== undefined && inherited !== null && defaultLocale !== undefined) origins[field] = defaultLocale;
     }
@@ -383,7 +390,7 @@ export async function createContentDefault(model: ContentModel, db: Persistence,
       return !first.ok ? fieldFailure(typeName, first.errors) : isErr(complete) ? complete : ok({ status: "new" });
     }
     const current: Record<string, unknown> = fromRow(typeName, stored, locale.value);
-    const same = Object.keys(fields).every((field) => deepEqual(fields[field] ?? null, current[field] ?? null));
+    const same = Object.keys(fields).every((field) => deepEqual(fields[field] ?? null, emptyTexts.stored(typeName, field, current[field], locale.value) ?? null));
     if (same) return ok({ status: "unchanged", existingId: stored.id });
     const complete = completes(stored);
     return isErr(complete) ? complete : ok({ status: "changed", existingId: stored.id, reason: "differs" });

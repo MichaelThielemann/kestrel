@@ -32,7 +32,8 @@ file of a withdrawn page would stay online without a trace.
 conditions: `createFakeWorkflow()` returns the contract plus the `transition` and `runDue` drivers
 `workflowContractTests` uses in place of a provider's steps, and it passes that suite.
 `testing/fakeCompleteness` is an in-memory `completeness@1`: `createFakeCompleteness(fields, { maxNodes? })` looks into
-exactly the given fields, each described as `RequiredPlaces` (`required` members, `members` and `entries` below them),
+exactly the given fields, each described as `RequiredPlaces` (`required` members, `texts`, the members that are a text
+or `null`, `members` and `entries` below them),
 and it passes `completenessContractTests`. A value of more than `maxNodes` values counts as too large to look into.
 `testing/inputFields` compares how like input fields treat the same values, at whatever level a test can reach: a schema,
 an endpoint, a form. `INPUT_PROBES` are the values (left out, `null`, blanks, HTML, control characters, one over the
@@ -293,10 +294,13 @@ an account that is gone, deactivated or without a permission),
 `verifyParsedPassword`, `verifyPassword`, `verifyPasswordAsync`, `weakerThan`, `SCRYPT_PARAMS`, `SCRYPT2_PARAMS`,
 `MAX_SCRYPT_MEMORY`),
 `helpers/content-schema` (`documentSchema`, `fieldSchema`, `contentFieldDefinition` — a content field given as `"text"` or as
-`{ type, … }` in its object form, `SLUG_MAX_LENGTH` — the most characters of a `slug` value), `helpers/user-names` (`canonicalName`, `foldName`, `foldedNameClashes`,
+`{ type, … }` in its object form, `SLUG_MAX_LENGTH` — the most characters of a `slug` value, `isTextField`, `decisiveFields` — the localized fields that
+decide whether a document exists in a language, `keptEmptyTexts` — the texts whose empty value is kept instead of becoming
+`null`, with the fields a condition reads as the fourth argument), `helpers/user-names` (`canonicalName`, `foldName`, `foldedNameClashes`,
 `storedNames` — an account name trimmed and in Unicode NFC, the same also in lower case, the groups of accounts whose
 names fold alike, and the names an account of a configured name can be stored under), `helpers/guards` (`isRecord` — a plain object, never an array or `null` — and
-`deepEqual`, structural equality of JSON-like values only: a `Date` or `Map` compares as a plain record). `core`,
+`deepEqual`, structural equality of JSON-like values only: a `Date` or `Map` compares as a plain record; its third argument
+may call two different values alike, as `areBothEmptyText` does for `""` and `null`). `core`,
 `openapi`, `cli`, `upgrade` and `images-default/framing` keep their own `isRecord`: the first four cannot or must not
 depend on this package at runtime (`upgrade` has to run against a project still on an older `contracts`), and
 `framing` is a dependency-free browser subpath. `helpers/step-argument` (`parseStepArgument` — splits a
@@ -304,8 +308,8 @@ factory step's argument `target?key=value` into `target`, the converted `fixed` 
 filter on, and the `raw` strings; a key given twice keeps its last entry), `helpers/json-schema` (`resolveSchema`,
 `isSchemaNode`, `jsonTypeOf`, `declaresType`, `typeTag` — what a single node of a JSON Schema says), `helpers/schema-walk`
 (`schemaWalk`, `WALK_KEYWORDS`, `unreadMarksText` — which schemas judge each string of a value, also of a stored one that no
-longer fits, which members tell the branches of a union apart and which keywords decide it, for the sanitizer of
-`validate-jsonschema` and the index of `references-default`, and the marks that stand where neither looks; and which parts of a
+longer fits, which members tell the branches of a union apart and which keywords decide it, for the sanitizer and the empty
+texts of `validate-jsonschema` and the index of `references-default`, and the marks that stand where neither looks; and which parts of a
 stored value its schema does not declare any more, a block whose `type` is gone or a member no schema for its place knows
 (`undeclared`), with the value without them (`withoutUndeclared`); a value that only breaks an `enum` or a bound is
 declared), `helpers/schema-marks` (`HTML_MARK`,
@@ -352,7 +356,7 @@ one step argument names),
 `helpers/private-file` (`createPrivateDirectory`, `createPrivateFile`, `recreatePrivateFile`, `shareWithGroup`, `discardFile`,
 `copyPrivateFile`, `databaseFilePath`, `createDatabaseFile` — files and folders created for their owner only, and for the
 group too where the folder around them lets it write),
-`helpers/background-work` (`createPacer`, `runPaced`, `runAtOnce`, `eachEntryPage`, `createEntryTurns`, `dropRowsOfMissing`,
+`helpers/background-work` (`createPacer`, `runPaced`, `runAtOnce`, `eachEntryPage`, `eachRowPage`, `createEntryTurns`, `dropRowsOfMissing`,
 `createBesideWork`, `progressText`, `RETRY_AFTER_SECONDS`, `Building`, `Pace` — a walk over every entry beside the server: it gives
 requests their turn every 10 ms, reads the entries page by page in `id` order, lets a save win over what it read earlier, goes
 on after a start that waited one second, and is tried again after a failure),
@@ -363,6 +367,10 @@ first `id` and an early end when the visitor answers `"stop"`; a page's error an
 `EXTENSION_BY_TYPE`, `NEUTRAL_TYPE`, `NEUTRAL_EXTENSION`),
 `helpers/completeness` (`isEmptyValue`, `isEmptyMember`, `documentGaps`, `incompleteIn`, `incompleteCause`, `incompleteHint`, `GAP_LIMIT`,
 `GapRules`, `LocaleGaps`, `Incomplete` — the empty required places of a document, with no runtime imports),
+`helpers/empty-text-conditions` (`tellsEmptyTextFromNull` — whether a condition answers differently for `""` than for `null`,
+`alikeForEmptyAndNull` — how to state it so that it does not,
+`emptyTextConditions` — the text fields a declared condition reads that way, `conditionsOfManifest` — where a booted instance
+declares them),
 `helpers/value-rules` (`VALUE_RULES`, `ValueRuleName`, `PatternRule`, `ValueRule`, `ValueKind`, `PatternMatcher`,
 `brokenValueRules`, `valueRuleSentence`, `patternRuleSentence`, `valueRuleOfSentence` — the rules on a string value),
 `helpers/field-bounds` (`textLength`, `withinDecimals`, `isDecimals`, `MAX_DECIMALS`, `decimalsSentence`,

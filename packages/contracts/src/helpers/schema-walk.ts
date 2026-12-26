@@ -17,6 +17,17 @@ export interface UndeclaredPlace {
   name: string;
 }
 
+/**
+ * What `mapStrings` asks for a string: its replacement. `judges` are the schemas that judge it, and `mayBeNull` tells
+ * whether the `type` of every schema of its place lets it be `null` instead, a union by one of its branches. `readers` are
+ * the schemas a condition around the string reads it with, such as an `if` of the object it stands in; see
+ * {@link UNKNOWN_READER}.
+ */
+export type StringVisit = (text: string, judges: readonly Judge[], path: ValuePath, mayBeNull: () => boolean, readers: () => readonly SchemaNode[]) => string | null;
+
+/** Among the `readers` of a {@link StringVisit}: a condition reads the string in a way no schema of its own says, such as a `const` that is the whole object, `uniqueItems`, or a `$ref` nothing can follow. */
+export const UNKNOWN_READER: SchemaNode = Object.freeze({});
+
 /** A mark nothing reads where it stands. */
 export interface UnreadMark {
   /** The JSON Pointer, behind `#`, of the node that carries the mark, or of the `$ref` that cannot be followed. */
@@ -64,8 +75,11 @@ export interface SchemaWalk {
    * count: every branch whose `type` property is a `const` with the value of its `type`, every one without such a `const`
    * whose `type` it has, `items` for an entry `prefixItems` describes, and `additionalProperties` for a member no
    * `properties` describes, of which those beside a `$ref` hide those at its target.
+   *
+   * The `readers` of a string are what `if`, `contains` and `x-kestrel-filled-unless` of the parts around it say about it,
+   * wherever in the schemas of such a part they stand, and through every branch and every `not` of the condition.
    */
-  mapStrings(value: unknown, visit: (text: string, judges: readonly Judge[], path: ValuePath) => string, isStored?: boolean): unknown;
+  mapStrings(value: unknown, visit: StringVisit, isStored?: boolean): unknown;
   /**
    * The parts of `value` the schema does not declare, in the order of the value and each without the parts inside it:
    *
@@ -163,6 +177,10 @@ function placesOf(value: unknown, beyond: Beyond, path: ValuePath): UndeclaredPl
   });
 }
 
+const CONDITIONS = ["if", "x-kestrel-filled-unless"];
+const SAME_PLACE = ["allOf", "anyOf", "oneOf", "if", "then", "else", "not", "dependentSchemas", "dependencies", "x-kestrel-filled-unless"];
+const NOTHING: () => readonly SchemaNode[] = () => [];
+
 const LISTS: ReadonlySet<string> = new Set(["allOf", "anyOf", "oneOf", "prefixItems"]);
 const MAPS: ReadonlySet<string> = new Set(["properties", "patternProperties", "dependentSchemas", "dependencies"]);
 const FOLLOWED: ReadonlySet<string> = new Set(["allOf", "anyOf", "oneOf", "properties", "patternProperties", "additionalProperties", "prefixItems", "items"]);
@@ -181,6 +199,8 @@ const ID_IGNORED: ReadonlySet<string> = new Set(["properties", "patternPropertie
 const IGNORED = "__proto__";
 const REFS = ["$ref", "$dynamicRef", "$recursiveRef"];
 const READ = "through properties, patternProperties, additionalProperties, prefixItems, items, allOf, anyOf, oneOf or a $ref";
+
+const holdsEmpty = (value: unknown): boolean => (typeof value === "object" && value !== null ? Object.values(value).some(holdsEmpty) : value === "" || value === null);
 
 const under = (place: string, segment: string): string => `${place}/${segment.replaceAll("~", "~0").replaceAll("/", "~1")}`;
 const list = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
@@ -316,6 +336,11 @@ function createWalk(given: SchemaNode, matches: PatternMatcher): SchemaWalk {
     return misfits;
   };
 
+  const mayBeNull = (schemas: readonly unknown[]): boolean => {
+    const misfits = misfitsOf(distinct(schemas).filter(isSchemaNode), null);
+    return distinct(schemas).every((schema) => !misfits.has(schema));
+  };
+
   const judgesOf = (schemas: readonly unknown[], value: unknown, isStored: boolean): Judge[] => {
     const start = distinct(schemas).filter(isSchemaNode);
     const misfits = misfitsOf(start, value);
@@ -422,6 +447,41 @@ function createWalk(given: SchemaNode, matches: PatternMatcher): SchemaWalk {
     return bySchema(root, whole);
   };
 
+  const samePlace = memoized((start: SchemaNode): readonly SchemaNode[] => {
+    const reached = new Set<SchemaNode>();
+    visitAll([start], (node) => {
+      if (reached.has(node)) return [];
+      reached.add(node);
+      const target = targetOf(node);
+      const isLost = REFS.some((ref) => typeof node[ref] === "string" && (ref !== "$ref" || target === undefined));
+      const parts = SAME_PLACE.flatMap((keyword) => (Object.hasOwn(node, keyword) ? partsOf(keyword, node[keyword], "") : []));
+      return [...parts.map((part) => part.node), target, ...(isLost ? [UNKNOWN_READER] : [])].filter(isSchemaNode);
+    });
+    return [...reached];
+  });
+
+  const readBelow = (node: SchemaNode, key: string | number): unknown[] => {
+    if (node === UNKNOWN_READER) return [node];
+    const whole = [node.const, ...list(node.enum)].filter((value) => typeof value === "object" && value !== null).map((value): unknown => Reflect.get(Object(value), key));
+    const isUnknown = whole.some(holdsEmpty) || (typeof key === "number" ? node.uniqueItems === true : list(node["x-kestrel-ascending"]).includes(key));
+    const parts = typeof key === "number" ? [entryOf(node, key), node.items, node.contains, node.unevaluatedItems] : [...membersOf(node, key), node.unevaluatedProperties];
+    return isUnknown ? [...parts, UNKNOWN_READER] : parts;
+  };
+
+  const readersBelow = (judges: readonly SchemaNode[], around: () => readonly SchemaNode[]): ((key: string | number) => () => readonly SchemaNode[]) => {
+    let known: { conditions: readonly SchemaNode[]; contained: readonly unknown[] } | undefined;
+    const read = () => {
+      const here = judges.flatMap(samePlace);
+      const conditions = [...around(), ...here.flatMap((node) => CONDITIONS.map((keyword) => node[keyword])).filter(isSchemaNode)];
+      known ??= { conditions: [...new Set(conditions.flatMap(samePlace))], contained: here.map((node) => node.contains) };
+      return known;
+    };
+    return (key) => () => {
+      const { conditions, contained } = read();
+      return [...new Set([...conditions.flatMap((node) => readBelow(node, key)), ...(typeof key === "number" ? contained : [])].filter(isSchemaNode))];
+    };
+  };
+
   const survey = (followed: ReadonlySet<string>, on: { reached?: (at: NodeAt) => void; lost?: (at: NodeAt, keyword: string) => void; unfollowed?: (place: string, isDisputed: boolean) => void }): void => {
     const reached = new Set<object>();
     const beside: Lost[] = [];
@@ -467,18 +527,19 @@ function createWalk(given: SchemaNode, matches: PatternMatcher): SchemaWalk {
     membersOf,
     entryOf,
     mapStrings(whole, visit, isStored = false) {
-      const map = (schemas: readonly unknown[], value: unknown, path: ValuePath): unknown => {
+      const map = (schemas: readonly unknown[], value: unknown, path: ValuePath, readers: () => readonly SchemaNode[]): unknown => {
         if (typeof value !== "string" && (typeof value !== "object" || value === null)) return value;
         const judges = judgesOf(schemas, value, isStored);
         if (judges.length === 0) return value;
-        if (typeof value === "string") return visit(value, judges, path);
+        if (typeof value === "string") return visit(value, judges, path, () => mayBeNull(schemas), readers);
         const nodes = [...new Set(judges.flat())];
+        const below = readersBelow(nodes, readers);
         const entries = (index: number): unknown[] => [...nodes.map((node) => entryOf(node, index)), ...(isStored ? nodes.map((node) => node.items) : [])];
         const members = (key: string): unknown[] => [...nodes.flatMap((node) => membersOf(node, key)), ...(isStored ? judges.flatMap((judge) => restOf(judge, key)) : [])];
-        if (Array.isArray(value)) return value.map((entry, index) => map(entries(index), entry, [...path, index]));
-        return Object.fromEntries(Object.entries(value).map(([key, member]) => [key, map(members(key), member, [...path, key])]));
+        if (Array.isArray(value)) return value.map((entry, index) => map(entries(index), entry, [...path, index], below(index)));
+        return Object.fromEntries(Object.entries(value).map(([key, member]) => [key, map(members(key), member, [...path, key], below(key))]));
       };
-      return map([root], whole, []);
+      return map([root], whole, [], NOTHING);
     },
     nodes() {
       const found: NodeAt[] = [];

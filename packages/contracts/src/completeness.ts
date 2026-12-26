@@ -14,7 +14,7 @@ export interface Gaps {
 }
 
 /**
- * Looks inside stored values for required places that hold nothing. A place holds nothing when its object has no own
+ * Looks inside stored values for places that hold nothing: the required ones among them, and the empty texts. A place holds nothing when its object has no own
  * member of that name, or one that is `null`, `""` or `[]`; `false`, `0` and blank text are values. Which places are
  * required, and when, is the provider's knowledge. Whether the field itself may be empty is the content model's, so it
  * is not judged here. A value of the wrong type or shape is no gap; `validate@1` judges that.
@@ -33,6 +33,15 @@ export interface Completeness {
    * field it does not know.
    */
   gaps(target: string, value: unknown, limit: number): Gaps;
+  /**
+   * `value` with every empty text inside it replaced by `null` where the provider knows the place as a text that may be
+   * `null`. A choice, a reference and an entry of a kind the provider does not know are no such place, and blank text is
+   * a value. `value` itself is not inside it: whether the field may be empty is the content model's, so `""` is
+   * answered as it is. What the provider accepted as valid before, it accepts after. Nothing to replace, and a value
+   * larger than the provider looks into, answer the same object; `value` itself is never changed. Throws for a target
+   * that is not in {@link Completeness.targets}.
+   */
+  withoutEmptyTexts(target: string, value: unknown): unknown;
 }
 
-export const COMPLETENESS = defineContract<Completeness>()("completeness@1", ["targets", "gaps"]);
+export const COMPLETENESS = defineContract<Completeness>()("completeness@1", ["targets", "gaps", "withoutEmptyTexts"]);

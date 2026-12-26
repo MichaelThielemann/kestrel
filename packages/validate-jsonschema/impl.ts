@@ -16,6 +16,7 @@ import { checkAddressParts, correctAddresses, marksAddresses } from "./addresses
 import { heldBackChoices, heldBounds, withoutBounds } from "./bounds.ts";
 import { CHOICE_KEYWORD, checkChoiceMarks, isChoice, typesOfChoice, unmarkedChoices } from "./choices.ts";
 import { addDecimalsKeyword } from "./decimals.ts";
+import { nullForEmptyTexts, type PartCheck } from "./emptyTexts.ts";
 import { compileWithGaps, type CompiledWithGaps } from "./gaps.ts";
 import { compilePattern, matchesPattern, PatternError, schemaPatterns, unfollowedRefs } from "./patterns.ts";
 import { isNode, targetOf, unescapePointer, type Node } from "./pointer.ts";
@@ -308,8 +309,6 @@ function compileSchema(schema: Record<string, unknown>): Compiled {
   return { schema, ...compiled, unbounded: () => (unbounded ??= compileChecked(withoutBounds(schema))) };
 }
 
-const validators = new WeakMap<Record<string, unknown>, CompiledWithGaps | null>();
-
 function compiledOrNull(schema: Record<string, unknown>): CompiledWithGaps | null {
   try {
     return compileChecked(schema);
@@ -318,16 +317,26 @@ function compiledOrNull(schema: Record<string, unknown>): CompiledWithGaps | nul
   }
 }
 
-function isValid(schema: Record<string, unknown>, value: unknown): boolean {
-  const known = validators.get(schema);
-  const compiled = known === undefined ? compiledOrNull(schema) : known;
-  if (known === undefined) validators.set(schema, compiled);
+function accepts(compiled: CompiledWithGaps | null, value: unknown): boolean {
   try {
     return compiled?.judge(value) === true;
   } catch {
     return false;
   }
 }
+
+function passes(build: (schema: Record<string, unknown>) => CompiledWithGaps | null): (schema: Record<string, unknown>, value: unknown) => boolean {
+  const built = new WeakMap<Record<string, unknown>, CompiledWithGaps | null>();
+  return (schema, value) => {
+    const known = built.get(schema);
+    const compiled = known === undefined ? build(schema) : known;
+    if (known === undefined) built.set(schema, compiled);
+    return accepts(compiled, value);
+  };
+}
+
+const isValid = passes(compiledOrNull);
+const isRestorable = passes((schema) => compiledOrNull(withoutBounds(schema)));
 
 /**
  * The texts of a stored `value` that lose something when `validate.sanitize` cleans it. A value that no longer fits the
@@ -336,6 +345,19 @@ function isValid(schema: Record<string, unknown>, value: unknown): boolean {
  */
 export function uncleanTexts(schema: Record<string, unknown>, value: unknown): UncleanText[] {
   return textsWithLoss(schema, value, !isValid(schema, value));
+}
+
+function partCheckOf(schema: Record<string, unknown>): PartCheck {
+  const named = Object.fromEntries(["$defs", "definitions"].flatMap((keyword) => (Object.hasOwn(schema, keyword) ? [[keyword, schema[keyword]]] : [])));
+  return (part) => {
+    const compiled = compiledOrNull({ ...named, allOf: [part] });
+    return compiled === null ? null : (value) => accepts(compiled, value);
+  };
+}
+
+/** `value` as {@link Validator.withoutEmptyTexts} answers it for a target with this `schema`, which must not change any more. */
+export function withoutEmptyTexts(schema: Record<string, unknown>, value: unknown): unknown {
+  return nullForEmptyTexts(schema, value, (one) => isValid(schema, one), (one) => isRestorable(schema, one), partCheckOf(schema));
 }
 
 async function loadSchema(path: string): Promise<Compiled> {
@@ -540,6 +562,12 @@ export async function createValidator(config: Config, root: string, logger: Logg
       const { depth, nodes } = measure(value);
       const paths = depth > config.maxDepth || nodes > config.maxNodes ? [""] : findGaps(value);
       return { paths: paths.slice(0, limit), total: paths.length };
+    },
+    withoutEmptyTexts(target, value) {
+      const { schema, ...compiled } = compiledFor(target);
+      const { depth, nodes } = measure(value);
+      if (depth > config.maxDepth || nodes > config.maxNodes) return value;
+      return nullForEmptyTexts(schema, value, (one) => accepts(compiled, one), (one) => accepts(compiled.unbounded(), one), partCheckOf(schema));
     },
     close() {
       for (const watcher of dirWatchers.values()) watcher.close();

@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { CONTENT, type ContentModel, type FieldDefinition, type FieldType } from "@michaelthielemann/kestrel-contracts/content";
+import { conditionsOfManifest, emptyTextConditions } from "@michaelthielemann/kestrel-contracts/helpers/empty-text-conditions";
 import { narrowListTranslations, publishedLocale } from "@michaelthielemann/kestrel-contracts/helpers/content-locale";
 import { correctedOutput, NOTES_CORRECTIONS, unmergedCorrections } from "@michaelthielemann/kestrel-contracts/helpers/corrections";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
@@ -31,7 +32,11 @@ import { TRANSLATION_REFUSALS_STEP, translationRefusalsArgument, translationRefu
 import { acknowledgementProblems, acknowledgementShape } from "./model.ts";
 import { indexConfigProblems } from "./indexes.ts";
 import { CONTENT_INSTANCE_STATE } from "./instanceState.ts";
+import { createSettling, type Settling } from "./storage.ts";
 import { assertSortableFields, filterNames, filterQuery, filterSpec, readFilter, sortValues, type FilterSpec } from "./list-filter.ts";
+import { MODEL_SCHEMA, STATE_SCHEMA } from "./answerSchemas.ts";
+import { conditionFindings } from "./emptyTextForms.ts";
+import { emptyTextsOf } from "./emptyTexts.ts";
 import { checkLiveWhenWiring, liveWhenConfigProblems, type LiveWhenConfig } from "./live-when.ts";
 import { IDS_INPUT, IDS_REFUSAL, ITEM_SCHEMA, PURGED_SCHEMA, SELECTION_SCHEMA, trashStep, trashTranslationStep, listTrashStep, loadTrashStep, requireRestorableStep, dropTrashStep, anonymizeTrashActorStep, selectTrashStep, selectAllTrashStep, selectExpiredTrashStep, purgeTrashStep } from "./trash.steps.ts";
 export { CONTENT_REASONS, type ContentReason } from "./reasons.ts";
@@ -68,7 +73,7 @@ export const configSchema = z
     for (const problem of [...liveWhenConfigProblems(model, config), ...indexConfigProblems(model, config.indexes), ...acknowledgementProblems(model, config)]) ctx.addIssue({ code: "custom", path: problem.path, message: problem.message });
   });
 
-type ContentInstance = ContentDefault & { maxLimit: number; defaultLimit: number; rejectNullRequired: boolean; liveWhen: LiveWhenConfig; completeness?: Completeness; deletePipelineRuns?: DeletePipelineRuns };
+type ContentInstance = ContentDefault & { settling: Settling; maxLimit: number; defaultLimit: number; rejectNullRequired: boolean; liveWhen: LiveWhenConfig; completeness?: Completeness; deletePipelineRuns?: DeletePipelineRuns };
 
 function argumentProblems(model: ContentModel, type: string, raw: Record<string, string>, verb: string): string[] {
   const definition = Object.hasOwn(model.types, type) ? model.types[type] : undefined;
@@ -343,29 +348,6 @@ function describeContent(content: ContentInstance) {
   };
 }
 
-const STATE_SCHEMA = {
-  type: "object",
-  properties: {
-    id: { type: "string" },
-    source: { type: "string", description: "the default locale" },
-    sourceChangedAt: { type: ["number", "null"], description: "when the localized content of the default locale last changed; null if never recorded" },
-    locales: {
-      type: "object",
-      additionalProperties: {
-        type: "object",
-        properties: {
-          translated: { type: "boolean" },
-          changedAt: { type: ["number", "null"] },
-          basedOn: { type: ["number", "null"], description: "the sourceChangedAt this locale was saved or confirmed on" },
-          stale: { type: "boolean", description: "translated, and the default locale changed after it" },
-        },
-        required: ["translated", "changedAt", "basedOn", "stale"],
-      },
-    },
-  },
-  required: ["id", "source", "sourceChangedAt", "locales"],
-};
-
 const MAX_DATE_LENGTH = 64;
 
 function writtenSchema(raw: FieldType | FieldDefinition, nullable: boolean): JsonSchema {
@@ -373,29 +355,6 @@ function writtenSchema(raw: FieldType | FieldDefinition, nullable: boolean): Jso
   const date: JsonSchema = { ...fieldSchema(raw, false), type: ["number", "string"], maxLength: MAX_DATE_LENGTH };
   return nullable ? { anyOf: [date, { type: "null" }] } : date;
 }
-
-const FIELD_SCHEMA = {
-  oneOf: [
-    { type: "string" },
-    { type: "object", properties: { type: { type: "string" }, required: { type: "boolean" }, unique: { type: "boolean" }, localized: { type: "boolean" }, options: { type: "array", items: { type: "string" } }, to: { type: "string" } }, required: ["type"], additionalProperties: false },
-  ],
-};
-const MODEL_SCHEMA = {
-  type: "object",
-  properties: {
-    locales: { type: "array", items: { type: "string" } },
-    defaultLocale: { type: "string" },
-    types: {
-      type: "object",
-      additionalProperties: {
-        type: "object",
-        properties: { kind: { type: "string", enum: ["single", "multi"] }, fields: { type: "object", additionalProperties: FIELD_SCHEMA }, completeWhen: { type: "object", properties: { field: { type: "string" }, equals: { type: "string" } }, required: ["field", "equals"] } },
-        required: ["kind", "fields"],
-      },
-    },
-  },
-  required: ["types"],
-};
 
 export default defineModule({
   name: "content/default",
@@ -409,9 +368,12 @@ export default defineModule({
     const model: ContentModel = { types: boundaryCast<ContentModel["types"]>(config.types, "host") };
     if (config.locales !== undefined) model.locales = config.locales;
     if (config.defaultLocale !== undefined) model.defaultLocale = config.defaultLocale;
-    const created = await createContentDefault(model, deps.get(PERSISTENCE), Date.now, { rejectNullRequired: config.rejectNullRequired, indexes: config.indexes, acknowledged: { renames: config.renames, dropped: config.dropped, droppedLocales: config.droppedLocales }, ...(config.trashRetentionDays === undefined ? {} : { trashRetentionDays: config.trashRetentionDays, trashRecordsActor: config.trashRecordsActor }) });
+    const db = deps.get(PERSISTENCE);
     const completeness = deps.find(COMPLETENESS);
-    return { ...created, ...(completeness === undefined ? {} : { completeness }), maxLimit: config.maxLimit, defaultLimit: config.defaultLimit ?? config.maxLimit, rejectNullRequired: config.rejectNullRequired, liveWhen: { liveWhen: config.liveWhen, unfilteredPipelines: config.unfilteredPipelines } };
+    const emptyTexts = emptyTextsOf(model, completeness, true);
+    const created = await createContentDefault(model, db, Date.now, { emptyTexts, rejectNullRequired: config.rejectNullRequired, indexes: config.indexes, acknowledged: { renames: config.renames, dropped: config.dropped, droppedLocales: config.droppedLocales }, ...(config.trashRetentionDays === undefined ? {} : { trashRetentionDays: config.trashRetentionDays, trashRecordsActor: config.trashRecordsActor }) });
+    const settling = await createSettling({ model, db, completeness, emptyTexts, logger: deps.logger });
+    return { ...created, settling, ...(completeness === undefined ? {} : { completeness }), maxLimit: config.maxLimit, defaultLimit: config.defaultLimit ?? config.maxLimit, rejectNullRequired: config.rejectNullRequired, liveWhen: { liveWhen: config.liveWhen, unfilteredPipelines: config.unfilteredPipelines } };
   },
 
   attach: (content, kestrel) => {
@@ -422,7 +384,15 @@ export default defineModule({
     content.deletePipelineRuns = deletePipelineSteps(manifest, "content/default", [TRANSLATION_REFUSALS_STEP]);
     for (const warning of [...unstartedTranslationAnswers(manifest, TRANSLATION_REFUSALS_STEP, "translation-refusals-without-content"), ...unmergedCorrections(manifest, "content/default")]) kestrel.warn?.(warning);
     for (const finding of content.modelFindings) kestrel.warn?.({ check: finding.check, message: finding.message, hint: finding.hint, stopsDeploy: true });
+    const conditions = emptyTextConditions(content.model(), conditionsOfManifest(manifest));
+    for (const finding of [...content.settling.findings, ...conditionFindings(content.model(), conditions)]) kestrel.warn?.(finding);
+    content.settling.begin(conditions);
+    return () => void content.settling.end();
   },
+
+  settled: (content) => content.settling.settled(),
+
+  teardown: (content) => content.settling.end(),
 
   steps: (content) => ({
     validate: stepFactory(checked(content, "validate", (type: string) => async (ctx: Context) => {

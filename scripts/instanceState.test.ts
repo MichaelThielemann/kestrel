@@ -4,6 +4,7 @@ import { DatabaseSync } from "node:sqlite";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { boundaryCast } from "../packages/core/src/cast.ts";
 import { loadConfig, loadModules } from "../packages/core/src/load.ts";
+import { STORAGE_VERSIONS } from "../packages/contracts/src/helpers/shape-migrations.ts";
 import { STORED_CONTENT } from "../packages/ops/src/update/instanceStateTables.ts";
 import { compareWritten, type Written } from "../packages/ops/src/update/written.ts";
 import { tempDir } from "../test-fixtures/tempDir.ts";
@@ -68,7 +69,7 @@ function declaredTables(): string[] {
 const changed = ({ content, bookkeeping }: Written): string[] => [...content, ...bookkeeping].sort();
 
 describe.each(["6.0.1", "6.1.0"] as const)("a start of the reference instance on a database taken over from %s", (version) => {
-  it("changes no table that no module of the composition names as instance state", async () => {
+  it("changes no table that no module of the composition names as instance state, but for the storage versions", async () => {
     const work = tempDir("kestrel-instance-state-");
     const copy = copyFixture(version, work);
     const manifest = readManifest(version);
@@ -82,7 +83,7 @@ describe.each(["6.0.1", "6.1.0"] as const)("a start of the reference instance on
     const first = stateOf(copy, join(work, "first.db"));
     const taken = changed(compareWritten(first, cutover, 0, instanceState));
     expect(taken).toContain("delivery_state");
-    expect(taken.filter((table) => !instanceState.includes(table))).toEqual([]);
+    expect(taken.filter((table) => !instanceState.includes(table))).toEqual([STORAGE_VERSIONS]);
 
     await startOnce(copy, manifest, frequent);
     expect(compareWritten(stateOf(copy, join(work, "second.db")), first, 0, instanceState).content).toEqual([]);

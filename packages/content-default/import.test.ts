@@ -190,15 +190,14 @@ describe("content.planImport", () => {
 });
 
 describe("content.createWithId with origin=import and content.planImport with origin=new", () => {
-  const CLEARED = { ...NOTE, title: null };
-
-  it("store and accept null in a localized required field, which content.createWithId refuses otherwise", async () => {
-    const { instance } = await boot();
+  it("store and accept null in a localized required field that is no text, which content.createWithId refuses otherwise", async () => {
+    const { instance } = await boot({ talks: { kind: "multi", fields: { title: "text", day: { type: "date", required: true, localized: true } } } });
     const id = randomUUID();
-    expect((await run(["content.createWithId:notes"], { params: { id }, body: CLEARED }, instance)).status).toBe(400);
-    expect((await run(["content.planImport:notes?origin=new"], { params: { id }, body: CLEARED }, instance)).status).toBe(200);
-    const stored = await run(["content.createWithId:notes?origin=import"], { params: { id }, body: CLEARED }, instance);
-    expect(stored.result).toMatchObject({ id, title: null, slug: "first" });
+    const body = { title: "Erste", day: null };
+    expect((await run(["content.createWithId:talks"], { params: { id }, body }, instance)).status).toBe(400);
+    expect((await run(["content.planImport:talks?origin=new"], { params: { id }, body }, instance)).status).toBe(200);
+    const stored = await run(["content.createWithId:talks?origin=import"], { params: { id }, body }, instance);
+    expect(stored.result).toMatchObject({ id, day: null, title: "Erste" });
   });
 
   it.each([["null in a field without languages", { ...NOTE, status: null }], ["a required field left out", { title: "Erste", status: "draft" }], ["an unknown field", { ...NOTE, colour: "red" }]])("refuse %s alike", async (_, body) => {

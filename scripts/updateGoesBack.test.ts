@@ -12,6 +12,12 @@ import { query, readManifest, trigger } from "./upgradeFixtureCopy.ts";
 const HOME = "c1389ce8-5290-4ed1-a234-ec09a1db926d";
 const GALLERY = "646f6978-4c8f-4c09-8bf1-c3805f82bce9";
 
+const EMPTIED = [
+  { table: "news", column: "body__de", after: null },
+  { table: "news", column: "body__en", after: "" },
+  { table: "settings", column: "description__de", after: null },
+];
+
 const hops: CloudFoundryRun[] = [];
 afterEach(async () => {
   for (const run of hops.splice(0)) await run.dispose();
@@ -20,6 +26,8 @@ afterEach(async () => {
 async function hop(beside: Beside = "nothing", whileVerifying: (kestrel: Kestrel) => Promise<unknown> = async () => undefined, ready: "ready" | "not-ready" = "not-ready"): Promise<Hop> {
   const started = await startHop({ beside, whileVerifying, ready });
   hops.push(started.run);
+  for (const { table, column } of EMPTIED) started.run.app?.run(`UPDATE ${table} SET "${column}" = ''`);
+  await started.run.app?.sync();
   return started;
 }
 
@@ -46,13 +54,16 @@ describe("a hop from 6.1.0 whose new release passes its verification", { timeout
     for (const { key } of await run.store.list("site/gallery/")) await run.store.delete(key);
     run.app?.run(`DELETE FROM delivery_publish_status WHERE "docId" = '${GALLERY}'`);
     await run.app?.sync();
+    const savedAt = query(run.app?.file ?? "", "SELECT updatedAt FROM news ORDER BY id");
     const local = options("converts", 60, [HOME, GALLERY]);
     expect((await run.update(["prepare"], local)).code).toBe(UPDATE_EXIT.done);
     const update = await run.update(["deploy"], local);
     expect(update.code, String(update.json.message)).toBe(UPDATE_EXIT.done);
     expect(run.current().version).toBe("7.0.0");
     for (const database of [await promotedDatabase(run), run.instance?.file ?? ""]) {
-      expect(query(database, "SELECT DISTINCT title__de AS title FROM news")).toEqual([{ title: "converted" }]);
+      expect(query(database, "SELECT text FROM notices")).toEqual([{ text: "converted" }]);
+      for (const { table, column, after } of EMPTIED) expect(query(database, `SELECT DISTINCT "${column}" AS text FROM ${table}`), column).toEqual([{ text: after }]);
+      expect(query(database, "SELECT updatedAt FROM news ORDER BY id")).toEqual(savedAt);
       expect(await pagesWithoutTheirFiles(run, query(database, "SELECT * FROM delivery_publish_status"))).toEqual([]);
     }
   });
@@ -76,11 +87,12 @@ describe("a hop from 6.1.0 whose new release fails its readiness check", { timeo
 
   it("goes back on its own when the release converts stored content beside its running server", async () => {
     const { run, options } = await hop("converts");
+    const before = run.liveRows();
     expect((await run.update(["prepare"], options())).code).toBe(UPDATE_EXIT.done);
     const update = await run.update(["deploy"], options());
     expect(update.code, String(update.json.message)).toBe(UPDATE_EXIT.rolledBack);
-    expect(update.json.message).not.toContain("news");
-    expect(JSON.stringify(run.liveRows().news)).not.toContain("converted");
+    expect(update.json.message).not.toMatch(/news|notices/);
+    expect(run.liveRows()).toEqual(before);
   });
 
   it("goes back on its own when somebody only signed in", async () => {
@@ -102,8 +114,8 @@ describe("a hop from 6.1.0 whose new release fails its readiness check", { timeo
   });
 
   it.each([
-    ["fails", "news/beside", "the text of an entry could not be converted", undefined],
-    ["hangs", "news/beside", "update.localBoot.timeoutSeconds", 12],
+    ["fails", "notices/beside", "the text of an entry could not be converted", undefined],
+    ["hangs", "notices/beside", "update.localBoot.timeoutSeconds", 12],
   ] as const)("never starts the new release when its work on the copy %s, and says which module, why and what to do", async (what, module, cause, timeoutSeconds) => {
     const { run, options } = await hop("nothing");
     expect((await run.update(["prepare"], options())).code).toBe(UPDATE_EXIT.done);

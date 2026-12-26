@@ -71,7 +71,7 @@ const TYPES = {
   posts: { kind: "multi" as const, fields: { title, slug: { type: "slug" as const, unique: true }, status: { ...status, localized: true } }, completeWhen: { field: "status", equals: "published" } },
   events: { kind: "multi" as const, fields: { title, status: { ...status, localized: true } }, completeWhen: { field: "status", equals: "published" } },
   links: { kind: "multi" as const, fields: { title: { type: "text" as const, required: true }, post: { type: "ref" as const, to: "posts", required: true } } },
-  notes: { kind: "multi" as const, fields: { title, owner: { type: "text" as const, required: true } } },
+  notes: { kind: "multi" as const, fields: { title, rank: { type: "number" as const, required: true } } },
   guides: { kind: "multi" as const, fields: { title, slug: { type: "slug" as const, localized: true }, status } },
 };
 
@@ -197,7 +197,7 @@ interface File {
   settings?: Locales;
 }
 
-const FILE_FIELDS: Record<string, Record<string, string>> = { guides: { title: "text", slug: "slug", status: "enum" }, posts: { title: "text", slug: "slug", status: "enum" }, notes: { title: "text", owner: "text" }, links: { title: "text", post: "ref" }, stories: { title: "text", status: "enum", body: "json" }, essays: { title: "text", status: "enum", body: "json" } };
+const FILE_FIELDS: Record<string, Record<string, string>> = { guides: { title: "text", slug: "slug", status: "enum" }, posts: { title: "text", slug: "slug", status: "enum" }, notes: { title: "text", rank: "number" }, links: { title: "text", post: "ref" }, stories: { title: "text", status: "enum", body: "json" }, essays: { title: "text", status: "enum", body: "json" } };
 
 function transferFile({ settings, order = ["de", "en"], ...collections }: File): Uint8Array {
   const multi = Object.entries(collections).map(([name, documents]) => [name, Object.entries(documents).map(([id, locales]) => ({ id, locales }))] as const);
@@ -616,7 +616,7 @@ describe("transfer/default refusing an entry in the check whose document is stor
   });
 
   it("imports the other language of a stored single", async () => {
-    const job = await Job.checked(await storing({ settings: { de: { title: "Alt" } } }), { settings: { de: { title: null }, en: { title: "New" } } });
+    const job = await Job.checked(await storing({ settings: { de: { title: "Alt" } } }), { settings: { de: {}, en: { title: "New" } } });
     expect(outcomes(await job.confirm("overwrite"))).toEqual(["skipped: check-failed", "updated"]);
     expect(await job.stored("settings")).toMatchObject({ title: "Alt" });
     expect(await job.stored("settings", undefined, "en")).toMatchObject({ title: "New" });
@@ -631,10 +631,10 @@ describe("transfer/default refusing an entry in the check whose document is stor
 });
 
 describe("transfer/default importing drafts whose required fields were cleared", () => {
-  const CLEARED = { title: null, owner: "Ada" };
+  const CLEARED = { title: null, rank: 1 };
 
   it("lets a draft arrive under its id, in each language, as a save of the draft would leave it", async () => {
-    const job = await Job.checked(await boot(), { notes: { [ONE]: { de: CLEARED, en: { title: "Full", owner: "Ada" } }, [TWO]: { en: CLEARED, de: { title: "Voll", owner: "Ada" } } } });
+    const job = await Job.checked(await boot(), { notes: { [ONE]: { de: CLEARED, en: { title: "Full", rank: 1 } }, [TWO]: { en: CLEARED, de: { title: "Voll", rank: 1 } } } });
     expect((await job.report()).map((entry) => entry.check)).toEqual(["new", "new", "new", "new"]);
     expect(outcomes(await job.confirm())).toEqual(["created", "updated", "created", "updated"]);
     expect(await job.stored("notes", ONE)).toMatchObject(CLEARED);
@@ -643,9 +643,9 @@ describe("transfer/default importing drafts whose required fields were cleared",
   });
 
   it.each([
-    ["owner", "null in a shared field", { title: "Voll", owner: null }],
-    ["owner", "a shared field the file leaves out", { title: "Voll" }],
-    ["title", "a localized field the file leaves out", { owner: "Ada" }],
+    ["rank", "null in a shared field", { title: "Voll", rank: null }],
+    ["rank", "a shared field the file leaves out", { title: "Voll" }],
+    ["title", "a localized field the file leaves out", { rank: 1 }],
   ])("names %s in the check, which no save accepts empty: %s", async (field, _, de) => {
     const job = await Job.checked(await boot(), { notes: { [ONE]: { de }, [TWO]: { de: CLEARED } } });
     const checked = await job.report();
@@ -655,9 +655,9 @@ describe("transfer/default importing drafts whose required fields were cleared",
   });
 
   it("takes null in a shared field where the target lets a save clear it", async () => {
-    const job = await Job.checked(await boot({ rejectNullRequired: false }), { notes: { [ONE]: { de: { title: "Voll", owner: null } } } });
+    const job = await Job.checked(await boot({ rejectNullRequired: false }), { notes: { [ONE]: { de: { title: "Voll", rank: null } } } });
     expect(outcomes(await job.confirm())).toEqual(["created"]);
-    expect(await job.stored("notes", ONE)).toMatchObject({ title: "Voll", owner: null });
+    expect(await job.stored("notes", ONE)).toMatchObject({ title: "Voll", rank: null });
   });
 
   it("lets a live entry with a cleared field arrive offline like one with an empty text", async () => {
@@ -667,8 +667,14 @@ describe("transfer/default importing drafts whose required fields were cleared",
     expect(await job.stored("news", ONE)).toMatchObject({ title: null, status: "draft" });
   });
 
-  it("names in the check a single whose required field is null, since no save of a single accepts that", async () => {
-    const job = await Job.checked(await boot(), { settings: { de: { title: null } } });
+  it.each([[null], [""]])("takes %j in a required text of every language as the empty text", async (title) => {
+    const job = await Job.checked(await boot(), { posts: { [TWO]: { de: { title: "Alt", status: "draft" } } }, links: { [ONE]: { de: { title, post: TWO } } } });
+    expect(outcomes(await job.confirm())).toEqual(["created", "created"]);
+    expect(await job.stored("links", ONE)).toMatchObject({ title: null, post: TWO });
+  });
+
+  it("names in the check a single whose required field the file leaves out, since no save of a single accepts that", async () => {
+    const job = await Job.checked(await boot(), { settings: { de: {} } });
     const [entry] = await job.report();
     expect(entry?.check).toBe("invalid");
     expect(entry?.failure?.message).toMatch(/title/);

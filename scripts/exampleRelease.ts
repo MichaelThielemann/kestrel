@@ -10,24 +10,36 @@ import { loadConfig, loadModules, loadPipelines } from "../packages/core/src/loa
 import { BLOBSTORE, type Blobstore } from "../packages/contracts/src/blobstore.ts";
 import { EVENTS } from "../packages/contracts/src/events.ts";
 import type { Migration } from "../packages/contracts/src/migrations.ts";
-import { PERSISTENCE } from "../packages/contracts/src/persistence2.ts";
+import { PERSISTENCE, type Persistence } from "../packages/contracts/src/persistence2.ts";
+import type { KestrelError } from "../packages/core/src/errors.ts";
+import { isErr, type Result } from "../packages/core/src/result.ts";
 import { defineMigration } from "../packages/migrations-default/helpers.ts";
 import { FAKE_SITE_ID } from "../packages/ops/src/fakeApp.fixture.ts";
 import { bootedConfig, PROJECT, readManifest, trigger } from "./upgradeFixtureCopy.ts";
 
 const PACKAGE = "@michaelthielemann/kestrel-";
 const CONVERSION_MS = 300;
-const CONVERTED_TITLE = "converted";
+const NOTICES = "notices";
 
-/** The event the release emits once it converted the stored news. */
-export const CONVERTED_EVENT = "news.converted";
+/** The event the release emits once it wrote its notices. */
+export const CONVERTED_EVENT = "notices.converted";
 
-/** What the release does with the stored news beside its running server: nothing, change their titles a moment after the start, or fail or never end while it does. */
+/** What a module of the release does beside its running server: nothing, write a table of its own a moment after the start, or fail or never end while it does. */
 export type Beside = "nothing" | "converts" | "fails" | "hangs";
+
+const valueOf = <T>(result: Result<T, KestrelError>): T => {
+  if (isErr(result)) throw new Error(result.error.message);
+  return result.value;
+};
+
+async function writeNotice(db: Persistence): Promise<void> {
+  valueOf(await db.ensureCollection(NOTICES, { text: "string" }));
+  if (valueOf(await db.count(NOTICES, {})) === 0) valueOf(await db.createOne(NOTICES, { text: "converted" }));
+}
 
 const beside = (what: Beside): ModuleDefinition =>
   defineModule({
-    name: "news/beside",
+    name: "notices/beside",
     provides: [],
     requires: [PERSISTENCE, EVENTS],
     configSchema: z.object({}),
@@ -40,14 +52,14 @@ const beside = (what: Beside): ModuleDefinition =>
         setTimeout(() => {
           if (what === "hangs") return void setInterval(() => undefined, CONVERSION_MS);
           if (what === "fails") fail(new Error("the text of an entry could not be converted"));
-          else void instance.db.updateMany("news", { title__de: { ne: CONVERTED_TITLE } }, { title__de: CONVERTED_TITLE }).then(() => instance.events.emit(CONVERTED_EVENT, {})).then(done, fail);
+          else void writeNotice(instance.db).then(() => instance.events.emit(CONVERTED_EVENT, {})).then(done, fail);
         }, CONVERSION_MS);
       });
       instance.work.catch(() => undefined);
     },
     settled: async (instance) => {
       await instance.work;
-      return ["news"];
+      return [NOTICES];
     },
   });
 

@@ -2,7 +2,7 @@ import { AsyncResource } from "node:async_hooks";
 import { errorData, type Logger } from "@michaelthielemann/kestrel/logger";
 import type { Content, ContentDocument, ContentError } from "../content.ts";
 import { err, isErr, ok, type KestrelError, type Result } from "../errors.ts";
-import type { Document, Persistence, PersistenceError } from "../persistence2.ts";
+import type { Document, Filter, Persistence, PersistenceError } from "../persistence2.ts";
 import { eachPage } from "./paging.ts";
 
 const STEP_MS = 10;
@@ -61,23 +61,16 @@ export function runAtOnce<T>(work: Generator<void, T, void>): T {
   }
 }
 
-/**
- * Visits the entries of `type` in the order of their ids, in pages that grow and shrink with the time a read takes. The
- * walk goes on behind the last id it read, so an entry that is created or deleted meanwhile moves no other one out of a
- * page. `visit` answers `"stop"` to end it early; an error of the store, or one `visit` answers, ends it and comes back
- * unchanged.
- */
-export async function eachEntryPage<E = never>(
-  content: Pick<Content, "list">,
-  type: string,
-  { pace, locale }: { pace: Pace; locale?: string | undefined },
-  visit: (entries: ContentDocument[]) => Promise<Result<"stop" | void, E>>,
-): Promise<Result<void, ContentError | E>> {
+async function eachGrowingPage<T extends { id: string }, R, E>(
+  read: (filter: Filter, options: { sort: { id: "asc" }; limit: number }) => Promise<Result<{ items: T[] }, R>>,
+  pace: Pace,
+  visit: (items: T[]) => Promise<Result<"stop" | void, E>>,
+): Promise<Result<void, R | E>> {
   let after: string | undefined;
   for (let limit = FIRST_PAGE; ; ) {
     await pace();
     const asked = performance.now();
-    const page = await content.list(type, after === undefined ? {} : { id: { gt: after } }, { ...(locale === undefined ? {} : { locale }), sort: { id: "asc" }, limit });
+    const page = await read(after === undefined ? {} : { id: { gt: after } }, { sort: { id: "asc" }, limit });
     if (isErr(page)) return page;
     const took = performance.now() - asked;
     const visited = await visit(page.value.items);
@@ -86,6 +79,31 @@ export async function eachEntryPage<E = never>(
     if (visited.value === "stop" || after === undefined || page.value.items.length < limit) return ok();
     limit = took > STEP_MS ? Math.max(1, Math.floor(limit / 2)) : Math.min(PAGE, limit * 2);
   }
+}
+
+/**
+ * Visits the entries of `type` in the order of their ids, in pages that grow and shrink with the time a read takes. The
+ * walk goes on behind the last id it read, so an entry that is created or deleted meanwhile moves no other one out of a
+ * page. `visit` answers `"stop"` to end it early; an error of the store, or one `visit` answers, ends it and comes back
+ * unchanged.
+ */
+export function eachEntryPage<E = never>(
+  content: Pick<Content, "list">,
+  type: string,
+  { pace, locale }: { pace: Pace; locale?: string | undefined },
+  visit: (entries: ContentDocument[]) => Promise<Result<"stop" | void, E>>,
+): Promise<Result<void, ContentError | E>> {
+  return eachGrowingPage((filter, options) => content.list(type, filter, { ...(locale === undefined ? {} : { locale }), ...options }), pace, visit);
+}
+
+/** {@link eachEntryPage} for the stored rows of `collection`. */
+export function eachRowPage<E = never>(
+  db: Pick<Persistence, "findMany">,
+  collection: string,
+  { pace }: { pace: Pace },
+  visit: (rows: Document[]) => Promise<Result<"stop" | void, E>>,
+): Promise<Result<void, PersistenceError | E>> {
+  return eachGrowingPage<Document, PersistenceError, E>((filter, options) => db.findMany(collection, filter, options), pace, visit);
 }
 
 /** Lets a walk over an index and the saves that write to it take turns entry by entry; see {@link createEntryTurns}. */
@@ -168,6 +186,8 @@ export interface BesideWork<T> {
   retry: (error: unknown) => void;
   /** Resolves once nothing runs beside the server; a failed work that waits for its next attempt does not count. */
   idle: () => Promise<void>;
+  /** Resolves once nothing runs beside the server and nothing is left to do, and rejects with the cause while a failed work waits for its next attempt. */
+  settled: () => Promise<void>;
   /** Ends the attempts, calls `stop` and waits for what still runs. */
   end: (stop: () => Promise<void> | void) => Promise<void>;
 }
@@ -184,6 +204,7 @@ export function createBesideWork<T>({ again, due, done, failed, logger }: { agai
   let beside: Promise<void> = Promise.resolve();
   let attempts: Promise<void> | undefined;
   let attempt: Promise<unknown> = Promise.resolve();
+  let failure: { cause: unknown } | null = null;
   const sleep = (ms: number): Promise<null> =>
     new Promise((resolve) => {
       wake = () => resolve(null);
@@ -193,20 +214,26 @@ export function createBesideWork<T>({ again, due, done, failed, logger }: { agai
   const tryAgain = async (cause: unknown): Promise<void> => {
     let error = cause;
     for (let wait = FIRST_RETRY_MS; !ended; wait = Math.min(wait * 2, LAST_RETRY_MS)) {
+      failure = { cause: error };
       logger.error(failed, { ...errorData(error), retryInMs: wait });
       const slept = sleep(wait);
       timer?.unref();
       await slept;
-      if (ended || due?.() === false) return;
+      if (ended) return;
+      if (due?.() === false) return void (failure = null);
       const running = again().catch((thrown: unknown) => err(thrown));
       attempt = running;
       const result = await running;
-      if (result.ok) return done(result.value);
+      if (result.ok) {
+        failure = null;
+        return done(result.value);
+      }
       error = result.error;
     }
   };
 
   const retry = AsyncResource.bind((error: unknown): void => {
+    failure = { cause: error };
     if (ended) return;
     attempts ??= tryAgain(error).finally(() => {
       attempts = undefined;
@@ -219,10 +246,23 @@ export function createBesideWork<T>({ again, due, done, failed, logger }: { agai
   };
   const follow = AsyncResource.bind((work: () => Promise<Result<T, unknown>>): void => goOn(work()));
 
+  const idle = async (): Promise<void> => {
+    await beside;
+    await attempt;
+  };
+
   return {
     retry,
+    idle,
     follow(work) {
       if (!ended) follow(work);
+    },
+    async settled() {
+      await idle();
+      if (failure === null) return;
+      const { cause } = failure;
+      const message: unknown = Reflect.get(Object(cause), "message");
+      throw cause instanceof Error ? cause : new Error(typeof message === "string" ? message : String(cause), { cause });
     },
     async start(first, { late, refused, waitMs = START_WAIT_MS }) {
       const running = first();
@@ -233,10 +273,6 @@ export function createBesideWork<T>({ again, due, done, failed, logger }: { agai
       }
       if (!result.ok) throw refused(result.error);
       done(result.value);
-    },
-    async idle() {
-      await beside;
-      await attempt;
     },
     async end(stop) {
       ended = true;

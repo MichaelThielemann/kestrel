@@ -77,6 +77,10 @@ export interface DataContentField {
   reference?: boolean;
   /** Whether the field is a `richtext` field, whose stored HTML `data/unclean-html` reads whether or not a schema marks it. */
   richtext?: boolean;
+  /** Whether the field is a `text` or `richtext` field, whose empty values `data/empty-texts` counts. */
+  text?: boolean;
+  /** Whether the field is required; the required localized fields decide whether an entry exists in a language. */
+  required?: boolean;
 }
 
 /** One content type the `data` command's underscore-field counter reads; `fields` in the shape stored in `persistence@2`, one column (or one per locale) per field. */

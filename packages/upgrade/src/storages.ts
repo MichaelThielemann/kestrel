@@ -2,9 +2,10 @@ import { existsSync } from "node:fs";
 import { realpath } from "node:fs/promises";
 import { join, sep } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { effectiveModuleConfig } from "@michaelthielemann/kestrel";
-import { loadConfig, loadModule } from "@michaelthielemann/kestrel/load";
+import { effectiveModuleConfig, pipelineSteps, type PipelineDefinition } from "@michaelthielemann/kestrel";
+import { loadConfig, loadModule, loadPipelineFile, pipelineFiles } from "@michaelthielemann/kestrel/load";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
+import type { ConditionSources } from "@michaelthielemann/kestrel-contracts/helpers/empty-text-conditions";
 import type { ModuleStorage } from "@michaelthielemann/kestrel-contracts/helpers/shape-migrations";
 import { isRecord } from "./guards.ts";
 import { importInstalled } from "./installed.ts";
@@ -84,11 +85,13 @@ function tablesOf(file: string): Set<string> {
  * copy of the project pointing at the same place in the project; `from` names where they came from; `problem` is set when
  * neither `kestrel.config.ts` nor the host plugin loaded although at least one of the two is there;
  * `missing` is set when there is no `kestrel.config.ts` and no host plugin; `bodyLimits` holds the request body
- * limits the loaded config sets under `http` (empty when it sets none) and is absent when no config loaded.
+ * limits the loaded config sets under `http` (empty when it sets none) and is absent when no config loaded; `steps` are
+ * the steps of the pipelines that loaded.
  */
 export interface ModuleConfigs {
   configs: Map<string, unknown>;
   modules: ConfiguredModule[];
+  steps?: ConditionSources["steps"];
   from: string;
   bodyLimits?: BodyLimits;
   problem?: string;
@@ -150,6 +153,15 @@ async function scratchRebase(scratch: string, root: string): Promise<Rebase> {
   return rebase;
 }
 
+function stepsOf(pipelines: readonly PipelineDefinition[]): ConditionSources["steps"] {
+  return pipelines.flatMap(({ name, steps }) => pipelineSteps(steps).map((spec) => ({ pipeline: name, spec })));
+}
+
+async function stepsIn(root: string, dir: string): Promise<ConditionSources["steps"]> {
+  const loaded = await Promise.allSettled((await pipelineFiles(root, dir)).map(loadPipelineFile));
+  return stepsOf(loaded.flatMap((one) => (one.status === "fulfilled" ? [one.value] : [])));
+}
+
 async function pluginConfigs(root: string, plugin: UpgradePlugin): Promise<ModuleConfigs | string> {
   const scratch = await createScratchCopy(root);
   try {
@@ -166,7 +178,7 @@ async function pluginConfigs(root: string, plugin: UpgradePlugin): Promise<Modul
         return definition;
       },
     }));
-    return { configs: byToken(loaded.project.input.config.modules, rebase), modules, from: `the "${plugin.kind}" plugin`, bodyLimits: bodyLimitsOf(loaded.project.input.config.http) };
+    return { configs: byToken(loaded.project.input.config.modules, rebase), modules, steps: stepsOf(loaded.project.input.pipelines), from: `the "${plugin.kind}" plugin`, bodyLimits: bodyLimitsOf(loaded.project.input.config.http) };
   } catch (thrown) {
     return `the "${plugin.kind}" plugin's load() threw: ${messageOf(thrown)}`;
   } finally {
@@ -185,7 +197,7 @@ export async function loadModuleConfigs(root: string, plugin: UpgradePlugin | un
     try {
       const config = await loadConfig(file);
       const modules = config.modules.map((entry): ConfiguredModule => ({ use: entry.use, config: setupConfig(entry), definition: () => loadModule(root, entry) }));
-      return { configs: byToken(config.modules), modules, from: "kestrel.config.ts", bodyLimits: bodyLimitsOf(config.http) };
+      return { configs: byToken(config.modules), modules, steps: await stepsIn(root, config.pipelinesDir ?? "./pipelines"), from: "kestrel.config.ts", bodyLimits: bodyLimitsOf(config.http) };
     } catch (thrown) {
       problems.push(`kestrel.config.ts could not be loaded: ${messageOf(thrown)}`);
     }

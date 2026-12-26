@@ -76,7 +76,8 @@ function* deepInTrash(db: DatabaseSync, type: string, field: string, isLocalized
   }
 }
 
-function schemaOf(root: string, source: unknown): SchemaNode {
+/** The JSON Schema a target of the `validate-jsonschema` config names: `source` itself, or the file at that path below `root`. */
+export function schemaOf(root: string, source: unknown): SchemaNode {
   const schema: unknown = typeof source === "string" ? JSON.parse(readFileSync(resolve(root, source), "utf8")) : source;
   if (!isSchemaNode(schema)) throw new Error("it is no JSON object");
   return schema;

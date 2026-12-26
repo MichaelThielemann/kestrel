@@ -2,19 +2,12 @@ import type { Document } from "@michaelthielemann/kestrel-contracts/persistence2
 import type { ContentError, FieldDefinition, FieldType } from "@michaelthielemann/kestrel-contracts/content";
 import type { Result } from "@michaelthielemann/kestrel-contracts/errors";
 import { localizedColumn } from "@michaelthielemann/kestrel-contracts/helpers/content-locale";
-import { contentFieldDefinition } from "@michaelthielemann/kestrel-contracts/helpers/content-schema";
+import { decisiveFields } from "@michaelthielemann/kestrel-contracts/helpers/content-schema";
 
 /** The system column that holds when the localized content of a locale last changed. */
 export const CHANGED = "_changed";
 /** The system column that holds the change time of the default locale a translation was last saved on. */
 export const BASED_ON = "_basedOn";
-
-/** The localized fields that make a translation: the required ones, or all of them where none is required. */
-export function decisiveFields(fields: Readonly<Record<string, FieldType | FieldDefinition>>): string[] {
-  const localized = Object.entries(fields).map(([name, declared]) => ({ ...contentFieldDefinition(declared), name })).filter((field) => field.localized === true);
-  const required = localized.filter((field) => field.required === true);
-  return (required.length > 0 ? required : localized).map(({ name }) => name);
-}
 
 /**
  * Which of `locales` a stored row of a collection really has, the rule behind `_translations`: every required localized

@@ -47,7 +47,8 @@ name and in a working copy U+0000 and a surrogate without its partner are remove
 [api.md](../../docs/api.md#corrected-values)). A recorded snapshot holds what the content module stored.
 
 **No-op saves.** A `save` whose parent is the current head and whose snapshot and status both
-match that head exactly (deep, key-order-independent comparison) is not recorded; `record` still
+match that head (deep, key-order-independent comparison) is not recorded; an empty text and `null` are the same there,
+but for the texts `content-default` keeps empty (also because of a declared condition), so a version from before it stored `null` adds none. `record` still
 succeeds and returns the head's summary. This is what keeps an editor's repeated saves of an
 unchanged document from flooding the history and defeating retention. A `restore` is always
 recorded, and so is the first save after one, since its parent is the restored revision, not the

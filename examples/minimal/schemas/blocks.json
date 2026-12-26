@@ -103,7 +103,10 @@
           "type": "object",
           "properties": {
             "heading": {
-              "type": "string"
+              "type": [
+                "string",
+                "null"
+              ]
             },
             "image": {
               "anyOf": [
@@ -130,7 +133,10 @@
                       ]
                     },
                     "label": {
-                      "type": "string"
+                      "type": [
+                        "string",
+                        "null"
+                      ]
                     }
                   },
                   "required": [
@@ -243,7 +249,10 @@
           "type": "object",
           "properties": {
             "body": {
-              "type": "string",
+              "type": [
+                "string",
+                "null"
+              ],
               "format": "html"
             }
           },

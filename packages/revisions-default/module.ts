@@ -17,6 +17,8 @@ import { LENGTH_LIMITS } from "@michaelthielemann/kestrel-contracts/helpers/leng
 import { ABSORB_QUERY, COPY_SCHEMA, EXPECTED_QUERY, FLAGGED, KEEP_QUERY, MARK, PAGE, READ_COPY, READ_QUERY, SAVE_QUERY, applyCopyStep, dropCopyStep, keepLiveStep, listCopiesStep, markCopiesStep, readCopyStep, saveCopyStep } from "./copies.steps.ts";
 import { workingCopyProblems } from "./copies.attach.ts";
 import { parseStepArgument } from "@michaelthielemann/kestrel-contracts/helpers/step-argument";
+import { conditionsOfManifest, emptyTextConditions, type ConditionFields } from "@michaelthielemann/kestrel-contracts/helpers/empty-text-conditions";
+import { keptEmptyTexts } from "@michaelthielemann/kestrel-contracts/helpers/content-schema";
 import { missingWriteCompanions, type MissingWriteCompanion, type WritePipelines } from "@michaelthielemann/kestrel-contracts/helpers/content-writes";
 export { REVISIONS_REASONS, type RevisionsReason } from "./reasons.ts";
 
@@ -35,7 +37,7 @@ export const configSchema = z
   })
   .strict();
 
-export type Instance = RevisionsDefault & { config: RevisionsConfig; defaultLocale: string; content?: Content; logger: Logger };
+export type Instance = RevisionsDefault & { config: RevisionsConfig; defaultLocale: string; content?: Content; logger: Logger; conditions: { found: ConditionFields } };
 
 const AUTHOR_SCHEMA: JsonSchema = { type: "object", properties: { id: { type: ["string", "null"] }, name: { type: ["string", "null"] } }, required: ["id", "name"] };
 const SUMMARY_PROPERTIES: Record<string, JsonSchema> = {
@@ -181,12 +183,20 @@ export default defineModule({
   configSchema,
 
   async setup(config, deps): Promise<Instance> {
-    const revisions = await createRevisionsDefault(config, { db: maskedPersistence(deps.get(PERSISTENCE)), logger: deps.logger });
     const content = deps.find(CONTENT);
-    return { ...revisions, config, defaultLocale: content?.model().defaultLocale ?? NO_LOCALE, logger: deps.logger, ...(content === undefined ? {} : { content }) };
+    const model = content?.model();
+    const conditions: { found: ConditionFields } = { found: new Map() };
+    const revisions = await createRevisionsDefault(config, {
+      db: maskedPersistence(deps.get(PERSISTENCE)),
+      logger: deps.logger,
+      keptEmptyTexts: (collection, locale) => keptEmptyTexts(model?.types[collection]?.fields ?? {}, locale, model?.defaultLocale, conditions.found.get(collection)),
+    });
+    return { ...revisions, conditions, config, defaultLocale: content?.model().defaultLocale ?? NO_LOCALE, logger: deps.logger, ...(content === undefined ? {} : { content }) };
   },
 
   attach(revisions, kestrel) {
+    const model = revisions.content?.model();
+    if (model !== undefined) revisions.conditions.found = emptyTextConditions(model, conditionsOfManifest(kestrel.describe()));
     const missing = missingWriteCompanions(kestrel.describe(), "write-without-revision", {
       write: { step: "revisions.record", after: true, consequence: "a save through it records no revision" },
       remove: { step: "revisions.remove", after: false, consequence: "a delete through it leaves the document's revisions behind", purpose: "to delete them with the document", instead: ["content.trash"] },

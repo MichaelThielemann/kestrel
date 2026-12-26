@@ -1,7 +1,8 @@
 import { beforeEach, describe, expect, it } from "vitest";
+import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import type { Completeness } from "./completeness.ts";
 
-/** What is required inside a value, as the suite tells it to the provider under test. */
+/** What is required inside a value, and which places are texts, as the suite tells it to the provider under test. */
 export interface RequiredPlaces {
   /** The members of an object that must hold a value. */
   required?: readonly string[];
@@ -9,6 +10,8 @@ export interface RequiredPlaces {
   members?: Readonly<Record<string, RequiredPlaces>>;
   /** What is required inside every entry of a list. */
   entries?: RequiredPlaces;
+  /** The members of an object that hold a text or `null`. */
+  texts?: readonly string[];
 }
 
 /** A provider under test. */
@@ -26,6 +29,7 @@ const FIELDS: Readonly<Record<string, RequiredPlaces>> = {
   "notes.keys": { required: ["c~d", "a/b", "B"] },
   "notes.inherited": { required: ["toString", "constructor"] },
   "notes.remark": { members: { rows: { entries: {} } } },
+  "notes.cards": { entries: { required: ["title"], texts: ["title", "caption"], members: { link: { texts: ["label"] }, rows: { entries: { texts: ["label"] } } } } },
 };
 
 const FULL = { title: "Hours", count: 0, done: false, tags: ["a"] };
@@ -141,6 +145,63 @@ export function completenessContractTests(make: (fields: Readonly<Record<string,
       const before = structuredClone(value);
       gaps(value);
       expect(value).toEqual(before);
+    });
+
+    describe("withoutEmptyTexts", () => {
+      const without = (value: unknown) => completeness.withoutEmptyTexts("notes.cards", value);
+
+      it("replaces an empty text by null at every depth, required or not", () => {
+        expect(without([{ title: "", caption: "", link: { label: "", url: "/a" }, rows: [{ label: "" }, { label: "x" }] }, { title: "a", caption: "" }])).toEqual([
+          { title: null, caption: null, link: { label: null, url: "/a" }, rows: [{ label: null }, { label: "x" }] },
+          { title: "a", caption: null },
+        ]);
+      });
+
+      it("keeps blank text, null, an empty list and what is no text, and adds no member", () => {
+        const value = [{ title: " ", caption: null, rows: [], count: 0, done: false }, {}];
+        expect(without(value)).toEqual([{ title: " ", caption: null, rows: [], count: 0, done: false }, {}]);
+      });
+
+      it("keeps an empty text at a place it does not know as a text that may be null", () => {
+        const value = [{ title: "a", id: "", tags: [""], link: { url: "" } }];
+        expect(without(value)).toEqual([{ title: "a", id: "", tags: [""], link: { url: "" } }]);
+        expect(completeness.withoutEmptyTexts("notes.body", [{ title: "" }])).toEqual([{ title: "" }]);
+      });
+
+      it("keeps the order of the members", () => {
+        expect(JSON.stringify(without([{ rows: [{ label: "" }], caption: "", z: 1, title: "a" }]))).toBe('[{"rows":[{"label":null}],"caption":null,"z":1,"title":"a"}]');
+      });
+
+      it("answers a value that is itself empty as it is", () => {
+        expect(without("")).toBe("");
+        expect(without(null)).toBeNull();
+        expect(without(undefined)).toBeUndefined();
+      });
+
+      it("answers the same object where there is nothing to replace, a second time included", () => {
+        const value = [{ title: "a", caption: null }];
+        expect(without(value)).toBe(value);
+        const replaced = without([{ title: "", caption: "" }]);
+        expect(without(replaced)).toBe(replaced);
+      });
+
+      it("leaves the value as it was", () => {
+        const value = [{ title: "", rows: [{ label: "" }] }];
+        const before = structuredClone(value);
+        expect(without(value)).not.toEqual(before);
+        expect(value).toEqual(before);
+      });
+
+      it("throws for a target it does not know, also for a value without an empty text", () => {
+        expect(() => completeness.withoutEmptyTexts("notes.nope", [{ title: "" }])).toThrow();
+        expect(() => completeness.withoutEmptyTexts("notes.nope", null)).toThrow();
+      });
+
+      it("answers a value larger than it looks into as it is", () => {
+        if (!Array.isArray(oversized)) return;
+        const value = [{ title: "" }, ...boundaryCast<unknown[]>(oversized, "host")];
+        expect(without(value)).toBe(value);
+      });
     });
   });
 }

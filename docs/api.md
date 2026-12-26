@@ -203,6 +203,15 @@ without Nuxt: [`../examples/h3`](../examples/h3).
   returns **only** English values, a missing translation = `null`. On write, `locale` (query or
   body) sets only that language. Non-localized fields apply to every language. A `?locale=` outside
   `locales` is 400 (`VALIDATION`), not 500 — for both reading and writing.
+- <a id="empty-texts"></a>**Empty texts**: an empty text is stored and answered as `null`, in a text field and in a block or
+  a row whose schema lets the text be `null`; white space alone and `[]` stay. `null` is accepted wherever `""` is, so a
+  client can send back what it read. In a further language, one other than the default language, an emptied localized text
+  stays `""` and shows nothing; to show the default language's text there, enter it, or send `null`, which follows that text
+  with a fallback. Two more kinds keep reading as `""`: in the default language the texts `_translations` depends on, such as
+  `title`, and a field whose `""` a declared condition such as `{ ne: "intern" }` tells from `null`. No notice names the change.
+  After a change of `defaultLocale`, a text that was emptied while its language was the default one is `null` in what is a
+  further language now, so it shows the text of the new default language, where 6.x showed nothing; `kestrel check --db` on a
+  copy of the data names these fields beforehand.
 - <a id="corrected-values"></a>**Corrected values**: a user name, a role name, the `from` and `to` of a redirect and a
   folder name are stored without control characters and without white space at their edges, and a file name in the form
   its address takes, in which a control character inside the name leaves a `-`. A text is stored as it was sent, other

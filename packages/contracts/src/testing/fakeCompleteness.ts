@@ -35,17 +35,41 @@ function emptyPlaces(places: RequiredPlaces, value: unknown, at: string): string
   });
 }
 
-/** In-memory `completeness@1` for tests of packages that judge documents: it looks into exactly the given fields, `"<collection>.<field>"`. */
+function replaceEmptyTexts(places: RequiredPlaces, value: unknown): unknown {
+  if (Array.isArray(value)) {
+    const { entries } = places;
+    if (entries === undefined) return value;
+    const replaced = value.map((entry: unknown) => replaceEmptyTexts(entries, entry));
+    return replaced.some((entry, index) => entry !== value[index]) ? replaced : value;
+  }
+  if (!isRecord(value)) return value;
+  const replaced = Object.entries(value).map(([name, member]): [string, unknown] => {
+    if (member === "" && places.texts?.includes(name) === true) return [name, null];
+    const inside = places.members !== undefined && Object.hasOwn(places.members, name) ? places.members[name] : undefined;
+    return [name, inside === undefined ? member : replaceEmptyTexts(inside, member)];
+  });
+  return replaced.some(([name, member]) => member !== value[name]) ? Object.fromEntries(replaced) : value;
+}
+
+/** In-memory `completeness@1` for tests of packages that judge documents: it looks into exactly the given fields, `"<collection>.<field>"`, and knows as texts what `texts` names. */
 export function createFakeCompleteness(fields: Readonly<Record<string, RequiredPlaces>>, options: FakeCompletenessOptions = {}): Completeness {
+  const placesOf = (target: string): RequiredPlaces => {
+    const places = Object.hasOwn(fields, target) ? fields[target] : undefined;
+    if (places === undefined) throw new Error(`no required places known for "${target}"`);
+    return places;
+  };
   return {
     targets: () => Object.keys(fields),
     gaps(target, value, limit) {
-      const places = Object.hasOwn(fields, target) ? fields[target] : undefined;
-      if (places === undefined) throw new Error(`no required places known for "${target}"`);
+      const places = placesOf(target);
       if (!Number.isInteger(limit) || limit < 0) throw new Error(`limit must be a whole number from 0, not ${limit}`);
       const tooLarge = options.maxNodes !== undefined && asksForPlaces(places) && sizeOf(value) > options.maxNodes;
       const paths = tooLarge ? [""] : emptyPlaces(places, value, "");
       return { paths: paths.slice(0, limit), total: paths.length };
+    },
+    withoutEmptyTexts(target, value) {
+      const places = placesOf(target);
+      return options.maxNodes !== undefined && sizeOf(value) > options.maxNodes ? value : replaceEmptyTexts(places, value);
     },
   };
 }

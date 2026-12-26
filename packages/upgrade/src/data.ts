@@ -15,6 +15,7 @@ import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import { trackTempDir, untrackTempDir } from "./cleanup.ts";
 import { countColumn, existingColumns } from "./dataColumns.ts";
 import { columnTypeFindings, declaredFieldOf } from "./dataColumnType.ts";
+import { emptyTextFindings } from "./dataEmptyTexts.ts";
 import { jsonBodyLimitFindings } from "./dataJsonBodyLimit.ts";
 import { mediaLengthFindings } from "./dataMediaLength.ts";
 import { slugLengthFindings } from "./dataSlugLength.ts";
@@ -132,9 +133,7 @@ function contentDefaultModel(config: unknown): DataContentModel | undefined {
   for (const [typeName, type] of Object.entries(config.types)) {
     if (!isRecord(type) || !isRecord(type.fields)) continue;
     const fields: Record<string, DataContentField> = {};
-    for (const [field, def] of Object.entries(type.fields)) {
-      fields[field] = { localized: isRecord(def) && def.localized === true, ...declaredFieldOf(isRecord(def) ? def.type : def) };
-    }
+    for (const [field, def] of Object.entries(type.fields)) fields[field] = declaredFieldOf(def);
     types[typeName] = { fields };
   }
   const locales = config.locales;
@@ -671,7 +670,7 @@ export async function runDataStep(dbFile: string, root: string, plugins: readonl
       dataModelIssues = [...loadIssuesAsFindings(detectIssues), ...(configs.problem === undefined ? [] : [configLoadFailedFinding(configs.problem, plugin)]), ...issues];
       counts = contentModel === undefined ? {} : await underscoreFieldCounts(copy, db, contentModel);
       reservedFields = contentModel === undefined ? {} : await reservedFieldCounts(copy, db, contentModel);
-      columns = [...jsonBodyLimitFindings(copy, contentModel, configs.bodyLimits), ...slugLengthFindings(copy, contentModel), ...notAReferenceFindings(copy, contentModel), ...mediaLengthFindings(copy), ...columnTypeFindings(copy, contentModel), ...unstorableCharacterFindings(copy, contentModel), ...uncleanHtmlFindings(copy, root, configs.configs.get("validate-jsonschema"), contentModel, isComplete), ...accountFindings(copy)];
+      columns = [...jsonBodyLimitFindings(copy, contentModel, configs.bodyLimits), ...slugLengthFindings(copy, contentModel), ...notAReferenceFindings(copy, contentModel), ...mediaLengthFindings(copy), ...columnTypeFindings(copy, contentModel), ...unstorableCharacterFindings(copy, contentModel), ...uncleanHtmlFindings(copy, root, configs.configs.get("validate-jsonschema"), contentModel, isComplete), ...emptyTextFindings(copy, contentModel, configs, root), ...accountFindings(copy)];
       mediaLayout = await storageFindings(root, copy, db, plugins, configs);
       translationSlugs = await translationSlugFindings(db, contentModel);
       redirectRules = await redirectReservedPathFindings(db, configs.configs.get("redirects-default"));

@@ -27,7 +27,8 @@ already may keep the gaps it had and gets no new ones. One the migration takes l
 places: with a localized state field each language it takes live, with a state the languages share the default
 language and every translation it had. A field the languages share counts as long as one of them is live. A collection
 with `false` is not judged, and neither is one without an entry: `false` says that it was left out on purpose. What
-`content-default` refuses by itself (`rejectNullRequired`) is refused either way.
+`content-default` refuses by itself (`rejectNullRequired`) is refused either way. A `null` in a required text is an empty
+text, which it does not refuse, so without `liveWhen` a migration that empties one goes through.
 Boot fails for a collection, field or option the model does not have.
 Steps: `migrations.list` (`{ applied, pending }`), `migrations.apply` (`payload.dry === true` reports
 changes without writing), `migrations.upgrade:<collection>`. The first two write `result` and read nothing. `apply` answers `CONFLICT` (409)

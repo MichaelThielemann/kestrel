@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { SchemaNode } from "./json-schema.ts";
 import { FILLED_MARKS, HTML_MARK, REFERENCE_MARKS } from "./schema-marks.ts";
-import { schemaWalk, unreadMarksText } from "./schema-walk.ts";
+import { schemaWalk, UNKNOWN_READER, unreadMarksText } from "./schema-walk.ts";
 
 const matches = (pattern: string, value: string): boolean => value.startsWith(pattern);
 const mark = (name: string) => ({ type: "string", mark: name });
@@ -204,6 +204,36 @@ describe("mapStrings", () => {
     const branch = { ...named("properties", { const: "a" }), type: "object", additionalProperties: mark("rest") };
     expect(marksAt({ oneOf: [branch, { type: "object" }] }, value)).toEqual({ ["__proto__"]: ["rest"], text: ["rest"] });
     expect(marksAt({ ...named("patternProperties", mark("ignored")), additionalProperties: mark("rest") }, value)).toEqual({ ["__proto__"]: ["rest"], text: ["rest"] });
+  });
+
+  it("tells whether every schema of a place lets null take the place of the string", () => {
+    const text = { type: ["string", "null"] };
+    const $defs = { text, plain: { type: "string" } };
+    const nulled = (schema: SchemaNode): unknown => schemaWalk({ $defs, ...schema }, matches).mapStrings("", (value, _judges, _path, mayBeNull) => (mayBeNull() ? null : value));
+    const allow: SchemaNode[] = [text, {}, { $ref: "#/$defs/text" }, { anyOf: [{ type: "string" }, { type: "null" }] }, { oneOf: [{ $ref: "#/$defs/text" }, { type: "number" }] }, { allOf: [text, { maxLength: 5 }] }];
+    const refuse: SchemaNode[] = [{ type: "string" }, { $ref: "#/$defs/plain" }, { $ref: "#/$defs/text", type: "string" }, { anyOf: [{ type: "string" }, { type: "number" }] }, { allOf: [text, { $ref: "#/$defs/plain" }] }];
+    expect(allow.map(nulled)).toEqual(allow.map(() => null));
+    expect(refuse.map(nulled)).toEqual(refuse.map(() => ""));
+  });
+
+  it("names the schemas a condition around a string reads it with, also below lists and through every branch and not", () => {
+    const [plain, wide, listed, whole] = [{ const: "" }, { const: "wide" }, { minLength: 1 }, { pattern: "^a" }];
+    const schema: SchemaNode = {
+      $defs: { condition: { anyOf: [{ properties: { layout: plain } }, { not: { properties: { layout: wide } } }] } },
+      type: "object",
+      properties: { layout: { type: "string" }, rows: { type: "array", items: { type: "string" }, contains: listed } },
+      allOf: [{ if: { $ref: "#/$defs/condition" }, then: { if: { properties: { rows: { items: whole } } } } }],
+    };
+    const read: Record<string, readonly SchemaNode[]> = {};
+    schemaWalk(schema, matches).mapStrings({ layout: "", rows: ["a"] }, (text, _judges, path, _mayBeNull, readers) => {
+      read[path.join("/")] = readers();
+      return text;
+    });
+    expect(read).toEqual({ layout: [plain, wide], "rows/0": [whole, listed] });
+    schemaWalk({ properties: { layout: {} }, if: { $dynamicRef: "#other" } }, matches).mapStrings({ layout: "" }, (text, _judges, _path, _mayBeNull, readers) => {
+      expect(readers()).toEqual([UNKNOWN_READER]);
+      return text;
+    });
   });
 
   it("answers a copy with the strings replaced and everything else as it was, a member named __proto__ included", () => {

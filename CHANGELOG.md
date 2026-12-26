@@ -520,8 +520,32 @@ section and later are checked against the rule reference.
   Rename the field in the model and move the stored values to the new column or key by hand.
 
   Upgrade rule: `boot/<code>`, `model/reserved-field-name`, `data/reserved-field-stored`
-- `content-default`: **`rejectNullRequired` is `true` by default.** An update that sets a required field that is not
-  localized to an explicit `null` answers `400` `VALIDATION` (`content.update`, with `details.problems`) instead of
+- `content-default`: **an empty text is stored as `null`**, in `text` and `richtext` fields, required or not, and inside a
+  JSON field where its schema lets a text be `null`. The answer of a write shows it. The first start converts the stored texts
+  once, beside the running server, and changes no `updatedAt`; take a backup before it. `""` stays where `null` means
+  something else. In a further language, one other than the default language, an emptied localized text stays `""` and shows
+  nothing, as in 6.x; to show the default language's text again, send `null`. In the default language the texts that decide
+  whether a document exists in it stay, and so does a field whose `""` a declared condition tells from `null`, such as
+  `liveWhen: { section: { ne: "intern" } }`; `kestrel check` names it (`empty-text-condition`). White space, `[]` and a JSON
+  field without a schema stay as well. Code that reads a text takes `text ?? ""`. A filter for `""` becomes one for `null`,
+  and one with `ne` in code of your own no longer finds these documents: declare it as `liveWhen` or name the values with
+  `in`. A `unique` field takes several documents without a text. A component that passes on an emptied text as `alt` sets `""`
+  itself where the image is decorative. When `defaultLocale` changes later, a text emptied in the former default language
+  shows the text of the new one; `kestrel check --db` and `kestrel update prepare` name it
+  (`empty-text-default-language-changed`). A schema of your own declares `["string", "null"]` where an emptied text is to
+  become `null`. See `docs/upgrading.md` § An emptied text is stored as `null`, also for the way back to 6.x.
+
+  Upgrade rule: `data/empty-texts`
+- `content-default`, `transfer-default`, `migrations-default`: `null` in a required `text` or `richtext` field is accepted
+  wherever `""` is, on create, update and `set`, in an import and in a content migration, also with
+  `rejectNullRequired: true`, where it answered `400`. A required text that is left out is refused as before, and an
+  empty one in live content too. The input schemas of `content.create`, `content.update` and `content.set` in the
+  manifest and in OpenAPI list `null` for these fields. A project that relied on the refusal for drafts checks the text
+  in a step of its own.
+
+  Upgrade rule: none, by hand
+- `content-default`: **`rejectNullRequired` is `true` by default.** An update that sets a required field that is neither
+  localized nor a text to an explicit `null` answers `400` `VALIDATION` (`content.update`, with `details.problems`) instead of
   clearing the field, and the input schema of `content.update` in the manifest and in OpenAPI no longer lists `null`
   for those fields. A client that clears a required field by sending `null` has to send a value, or the project sets
   `rejectNullRequired: false` in the module's config to keep the old behaviour. `content@1` is unchanged and
@@ -1029,8 +1053,8 @@ section and later are checked against the rule reference.
   document where the rule of a field cannot read a text; `unjudgedFailure` makes the refusal of it. `MARKUP_REASONS` lists the
   reasons `markup-too-deep` and `frames-too-complex`, each with the situation it stands for.
 - `sanitize-svg`: `SVG_REASONS` lists the reasons `style-too-complex` and `copied-styles-too-large`, each with the situation it stands for.
-- `contracts`: `helpers/schema-walk` with the walk through a JSON Schema that the sanitizer and the reference index share
-  and the keywords it depends on (`WALK_KEYWORDS`), and `helpers/schema-marks` with the marks it looks for. The
+- `contracts`: `helpers/schema-walk` with the walk through a JSON Schema that the sanitizer, the reference index and the
+  empty texts of `completeness@1` share and the keywords it depends on (`WALK_KEYWORDS`), and `helpers/schema-marks` with the marks it looks for. The
   `undeclared` of a walk names the parts of a value the schema does not declare, a block whose type is gone or a member no
   schema for its place knows, and its `withoutUndeclared` answers the value without them.
 - `redirects-default`: with `waitForDelivery: true`, `redirects.json` and `redirects.render` lead an old address only to one the
@@ -1049,6 +1073,14 @@ section and later are checked against the rule reference.
   file and the name of a version included, for a server and a
   browser alike, the refusal of a longer one (`tooLong`, `details.reason` `too-long`) and `textOfAtMost`, which declares a
   limit the step judges once it has corrected the text, as `x-kestrel-max-length`.
+- `upgrade`: `data/empty-texts` counts the stored empty texts per field and language: those 7.0 stores as `null` after
+  its first start, the alternative texts among them, and those that stay, with the condition that keeps them and how to state it. A
+  plugin's `dataModel` marks the text fields with `text: true` and the required ones with `required: true`.
+- `contracts`: `helpers/content-schema` exports `isTextField`, `decisiveFields` and `keptEmptyTexts`, `helpers/guards`
+  `areBothEmptyText` and a third argument of `deepEqual` for values that count as alike. `helpers/empty-text-conditions`
+  answers which text fields a declared condition reads that tells `""` from `null`, where it stands and how to state it so
+  that both get the same answer (`emptyTextConditions`, `tellsEmptyTextFromNull`, `alikeForEmptyAndNull`,
+  `conditionsOfManifest`).
 - `upgrade`: `data/name-length` lists the accounts whose name or role has more than 200 characters, `data/media-length`
   the media items with a longer folder, file name, AI tool or model than a new one may have.
 - `transfer-default`, `cli`: an export that holds entries a transfer file cannot take, such as an account with a longer name,
@@ -1314,12 +1346,13 @@ section and later are checked against the rule reference.
   stored value hold nothing: `gaps(target, value, limit)` answers their JSON Pointers in the order of the value and how
   many there are, `targets()` the fields it looks into. A missing member, `null`, `""` and `[]` hold nothing; `false`, `0`
   and blank text are values. The shared suite is `@michaelthielemann/kestrel-contracts/completeness.contract.test`,
-  `testing/fakeCompleteness` an in-memory provider. `helpers/completeness` has the rule itself, `isEmptyValue`,
+  `testing/fakeCompleteness` an in-memory provider. `withoutEmptyTexts(target, value)` answers the value with `null` for
+  each empty text at a place that may be `null`. `helpers/completeness` has the rule itself, `isEmptyValue`,
   `documentGaps` for a whole document and `incompleteIn` for one in several languages; it runs in a browser too.
 - `validate-jsonschema`: provides `completeness@1` beside `validate@1`, from two keywords of its schemas:
   `x-kestrel-filled` names the members of an object that must be filled before content goes live,
   `x-kestrel-filled-unless` exempts an object and everything below it. The check of a write ignores both, so a schema
-  that has neither, and every write, behaves as before.
+  that has neither, and every write, behaves as before. `withoutEmptyTexts()` reads the types of the schema instead.
 - `content-default`: the step `content.complete:<type>?<field>=<live>&initial=<state>` stands before a content write and
   refuses with 400, `details.reason` `incomplete` and the empty places in `details.gaps`, a write after which a live
   document would have an empty required field, its own or, with a `completeness@1` provider, one inside a field. A draft
@@ -2046,6 +2079,9 @@ section and later are checked against the rule reference.
   `HTML_ALLOWED_ATTRIBUTES` names them, and `normalizeHtmlAttributes` drops any other value.
 - `content-default`, `site-default`, `contracts`: the steps declare a `richtext` field with `format: "html"`, so `describe()`
   and the OpenAPI document tell it from a `text` field.
+- `revisions-default`: a save that differs from the last version only in an empty text that is `null` now adds no version,
+  so the first save after the update records none.
+- `workflow-default`: `workflow.apply` takes `null` as the comment of a transition, which means none, as `""` does.
 - `core`: a value other than `null` in a nullable place (`anyOf` with one branch that is not `null`) answers that
   branch's problems, such as `longer than maxLength 255`, instead of `matches none of the 2 anyOf schemas`.
 - `kestrel-ops`: the gate of a deploy records the places of the files in the journal, and `update rollback`, `abort`, `accept`,

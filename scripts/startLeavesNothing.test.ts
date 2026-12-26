@@ -141,6 +141,6 @@ describe("a start of the release on a copy, with work of its own and a night of 
   it("connects to no other address either, and leaves the schedule as it was", () => {
     expect(local.network).toEqual([]);
     expect(query(local.db, `SELECT "state", "claimedUntil" FROM workflow_schedules WHERE "documentId" = '${DUE}'`)).toEqual([{ state: "pending", claimedUntil: 0 }]);
-    expect(query(local.db, "SELECT count(*) AS n FROM news WHERE title__de = 'converted'")).toEqual([{ n: 3 }]);
+    expect(query(local.db, "SELECT text FROM notices")).toEqual([{ text: "converted" }]);
   });
 });

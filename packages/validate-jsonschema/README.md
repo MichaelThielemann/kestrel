@@ -339,6 +339,29 @@ therefore given the empty places of the others. A union by `type` has no such an
 value's `type` is looked at. A field whose schema has no `x-kestrel-filled` never has a gap. A value over `maxDepth` or `maxNodes` is one gap with the path `""`.
 A keyword of the wrong form stops the boot like any invalid schema.
 
+### Texts that may be `null`
+
+`withoutEmptyTexts()` of `completeness@1` replaces the empty texts inside a value by `null`; `content-default` asks for it before
+it stores a JSON field. It finds the schemas that judge a text the way the sanitizer does, through `$ref`, `allOf` and the
+branches of `anyOf` and `oneOf` the value can match. The text becomes `null` where all of them let it be `null` and one says
+that it is a string, as `{ "type": ["string", "null"] }` or a union of `string` and `null` does. A text declared as
+`"string"` alone stays `""`, and so does one with an `enum`, a `const`, `x-kestrel-ref` or a `format` other than `html`, and
+one whose schema names no type. Where a value matches several branches of a union and one of them refuses `null` for the
+text, it stays `""` too; tell such branches apart by a `const`, such as one for `type`.
+A text that a condition around it reads stays `""` where the condition answers `""` and `null` differently: an `if`, a
+`contains` or `x-kestrel-filled-unless` of an object or a list the text stands in, at any depth. `{ "const": "" }`,
+`{ "not": { "const": "" } }` and a `pattern` or `minLength` without `"type": "string"`, which `null` passes, do;
+`{ "const": "wide" }` and a condition that asks whether the member is filled,
+`{ "not": { "anyOf": [{ "type": "null" }, { "const": "" }] } }`, do not. A text also stays where nothing can tell how it is read:
+behind a `$ref` the validator cannot follow, in a `const` that is the whole object, beside `uniqueItems` or
+`x-kestrel-ascending` of a condition. Write the condition so that both answer alike, and the text becomes `null` at the next
+save of the entry; the start converts the stored texts of a JSON field once, not again after a change of its schema.
+
+A value that was valid stays valid, and one a restore from the trash accepts, over a bound or with an option that is not
+offered any more, stays one it accepts: where a rule beside the type refuses `null` at one of the places, such as `not` or
+`then`, the whole value is answered as it is, with all its empty texts, and so is one over `maxDepth` or `maxNodes`. A
+value that no longer fits its schema is read in every branch it may have been saved for.
+
 <!-- kestrel-docs:start -->
 ## Generated from the manifest
 `@michaelthielemann/kestrel-validate-jsonschema` – module `validate/jsonschema`: provides `validate@1`, `completeness@1`.

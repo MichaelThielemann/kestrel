@@ -27058,7 +27058,10 @@
           "type": "object",
           "properties": {
             "comment": {
-              "type": "string",
+              "type": [
+                "string",
+                "null"
+              ],
               "maxLength": 2000
             }
           },
@@ -29589,7 +29592,14 @@
               "type": "object",
               "properties": {
                 "title": {
-                  "type": "string"
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
                 },
                 "body": {
                   "anyOf": [
@@ -30122,7 +30132,14 @@
                   "maxLength": 255
                 },
                 "title": {
-                  "type": "string"
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
                 },
                 "body": {
                   "anyOf": [
@@ -54781,7 +54798,14 @@
               "type": "object",
               "properties": {
                 "title": {
-                  "type": "string"
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
                 },
                 "description": {
                   "anyOf": [
@@ -55908,7 +55932,10 @@
               "type": "object",
               "properties": {
                 "comment": {
-                  "type": "string",
+                  "type": [
+                    "string",
+                    "null"
+                  ],
                   "maxLength": 2000
                 }
               },
@@ -56335,7 +56362,10 @@
               "type": "object",
               "properties": {
                 "comment": {
-                  "type": "string",
+                  "type": [
+                    "string",
+                    "null"
+                  ],
                   "maxLength": 2000
                 }
               },

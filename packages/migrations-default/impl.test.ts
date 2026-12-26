@@ -281,12 +281,12 @@ describe("migrations/default dry run validation", () => {
     expect(real.message).toBe(dry.message);
   });
 
-  it("fails a dry run whose migration empties a required field when explicit nulls on required fields are rejected", async () => {
-    const migration: Migration = { id: "m1", collection: "notes", up: (ctx) => ({ ...ctx.document, label: null }) };
+  it("fails a dry run whose migration empties a required field that is no text when explicit nulls on required fields are rejected", async () => {
+    const migration: Migration = { id: "m1", collection: "notes", up: (ctx) => ({ ...ctx.document, label: null, total: null }) };
     const { migrations, content } = await createTestMigrations({ migrations: [migration], model: MODEL_WITH_NOTES, rejectNullRequired: true });
     expectOk(await content.create("notes", { label: "A", total: 1 }));
 
-    expect(expectErr(await migrations.apply({ dry: true }), "MIGRATION_FAILED").message).toMatch(/notes: label required$/);
+    expect(expectErr(await migrations.apply({ dry: true }), "MIGRATION_FAILED").message).toMatch(/notes: total required$/);
   });
 
   it("validates a localized write with the locale of its pass", async () => {
@@ -535,6 +535,7 @@ describe("migrations/default liveWhen", () => {
       const paths = Array.isArray(value) ? value.flatMap((row, i) => (boundaryCast<{ name?: string }>(row, "host").name ? [] : [`/${i}/name`])) : [];
       return { paths, total: paths.length };
     },
+    withoutEmptyTexts: (_target, value) => value,
   };
   const fields = { title: { type: "text", required: true, localized: true }, seats: { type: "number", required: true }, tags: { type: "json", required: true }, body: { type: "json" } } as const;
   const MODEL: ContentModel = {

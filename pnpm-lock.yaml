@@ -448,6 +448,9 @@ importers:
       '@michaelthielemann/kestrel-contracts':
         specifier: workspace:*
         version: link:../contracts
+      '@michaelthielemann/kestrel-persistence-sqlite':
+        specifier: workspace:*
+        version: link:../persistence-sqlite
       '@michaelthielemann/kestrel-validate-jsonschema':
         specifier: workspace:*
         version: link:../validate-jsonschema

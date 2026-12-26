@@ -51,6 +51,26 @@ function recording(): { db: Persistence; ensured: Ensured[]; writes: () => numbe
 }
 
 describe("content/default: the stored content model", () => {
+  it("takes the row another process recorded at the same time, and corrects one that says something else", async () => {
+    for (const other of [types({ title: "text" }), types({ title: "text", old: "text" })]) {
+      const db = createFakePersistence();
+      let raced = false;
+      const racing: Persistence = {
+        ...db,
+        createOne: async (...args) => {
+          if (args[0] === MODEL_COLLECTION && !raced) {
+            raced = true;
+            await start(db, other);
+          }
+          return db.createOne(...args);
+        },
+      };
+      await start(racing, types({ title: "text" }));
+      expect(raced).toBe(true);
+      expect(Object.keys((await stored(db))?.fields ?? {})).toEqual(["title"]);
+    }
+  });
+
   it("records every declared type on the first start and reports nothing", async () => {
     const db = createFakePersistence();
     const content = await start(db, types({ title: "text", views: { type: "number" }, body: { type: "richtext", localized: true } }, { locales: ["de", "en"], defaultLocale: "de" }));
