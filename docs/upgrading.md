@@ -1653,6 +1653,33 @@ imports and of exports are derived from these. Where you pass `moduleOfSteps` a 
 Look at entries of single types such a role has saved with 6.x: an empty field the role does not see may have been lost by
 that save. The versions of the entry (`revisions.list`, `revisions.read`) hold the earlier value.
 
+### A field grant holds for reading in every pipeline
+
+This concerns projects whose `authz-roles` config names a resource under `fields` for a role.
+
+In 6.x the grant cut an answer only where the pipeline ended with `authz.fields`, and nothing said when it did not. An
+earlier version, the page tree, a path preview, a workflow state and an export showed the role fields its grant leaves
+out, or their absence nowhere. The boot now refuses (`attach-failed`, module `authz/roles`) each pipeline such a role
+reaches that lacks the step for what it answers:
+
+- `authz.fields:<resource>?shape=item` or `?shape=list` at the end of a pipeline that answers an entry, a list of entries or
+  of the entries with a working copy, a media item or an account, also of one that changes or uploads a media item.
+- `authz.keepFields:<type>` behind `authz.require` and in front of `revisions.read`, `revisions.readCopy` and
+  `content.listTrash`. Put it in front of `revisions.list`, `revisions.label`, `workflow.status`, `workflow.history`,
+  `site.readTree` and `site.previewPath` too; for these `kestrel check` only reports it (`restricted-read`).
+- `authz.keepFields:media` in front of `media.upload`, `media.uploadWithId` and `media.replace`, next to `authz.fields:media` at
+  the end. The boot otherwise refuses the answer to a file that was there already.
+
+A client finds `notice.code` `withheld-fields` in the answers of the second group. It must not read a missing field as an
+empty one there. An empty `path` in a preview then means that the address is not shown.
+
+An export of a collection the user sees in part now fails with the reason `withheld-fields` and has no file. Let an account
+export that sees every field, or leave the area out.
+
+`links.report`, `references.report`, `references.referrers`, `references.referrersMany`, `insights.readStats` and
+`events.listDead` answer for entries of every type, and no step cuts them. `kestrel check` reports a pipeline with one of
+them that such a role reaches. Give its permission to roles without a field grant for a content type.
+
 ### Rate limit on public writes
 
 While a module registers `ratelimit.check` (`ratelimit-memory`, for example), a pipeline in `publicWrites` that does

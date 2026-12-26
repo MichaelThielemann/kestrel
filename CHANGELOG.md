@@ -75,6 +75,16 @@ section and later are checked against the rule reference.
   writes it are concerned. The boot now refuses such a pipeline, and a refusal of a write names no field the role does not
   receive. With one of these releases, end every pipeline that writes such a type with `authz.fields:<type>?shape=item`; what
   the role sends is not limited by that. See `docs/upgrading.md` § A field grant holds for writing too.
+- `authz-roles`, `revisions-default`, `workflow-default`, `site-default`, `transfer-default`: a role with a field grant could
+  read fields its grant leaves out. In 6.0.0 to 6.1.0 nothing said that a pipeline which answers an entry, a list, a media item
+  or an account lacks `authz.fields`. `revisions.read` answered a version whole and `revisions.list` the state of each,
+  `site.readTree` and `site.previewPath` the titles and addresses of other entries, and in 6.1.0 `workflow.status` and
+  `workflow.history` a state the role does not see; no step could cut these answers. In 6.1.0 an export of a role left out what
+  `authz.fields` cut, but ended as complete, and it held everything where the read pipeline lacked the step. Projects that name
+  a resource under `fields` for a role are concerned. The boot now refuses such a pipeline, and these steps leave the fields
+  out. With one of these releases, end every pipeline that reads such an entry with `authz.fields:<resource>`, and give the
+  permission for versions, the page tree, path previews, workflow states and exports only to roles that see every field. See
+  `docs/upgrading.md` § A field grant holds for reading in every pipeline.
 
 ### Breaking
 
@@ -1072,6 +1082,17 @@ section and later are checked against the rule reference.
   value is above `maxDepth` or `maxNodes` of the provider is not delivered; its page goes offline with the reason
   `value-too-large`, and the log names the entry, the field, the cause and the fix. Files written before keep the old content
   until the page is rendered again. See `docs/upgrading.md` § Content the schemas no longer declare is not delivered.
+- `authz-roles`: **a field grant holds for reading in every pipeline.** The boot refuses a pipeline that a role `fields` names
+  for a resource reaches when it answers an entry, a list, a media item or an account without `authz.fields` at its end, or runs
+  `revisions.read`, `revisions.readCopy` or `content.listTrash` without `authz.keepFields:<type>` in front. `kestrel check` lists
+  the ones it cannot be sure of (`restricted-read`), among them pipelines that show a state, a title or an address and reports
+  over entries of every type. A project without `fields` needs nothing. See `docs/upgrading.md` § A field grant holds for reading
+  in every pipeline.
+  Upgrade rule: none, by hand
+- `transfer-default`: **an export of a collection the user sees in part fails** with the reason `withheld-fields`, without a
+  file, instead of a file that lacks the fields and says that it is complete. `deriveTransferPipelines` puts
+  `authz.keepFields` in place of `authz.fields` into an export pipeline. Let an account export that sees every field, or leave
+  the area out.
   Upgrade rule: none, by hand
 - `content-default`: `content.update` and `content.set` no longer delete without a word what a stored `json` field holds and
   its schema no longer declares, such as a block of a removed type. They answer 409 with `details.reason` `undeclared`, the
@@ -1121,6 +1142,12 @@ section and later are checked against the rule reference.
   none. `content-default`, `revisions-default`, `migrations-default`, `workflow-default`, `site-default`,
   `validate-jsonschema`, `references-default` and `redirects-default` use it, with the reasons `kept-field`, `kept-required`
   and `kept-invalid`. See `docs/contracts.md` § Fields a write must leave as they are.
+- `revisions-default`, `content-default`, `workflow-default`, `site-default`: `notice` with the code `withheld-fields` in the
+  answers of `revisions.read`, `revisions.readCopy`, `revisions.list`, `content.listTrash`, `workflow.status`,
+  `workflow.history` and `site.previewPath` to a caller that sees the entry in part. It is the same for every entry and names no
+  field. `helpers/kept-fields` of `contracts` holds its words and its schema.
+- `media-default`: behind `authz.keepFields:media`, `media.upload`, `media.uploadWithId` and `media.replace` answer an item that was
+  there already without the members the caller does not see, since such a run ends before `authz.fields`.
 - `core`: `describe().requiredUnless` names a context key. In a run where an earlier step set it, the input check does not
   ask for the required members of the body, because the step judges them by what is stored. The boot refuses a value that
   is no context key, a key every run may hold such as `body`, and one without an `input`.

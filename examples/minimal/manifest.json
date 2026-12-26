@@ -19016,6 +19016,25 @@
             "recordsActor": {
               "type": "boolean",
               "description": "whether the entries record who deleted them (trashRecordsActor); without it every deletedBy is empty"
+            },
+            "notice": {
+              "type": "object",
+              "description": "Fields the caller may not see are left out of the answer; missing when nothing was held back from it",
+              "properties": {
+                "code": {
+                  "type": "string",
+                  "enum": [
+                    "withheld-fields"
+                  ]
+                },
+                "message": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "code",
+                "message"
+              ]
             }
           },
           "required": [
@@ -20436,6 +20455,25 @@
                   "type": "null"
                 }
               ]
+            },
+            "notice": {
+              "type": "object",
+              "description": "Fields the caller may not see are left out of the answer; missing when nothing was held back from it",
+              "properties": {
+                "code": {
+                  "type": "string",
+                  "enum": [
+                    "withheld-fields"
+                  ]
+                },
+                "message": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "code",
+                "message"
+              ]
             }
           },
           "required": [
@@ -20782,6 +20820,25 @@
               "type": [
                 "object",
                 "null"
+              ]
+            },
+            "notice": {
+              "type": "object",
+              "description": "Fields the caller may not see are left out of the answer; missing when nothing was held back from it",
+              "properties": {
+                "code": {
+                  "type": "string",
+                  "enum": [
+                    "withheld-fields"
+                  ]
+                },
+                "message": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "code",
+                "message"
               ]
             }
           },
@@ -21148,6 +21205,25 @@
                 "string",
                 "null"
               ]
+            },
+            "notice": {
+              "type": "object",
+              "description": "Fields the caller may not see are left out of the answer; missing when nothing was held back from it",
+              "properties": {
+                "code": {
+                  "type": "string",
+                  "enum": [
+                    "withheld-fields"
+                  ]
+                },
+                "message": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "code",
+                "message"
+              ]
             }
           },
           "required": [
@@ -21297,6 +21373,25 @@
                 "revisionId",
                 "dropped",
                 "missing"
+              ]
+            },
+            "notice": {
+              "type": "object",
+              "description": "Fields the caller may not see are left out of the answer; missing when nothing was held back from it",
+              "properties": {
+                "code": {
+                  "type": "string",
+                  "enum": [
+                    "withheld-fields"
+                  ]
+                },
+                "message": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "code",
+                "message"
               ]
             }
           },
@@ -27603,6 +27698,25 @@
                   "blocked"
                 ]
               }
+            },
+            "notice": {
+              "type": "object",
+              "description": "Fields the caller may not see are left out of the answer; missing when nothing was held back from it",
+              "properties": {
+                "code": {
+                  "type": "string",
+                  "enum": [
+                    "withheld-fields"
+                  ]
+                },
+                "message": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "code",
+                "message"
+              ]
             }
           },
           "required": [
@@ -27749,6 +27863,25 @@
             },
             "total": {
               "type": "number"
+            },
+            "notice": {
+              "type": "object",
+              "description": "Fields the caller may not see are left out of the answer; missing when nothing was held back from it",
+              "properties": {
+                "code": {
+                  "type": "string",
+                  "enum": [
+                    "withheld-fields"
+                  ]
+                },
+                "message": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "code",
+                "message"
+              ]
             }
           },
           "required": [
@@ -42324,6 +42457,25 @@
                       "blocked"
                     ]
                   }
+                },
+                "notice": {
+                  "type": "object",
+                  "description": "Fields the caller may not see are left out of the answer; missing when nothing was held back from it",
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "withheld-fields"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "message"
+                  ]
                 }
               },
               "required": [
@@ -42530,6 +42682,25 @@
                 },
                 "total": {
                   "type": "number"
+                },
+                "notice": {
+                  "type": "object",
+                  "description": "Fields the caller may not see are left out of the answer; missing when nothing was held back from it",
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "withheld-fields"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "message"
+                  ]
                 }
               },
               "required": [
@@ -43606,6 +43777,25 @@
                     "dropped",
                     "missing"
                   ]
+                },
+                "notice": {
+                  "type": "object",
+                  "description": "Fields the caller may not see are left out of the answer; missing when nothing was held back from it",
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "withheld-fields"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "message"
+                  ]
                 }
               },
               "required": [
@@ -43822,6 +44012,25 @@
                   "type": [
                     "string",
                     "null"
+                  ]
+                },
+                "notice": {
+                  "type": "object",
+                  "description": "Fields the caller may not see are left out of the answer; missing when nothing was held back from it",
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "withheld-fields"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "message"
                   ]
                 }
               },
@@ -44689,6 +44898,25 @@
                     {
                       "type": "null"
                     }
+                  ]
+                },
+                "notice": {
+                  "type": "object",
+                  "description": "Fields the caller may not see are left out of the answer; missing when nothing was held back from it",
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "withheld-fields"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "message"
                   ]
                 }
               },

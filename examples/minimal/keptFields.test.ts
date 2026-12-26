@@ -238,7 +238,7 @@ describe("a write by an account that sees an entry in part", () => {
     await save({ [shown]: "Zwei", remark: "Hidden remark, later", sku: "Hidden sku" }, "owner");
     const { items } = await done("owner", type === "posts" ? "postVersions" : "settingsVersions", { params: { id }, query: { locale: "de" } });
     const versions = boundaryCast<Array<{ id: string }>>(items, "json");
-    const notice = { code: "kept-fields", message: "The fields this account may not see were not restored; they keep the value they had before." };
+    const notice = { code: "kept-fields", message: "A restore leaves the fields this account may not see as they are." };
     for (const [version, title] of [[versions[1]?.id, type === "posts" ? "Titel" : "Name"], [versions[0]?.id, "Zwei"]] as const) {
       const answer = await done("editor", restore, { params: { id, revisionId: version ?? "" }, query: { locale: "de" } });
       expect(answer).toMatchObject({ [shown]: title, restore: { revisionId: version, dropped: [], missing: [], notice } });

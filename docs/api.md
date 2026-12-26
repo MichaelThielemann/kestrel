@@ -595,7 +595,10 @@ A caller kept to a field grant changes only the fields it receives whole (`authz
 pipelines). It leaves the others out of a `POST`, `PATCH` or `PUT`, also as `null`: they keep their value, and a request that sends one → 400 with `details.reason`
 `kept-field` and the names in `details.fields`. A write such a field stands in the way of → 400 with `kept-required` (a
 required one is empty) or `kept-invalid` (its stored value is refused), without a name. The answer to a restore of a
-version then has `restore.notice` with `code` `kept-fields`.
+version then has `restore.notice` with `code` `kept-fields`. An earlier version, a working copy, the trash, a workflow
+status and a path preview come to such a caller without the fields it does not see, with `notice` whose `code` is
+`withheld-fields`; that says nothing about what they hold. An export it starts of a collection it sees in part fails with
+the reason `withheld-fields`.
 
 `limit` and `offset` must be integers (`limit` ≥ 1, `offset` ≥ 0); an invalid value or a
 `limit` above the ceiling (`maxLimit` in the `content/default` config, default 200) → 400. Without

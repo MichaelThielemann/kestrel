@@ -340,8 +340,11 @@ steps: ["authn.requireUser", "authz.require:pages.write", "authz.keepFields:page
 `validate.check`, `references.check`, `workflow.guard` and `revisions.restore`. Every step behind it leaves the fields
 the caller does not see as they are, refuses a request that sends one, and names none in an answer.
 `authz.fields:<resource>?shape=item` ends the pipeline, because a write answers the whole entry. The boot refuses a
-pipeline such a role is sure to reach without them. See the
-[README of `authz-roles`](../packages/authz-roles/README.md).
+pipeline such a role is sure to reach without them.
+
+A pipeline that only reads needs one of the two: `authz.fields` at the end when it answers the entry itself or a list, and
+`authz.keepFields` in front of a step that shows it in a form of its own, such as `revisions.read`, `content.listTrash` or
+`workflow.status`. See the [README of `authz-roles`](../packages/authz-roles/README.md).
 
 ### Content the Site No Longer Declares
 
