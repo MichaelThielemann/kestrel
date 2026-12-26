@@ -1,11 +1,8 @@
 import type { PipelineManifest } from "@michaelthielemann/kestrel";
-import { contentChangeOf } from "@michaelthielemann/kestrel-contracts/helpers/content-writes";
-import { stepTargetOf } from "@michaelthielemann/kestrel-contracts/helpers/jobs.pipelines";
 import { expectedShape } from "./fields.ts";
 import type { Config, GateWarning } from "./impl.ts";
-import { answeringStep, answersEntry, answersSomeone, contentModulesOf, cutResourceOf, grantsOf, identifies, judge, KEEP, own, reaching, resourcesOf, typeOf, type GateFindings, type GateManifest, type Lack } from "./restricted.ts";
+import { answeringStep, answersEntry, answersSomeone, contentModulesOf, cutResourceOf, grantsOf, identifies, judge, KEEP, keptBefore, own, reaching, resourcesOf, typeOf, writtenTypes, type GateFindings, type GateManifest, type Lack } from "./restricted.ts";
 
-const ENTRY_WRITES_BESIDE_CONTENT: ReadonlySet<string> = new Set(["persistence.createOne", "persistence.updateOne", "revisions.saveCopy", "revisions.applyCopy", "revisions.dropCopy", "workflow.apply", "workflow.schedule", "workflow.unschedule"]);
 const NAMES_NO_FIELD: ReadonlySet<string> = new Set(["references.remap"]);
 
 const REPORTS = [
@@ -16,11 +13,10 @@ const REPORTS = [
 function lacksOf(pipeline: PipelineManifest, type: string, resource: string, answers: boolean): Lack[] {
   const { steps } = pipeline;
   const lacks: Lack[] = [];
-  const first = steps.findIndex((step) => typeOf(step) === type && !step.name.startsWith("authz.") && !NAMES_NO_FIELD.has(step.name));
-  const spec = steps[first]?.spec;
-  const kept = steps.slice(0, Math.max(first, 0)).flatMap((step) => (step.name === KEEP ? [stepTargetOf(step.spec) ?? ""] : []));
-  if (spec !== undefined && !kept.includes(resource)) {
-    lacks.push({ guard: kept[0], what: `does not run ${KEEP}:${resource} before ${spec}, so such a caller can change a field it does not see, or a refusal can name one`, fix: `run ${KEEP}:${resource} before ${spec}` });
+  const first = steps.find((step) => typeOf(step) === type && !step.name.startsWith("authz.") && !NAMES_NO_FIELD.has(step.name));
+  const kept = first === undefined ? [resource] : keptBefore(pipeline, first);
+  if (first !== undefined && !kept.includes(resource)) {
+    lacks.push({ guard: kept[0], what: `does not run ${KEEP}:${resource} before ${first.spec}, so such a caller can change a field it does not see, or a refusal can name one`, fix: `run ${KEEP}:${resource} before ${first.spec}` });
   }
   const cut = cutResourceOf(pipeline);
   if (answers && cut !== resource) {
@@ -62,13 +58,7 @@ export function restrictedWrites(config: Config, manifest: GateManifest): GateFi
   const warnings: GateWarning[] = [];
   for (const pipeline of manifest.pipelines.filter(identifies)) {
     const answering = answered(pipeline) ? answeringStep(pipeline, contentModules) : undefined;
-    const types = new Set<string>();
-    for (const step of pipeline.steps) {
-      const type = typeOf(step);
-      const change = contentChangeOf(step, contentModules);
-      if (type !== undefined && (change === "write" || change === "removeTranslation" || ENTRY_WRITES_BESIDE_CONTENT.has(step.name))) types.add(type);
-    }
-    for (const type of types) {
+    for (const type of writtenTypes(pipeline, contentModules)) {
       const answers = answering !== undefined && typeOf(answering) === type && answersEntry(answering, contentModules);
       for (const resource of resourcesOf(manifest, contentModules, type)) {
         for (const lack of lacksOf(pipeline, type, resource, answers)) {

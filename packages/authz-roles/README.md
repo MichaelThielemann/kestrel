@@ -162,6 +162,31 @@ tell such a role what became of the other fields, because the step `revisions.re
 is missing or the grant leaves `restore` or `_appliedCopy` out. A pipeline that only events or a schedule start needs
 `authz.keepFields` alone, and only when a step in it sets an identity. A project without `fields` needs neither step.
 
+**Reading.** `authz.fields` cuts an answer that is the entry itself, a list of entries, a media item or an account. A step
+that shows an entry in a form of its own needs `authz.keepFields` in front of it instead, and leaves out itself what the
+caller does not see:
+
+| Step | What a caller that sees the entry in part receives |
+|---|---|
+| `revisions.read`, `revisions.readCopy`, `content.listTrash` | the version, the working copy with what it began from, or the deleted entry without those fields |
+| `revisions.list`, `revisions.label` | `status: null` and `live: false` when it does not see the state field |
+| `workflow.status` | a transition blocked by a field it does not see says so without naming it; without the state field no state, transition or plan |
+| `workflow.history` | an empty page when it does not see the state field |
+| `site.readTree`, `site.previewPath` | ids in place of labels it does not see, no address made of a slug or a parent it does not see, and no live state when it does not see the field that decides it |
+| `media.upload`, `media.uploadWithId`, `media.replace` | the item without those members where the file was there already and the run ends before `authz.fields` |
+| `transfer.appendExport` | no file: the export fails with the reason `withheld-fields` |
+
+The answers of `revisions.read`, `readCopy` and `list`, `content.listTrash`, `workflow.status` and `history` and
+`site.previewPath` then carry `notice: { code: "withheld-fields", message }`, the same words whatever is stored.
+`examples/minimal/keptReads.test.ts` shows each step.
+
+The boot refuses a pipeline that answers an entry, a media item or an account without the step it needs, by the same rule
+as for writing. It warns (`restricted-read`) where that is not certain, where a step shows only a state, a title or an
+address, which the grant may name, and where a pipeline such a role reaches answers for entries of every type:
+`links.report`, `references.report`, `references.referrers`, `references.referrersMany`, and `insights.readStats` and
+`events.listDead`, which repeat the messages of failed runs. No step cuts those, so give their permission only to roles
+without a field grant for a content type. A refusal of `references.guard` names the fields that refer to an entry as well.
+
 What the steps do not cover: a write of a module that keeps entries of its own, such as an item of `media-default` or a
 user, a step of your own that writes through the `persistence` provider, and code that calls the provider
 itself, such as a migration.

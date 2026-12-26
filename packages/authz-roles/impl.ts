@@ -5,6 +5,8 @@ import { ok, type Result } from "@michaelthielemann/kestrel/result";
 import { resolveOutputSchema } from "@michaelthielemann/kestrel/schema";
 import { anonymousCan, matches, requiredPermissions } from "./permissions.ts";
 import { namedRoles } from "./roleNames.ts";
+import { restrictedReads } from "./reading.ts";
+import { keptBefore } from "./restricted.ts";
 import { restrictedWrites } from "./writing.ts";
 import { answerShape, declaredPath, expectedShape, fieldTree, isBareList, itemSchemas, parseFieldsArgument, shapeFits, uncoveredMember, type AnswerShape, type FieldTree } from "./fields.ts";
 export { anonymousCan, matches, requiredPermissions } from "./permissions.ts";
@@ -223,15 +225,20 @@ function grantLabel(config: Config, audience: string, resource: string): string 
   return own(config.anonymousFields, resource) === undefined ? `${role} does not grant` : `${role} and anonymousFields.${resource} do not grant`;
 }
 
+const CUTS_ITS_EARLY_ANSWER: ReadonlySet<string> = new Set(["media.upload", "media.uploadWithId", "media.replace"]);
+
 function terminalProblems(config: Config, cut: FieldCut): string[] {
   const problems: string[] = [];
   const audiences = Object.entries(answersOf(config, cut.resource));
   for (const step of cut.terminals) {
+    const cutsItself = CUTS_ITS_EARLY_ANSWER.has(step.name);
+    if (cutsItself && keptBefore(cut.pipeline, step).includes(cut.resource)) continue;
+    const fix = cutsItself ? ` – run authz.keepFields:${cut.resource} before ${step.spec}, which then leaves it out itself` : "";
     const head = `authz/roles: pipeline "${cut.pipeline.name}" can end at ${step.spec} before authz.fields:${cut.resource}, and that answer`;
     for (const [audience, paths] of audiences) {
       const uncovered = uncoveredMember(step.description.terminalOutput!, fieldTree(paths));
       if (uncovered === undefined) continue;
-      problems.push(uncovered.kind === "ungranted" ? `${head} carries "${uncovered.path}", which ${grantLabel(config, audience, cut.resource)}` : `${head} is an open object at ${uncovered.path === "" ? "the root" : uncovered.path}, which no grant can bound`);
+      problems.push(uncovered.kind === "ungranted" ? `${head} carries "${uncovered.path}", which ${grantLabel(config, audience, cut.resource)}${fix}` : `${head} is an open object at ${uncovered.path === "" ? "the root" : uncovered.path}, which no grant can bound${fix}`);
       if (uncovered.kind === "open") break;
     }
   }
@@ -289,7 +296,7 @@ export function fieldGrantProblems(config: Config, manifest: Pick<Manifest, "pip
 
 /** A condition `attach` reports as a boot warning; `check` names the check that found it. */
 export interface GateWarning {
-  check: "missing-permission" | "unknown-pipeline" | "restricted-write";
+  check: "missing-permission" | "unknown-pipeline" | "restricted-write" | "restricted-read";
   pipeline: string;
   message: string;
   hint: string;
@@ -438,7 +445,7 @@ export interface AuthzRoles extends Authz {
   fieldsFor(identity: Identity | undefined, resource: string): "all" | FieldTree | undefined;
   /** See {@link answersOf}. */
   answersOf(resource: string): Record<string, string[]>;
-  /** Checks the booted pipelines: reports the role names {@link namedRoles} finds, {@link missingPermissionWarnings}, {@link unknownPipelineWarnings} and the warnings of {@link restrictedWrites} through `kestrel.warn` and throws on every other problem, {@link publicWriteProblems}, {@link publicWriteRateLimitProblems} and the problems of {@link restrictedWrites} included, one per line. */
+  /** Checks the booted pipelines: reports the role names {@link namedRoles} finds, {@link missingPermissionWarnings}, {@link unknownPipelineWarnings} and the warnings of {@link restrictedWrites} and {@link restrictedReads} through `kestrel.warn` and throws on every other problem, {@link publicWriteProblems}, {@link publicWriteRateLimitProblems} and the problems of {@link restrictedWrites} and {@link restrictedReads} included, one per line. */
   attach(kestrel: AttachContext): Detach;
   /** Per booted pipeline: `granted` when the caller passes every `authz.require` step, `denied` when it fails one, `unknown` when the pipeline has none. Without an identity the `anonymous` grants decide, as in `authz.require`; a signed-in caller holds its roles' grants and the `anonymous` ones. */
   describePipelineAccess(identity: Identity | undefined): Record<string, PipelineVerdict>;
@@ -486,10 +493,10 @@ export function createAuthzRoles(given: Config): AuthzRoles {
     },
     attach(kestrel) {
       const manifest = kestrel.describe();
-      const writes = restrictedWrites(config, manifest);
-      for (const warning of [...warnings, ...missingPermissionWarnings(config, manifest), ...unknownPipelineWarnings(config, manifest), ...writes.warnings]) kestrel.warn?.(warning);
+      const restricted = [restrictedWrites(config, manifest), restrictedReads(config, manifest)];
+      for (const warning of [...warnings, ...missingPermissionWarnings(config, manifest), ...unknownPipelineWarnings(config, manifest), ...restricted.flatMap((found) => found.warnings)]) kestrel.warn?.(warning);
       assertAnonymousAccess(config, manifest);
-      const problems = [...publicWriteProblems(config, manifest), ...publicWriteRateLimitProblems(config, manifest), ...roleGateProblems(config, manifest), ...fieldGrantProblems(config, manifest), ...writes.problems];
+      const problems = [...publicWriteProblems(config, manifest), ...publicWriteRateLimitProblems(config, manifest), ...roleGateProblems(config, manifest), ...fieldGrantProblems(config, manifest), ...restricted.flatMap((found) => found.problems)];
       if (problems.length > 0) throw new Error(problems.join("\n"));
       gates = new Map(manifest.pipelines.map((p): [string, readonly string[]] => [p.name, requiredPermissions(p)]));
       return () => {

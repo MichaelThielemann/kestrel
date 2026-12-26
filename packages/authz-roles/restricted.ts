@@ -16,6 +16,7 @@ export interface GateFindings {
 
 export const KEEP = "authz.keepFields";
 const CUT = "authz.fields";
+const WRITES_BESIDE_CONTENT: ReadonlySet<string> = new Set(["persistence.createOne", "persistence.updateOne", "revisions.saveCopy", "revisions.applyCopy", "revisions.dropCopy", "workflow.apply", "workflow.schedule", "workflow.unschedule"]);
 const ANSWERS_ENTRY: ReadonlySet<string> = new Set(["content.get", "content.list", "persistence.createOne", "persistence.updateOne", "persistence.findOne", "persistence.findMany", "revisions.listCopies", "site.resolve", "workflow.apply"]);
 
 export const own = <T>(record: Readonly<Record<string, T>> | undefined, key: string): T | undefined => (record !== undefined && Object.hasOwn(record, key) ? record[key] : undefined);
@@ -33,6 +34,9 @@ export const contentModulesOf = (manifest: Pick<Manifest, "modules">): ReadonlyS
 
 export const identifies = ({ steps }: PipelineManifest): boolean => steps.some((step) => step.description.writes.some((path) => path === "identity" || path === "identity?"));
 
+/** The resources whose fields the pipeline keeps before it runs `step`. */
+export const keptBefore = ({ steps }: PipelineManifest, step: ManifestStep): string[] => steps.slice(0, steps.indexOf(step)).flatMap((before) => (before.name === KEEP ? [stepTargetOf(before.spec) ?? ""] : []));
+
 /** Whether a run of a pipeline can answer someone; one that only events or a schedule start cannot. */
 export function answersSomeone(manifest: Pick<Manifest, "triggers">): (pipeline: PipelineManifest) => boolean {
   const routed = new Set(manifest.triggers.http.map((route) => route.pipeline));
@@ -44,6 +48,17 @@ export function answersSomeone(manifest: Pick<Manifest, "triggers">): (pipeline:
 export function answersEntry(step: ManifestStep, contentModules: ReadonlySet<string>): boolean {
   const change = contentChangeOf(step, contentModules);
   return change === "write" || change === "removeTranslation" || ANSWERS_ENTRY.has(step.name);
+}
+
+/** The types of which the pipeline writes entries. */
+export function writtenTypes({ steps }: PipelineManifest, contentModules: ReadonlySet<string>): ReadonlySet<string> {
+  return new Set(
+    steps.flatMap((step) => {
+      const type = typeOf(step);
+      const change = contentChangeOf(step, contentModules);
+      return type !== undefined && (change === "write" || change === "removeTranslation" || WRITES_BESIDE_CONTENT.has(step.name)) ? [type] : [];
+    }),
+  );
 }
 
 /**
@@ -94,13 +109,18 @@ export interface Lack {
   fix: string;
 }
 
-/** What `lack` of `pipeline` means for the roles with a field grant for `resource`: a problem when one of them is sure to reach it and the grant names the type itself, otherwise a warning. */
-export function judge(config: Config, pipeline: PipelineManifest, type: string, resource: string, { guard, what, fix }: Lack, check: GateWarning["check"]): GateFindings {
+/**
+ * What a lack of `pipeline` means for the roles with a field grant for `resource`: a problem when one of them is sure to
+ * reach it, the grant names the type itself, and the lack is `certain` to show or change a field the grant leaves out;
+ * otherwise a warning.
+ */
+export function judge(config: Config, pipeline: PipelineManifest, type: string, resource: string, { guard, what, fix }: Lack, check: GateWarning["check"], certain = true): GateFindings {
   const reached = reaching(config, pipeline, type, resource, guard);
   if (reached === undefined) return { problems: [], warnings: [] };
   const { roles, alone } = reached;
   const head = `authz/roles: pipeline "${pipeline.name}" ${what}: ${grantsOf(roles, resource, type)}`;
   const hint = guard === undefined ? fix : `${fix}, or name what may be seen in ${roles.map((role) => `fields.${role}.${guard}`).join(" and ")}`;
-  if (alone && resource === type) return { problems: [`${head} – ${hint}`], warnings: [] };
-  return { problems: [], warnings: [{ check, pipeline: pipeline.name, message: alone ? `${head}, if the grants for "${resource}" are meant for it` : `${head} that holds these roles together`, hint }] };
+  if (alone && resource === type && certain) return { problems: [`${head} – ${hint}`], warnings: [] };
+  const doubt = !alone ? " that holds these roles together" : resource === type ? "" : `, if the grants for "${resource}" are meant for it`;
+  return { problems: [], warnings: [{ check, pipeline: pipeline.name, message: `${head}${doubt}`, hint }] };
 }

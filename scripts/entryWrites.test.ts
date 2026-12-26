@@ -8,6 +8,7 @@ import { descriptionOf, shippedSteps, type ShippedSteps } from "./shippedSteps.t
 const FOLLOWS_A_WRITE = "stands behind a write of the same entry in its pipeline, which the check of authz-roles holds to the grant";
 const FILLS_THE_BODY = "puts a stored entry into the payload for the write behind it, which the check of authz-roles holds to the grant";
 const CLEANS = "cleans the payload of the write behind it, which the check of authz-roles holds to the grant";
+const MEDIA = "writes a media item, whose own answer to a file that was there already leaves the fields out, and the cut at the end the others";
 const HONOURS_ON_ITS_OWN: Readonly<Record<string, string>> = {
   "content.dropTrash": FOLLOWS_A_WRITE,
   "site.indexPath": FOLLOWS_A_WRITE,
@@ -19,6 +20,11 @@ const HONOURS_ON_ITS_OWN: Readonly<Record<string, string>> = {
   "revisions.restore": FILLS_THE_BODY,
   "migrations.upgrade": FILLS_THE_BODY,
   "redirects.validate": "judges the redirects field of the write behind it, and names no type in its argument",
+  "media.replace": MEDIA,
+  "media.upload": MEDIA,
+  "media.uploadWithId": MEDIA,
+  "revisions.label": "names a version, and shows the state in it only to a caller that sees it, which the check of authz-roles asks for as a read",
+  "transfer.appendExport": "refuses an export that would lack the fields",
   "site.indexMounts": "judges the paths a write in front of it changed, and names no type in its argument",
 };
 
@@ -31,7 +37,7 @@ const NO_ENTRY = "handles jobs, plans, uploads or accounts, and no field of an e
 const WRITES_NO_FIELD: Readonly<Record<string, readonly string[]>> = {
   [REMOVES]: ["content.remove", "content.removeTranslation", "content.trash", "content.trashTranslation", "content.purgeTrash", "persistence.deleteOne", "revisions.remove", "revisions.removeTrashed", "revisions.removeTranslation", "workflow.remove"],
   [OWN_RECORDS]: [
-    ...["content.markTranslationCurrent", "content.anonymizeTrashActor", "revisions.record", "revisions.label", "revisions.reassignAuthor", "revisions.prune", "workflow.reassignActor"],
+    ...["content.markTranslationCurrent", "content.anonymizeTrashActor", "revisions.record", "revisions.reassignAuthor", "revisions.prune", "workflow.reassignActor"],
     ...["site.announcePaths", "site.resumePaths", "site.planRebuild", "site.applyRebuild", "references.index", "references.unindex", "references.scan", "references.rebuild", "links.extract", "links.unextract", "links.check", "links.rebuild"],
     ...["redirects.recordMoves", "redirects.export", "redirects.requestRefresh", "redirects.removeAuto"],
     ...["markPaths", "markWithheld", "publish", "unpublish", "publishAll", "exportIndexes", "exportLlmsFull", "exportSearchIndex", "exportData", "markDependents", "markMoved", "markAll", "checkBuild", "republishOutput", "requestIndexes", "resumeStale", "retryStale"].map((step) => `delivery.${step}`),
@@ -39,7 +45,7 @@ const WRITES_NO_FIELD: Readonly<Record<string, readonly string[]>> = {
   [WHOLE_STOCK]: ["migrations.apply", "persistence.checkpoint", "persistence.snapshot"],
   [STARTS_RUNS]: [
     ...["start", "retry", "advance", "loadEntry", "recordWrite", "recordCorrectedWrite", "recordRestore"].map((step) => `bulk.${step}`),
-    ...["check", "confirm", "retry", "advance", "startExport", "loadExportChunk", "appendExport", "loadEntry", "recordWrite", "recordCheck"].map((step) => `transfer.${step}`),
+    ...["check", "confirm", "retry", "advance", "startExport", "loadExportChunk", "loadEntry", "recordWrite", "recordCheck"].map((step) => `transfer.${step}`),
   ],
   [NO_ENTRY]: ["bulk.cancel", "bulk.remove", "bulk.removeUser", "transfer.createUpload", "transfer.uploadPart", "transfer.stage", "transfer.sweep", "transfer.cancel", "transfer.cancelJob", "workflow.emitDue", "workflow.emitMissed", "workflow.loadMissed"],
   "runs a plan that workflow.schedule made, which refuses one of a state its caller does not see": ["workflow.applyScheduled"],
@@ -48,6 +54,10 @@ const WRITES_NO_FIELD: Readonly<Record<string, readonly string[]>> = {
 
 const ANSWERS_THE_ENTRY = ["content.create", "content.createWithId", "content.set", "content.update", "persistence.createOne", "persistence.updateOne", "workflow.apply"];
 const ANSWERS_WITHOUT_IT: Readonly<Record<string, string>> = {
+  "media.replace": "answers a media item, which the check of authz-roles asks to be cut as a read",
+  "media.upload": "answers media items, which the check of authz-roles asks to be cut as a read",
+  "media.uploadWithId": "answers a media item, which the check of authz-roles asks to be cut as a read",
+  "revisions.label": "answers the version it named",
   "revisions.saveCopy": "leaves the fields out of its answer itself",
   "workflow.schedule": "answers the plan",
   "workflow.unschedule": "answers how many plans it took back",
@@ -75,7 +85,7 @@ const storesWithoutContent = (mod: ShippedSteps["modules"][number]): boolean => 
 const reachesContent = ({ provides = [], requires = [], optional = [] }: ShippedSteps["modules"][number]): boolean =>
   provides.some(({ name }) => name === "content@1" || name.startsWith("persistence@")) || [...requires, ...optional].some(({ name }) => name === "content@1");
 
-const PREFIXES: Readonly<Record<string, string>> = { "content-default": "content", "migrations-default": "migrations", "persistence-sqlite": "persistence", "redirects-default": "redirects", "references-default": "references", "revisions-default": "revisions", "site-default": "site", "validate-jsonschema": "validate", "workflow-default": "workflow" };
+const PREFIXES: Readonly<Record<string, string>> = { "content-default": "content", "media-default": "media", "migrations-default": "migrations", "persistence-sqlite": "persistence", "redirects-default": "redirects", "references-default": "references", "revisions-default": "revisions", "site-default": "site", "transfer-default": "transfer", "validate-jsonschema": "validate", "workflow-default": "workflow" };
 const honouring = new Set(Object.entries(KEPT_FIELD_STEPS).flatMap(([dir, steps]) => steps.map((step) => `${PREFIXES[dir] ?? dir}.${step}`)));
 
 describe("every step that writes an entry or makes another one write it, by what its description declares: one that declares read or none and writes all the same is not seen", () => {
