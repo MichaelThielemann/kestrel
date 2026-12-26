@@ -1184,7 +1184,8 @@ What an update keeps of the starts on the copy is a closed list:
   release delivers each of them once after the promotion; no start on a copy delivers one.
 
 The tables that hold only instance state and the login sessions have the rows of the cutover backup again. A start for
-content migrations works on the copy that goes live. When it changes a table with stored content that is not in the list,
+content migrations works on the copy that goes live. Entries it added to the audit log (`audit_entries`) go live without a
+warning. When it changes a table with stored content that is not in the list,
 such as one of a module of your own, these rows go live too, and the run names the table in a warning.
 
 A release that keeps its events in memory, as with `events-direct`, loses those that a start on the copy raised, such as

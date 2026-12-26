@@ -1,6 +1,8 @@
+import { execFileSync } from "node:child_process";
 import { join } from "node:path";
-import { copyFileSync } from "node:fs";
+import { copyFileSync, writeFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
+import { pathToFileURL } from "node:url";
 import type { NamedTables } from "@michaelthielemann/kestrel";
 import { afterEach, describe, expect, it } from "vitest";
 import { tempDir } from "../../../../test-fixtures/tempDir.ts";
@@ -155,6 +157,22 @@ describe("what a start of the release on a copy leaves for the deploy", () => {
     expect([work.takeOver, taken]).toEqual([null, []]);
     putBackState(copy, database, work.instanceState);
     expect(changedTables(cutover, copy)).toEqual(["events_queue", "news"]);
+  });
+
+  it("copies a large table without holding it in memory", () => {
+    const dir = tempDir("kestrel-ops-large-");
+    const [promoted, before, script] = [join(dir, "promoted.db"), join(dir, "before.db"), join(dir, "copy.mjs")];
+    const db = new DatabaseSync(before);
+    db.exec(`CREATE TABLE render_status ("id" INTEGER PRIMARY KEY, "state" BLOB);
+WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 6000) INSERT INTO render_status SELECT i, randomblob(16000) FROM n`);
+    db.close();
+    copyFileSync(before, promoted);
+    writeFileSync(script, `import { putBackState } from ${JSON.stringify(pathToFileURL(join(import.meta.dirname, "startedWork.ts")).href)};
+const start = process.resourceUsage().maxRSS;
+putBackState(process.argv[2], process.argv[3], ["render_status"]);
+console.log(process.resourceUsage().maxRSS - start);`);
+    const grownKiB = Number(execFileSync(process.execPath, [script, promoted, before], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }));
+    expect(grownKiB).toBeLessThan(32 * 1024);
   });
 
   it("keeps the empty table of the login sessions when the release is the first with accounts", async () => {

@@ -42,17 +42,12 @@ function replaceVersions(db: DatabaseSync, modules: readonly string[]): void {
 function copyTables(into: string, from: string, names: readonly string[], modules: readonly string[] = []): void {
   const db = new DatabaseSync(into);
   try {
-    db.exec("PRAGMA foreign_keys = OFF; PRAGMA journal_mode = MEMORY");
+    db.exec("PRAGMA foreign_keys = OFF; PRAGMA journal_mode = OFF");
     db.prepare(`ATTACH DATABASE ? AS "source"`).run(from);
     db.exec("BEGIN IMMEDIATE");
-    try {
-      for (const table of names) replaceTable(db, table);
-      replaceVersions(db, modules);
-      db.exec("COMMIT");
-    } catch (error) {
-      if (db.isTransaction) db.exec("ROLLBACK");
-      throw error;
-    }
+    for (const table of names) replaceTable(db, table);
+    replaceVersions(db, modules);
+    db.exec("COMMIT");
   } finally {
     db.close();
   }
