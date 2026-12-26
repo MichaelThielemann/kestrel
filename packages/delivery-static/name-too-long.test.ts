@@ -5,7 +5,7 @@ import { createBlobstoreFilesystem } from "@michaelthielemann/kestrel-blobstore-
 import type { Blobstore } from "@michaelthielemann/kestrel-contracts/blobstore";
 import type { ContentModel } from "@michaelthielemann/kestrel-contracts/content";
 import { ok } from "@michaelthielemann/kestrel-contracts/errors";
-import type { Renderer } from "@michaelthielemann/kestrel-contracts/renderer2";
+import type { RenderAsset, Renderer } from "@michaelthielemann/kestrel-contracts/renderer2";
 import type { Site } from "@michaelthielemann/kestrel-contracts/site";
 import { createFakePersistence } from "@michaelthielemann/kestrel-contracts/testing/fakePersistence";
 import { expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
@@ -19,10 +19,12 @@ import { tempDir } from "../../test-fixtures/tempDir.ts";
 const model: ContentModel = { types: { pages: { kind: "multi", fields: { slug: { type: "slug", required: true }, title: "text", status: { type: "enum", options: ["draft", "published"] } } } } };
 const MAX_ATTEMPTS = 3;
 
+const assets: RenderAsset[] = [];
+
 const renderer: Renderer = {
   formats: () => ["html"],
   async render() {
-    return ok({ kind: "rendered", data: "<main><h1>Seite</h1></main>", contentType: "text/html", extension: "html" });
+    return ok({ kind: "rendered", data: "<main><h1>Seite</h1></main>", contentType: "text/html", extension: "html", assets });
   },
 };
 
@@ -35,6 +37,7 @@ const instances: Delivery[] = [];
 const roots: string[] = [];
 
 afterEach(async () => {
+  assets.length = 0;
   for (const instance of instances.splice(0)) await instance.close();
   for (const root of roots.splice(0)) await rm(root, { recursive: true, force: true });
 });
@@ -77,6 +80,7 @@ describe.each([false, true])("publishing a page whose address is too long for th
     h.address.value = address;
     const [published] = expectOk(await h.delivery.publish("pages", id));
     expect(published).toMatchObject({ state: "error", reason: "storage-name-too-long", path: null, failedPath: address, publishedAt: null });
+    expect(published).not.toHaveProperty("failedAsset");
     expect(published?.error).toContain("name or path longer than the storage allows");
     expect(published?.error).not.toMatch(/index\.html|site\//);
     await until(async () => (await h.status(id))?.staleFailed === true);
@@ -106,5 +110,19 @@ describe.each([false, true])("publishing a page whose address is too long for th
     const [stored] = expectOk(await h.delivery.publish("pages", id));
     expect(stored).toMatchObject({ state: "live", path: "/seite", error: null });
     expect(stored).not.toHaveProperty("failedPath");
+  });
+
+  it("names the asset of the renderer that was too long, beside the address of the page", async () => {
+    const h = await harness(precompress, 3600);
+    const id = await h.create("seite");
+    const asset = `/_assets/${"a".repeat(300)}.js`;
+    assets.push({ path: asset, data: "1", contentType: "text/javascript" });
+    const [failed] = expectOk(await h.delivery.publish("pages", id));
+    expect(failed).toMatchObject({ state: "error", reason: "storage-name-too-long", failedPath: "/seite", failedAsset: asset });
+    expect(expectOk(await h.delivery.readTypeStatus("pages")).failures.outputs).toMatchObject([{ failedPath: "/seite", failedAsset: asset }]);
+    assets.length = 0;
+    const [stored] = expectOk(await h.delivery.publish("pages", id));
+    expect(stored).toMatchObject({ state: "live", error: null });
+    expect(stored).not.toHaveProperty("failedAsset");
   });
 });

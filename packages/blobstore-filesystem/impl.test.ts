@@ -531,4 +531,32 @@ describe("blobstore/filesystem: a name longer than the file system allows", () =
     expectOk(await store.remove(key));
     expect(expectOk(await store.list(`${key.slice(0, key.lastIndexOf("/"))}/`))).toEqual([]);
   });
+
+  it.each([
+    ["a folder above the file", `eltern/kind/${long}/index.html`],
+    ["the file itself", `eltern/kind/${long}`],
+    ["the whole path", `eltern/kind/${Array.from({ length: 20 }, () => "b".repeat(250)).join("/")}/index.html`],
+  ])("leaves no folder behind for a refused write: %s", async (_name, key) => {
+    const root = await fresh();
+    const store = createBlobstoreFilesystem({ root });
+    expectOk(await store.put("eltern/daneben.txt", new Uint8Array([1])));
+    expectErr(await store.put(key, new Uint8Array([1])), "TRANSIENT");
+    expect(await readdir(root, { recursive: true })).toEqual(["eltern", join("eltern", "daneben.txt")]);
+  });
+
+  it("leaves no folder behind for a refused move", async () => {
+    const root = await fresh();
+    const store = createBlobstoreFilesystem({ root });
+    expectOk(await store.put("a.txt", new Uint8Array([1])));
+    expectErr(await store.move("a.txt", `site/eltern/kind/${long}`), "TRANSIENT");
+    expect(await readdir(root, { recursive: true })).toEqual(["a.txt", "site"]);
+  });
+
+  it("takes the empty folders above a too long name away on remove", async () => {
+    const root = await fresh();
+    const store = createBlobstoreFilesystem({ root });
+    await mkdir(join(root, "site", "eltern", "kind"), { recursive: true });
+    expectOk(await store.remove(`site/eltern/kind/${long}/index.html`));
+    expect(await readdir(root, { recursive: true })).toEqual(["site"]);
+  });
 });

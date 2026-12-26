@@ -11536,6 +11536,9 @@
                               "failedPath": {
                                 "type": "string"
                               },
+                              "failedAsset": {
+                                "type": "string"
+                              },
                               "what": {
                                 "type": "string",
                                 "enum": [
@@ -11862,6 +11865,9 @@
                         "description": "why the error beside it came about; absent when the cause is not known. A later minor release may add values, and a client treats one it does not know as an absent one"
                       },
                       "failedPath": {
+                        "type": "string"
+                      },
+                      "failedAsset": {
                         "type": "string"
                       },
                       "withheld": {

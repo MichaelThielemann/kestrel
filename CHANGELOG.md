@@ -952,7 +952,8 @@ section and later are checked against the rule reference.
   `createFakeBlobstore` fails every call after `failWith(cause)` until `recover()`.
 - `delivery-static`: the publish status of an entry and `failures.outputs` of `delivery.readTypeStatus` have
   `failedPath`, the address a failed render was for, also where `path` is `null` or names the files of an earlier
-  address. A column of `delivery_publish_status` of the same name is added at start-up.
+  address, and `failedAsset`, the asset of the renderer when that is the file that could not be stored. Two columns of
+  `delivery_publish_status` of the same names are added at start-up.
 - `delivery-static`: the outcome of an export in `delivery.readStaleStatus` has `reason`, and an export that stops on an
   unexpected error is recorded as failed, where the last success stayed.
 - `delivery-static`: the publish status of an entry names the cause of `error` in `reason` and that of `staleError` in

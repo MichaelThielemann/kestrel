@@ -64,12 +64,14 @@ export function createCommit(rt: Runtime) {
     const sourceUpdatedAt = target.state === "live" || target.state === "withheld" ? target.sourceUpdatedAt : keptSource;
     const errorReason = target.state === "error" ? target.reason : null;
     const failedPath = work.failure === null ? null : (work.attempted ?? null);
+    const failedAsset = work.failure?.asset ?? null;
     const fields: Partial<Omit<StatusRow, "id">> = {
       state: target.state,
       path: target.path,
       error: target.error,
       errorReason,
       failedPath,
+      failedAsset,
       withheld,
       updatedAt: at,
       sourceUpdatedAt,
@@ -104,6 +106,7 @@ export function createCommit(rt: Runtime) {
         error: target.error,
         errorReason,
         failedPath,
+        failedAsset,
         withheld,
         publishedAt: target.state === "live" ? at : null,
         updatedAt: at,

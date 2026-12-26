@@ -341,7 +341,8 @@ same call fails until somebody removes the cause. The hint goes to the log line 
 
 No file can be under a name or a key that is longer than the storage allows, so `blobstore@1.get` of one answers `Ok(null)`
 and `remove` answers `Ok` in the two stores; `put` fails with `storage-name-too-long`. A file system takes 255 bytes for one
-name and about 4096 for a whole path, S3 takes 1024 bytes for a whole key with the prefix of the store.
+name and about 4096 for a whole path, S3 takes 1024 bytes for a whole key with the prefix of the store, and MinIO also
+limits one part of a key to 255 bytes. A refused write of the file system store leaves no empty folder behind.
 
 Node has no name for `EDQUOT`: a write over a disk quota ends with the code `UNKNOWN` or `Unknown system error` and the
 number, which is -122 on Linux and -69 on macOS, and its message names no cause. `storageReasonOf` reads the `errno` of

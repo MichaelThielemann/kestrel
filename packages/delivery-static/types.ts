@@ -73,6 +73,8 @@ export interface StatusRow extends Document {
   errorReason?: string | null;
   /** See `PublishStatus.failedPath`; `null` once a render has not failed. */
   failedPath?: string | null;
+  /** See `PublishStatus.failedAsset`; `null` once a render has not failed at one. */
+  failedAsset?: string | null;
   staleReason?: string | null;
   claimedBy: string | null;
   claimedAt: number | null;
@@ -95,6 +97,8 @@ export interface PublishStatus {
   reason?: DeliveryReason;
   /** The address the failed render of `error` or `staleError` was for, which differs from `path` where no file or one of an earlier address is served; absent without a failed render and for a render that had no address. */
   failedPath?: string;
+  /** The path of the asset of the renderer, as it named it, when storing that file failed the render; absent when a file of the page failed, or nothing was being stored. */
+  failedAsset?: string;
   /** `null` unless `state` is `withheld`. */
   withheld: WithheldStatus | null;
   publishedAt: number | null;
@@ -191,6 +195,8 @@ export interface FailedOutput {
   path: string | null;
   /** For `"render"` the address the failed render was for, as `PublishStatus.failedPath`; absent for a `"removal"`. */
   failedPath?: string;
+  /** For `"render"`, as `PublishStatus.failedAsset`. */
+  failedAsset?: string;
   what: "render" | "removal";
   /** The error as the publish status has it, with as many of its lines as fit into 1000 characters; a last line `<n> more` counts the others. */
   error: string;
@@ -332,6 +338,8 @@ export interface StateRow extends Document {
 export interface Failure {
   error: string;
   reason: DeliveryReason | null;
+  /** The asset of the renderer that could not be stored. */
+  asset?: string;
 }
 
 export type Target = { path: string | null } & (({ state: "error" } & Failure) | ({ error: null } & ({ state: "draft" } | { state: "live"; sourceUpdatedAt: number } | { state: "withheld"; withheld: Withheld; sourceUpdatedAt: number })));

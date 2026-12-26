@@ -53,6 +53,7 @@ export interface BlobstoreS3 extends Blobstore {
 }
 
 const HASH_SLICE_BYTES = 1024 * 1024;
+const MINIO_PART_BYTES = 255;
 
 async function payloadHash(data: Uint8Array): Promise<string> {
   const hash = createHash("sha256");
@@ -88,6 +89,10 @@ export function createBlobstoreS3(config: Config, client: S3Like = createClient(
     return config.prefix + key;
   };
 
+  const causeOf = (key: string, cause: unknown): unknown =>
+    nameAndStatus(cause).name === "XMinioInvalidObjectName" && key.split("/").some((part) => Buffer.byteLength(part) > MINIO_PART_BYTES)
+      ? Object.assign(new Error(`a part of the key is above ${MINIO_PART_BYTES} bytes`, { cause }), { details: { reason: "storage-name-too-long" } })
+      : cause;
   const failed = (what: string, call: string, cause: unknown): Err<BlobstoreError> => err(storageFailure(`blobstore/s3: ${what}`, cause, { call }));
 
   return {
@@ -100,7 +105,7 @@ export function createBlobstoreS3(config: Config, client: S3Like = createClient(
         await client.send(command);
         return ok();
       } catch (cause) {
-        return failed("could not write the file", `PutObject ${JSON.stringify(fullKey(key))}`, cause);
+        return failed("could not write the file", `PutObject ${JSON.stringify(fullKey(key))}`, causeOf(fullKey(key), cause));
       }
     },
     async get(key): Promise<Result<Uint8Array | null, BlobstoreError>> {
@@ -109,8 +114,9 @@ export function createBlobstoreS3(config: Config, client: S3Like = createClient(
         const out = boundaryCast<{ Body?: { transformToByteArray(): Promise<Uint8Array> } }>(await client.send(command), "host");
         return ok(out.Body ? await out.Body.transformToByteArray() : null);
       } catch (cause) {
-        if (cause instanceof NoSuchKey || nameAndStatus(cause).name === "NoSuchKey" || storageReasonOf(cause) === "storage-name-too-long") return ok(null);
-        return failed("could not read the file", `GetObject ${JSON.stringify(fullKey(key))}`, cause);
+        const known = causeOf(fullKey(key), cause);
+        if (cause instanceof NoSuchKey || nameAndStatus(cause).name === "NoSuchKey" || storageReasonOf(known) === "storage-name-too-long") return ok(null);
+        return failed("could not read the file", `GetObject ${JSON.stringify(fullKey(key))}`, known);
       }
     },
     async remove(key): Promise<Result<void, BlobstoreError>> {
@@ -119,8 +125,9 @@ export function createBlobstoreS3(config: Config, client: S3Like = createClient(
         await client.send(command);
         return ok();
       } catch (cause) {
-        if (cause instanceof NoSuchKey || nameAndStatus(cause).name === "NoSuchKey" || storageReasonOf(cause) === "storage-name-too-long") return ok();
-        return failed("could not remove the file", `DeleteObject ${JSON.stringify(fullKey(key))}`, cause);
+        const known = causeOf(fullKey(key), cause);
+        if (cause instanceof NoSuchKey || nameAndStatus(cause).name === "NoSuchKey" || storageReasonOf(known) === "storage-name-too-long") return ok();
+        return failed("could not remove the file", `DeleteObject ${JSON.stringify(fullKey(key))}`, known);
       }
     },
     async move(from, to): Promise<Result<void, BlobstoreError>> {

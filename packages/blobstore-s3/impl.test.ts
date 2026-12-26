@@ -256,3 +256,23 @@ describe("blobstore/s3: a key longer than S3 allows", () => {
     expectOk(await store.remove(key));
   });
 });
+
+describe("blobstore/s3: a store that calls a too long part of a key an invalid name", () => {
+  const refusing = (): S3Like => failingS3(s3Error("XMinioInvalidObjectName", 400));
+
+  it("answers the reason of a too long name for a key with a part above 255 bytes", async () => {
+    const store = createBlobstoreS3({ bucket: "b", prefix: "site/" }, refusing());
+    const key = `${"a".repeat(256)}/index.html`;
+    expect(expectErr(await store.put(key, new Uint8Array([1])), "TRANSIENT")).toMatchObject({ retryable: false, details: { reason: "storage-name-too-long" } });
+    expect(expectOk(await store.get(key))).toBeNull();
+    expectOk(await store.remove(key));
+  });
+
+  it("does not call another invalid name too long", async () => {
+    const store = createBlobstoreS3({ bucket: "b", prefix: "site/" }, refusing());
+    const key = `${"a".repeat(255)}//index.html`;
+    expect(expectErr(await store.put(key, new Uint8Array([1])), "TRANSIENT").details).toEqual({ reason: "storage-unknown" });
+    expectErr(await store.get(key), "TRANSIENT");
+    expectErr(await store.remove(key), "TRANSIENT");
+  });
+});

@@ -146,11 +146,17 @@ export function createBlobstoreFilesystem(config: Config): Blobstore {
       try {
         await rmdir(current);
       } catch (cause) {
-        if (PRUNABLE.has(errno(cause) ?? "")) return;
-        throw cause;
+        if (!nameTooLong(cause)) {
+          if (PRUNABLE.has(errno(cause) ?? "")) return;
+          throw cause;
+        }
       }
       current = dirname(current);
     }
+  };
+
+  const pruneRefused = async (path: string, cause: unknown): Promise<void> => {
+    if (nameTooLong(cause)) await prune(dirname(path)).catch(() => undefined);
   };
 
   return {
@@ -170,6 +176,7 @@ export function createBlobstoreFilesystem(config: Config): Blobstore {
         return ok();
       } catch (cause) {
         await rm(tmp, { force: true }).catch(() => undefined);
+        await pruneRefused(path, cause);
         return failedOrRethrow("write", key, cause);
       }
     },
@@ -189,7 +196,9 @@ export function createBlobstoreFilesystem(config: Config): Blobstore {
         await prune(dirname(path));
         return ok();
       } catch (cause) {
-        return nameTooLong(cause) ? ok() : failedOrRethrow("remove", key, cause);
+        if (!nameTooLong(cause)) return failedOrRethrow("remove", key, cause);
+        await pruneRefused(path, cause);
+        return ok();
       }
     },
     async move(from, to) {
@@ -207,6 +216,7 @@ export function createBlobstoreFilesystem(config: Config): Blobstore {
         return ok();
       } catch (cause) {
         if (errno(cause) === "ENOENT" && !(await exists(source).catch(() => true))) return moveSourceMissing(from, cause);
+        await pruneRefused(target, cause);
         return failedOrRethrow("move", from, cause);
       }
     },

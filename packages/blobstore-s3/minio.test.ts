@@ -176,4 +176,16 @@ describe.skipIf(!endpoint)("blobstore/s3 against MinIO", () => {
       expect(expectOk(await admin.listDetailed(""))).toEqual([]);
     });
   });
+
+  it.each([
+    ["one part above 255 bytes", `pages/${"a".repeat(300)}/index.html`],
+    ["a key above 1024 bytes", `${Array.from({ length: 6 }, () => "b".repeat(200)).join("/")}/index.html`],
+  ])("refuses a name too long for good and holds no such file afterwards: %s", async (_name, key) => {
+    const store = createBlobstoreS3({ ...baseConfig, prefix: `${runPrefix}long/` }, client);
+    const refused = expectErr(await store.put(key, new Uint8Array([1])), "TRANSIENT");
+    expect(refused.cause).toBeDefined();
+    expect(refused).toMatchObject({ retryable: false, details: { reason: "storage-name-too-long" } });
+    expect(expectOk(await store.get(key))).toBeNull();
+    expectOk(await store.remove(key));
+  });
 });

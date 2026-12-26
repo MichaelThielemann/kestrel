@@ -35,22 +35,25 @@ export interface ShownErrors {
   staleError: string | null;
   staleReason: DeliveryReason | null;
   failedPath: string | null;
+  failedAsset: string | null;
 }
 
 /** What a status says of the errors of a row. Releases before 7.0 stored the text of the blob store as it was, with its keys and accounts, so a text one of them wrote is not shown; they knew no reason, so one that stands beside their text belongs to another. */
-export function errorsOf(row: Pick<StatusRow, "error" | "errorReason" | "staleError" | "staleReason" | "staleToken" | "version" | "sourceRowVersion" | "failedPath">): ShownErrors {
+export function errorsOf(row: Pick<StatusRow, "error" | "errorReason" | "staleError" | "staleReason" | "staleToken" | "version" | "sourceRowVersion" | "failedPath" | "failedAsset">): ShownErrors {
   const shown = (text: string | null, isOwn: boolean): string | null => (typeof text !== "string" || isOwn || text === NO_PUBLIC_PATH ? text : EARLIER_RENDER_ERROR);
   const reasonOf = (text: string | null, stored: string | null | undefined, isOwn: boolean): DeliveryReason | null => (typeof text === "string" && isOwn ? deliveryReasonOf(stored) : null);
   const isOwn = row.sourceRowVersion === row.version;
   const isOwnMark = isOwn || isRemovalMark(row.staleToken);
-  const failedPath = isOwn && (row.error !== null || row.staleError !== null) ? (row.failedPath ?? null) : null;
-  return { error: shown(row.error, isOwn), reason: reasonOf(row.error, row.errorReason, isOwn), staleError: shown(row.staleError, isOwnMark), staleReason: reasonOf(row.staleError, row.staleReason, isOwnMark), failedPath };
+  const failed = isOwn && (row.error !== null || row.staleError !== null);
+  const failedPath = failed ? (row.failedPath ?? null) : null;
+  const failedAsset = failed ? (row.failedAsset ?? null) : null;
+  return { error: shown(row.error, isOwn), reason: reasonOf(row.error, row.errorReason, isOwn), staleError: shown(row.staleError, isOwnMark), staleReason: reasonOf(row.staleError, row.staleReason, isOwnMark), failedPath, failedAsset };
 }
 
 /** The fields that make a row an earlier release wrote one of this release, so that what this release stores on it counts. Write them only while the row has its `version`, and mask or replace its `staleError` before. */
-export function adoption(row: StatusRow): Pick<StatusRow, "error" | "errorReason" | "failedPath" | "writtenHashes" | "sourceUpdatedAt" | "sourceRowVersion"> {
-  const { error, reason, failedPath } = errorsOf(row);
-  return { error, errorReason: reason, failedPath, writtenHashes: hashesOf(row) ?? null, sourceUpdatedAt: sourceOf(row), sourceRowVersion: row.version };
+export function adoption(row: StatusRow): Pick<StatusRow, "error" | "errorReason" | "failedPath" | "failedAsset" | "writtenHashes" | "sourceUpdatedAt" | "sourceRowVersion"> {
+  const { error, reason, failedPath, failedAsset } = errorsOf(row);
+  return { error, errorReason: reason, failedPath, failedAsset, writtenHashes: hashesOf(row) ?? null, sourceUpdatedAt: sourceOf(row), sourceRowVersion: row.version };
 }
 
 /** The files a row left that are not removed yet, oldest address first. */

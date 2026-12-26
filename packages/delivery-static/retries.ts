@@ -15,7 +15,7 @@ export function tombstoneOf(output: OutputRef, at: number): Omit<StatusRow, "cre
   return { id: statusIdOf(type, docId, locale), type, docId, locale, state: "deleted", ...FILELESS, publishedAt: null, updatedAt: at, version: 1, depSet: null, depCount: null, ...UNMARKED, claimedBy: null, claimedAt: null, pendingRemoval: null };
 }
 
-const FILELESS = { path: null, writtenKeys: {}, writtenHashes: null, error: null, errorReason: null, failedPath: null, withheld: null } as const;
+const FILELESS = { path: null, writtenKeys: {}, writtenHashes: null, error: null, errorReason: null, failedPath: null, failedAsset: null, withheld: null } as const;
 
 /** What a removal left over: the first failure and the files, or `null` when nothing is left. */
 export type Settled = { error: DeliveryError; left: PendingRemoval[] } | null;

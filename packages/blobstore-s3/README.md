@@ -117,7 +117,8 @@ is missing. Once the SDK's own `maxAttempts` are spent, a request that fails ans
 cannot be reached and `false` for a cause that stays until somebody removes it: `AccessDenied`, a rejected access key,
 a missing bucket, an exhausted quota, a wrong region or endpoint, a certificate that is refused, or an operation the
 store does not implement. A key above 1024 bytes, the prefix included, fails a `put` with `storage-name-too-long`; `get`
-answers `Ok(null)` and `remove` `Ok` for it, since no object can be there. An expired temporary key (`ExpiredToken`) is `retryable`, since its rotation brings a valid one. An invalid key and a bug in the module throw.
+answers `Ok(null)` and `remove` `Ok` for it, since no object can be there. MinIO answers a part above 255 bytes as an
+invalid object name, which is read the same way for a key that has such a part. An expired temporary key (`ExpiredToken`) is `retryable`, since its rotation brings a valid one. An invalid key and a bug in the module throw.
 
 <!-- kestrel-docs:start -->
 ## Generated from the manifest

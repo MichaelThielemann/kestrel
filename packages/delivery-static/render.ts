@@ -211,7 +211,7 @@ export function createRender(rt: Runtime) {
           const assetKey = `${config.prefix}${asset.path.replace(/^\/+/, "")}`;
           if (uploadedAssets.has(assetKey)) continue;
           const put = await putFile(assetKey, bytes(asset.data), asset.contentType, null, false);
-          if (isErr(put)) return failed(failureOf(put.error), { renderPath: path, written }, reads, put.error);
+          if (isErr(put)) return failed({ ...failureOf(put.error), asset: asset.path }, { renderPath: path, written }, reads, put.error);
           uploadedAssets.add(assetKey);
         }
       }
