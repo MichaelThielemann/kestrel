@@ -541,6 +541,20 @@ describe("authn/multi recovery at boot", () => {
     expect(expectOk(await trimmed.login({ username: "owner", password: "the new password" }))).not.toBeNull();
   });
 
+  it("finds the account of a name with a control character, stored without it or, by an earlier release, with it", async () => {
+    const written = "ow\u0007ner";
+    const recovery = { username: written, passwordHash: hashPassword("the new password") };
+    const { db, owner } = await seededOwner();
+    expect(expectOk(await (await createAuthnMulti({ ...config, recovery }, db)).login({ username: "owner", password: "the new password" }))).not.toBeNull();
+    const earlier = await seededOwner();
+    expectOk(await earlier.db.updateOne("authn_users", earlier.owner.id, { username: written, usernameKey: written }));
+    expectOk(await (await createAuthnMulti(config, earlier.db)).createUser({ username: "owner", password: "the old password" }));
+    const recovered = await createAuthnMulti({ ...config, recovery }, earlier.db);
+    expect(expectOk(await recovered.login({ username: written, password: "the new password" }))).not.toBeNull();
+    expect(expectOk(await recovered.login({ username: "owner", password: "the new password" }))).toBeNull();
+    expect(owner.username).toBe("owner");
+  });
+
   it("leaves a deactivated account deactivated and says so", async () => {
     const { db, owner } = await seededOwner();
     const seed = await createAuthnMulti(config, db);

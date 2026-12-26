@@ -102,6 +102,7 @@ export const FIELD_KINDS: Readonly<Record<string, Paths>> = {
     "$.selection.job": "reference",
     "$.selection.entries[].id": "reference",
     "$.selection.entries[].translationOf": "reference",
+    "$.body.folder": "media folder",
     "$.query.*": "query value",
   },
   "content/default content.create:every_type": { "$.text": "one-line text", "$.text_optional": "one-line text" },

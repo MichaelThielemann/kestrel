@@ -57,6 +57,7 @@ export type RedirectRuleField = "from" | "to" | "status";
 /** Every `RedirectRuleReason`, in the order of the documentation; the closed set a client can switch on. */
 export const REDIRECT_RULE_REASONS = [
   "blank",
+  "only-slashes",
   "too-long",
   "scheme-or-host",
   "query-or-fragment",
@@ -85,9 +86,9 @@ export const REDIRECT_RULE_REASONS = [
  * Why a rule or a rule list was rejected. The value is stable: a client can switch on it to show a
  * localized message instead of the English one.
  *
- * Source (`from`): `blank`, `too-long`, `scheme-or-host`, `query-or-fragment`, `control-characters`,
+ * Source (`from`): `blank`, `only-slashes`, `too-long`, `scheme-or-host`, `query-or-fragment`, `control-characters`,
  * `backslash`, `dot-segments`, `adjacent-double-wildcards`, `too-many-wildcards`, `reserved-path`.
- * Target (`to`): `blank`, `control-characters`, `backslash`, `protocol-relative`, `unsupported-scheme`,
+ * Target (`to`): `blank`, `only-slashes`, `control-characters`, `backslash`, `protocol-relative`, `unsupported-scheme`,
  * `invalid-url`, `embedded-credentials`, `placeholder-in-host`, `placeholder-out-of-range`,
  * `placeholder-syntax`, `automatic-redirect-loop`, `redirect-loop`. Status: `invalid-status`. Whole list: `not-a-list`,
  * `too-many-rules`, which is also the reason of each row beyond the limit when a list is published, and `too-complex`,

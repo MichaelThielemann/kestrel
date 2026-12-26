@@ -72,7 +72,8 @@ the database by hand:
 
    The hash is not the password, but keep it as private as the database.
 2. Set `recovery: { username, passwordHash }` in the config of this module and, with `mfa-totp`, the same value as
-   its `recovery`. `username` is the account's name as stored (trimmed and in NFC, letter case included).
+   its `recovery`. `username` is the account's name as stored, letter case included; white space at its edges and
+   letters outside NFC are corrected as in a write, and so is a control character unless an account has it in its name.
 3. Restart the server. At start, this module sets the hash on that account and ends all its sessions; `mfa-totp`
    removes the account's second factor and its lock, so the account sets up a new factor at its next sign-in,
    without an enrollment code. The roles and the active flag stay as they are, and no account is created: a name
@@ -128,8 +129,12 @@ the database:
 
 Keep at least two administrator accounts so that none of this is needed (see "One admin account").
 
-**Login names.** `createUser`, `updateUser` and `bootstrap` store the name trimmed and in Unicode NFC,
-so `Anna` typed with a trailing space or pasted in decomposed form is stored as `Anna`; renaming a user to
+**Login names.** `createUser`, `importUser`, `updateUser` and `bootstrap` store a name and the role names without
+control characters, in Unicode NFC and without white space at the edges, so `Anna` typed with a trailing space or
+pasted in decomposed form is stored as `Anna`. The answer of `authn.createUser`, `authn.importUser` and
+`authn.updateUser` names what was corrected in `_corrected` (see [api.md](../../docs/api.md#corrected-values)); for
+`bootstrap` the boot warns with `bootstrap-corrected`, and stops when nothing is left of the name. A name nothing is left
+of is `VALIDATION`. A password is taken as sent. Renaming a user to
 a name that differs only in that way from its stored name changes nothing, and creating or renaming to
 a name another account holds in that form is `CONFLICT`. Creating or renaming to a name another account
 holds ignoring letter case is `CONFLICT` as well, so `Max` cannot be added beside `max`; an account may change
@@ -139,8 +144,8 @@ cannot add `max` and `Max` side by side, and `importUser` refuses a folded match
 the storage migration `authn-multi:username-key` fills the column (see "Storage migrations"). `login` looks at every account and takes the one named exactly as entered, else
 the one named as the entry trimmed and in NFC, else the only one whose name matches it ignoring letter
 case as well, so `anna@example.org` signs in to `Anna@example.org`. When two or more accounts match only
-that way, nobody is signed in, after the same key derivation as for an unknown name. Names stored before
-this normalization keep signing in under their exact spelling. A wrong current password in `changePassword` is
+that way, nobody is signed in, after the same key derivation as for an unknown name. A name stored in another form, also
+one with a control character, keeps signing in under its exact spelling, and changes only when the account is renamed. A wrong current password in `changePassword` is
 `VALIDATION` with `details.field: "current"`.
 
 **Failed logins.** `authn.login` answers 401 with `details.username`, the name that was tried, so
@@ -262,8 +267,8 @@ administrator sets a password and activates the account. The payload of `authn.i
 `username`, `roles` and `active` only; anything else, a `password` or `passwordHash` included, is `VALIDATION`. It takes the id only in the form the module generates,
 a lower-case UUID, and refuses anything else with `VALIDATION`; a taken id is `CONFLICT` with
 `details.reason: "exists"`, a name another account holds `CONFLICT` with `"username"`. `authn.planImport` writes
-nothing but `importCheck`: `new`, or, against the account of the same id or else the one whose name matches trimmed,
-in NFC and ignoring letter case, `unchanged` or `changed` (name, roles as a set, and `active` when the payload has it) with
+nothing but `importCheck`: `new`, or, against the account of the same id or else the one whose name matches corrected
+as above and ignoring letter case, `unchanged` or `changed` (name, roles as a set, and `active` when the payload has it) with
 `existingId`; `conflict` with `reason: "username"` when the id names one account and the name another.
 
 **Recent authentication.** A session remembers when its password was last checked: at login, on
@@ -336,14 +341,14 @@ concerns), an e-mail field.
 | `authn.loadSession` | The caller's session times: seconds until its fixed end, the idle limit, and seconds until the idle limit ends it (both null without idleTimeoutSeconds); the step itself moves no clock | `token` | `result` | – | { remainingSeconds: number, idleTimeoutSeconds: number \| null, idleRemainingSeconds: number \| null, … } | 401 not authenticated | beside | no |
 | `authn.verifyUser:<arg>` | Verify the user reference at payload.<arg>: it must be a user id, { id }, or null. Writes its canonical { id, name } to verifiedUser, or null when there was none to verify. authn.verifyUser:reassignTo reads payload.reassignTo; authn.verifyUser:result.reassignTo reads payload.result.reassignTo, the shape an event hands over | `payload.<arg>` | `verifiedUser` | { <arg>?: string \| object \| null, … } | – | 400 the value is neither a user id, { id } nor null, or the user is not active; 404 user not found | beside | yes |
 | `authn.requireAbsentUser` | Require that params.id is the id of no user, active or not; the guard of the routes that clean up after a deleted user. An id that is not a UUID, the form of every user id, is refused | `params.id` | – | – | – | 400 params.id is not a user id; 409 the user still exists | beside | yes |
-| `authn.createUser` | Create a user | – | `result` | { username: string, password: string, roles?: string[] } | { id: string, username: string, roles: string[], active: boolean, createdAt: number, … } | 400 invalid input; 409 another user holds the username, trimmed, in NFC and ignoring letter case (`details.field` `username`) | beside | no |
+| `authn.createUser` | Create a user | – | `result`, `corrections?` | { username: string, password: string, roles?: string[] } | { id: string, username: string, roles: string[], active: boolean, createdAt: number, _corrected?: object, … } | 400 invalid input; 409 another user holds the username, trimmed, in NFC and ignoring letter case (`details.field` `username`) | beside | no |
 | `authn.identifyActor` | Identify the user an event run acts for (actor.userId) with the account's current claims; refuses any trigger but an event, and an unknown or deactivated account | `actor` | `identity` | – | – | 401 the run names no acting user, or the account does not exist or is deactivated; 403 the run's trigger is not an event | beside | no |
 | `authn.checkRecipient:<arg>` | End an event run without an error unless the account at payload.<arg> exists, is active and holds the permission; the result names the reason and no account. A failure to read either fails the run | `payload` | `result?` | – | – (ends: { skipped: "no-account" \| "no-permission", … }) | 400 the event names no account at that path; 403 the run's trigger is not an event | beside | yes |
-| `authn.importUser` | Create the user of an imported entry under params.id, deactivated and with a password nobody knows; an administrator sets a password and activates it. Only a lower-case UUID is accepted as id | `params.id` | `result` | { username: string, roles?: string[], active?: boolean } | { id: string, username: string, roles: string[], active: boolean, createdAt: number, … } | 400 the id is not a lower-case UUID, or the name or a role is empty; 409 the id is taken (`details.reason` `exists`) or another user has the name, trimmed, in NFC and ignoring letter case (`username`) | beside | no |
+| `authn.importUser` | Create the user of an imported entry under params.id, deactivated and with a password nobody knows; an administrator sets a password and activates it. Only a lower-case UUID is accepted as id | `params.id` | `result`, `corrections?` | { username: string, roles?: string[], active?: boolean } | { id: string, username: string, roles: string[], active: boolean, createdAt: number, _corrected?: object, … } | 400 the id is not a lower-case UUID, or the name or a role is empty; 409 the id is taken (`details.reason` `exists`) or another user has the name, trimmed, in NFC and ignoring letter case (`username`) | beside | no |
 | `authn.planImport` | Compare an imported user with the stored user of params.id, else with the one whose name matches trimmed, in NFC and ignoring letter case, and write the verdict to importCheck; writes nothing else | `params.id` | `importCheck` | { username: string, roles?: string[], active?: boolean } | – | 400 the id is not a lower-case UUID, or the name or a role is empty | beside | no |
 | `authn.listUsers` | List users | – | `result` | – | object[] | – | beside | no |
 | `authn.getUser` | One user | `params.id` | `result` | – | { id: string, username: string, roles: string[], active: boolean, createdAt: number, … } | 404 user not found | beside | no |
-| `authn.updateUser` | Rename a user or set their roles (a role change ends their sessions) | `params.id` | `result` | { username?: string, roles?: string[] } | { id: string, username: string, roles: string[], active: boolean, createdAt: number, … } | 400 neither username nor roles given, or an empty one; 404 user not found; 409 another user holds the username, trimmed, in NFC and ignoring letter case (`CONFLICT`, `details.field` `username`), or the last active admin would lose the admin permission (`LAST_ADMIN`) | beside | yes |
+| `authn.updateUser` | Rename a user or set their roles (a role change ends their sessions) | `params.id` | `result`, `corrections?` | { username?: string, roles?: string[] } | { id: string, username: string, roles: string[], active: boolean, createdAt: number, _corrected?: object, … } | 400 neither username nor roles given, or an empty one; 404 user not found; 409 another user holds the username, trimmed, in NFC and ignoring letter case (`CONFLICT`, `details.field` `username`), or the last active admin would lose the admin permission (`LAST_ADMIN`) | beside | yes |
 | `authn.deleteUser` | Delete a user and their sessions for good; `reassignTo` names the active user their authored history moves to, without it the history is anonymised | `identity`, `params.id`, `payload.reassignTo` | `result` | { reassignTo?: string \| null } | { ok: boolean, username: string, reassignTo: object \| null, … } | 400 cannot delete yourself, or a `reassignTo` that is the deleted user, inactive or not a user id; 404 user not found, or `reassignTo` names no user; 409 the last active admin cannot be deleted (`LAST_ADMIN`) | beside | yes |
 | `authn.setPassword` | Set another user's password (ends their sessions); one's own password changes only through changePassword | `identity?`, `params.id` | `result` | { password: string } | { ok: boolean, … } | 400 password missing or too short, or the caller's own account; 404 user not found | beside | no |
 | `authn.changePassword` | Change own password | `identity`, `token?` | `result` | { currentPassword: string, newPassword: string } | { ok: boolean, … } | 400 wrong current password (`details.field` `current`), missing fields, or new one too short; 401 not authenticated | beside | no |

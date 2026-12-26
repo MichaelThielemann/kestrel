@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { CONTENT, type ContentModel, type FieldDefinition, type FieldType } from "@michaelthielemann/kestrel-contracts/content";
 import { narrowListTranslations, publishedLocale } from "@michaelthielemann/kestrel-contracts/helpers/content-locale";
+import { correctedOutput, withCorrections } from "@michaelthielemann/kestrel-contracts/helpers/corrections";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 import { parseStepArgument } from "@michaelthielemann/kestrel-contracts/helpers/step-argument";
 import { deletePipelineSteps, STARTS_TRANSLATION, TRANSLATION_REFUSALS_SCHEMA, unstartedTranslationAnswers, type DeletePipelineRuns } from "@michaelthielemann/kestrel-contracts/helpers/deleteRefusals";
@@ -131,6 +132,7 @@ function assertTranslatable(content: ContentInstance, step: string, type: string
 function describeContent(content: ContentInstance) {
   const model = content.model();
   const docSchema = (type: string): JsonSchema => documentSchema(model, type);
+  const answerSchema = (type: string): JsonSchema => correctedOutput(docSchema(type));
   const writeSchema = (type: string, presence: Presence): JsonSchema => {
     const fields = model.types[type]?.fields ?? {};
     const properties: Record<string, JsonSchema> = {};
@@ -186,7 +188,7 @@ function describeContent(content: ContentInstance) {
 
   return {
     validate: (arg: string) => ({ effect: "none" as const, summary: `Validate a ${typeOf(arg)} payload`, reads: [], writes: [], input: writeSchema(typeOf(arg), "create"), query: localeQuery(), errors: { 400: "validation failed" }, atomicSafe: true }),
-    create: (arg: string) => ({ effect: "write" as const, summary: `Create a ${typeOf(arg)}`, reads: [], writes: ["result"], input: writeSchema(typeOf(arg), "create"), query: localeQuery(), output: docSchema(typeOf(arg)), errors: { 400: "validation failed", 409: "a document with that id already exists" }, atomicSafe: true }),
+    create: (arg: string) => ({ effect: "write" as const, summary: `Create a ${typeOf(arg)}`, reads: [], writes: ["result"], input: writeSchema(typeOf(arg), "create"), query: localeQuery(), output: answerSchema(typeOf(arg)), errors: { 400: "validation failed", 409: "a document with that id already exists" }, atomicSafe: true }),
     createWithId: (arg: string) => createArgument(arg).origin === "trash" ? ({
       effect: "write" as const,
       summary: `Store the deleted ${typeOf(arg)} of the trash entry params.entry again under its id; a required field may be empty, everything else is checked as in content.create`,
@@ -194,7 +196,7 @@ function describeContent(content: ContentInstance) {
       writes: ["result"],
       input: writeSchema(typeOf(arg), "restore"),
       query: localeQuery(),
-      output: docSchema(typeOf(arg)),
+      output: answerSchema(typeOf(arg)),
       errors: { 400: "missing entry, or validation failed", 404: "no such entry", 409: "the id is taken (`details.reason` `exists`)" },
       atomicSafe: true,
     }) : ({
@@ -204,7 +206,7 @@ function describeContent(content: ContentInstance) {
       writes: ["result"],
       input: writeSchema(typeOf(arg), createArgument(arg).origin === "import" ? "draft" : "create"),
       query: localeQuery(),
-      output: docSchema(typeOf(arg)),
+      output: answerSchema(typeOf(arg)),
       errors: { 400: "validation failed, or params.id is not a lower-case UUID", 409: "the id is taken (`details.reason` `exists`)" },
       atomicSafe: true,
     }),
@@ -218,7 +220,7 @@ function describeContent(content: ContentInstance) {
       errors: { 400: "validation failed, an unknown locale, or params.id is not a lower-case UUID" },
       atomicSafe: true,
     }),
-    set: (arg: string) => ({ effect: "write" as const, summary: `Replace the ${typeOf(arg)} document`, reads: [], writes: ["result"], input: writeSchema(typeOf(arg), "create"), query: writeQuery(", or 0 for a single that was never stored"), requiredQuery: requiredQuery("set", arg), output: docSchema(typeOf(arg)), errors: { 400: `validation failed${missing("set", arg)}`, 409: STALE }, atomicSafe: true }),
+    set: (arg: string) => ({ effect: "write" as const, summary: `Replace the ${typeOf(arg)} document`, reads: [], writes: ["result"], input: writeSchema(typeOf(arg), "create"), query: writeQuery(", or 0 for a single that was never stored"), requiredQuery: requiredQuery("set", arg), output: answerSchema(typeOf(arg)), errors: { 400: `validation failed${missing("set", arg)}`, 409: STALE }, atomicSafe: true }),
     get: (arg: string) => ({
       effect: "read" as const,
       summary: `One ${typeOf(arg)} document`,
@@ -239,7 +241,7 @@ function describeContent(content: ContentInstance) {
       errors: { 400: listFilterSpec(model, arg) === undefined ? "invalid limit, offset, sort or locale" : "invalid limit, offset, sort, locale or filter value (details.reason invalid-filter-value, unsupported-filter-operator or conflicting-filter-operators)" },
       atomicSafe: true,
     }),
-    update: (arg: string) => ({ effect: "write" as const, summary: writeArgument("update", arg).restores ? `Put the translation of the trash entry params.entry back into the stored ${typeOf(arg)}; neither an empty required field nor completeWhen refuses it` : `Update a ${typeOf(arg)}`, reads: writeArgument("update", arg).restores ? ["params.entry"] : ["params.id"], writes: ["result"], input: writeSchema(typeOf(arg), writeArgument("update", arg).restores ? "restore" : "update"), query: writeQuery(), requiredQuery: requiredQuery("update", arg), output: docSchema(typeOf(arg)), errors: { 400: `validation failed${missing("update", arg)}`, 404: "not found", 409: STALE }, atomicSafe: true }),
+    update: (arg: string) => ({ effect: "write" as const, summary: writeArgument("update", arg).restores ? `Put the translation of the trash entry params.entry back into the stored ${typeOf(arg)}; neither an empty required field nor completeWhen refuses it` : `Update a ${typeOf(arg)}`, reads: writeArgument("update", arg).restores ? ["params.entry"] : ["params.id"], writes: ["result"], input: writeSchema(typeOf(arg), writeArgument("update", arg).restores ? "restore" : "update"), query: writeQuery(), requiredQuery: requiredQuery("update", arg), output: answerSchema(typeOf(arg)), errors: { 400: `validation failed${missing("update", arg)}`, 404: "not found", 409: STALE }, atomicSafe: true }),
     remove: (arg: string) => ({ effect: "write" as const, summary: `Delete a ${typeOf(arg)}`, reads: ["params.id"], writes: ["result"], output: { type: "object", properties: { ok: { type: "boolean" } }, required: ["ok"] }, errors: { 400: "missing id" }, atomicSafe: true }),
     removeTranslation: (arg: string) => ({
       effect: "write" as const,
@@ -424,7 +426,7 @@ export default defineModule({
     create: stepFactory(checked(content, "create", (type: string) => async (ctx: Context) => {
       const created = await content.create(type, payloadOf(ctx), localeOf(ctx));
       if (isErr(created)) return ctx.fail(created.error);
-      return ok({ ...ctx, result: created.value });
+      return ok({ ...ctx, result: withCorrections(ctx, created.value) });
     })),
     createWithId: stepFactory(checked(content, "createWithId", (arg: string) => {
       const { type, origin } = createArgument(arg);
@@ -433,7 +435,7 @@ export default defineModule({
         if (!ctx.params.id) return ctx.fail("VALIDATION", "missing id");
         const created = await content.imports.createWithId(type, ctx.params.id, payloadOf(ctx), { ...localeOf(ctx), draft: origin === "import" });
         if (isErr(created)) return ctx.fail(created.error);
-        return ok({ ...ctx, result: created.value });
+        return ok({ ...ctx, result: withCorrections(ctx, created.value) });
       };
     })),
     planImport: stepFactory(checked(content, "planImport", (arg: string) => {
@@ -452,7 +454,7 @@ export default defineModule({
       if (isErr(expected)) return expected;
       const stored = await content.guarded.set(type, payloadOf(ctx), { ...localeOf(ctx), ...expected.value });
       if (isErr(stored)) return ctx.fail(stored.error);
-      return ok({ ...ctx, result: stored.value });
+      return ok({ ...ctx, result: withCorrections(ctx, stored.value) });
     })),
     get: stepFactory(checked(content, "get", (arg: string) => {
       const { target: type, fixed } = parseStepArgument(arg);
@@ -503,7 +505,7 @@ export default defineModule({
         if (isErr(expected)) return expected;
         const updated = await content.guarded.update(type, ctx.params.id, payloadOf(ctx), { ...localeOf(ctx), ...expected.value });
         if (isErr(updated)) return ctx.fail(updated.error);
-        return ok({ ...ctx, result: updated.value });
+        return ok({ ...ctx, result: withCorrections(ctx, updated.value) });
       };
     })),
     remove: stepFactory(checked(content, "remove", (type: string) => async (ctx: Context) => {

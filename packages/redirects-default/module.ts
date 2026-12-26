@@ -3,10 +3,12 @@ import { BLOBSTORE } from "@michaelthielemann/kestrel-contracts/blobstore";
 import { CONTENT } from "@michaelthielemann/kestrel-contracts/content";
 import { EVENTS } from "@michaelthielemann/kestrel-contracts/events";
 import { PERSISTENCE } from "@michaelthielemann/kestrel-contracts/persistence2";
+import { noteCorrections, NOTES_CORRECTIONS, unmergedCorrections } from "@michaelthielemann/kestrel-contracts/helpers/corrections";
 import { ownedPersistence } from "@michaelthielemann/kestrel-contracts/helpers/persistence.owned";
 import type { Context } from "@michaelthielemann/kestrel/context";
 import { defineModule } from "@michaelthielemann/kestrel/defineModule";
 import { isErr, ok } from "@michaelthielemann/kestrel/result";
+import { correctedRules, refuseOnlySlashes } from "./corrections.ts";
 import { COLLECTIONS, createRedirects, REDIRECTS_STALE, requestPath, type Move, type Redirects } from "./impl.ts";
 import { DEFAULT_RESERVED_PATHS, MAX_MATCH_PATHS, REDIRECT_RULE_REASONS, RedirectRuleError } from "./rules.ts";
 import { checkRefreshWiring } from "./wiring.ts";
@@ -73,26 +75,39 @@ export default defineModule({
   emits: [REDIRECTS_STALE],
   configSchema,
 
-  async setup(config, deps): Promise<Redirects & { field: string }> {
+  async setup(config, deps): Promise<Redirects & { type: string; field: string }> {
     const db = ownedPersistence(deps.get(PERSISTENCE), "redirects/default", COLLECTIONS);
     const redirects = await createRedirects(config, { content: deps.get(CONTENT), blobs: deps.get(BLOBSTORE), db, events: deps.find(EVENTS), logger: deps.logger });
-    return { ...redirects, field: config.field };
+    return { ...redirects, type: config.type, field: config.field };
   },
 
-  attach: (_redirects, kestrel) => checkRefreshWiring(kestrel),
+  attach: (_redirects, kestrel) => {
+    for (const warning of unmergedCorrections(kestrel.describe(), "redirects/default")) kestrel.warn?.(warning);
+    return checkRefreshWiring(kestrel);
+  },
 
   steps: (redirects) => ({
+    correct: async (ctx: Context) => {
+      const sent = ctx.payload[redirects.field];
+      if (sent === undefined || sent === null) return ok(ctx);
+      const corrected = await redirects.correct(sent);
+      if (isErr(corrected)) return ctx.fail(corrected.error);
+      return ok({ ...ctx, payload: { ...ctx.payload, [redirects.field]: corrected.value } });
+    },
     validate: async (ctx: Context) => {
-      const rules = ctx.payload[redirects.field];
-      if (rules === undefined || rules === null) return ok(ctx);
+      const sent = ctx.payload[redirects.field];
+      if (sent === undefined || sent === null) return ok(ctx);
       try {
+        const { rules, corrections } = correctedRules(sent, redirects.field);
+        refuseOnlySlashes(rules);
         const validated = await redirects.validate(rules);
         if (isErr(validated)) return ctx.fail(validated.error);
+        if (corrections.length === 0) return ok(ctx);
+        return ok({ ...noteCorrections(ctx, corrections, redirects.type), payload: { ...ctx.payload, [redirects.field]: rules } });
       } catch (e) {
         if (!(e instanceof RedirectRuleError)) throw e;
         return ctx.fail("VALIDATION", `redirects: ${e.message}`, { ...e.toDetails() });
       }
-      return ok(ctx);
     },
     recordMoves: async (ctx: Context) => {
       const moves = parseMoves(ctx.payload.moves);
@@ -164,11 +179,19 @@ export default defineModule({
   }),
 
   describe: (redirects) => ({
+    correct: {
+      effect: "read",
+      summary: "Correct the from and to of the redirect rules in the payload as redirects.validate does, except those the stored list holds at the same place as sent, so that a comparison with the stored list finds a real change only; refuses nothing and notes nothing. For the check pass of an import",
+      reads: [],
+      writes: ["payload?"],
+      input: { type: "object", additionalProperties: true },
+      errors: { 503: "the stored list could not be read" },
+    },
     validate: {
       effect: "read",
-      summary: "Compile the redirect rules of the payload; VALIDATION names the offending row, also for a rule that redirects into an active automatic redirect and for rules that redirect in a loop",
+      summary: "Correct the from and to of the redirect rules in the payload (control characters, white space at the edges, the slash at the start and at the end), note each correction for the answer of the write, and compile the rules; VALIDATION names the offending row, also for a rule that redirects into an active automatic redirect and for rules that redirect in a loop",
       reads: [],
-      writes: [],
+      writes: ["payload?", NOTES_CORRECTIONS],
       input: { type: "object", properties: { [redirects.field]: { type: "array", items: ROW_SCHEMA } }, additionalProperties: false },
       errors: { 400: "Row N: <reason>; details carries { row, field, reason, path? }" },
     },

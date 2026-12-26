@@ -81,7 +81,8 @@ describe.each(["direct", "queue"] as const)("a bulk job and the end of the proce
   it.each([
     { pipeline: "startDeleteMedias", event: "media.deleted", body: {}, folder: null, fix: "the medium itself is gone" },
     { pipeline: "startMoveMedias", event: "media.updated", body: { folder: "brochures/2026" }, folder: "brochures/2026", fix: "save the medium once more" },
-  ])("carries an action on a medium out once and tells whether its event is certain ($event)", async ({ pipeline, event, body, folder, fix }) => {
+    { pipeline: "startMoveMedias", event: "media.updated", body: { folder: " brochures " }, folder: "brochures", fix: "save the medium once more" },
+  ])("carries an action on a medium out once and tells whether its event is certain ($event, $body)", async ({ pipeline, event, body, folder, fix }) => {
     for (const moment of ["after", "end"] as const) {
       const boot = server({ delivery });
       const first = await boot();

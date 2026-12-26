@@ -69,7 +69,7 @@ async function start(db: ReturnType<typeof createFakePersistence>, { recovery, u
   );
   const config = configSchema.parse({ minPasswordLength: 8, bootstrap: { username: "owner", passwordHash: hashPassword("the old long password") }, ...(recovery === undefined ? {} : { recovery: { username, passwordHash: recovery } }) });
   const instance = await module.setup(config, deps);
-  module.attach?.(instance, boundaryCast<AttachContext>({ warn: () => {} }, "host"));
+  module.attach?.(instance, boundaryCast<AttachContext>({ describe: () => ({ pipelines: [] }), warn: () => {} }, "host"));
   return { stop: async () => void (await module.teardown?.(instance)) };
 }
 

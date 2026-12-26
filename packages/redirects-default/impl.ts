@@ -5,6 +5,7 @@ import type { Events } from "@michaelthielemann/kestrel-contracts/events";
 import type { Document, IndexDeclaration, Persistence, PersistenceError, Schema } from "@michaelthielemann/kestrel-contracts/persistence2";
 import type { Logger } from "@michaelthielemann/kestrel/logger";
 import { unobserved } from "@michaelthielemann/kestrel/reads";
+import { correctedUnlessStored } from "./corrections.ts";
 import { matchWildcardPath } from "./match.ts";
 import { assertNoRedirectLoop, compilePublishableRedirects, compileRedirects, exactPathPatternSource, firstRedirectMatch, matchRedirect, reservedPathOf, serializeRedirects, RedirectRuleError, targetPath, type RedirectRule, type RedirectRuleDetails } from "./rules.ts";
 
@@ -50,6 +51,8 @@ export interface RedirectMatch {
 }
 
 export interface Redirects {
+  /** `rules` with every `from` and `to` in the form a save stores, except those the stored list holds at the same place exactly as given; a comparison of the two then finds a list unchanged that no save would change. Refuses no rule. */
+  correct(rules: unknown): Promise<Result<unknown, RedirectsError>>;
   validate(rules: unknown): Promise<Result<void, RedirectsError>>;
   recordMoves(moves: Move[]): Promise<Result<{ recorded: number }, RedirectsError>>;
   lookup(path: string): Promise<Result<{ to: string; status: number } | null, RedirectsError>>;
@@ -289,6 +292,11 @@ export async function createRedirects(config: Config, deps: { content: Content; 
   }
 
   return {
+    async correct(rules) {
+      const found = await content.get(config.type);
+      if (isErr(found)) return err(transientOnly(found.error, "content@1"));
+      return ok(correctedUnlessStored(rules, found.value?.[config.field]));
+    },
     async validate(rulesInput) {
       const compiled = compileRedirects(rulesInput, { reservedPaths: config.reservedPaths });
       const effective = await effectiveAutoRedirects();

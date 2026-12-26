@@ -6,6 +6,7 @@ import "@michaelthielemann/kestrel-contracts/knownDevice";
 import { EVENTS } from "@michaelthielemann/kestrel-contracts/events";
 import { announceRecoveries } from "@michaelthielemann/kestrel-contracts/helpers/events.recovery";
 import { customFailure, err, failure, type KestrelError, type Result } from "@michaelthielemann/kestrel-contracts/errors";
+import { correctName } from "@michaelthielemann/kestrel-contracts/helpers/identifiers";
 import { PERSISTENCE } from "@michaelthielemann/kestrel-contracts/persistence2";
 import type { Context } from "@michaelthielemann/kestrel/context";
 import type { Manifest } from "@michaelthielemann/kestrel";
@@ -108,7 +109,7 @@ export default defineModule({
     const authn = deps.get(AUTHN);
     const mfa = await createMfaTotp(config, db, Date.now, deps.find(AUTHZ));
     if (config.recovery) await recoverFactor(db, config.recovery, accountFinder(authn), deps.logger);
-    const instance: Instance = { ...mfa, authn, logger: deps.logger, recoveryFor: config.recovery === undefined ? null : config.recovery.username.normalize("NFC").trim() };
+    const instance: Instance = { ...mfa, authn, logger: deps.logger, recoveryFor: config.recovery === undefined ? null : correctName(config.recovery.username).value };
     const events = deps.find(EVENTS);
     const listening = events !== undefined && deps.eventTriggers.some((entry) => entry.event === RECOVERY_EVENT);
     instance.announce = () => announceRecoveries({ db, events: listening ? events : undefined, accounts: () => accountIds(authn), collection: RECOVERIES, event: RECOVERY_EVENT, module: "mfa/totp", logger: deps.logger });

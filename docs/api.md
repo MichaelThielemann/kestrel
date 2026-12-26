@@ -201,6 +201,32 @@ without Nuxt: [`../examples/h3`](../examples/h3).
   returns **only** English values, a missing translation = `null`. On write, `locale` (query or
   body) sets only that language. Non-localized fields apply to every language. A `?locale=` outside
   `locales` is 400 (`VALIDATION`), not 500 — for both reading and writing.
+- <a id="corrected-values"></a>**Corrected values**: a user name, a role name, the `from` and `to` of a redirect and a
+  folder name are stored without control characters and without white space at their edges. The answer of the write holds
+  the stored value, and names what was changed in `_corrected`, which is absent when nothing was:
+
+  ```json
+  "_corrected": {
+    "corrections": [
+      { "path": "/rules/1/from", "written": "/a", "changes": ["edge-white-space"] },
+      { "path": "/rules/1/to", "written": "/b", "changes": ["control-characters", "address-form"], "removed": ["U+0007"] }
+    ],
+    "total": 2
+  }
+  ```
+
+  Every write that corrects a value answers this form. `corrections` holds the first 50 in the order of the sent body, and
+  `total` is the exact number of all; a client that shows the list says how many it leaves out when `total` is greater.
+  `path` is a JSON Pointer into the sent body. `written` is the stored value; it is absent when that is longer than 1024
+  characters, and the document in the answer then holds it. `changes` holds one or more of `edge-white-space`,
+  `control-characters`, `unicode-form` (a name was put in Unicode NFC) and `address-form` (a slash added at the start or
+  removed at the end of an address inside the site, or an empty part of a folder name removed). `removed` names the control
+  characters that were removed, each once and at most 16, and is there exactly when `changes` holds `control-characters`.
+  These are U+0000 to U+001F with tab and line break, U+007F to U+009F, U+FFFE, U+FFFF and a surrogate without its
+  partner. A value nothing is left of is refused like an empty one. A password is never corrected. No read answers the
+  member, and a client does not send it back: a closed body schema refuses it with 400. The report of an import names the
+  same first 50 per entry and then the number of all, see
+  [Corrected names and addresses](../packages/transfer-default/README.md#corrected-names).
 - **Timestamps** are milliseconds since epoch (`createdAt`, `updatedAt`). `date` fields likewise; on
   write, a string is also accepted when it is an ISO-8601 date-time ending in `Z` or `±hh:mm` (`2024-05-01T10:00:00Z`)
   or a date alone (`2024-05-01`), which is read as midnight UTC, with at most 64 characters. Every other string is 400 (`VALIDATION`), since it
@@ -255,9 +281,9 @@ Every route below that changes a user or its password (create, update, set passw
 |---|---|---|---|
 | GET | `/users` | – | `[{ id, username, roles, active, createdAt }]` |
 | GET | `/roles` | – | `{ roles }`, the configured role names in config order – gated by `users.manage` like the rest of user management, not by every authenticated caller |
-| POST | `/users` | `{ username, password, roles? }` | user; 409 (`CONFLICT`) on a duplicate, 400 (`VALIDATION`) on a password that's too short |
+| POST | `/users` | `{ username, password, roles? }` | user, with [`_corrected`](#corrected-values) when its name or a role was corrected; 409 (`CONFLICT`) on a duplicate, 400 (`VALIDATION`) on a password that's too short |
 | GET | `/users/:id` | – | user |
-| PATCH | `/users/:id` | `{ username?, roles? }` | user; 400 (`VALIDATION`) without either field, 409 (`CONFLICT`) on a duplicate name, 409 (`LAST_ADMIN`) when the last admin would lose the permission; a role change ends that user's sessions |
+| PATCH | `/users/:id` | `{ username?, roles? }` | user, with [`_corrected`](#corrected-values) as above; 400 (`VALIDATION`) without either field, 409 (`CONFLICT`) on a duplicate name, 409 (`LAST_ADMIN`) when the last admin would lose the permission; a role change ends that user's sessions |
 | PUT | `/users/:id/password` | `{ password }` | `{ ok: true }`; ends that user's sessions |
 | POST | `/users/:id/deactivate` | – | `{ ok: true }`; ends that user's sessions; 400 for self, 409 (`LAST_ADMIN`) for the last admin |
 | POST | `/users/:id/activate` | – | `{ ok: true }` |
@@ -558,7 +584,7 @@ non-empty strings, no other fields — otherwise 400 with path and reason
 | Method | Path | Body | Response |
 |---|---|---|---|
 | GET | `/redirects` | – | document; as long as it was never set: 200 with an empty document (`redirects.read`) |
-| PUT | `/redirects` | `{ rules: [{ from, to, status? }] }` | document, writes `redirects.json` to the blob store (`redirects.write`); 400 `redirects: Row N: …` on an invalid rule, also on a `from` that can match a reserved path (`/admin`, `/api` and `/media` by default, `reservedPaths` of `redirects-default`); `details` is `{ row, field, reason, path? }` with `field` one of `from`, `to`, `status` and `reason` a stable code (for a reserved path `reserved-path` with `path` the reserved prefix, e.g. `/admin`), a rejected list as a whole carries `{ reason }` only; the codes are listed in the `redirects-default` README. Where the pipeline runs `validate.check:redirects.rules` before `redirects.validate`, as in `examples/minimal`, a malformed rule (a missing or empty `from` or `to`, a `status` outside the enumeration, a body that is not a list) is refused by that step first, with `details.problems` and without `row`, `field` or `reason`; the structured `details` come from `redirects.validate` for everything the schema lets through, such as `reserved-path`, placeholders, the URL form of `to` and redirect loops |
+| PUT | `/redirects` | `{ rules: [{ from, to, status? }] }` | document with the rules as stored, and [`_corrected`](#corrected-values) for each `from` and `to` that was corrected; writes `redirects.json` to the blob store (`redirects.write`); 400 `redirects: Row N: …` on an invalid rule, also on a `from` that can match a reserved path (`/admin`, `/api` and `/media` by default, `reservedPaths` of `redirects-default`); `details` is `{ row, field, reason, path? }` with `field` one of `from`, `to`, `status` and `reason` a stable code (for a reserved path `reserved-path` with `path` the reserved prefix, e.g. `/admin`), a rejected list as a whole carries `{ reason }` only; the codes are listed in the `redirects-default` README. Where the pipeline runs `validate.check:redirects.rules` before `redirects.validate`, as in `examples/minimal`, a malformed rule (a missing or empty `from` or `to`, a `status` outside the enumeration, a body that is not a list) is refused by that step first, with `details.problems` and without `row`, `field` or `reason`; the structured `details` come from `redirects.validate` for everything the schema lets through, such as `reserved-path`, placeholders, the URL form of `to` and redirect loops |
 | GET | `/redirects.json` | – | `[{ from, pattern, target, status }]` – public, same content as the file in the blob store; editor rules first, then the automatic redirects of moved pages |
 | GET | `/admin/redirects/auto` | – | `[{ from, to, type, docId, locale, seq }]` – automatic redirects in effect, sorted by `from` (`redirects.read`) |
 | DELETE | `/admin/redirects/auto/*path` | – | removes the automatic redirect at that path (a later move of a page away from that path creates a new one) and rewrites `redirects.json` (`redirects.write`); 404 when there is none |
@@ -580,10 +606,10 @@ builds a media URL from an id; it always reads `path` from the response.
 
 | Method | Path | Body | Response |
 |---|---|---|---|
-| POST | `/media` | `multipart/form-data`: repeatable `file` field, optional `folder`, optional `provenance` | one file or several, see below (`media.write`) |
+| POST | `/media` | `multipart/form-data`: repeatable `file` field, optional `folder`, optional `provenance` | one file or several, see below (`media.write`); [`_corrected`](#corrected-values) names a corrected `folder` once, also for several files |
 | GET | `/media/folders` | – | `[{ folder, count }]` – every folder, including empty ones (persisted in `media_folders`) and implicit parent folders (the client builds the prefix tree; `folder` is a label). The root is not a folder: files without a folder don't create a `""` entry (`media.read`, signed in) |
-| POST | `/media/folders` | `{ path }` | `{ folder, count }` – creates the folder (idempotent), including implicit parent folders (`media.write`); `count` is the number of files already there (0 for a new folder, otherwise the existing count) |
-| PATCH | `/media/folders/*path` | `{ path }` | `{ folder, moved }` – renames or moves the folder; a metadata-only change: no blob moves, and no file's `path` changes (`media.write`); 404 if the folder doesn't exist, 409 on a target conflict |
+| POST | `/media/folders` | `{ path }` | `{ folder, count }` – creates the folder (idempotent), including implicit parent folders (`media.write`); `count` is the number of files already there (0 for a new folder, otherwise the existing count); [`_corrected`](#corrected-values) names a corrected `path` |
+| PATCH | `/media/folders/*path` | `{ path }` | `{ folder, moved }` – renames or moves the folder; a metadata-only change: no blob moves, and no file's `path` changes (`media.write`); 404 if the folder doesn't exist, 409 on a target conflict; [`_corrected`](#corrected-values) names a corrected `path` of the body, the one in the address is taken as sent |
 | DELETE | `/media/folders/*path` | `?recursive=true` | `{ ok: true, removed, ids }` – deletes a folder (`media.delete`); 409 if it isn't empty (without `recursive`); 409 if one of the contained files is referenced (nothing gets deleted); `ids` lists the removed items, for a step after it (e.g. removing their image variants) |
 | GET | `/media/trash` | `?q=&texts=&limit=&offset=&locale=` | `{ items, total }` – the trashed items, and those whose delete was begun and is not finished, most recently trashed first; each item has the fields of `GET /media/:id` with `path: null`, plus `trashedAt` and `expiresAt` (`media.write`); an item whose delete was begun and is not finished also has `deleteStarted: true` (absent otherwise), its file may be gone and it cannot be restored; no `variants[]`, since a trashed item's variants are not served |
 | POST | `/media/trash` | `{ ids }` (1–200) | `{ ids, unchanged, skipped: [{ id, reason }] }` – moves the items to the trash (`media.delete`); `ids` lists every requested item that is in the trash afterwards, `unchanged` the ones among them that already were, and `reason` is `not_found`; raises `media.trashed` with `ids`. A store failure for one item does not stop the others: an item that is trashed but whose public copy stayed is also in `copyFailed: [{ id, message }]`, one that could not be moved stays as it was and is in `failed: [{ id, message }]` instead of `ids` (both lists are absent when empty), and only when no item was trashed and one failed does the request answer with the error. Sending the same request again after a failure is safe, finishes the copies and withdraws the variants of every item in `ids`. A referenced item may be trashed: the server does not refuse it, so a client asks first (`GET /admin/references/to/media?ids=`) |

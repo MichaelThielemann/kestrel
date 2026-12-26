@@ -11,10 +11,13 @@ import { binaryResult, first, stepFactory, type Context, type StepResult } from 
 import { defineModule, type ModuleWarningInput } from "@michaelthielemann/kestrel/defineModule";
 import { logWarn } from "@michaelthielemann/kestrel/logger";
 import { isErr, ok, type Result } from "@michaelthielemann/kestrel/result";
+import { correctedOutput, NOTES_CORRECTIONS, unmergedCorrections, withCorrections } from "@michaelthielemann/kestrel-contracts/helpers/corrections";
+import { correctFolder } from "@michaelthielemann/kestrel-contracts/helpers/identifiers";
 import { guardStorage } from "@michaelthielemann/kestrel-contracts/helpers/shape-migrations";
 import { MEDIA_ITEM_SCHEMA, PROVENANCE, PUBLIC_SYNC_SCHEMA, RECONCILE_SCHEMA, STRIP_STORED_SCHEMA, TEXTS_INPUT, TEXTS_REFUSED } from "./schemas.ts";
 import { SEARCHED_TEXT_FIELDS } from "./searchTexts.ts";
 import { storage } from "./storage.ts";
+import { createFolder, renameFolder, sentFolder } from "./folders.steps.ts";
 import { removeItem } from "./removal.steps.ts";
 import { expectTexts, importTexts, localeOf, updateItem } from "./texts.steps.ts";
 import { areasOf, type BlobArea } from "./blobAreas.ts";
@@ -184,12 +187,13 @@ async function listRefusal(media: Instance, ctx: Context): Promise<StepResult | 
 
 const ANONYMOUS_LIST_MESSAGE = "media/default: anonymous callers read media by id only – sign in to list the library";
 
-const UPLOAD_RESULT_SCHEMA = {
+const WRITTEN_ITEM_SCHEMA = correctedOutput(MEDIA_ITEM_SCHEMA);
+const UPLOAD_RESULT_SCHEMA = correctedOutput({
   oneOf: [
     MEDIA_ITEM_SCHEMA,
     { type: "object", properties: { items: { type: "array", items: MEDIA_ITEM_SCHEMA }, errors: { type: "array", items: { type: "object", properties: { filename: { type: "string" }, status: { type: "number" }, code: { type: "string" }, message: { type: "string" }, details: { type: "object", description: "the details of the error, when it has any" } }, required: ["filename", "status", "code", "message"] } }, ids: { type: "array", items: { type: "string" }, description: "the newly stored items only; an unchanged re-upload is in `items` but not here, and is not announced as an event" } }, required: ["items", "errors", "ids"] },
   ],
-};
+});
 const IDS_INPUT = { type: "object", properties: { ids: { type: "array", items: { type: "string" }, minItems: 1, maxItems: MAX_REQUEST_IDS } }, required: ["ids"], additionalProperties: false };
 const SKIPPED_SCHEMA = { type: "array", items: { type: "object", properties: { id: { type: "string" }, reason: { type: "string", description: "not_found, not_trashed or, from media.restore, delete_started (the delete of the item has begun, and its file may be gone) from media-default; an earlier step of a purge may add its own, such as referenced" } }, required: ["id", "reason"] } };
 const TRASH_RESULT_SCHEMA = { type: "object", properties: { ids: { type: "array", items: { type: "string" }, description: "the ids the step acted on or selected" }, skipped: SKIPPED_SCHEMA }, required: ["ids", "skipped"] };
@@ -250,23 +254,21 @@ export default defineModule({
   },
 
   attach: (media, kestrel) => {
-    for (const warning of media.bootWarnings ?? []) {
-      kestrel.warn?.(warning);
-    }
+    for (const warning of [...(media.bootWarnings ?? []), ...unmergedCorrections(kestrel.describe(), "media/default")]) kestrel.warn?.(warning);
     return media.attach(kestrel);
   },
 
   steps: (media) => ({
     upload: async (ctx: Context): Promise<StepResult> => {
       if (ctx.files.length === 0) return ctx.fail("VALIDATION", "no file uploaded (multipart field expected)");
-      const folder = first(ctx.payload.folder) ?? "";
+      const { noted, folder = "" } = sentFolder(ctx, "folder");
       if (ctx.files.length === 1) {
         const [file] = ctx.files;
         if (!file) throw new Error("media/default: upload: expected exactly one file");
         const uploaded = await media.upload(file, folder, ctx.payload.provenance, media.sanitizesSvg(ctx.runId));
         if (isErr(uploaded)) return ctx.fail(uploaded.error);
-        const item = media.toPublicItem(uploaded.value.item);
-        return uploaded.value.created ? ok({ ...ctx, result: item }) : ctx.done(item);
+        const item = withCorrections(noted, media.toPublicItem(uploaded.value.item));
+        return uploaded.value.created ? ok({ ...noted, result: item }) : noted.done(item);
       }
       const items: MediaItem[] = [];
       const ids: string[] = [];
@@ -282,17 +284,19 @@ export default defineModule({
         media.logLeftOut(file.filename, uploaded.error, { runId: ctx.runId, requestId: ctx.requestId });
         errors.push({ filename: file.filename, status: uploaded.error.status, code: uploaded.error.code, message: uploaded.error.message, ...(uploaded.error.details === undefined ? {} : { details: uploaded.error.details }) });
       }
-      const result = { items: items.map((item) => media.toPublicItem(item)), errors, ids };
-      return ids.length === 0 ? ctx.done(result) : ok({ ...ctx, result });
+      const uploaded = { items: items.map((item) => media.toPublicItem(item)), errors, ids };
+      const result = items.length === 0 ? uploaded : withCorrections(noted, uploaded);
+      return ids.length === 0 ? noted.done(result) : ok({ ...noted, result });
     },
     uploadWithId: async (ctx: Context): Promise<StepResult> => {
       if (!ctx.params.id) return ctx.fail("VALIDATION", "missing id");
       const [file, ...more] = ctx.files;
       if (file === undefined || more.length > 0) return ctx.fail("VALIDATION", "media.uploadWithId takes exactly one file");
-      const uploaded = await media.uploadWithId(ctx.params.id, file, first(ctx.payload.folder) ?? "", ctx.payload.provenance, media.sanitizesSvg(ctx.runId));
+      const { noted, folder } = sentFolder(ctx, "folder");
+      const uploaded = await media.uploadWithId(ctx.params.id, file, folder ?? "", ctx.payload.provenance, media.sanitizesSvg(ctx.runId));
       if (isErr(uploaded)) return ctx.fail(uploaded.error);
-      const item = media.toPublicItem(uploaded.value.item);
-      return uploaded.value.created ? ok({ ...ctx, result: item }) : ctx.done(item);
+      const item = withCorrections(noted, media.toPublicItem(uploaded.value.item));
+      return uploaded.value.created ? ok({ ...noted, result: item }) : noted.done(item);
     },
     replace: async (ctx: Context): Promise<StepResult> => {
       if (!ctx.params.id) return ctx.fail("VALIDATION", "missing id");
@@ -308,7 +312,7 @@ export default defineModule({
       if (!ctx.params.id) return ctx.fail("VALIDATION", "missing id");
       const [file, ...more] = ctx.files;
       if (file === undefined || more.length > 0) return ctx.fail("VALIDATION", "media.planImport takes exactly one file");
-      const planned = await media.planImport(ctx.params.id, file, first(ctx.payload.folder) ?? "", ctx.payload.provenance, media.sanitizesSvg(ctx.runId));
+      const planned = await media.planImport(ctx.params.id, file, correctFolder(first(ctx.payload.folder) ?? "").value, ctx.payload.provenance, media.sanitizesSvg(ctx.runId));
       if (isErr(planned)) return ctx.fail(planned.error);
       return ok({ ...ctx, importCheck: planned.value });
     },
@@ -346,22 +350,8 @@ export default defineModule({
       if (isErr(folders)) return ctx.fail(folders.error);
       return ok({ ...ctx, result: folders.value });
     },
-    createFolder: async (ctx: Context): Promise<StepResult> => {
-      const path = first(ctx.payload.path);
-      if (path === undefined) return ctx.fail("VALIDATION", "missing path");
-      const folder = await media.createFolder(path);
-      if (isErr(folder)) return ctx.fail(folder.error);
-      return ok({ ...ctx, result: folder.value });
-    },
-    renameFolder: async (ctx: Context): Promise<StepResult> => {
-      if (!ctx.params.path) return ctx.fail("VALIDATION", "missing path");
-      const path = first(ctx.payload.path);
-      if (path === undefined) return ctx.fail("VALIDATION", "missing target path");
-      const renamed = await media.renameFolder(ctx.params.path, path);
-      if (isErr(renamed)) return ctx.fail(renamed.error);
-      if (renamed.value === null) return ctx.fail("NOT_FOUND", `media folder ${ctx.params.path} not found`);
-      return ok({ ...ctx, result: renamed.value });
-    },
+    createFolder: (ctx: Context): Promise<StepResult> => createFolder(media, ctx),
+    renameFolder: (ctx: Context): Promise<StepResult> => renameFolder(media, ctx),
     listFolderItems: listFolderItemsStep(media),
     removeFolder: async (ctx: Context): Promise<StepResult> => {
       if (!ctx.params.path) return ctx.fail("VALIDATION", "missing path");
@@ -487,7 +477,7 @@ export default defineModule({
       effect: "write",
       summary: "Upload one or more files (multipart field `file`, repeatable). A single file returns the item; multiple files return per-file results. Idempotent: same folder, same filename and same bytes return the item that is already there, and the step then ends the pipeline itself (200), so no following step – notably events.emit:media.uploaded – runs for an upload that stored nothing",
       reads: ["files"],
-      writes: ["result"],
+      writes: ["result", NOTES_CORRECTIONS],
       multipart: true,
       input: { type: "object", properties: { folder: { type: "string" }, provenance: { type: "string", description: "origin (human|ai|mixed|unknown) or JSON of the provenance object, applied to every file; omitted means unknown" } }, additionalProperties: false },
       output: UPLOAD_RESULT_SCHEMA,
@@ -498,11 +488,11 @@ export default defineModule({
       effect: "write",
       summary: "Upload one file as the item params.id, which must be a lower-case UUID; otherwise media.upload with one file, except that maxPixels is not checked. The same id with the same folder, name and bytes is the item already there, and the step then ends the pipeline itself (200)",
       reads: ["params.id", "files"],
-      writes: ["result"],
+      writes: ["result", NOTES_CORRECTIONS],
       multipart: true,
       input: { type: "object", properties: { folder: { type: "string" }, provenance: { type: "string", description: "origin (human|ai|mixed|unknown) or JSON of the provenance object; omitted means unknown" } }, additionalProperties: false },
-      output: MEDIA_ITEM_SCHEMA,
-      terminalOutput: MEDIA_ITEM_SCHEMA,
+      output: WRITTEN_ITEM_SCHEMA,
+      terminalOutput: WRITTEN_ITEM_SCHEMA,
       errors: { 400: "not exactly one file, params.id not a lower-case UUID, or an invalid folder or provenance", 409: "the id holds another file (`details.reason` `exists`), or the folder already has a file with that name under another id (`details.field` `location`)", 413: "file exceeds maxBytes", 415: "type not allowed, or an image whose metadata cannot be removed while stripImageMetadata is on and unstrippableImages is \"reject\"", 503: "an upload under params.id is still under way" },
     },
     replace: {
@@ -551,10 +541,10 @@ export default defineModule({
       effect: "write",
       summary: "Rename, move, set provenance or texts (alt/title/description per locale) with their origin; a text changed without an origin loses the stored one; the file's key and path never change. With expectedUpdatedAt, an item changed since it was read answers 409 and stays as it is; without it the change is laid over what is stored by then",
       reads: ["params.id"],
-      writes: ["result"],
+      writes: ["result", NOTES_CORRECTIONS],
       input: { type: "object", properties: { filename: { type: "string" }, folder: { type: "string" }, provenance: PROVENANCE, ...TEXTS_INPUT }, additionalProperties: false },
       query: { locale: { type: "string" }, expectedUpdatedAt: { type: "integer", minimum: 0, description: "updatedAt of the item as last read; a different stored value answers 409" } },
-      output: MEDIA_ITEM_SCHEMA,
+      output: WRITTEN_ITEM_SCHEMA,
       errors: { 400: `invalid name, folder, expectedUpdatedAt, ${TEXTS_REFUSED}`, 404: "not found", 409: "the folder already has a file with that name (`details.reason` `name-taken`, `details.field: \"location\"`); or expectedUpdatedAt is stale (`details.reason` `stale`, `details.updatedAt`)" },
     },
     expectTexts: { effect: "read", summary: "Refuse a request that changes alt, title or description without expectedUpdatedAt, the updatedAt of the item as read, which a following media.update compares; a request that changes no text needs none. Place it before media.update in a pipeline served over HTTP", reads: ["payload"], writes: [], query: { expectedUpdatedAt: { type: "integer", minimum: 0, description: "updatedAt of the item as last read, required for a change of alt, title or description; a different stored value answers 409" } }, errors: { 400: "a text without expectedUpdatedAt" } },
@@ -580,8 +570,8 @@ export default defineModule({
       extendsOutput: { type: "object", properties: { _publicMedia: PUBLIC_SYNC_SCHEMA }, required: ["_publicMedia"] },
     },
     export: (dir: string) => ({ effect: "write" as const, summary: `Copy every ready media item to ${dir}/<folder>/<filename>`, reads: [], writes: ["result"], output: { type: "object", properties: { written: { type: "number" }, skipped: { type: "number" }, missing: { type: "number" }, conflicts: { type: "number" } }, required: ["written", "skipped", "missing", "conflicts"] } }),
-    createFolder: { effect: "write", summary: "Create a folder (idempotent: an existing folder is returned unchanged)", reads: [], writes: ["result"], input: { type: "object", properties: { path: { type: "string" } }, required: ["path"], additionalProperties: false }, output: { type: "object", properties: { folder: { type: "string" }, count: { type: "number" } }, required: ["folder", "count"] }, errors: { 400: "missing or invalid path" } },
-    renameFolder: { effect: "write", summary: "Rename or move a folder (metadata only: keys and paths do not change)", reads: ["params.path"], writes: ["result"], input: { type: "object", properties: { path: { type: "string" } }, required: ["path"], additionalProperties: false }, output: { type: "object", properties: { folder: { type: "string" }, moved: { type: "number" } }, required: ["folder", "moved"] }, errors: { 400: "missing or invalid path", 404: "folder not found", 409: "target folder already exists (`details.reason` `exists`), or the target lies inside the folder (`into-itself`); `details.field` is `path`" } },
+    createFolder: { effect: "write", summary: "Create a folder (idempotent: an existing folder is returned unchanged)", reads: [], writes: ["result", NOTES_CORRECTIONS], input: { type: "object", properties: { path: { type: "string" } }, required: ["path"], additionalProperties: false }, output: correctedOutput({ type: "object", properties: { folder: { type: "string" }, count: { type: "number" } }, required: ["folder", "count"] }), errors: { 400: "missing or invalid path" } },
+    renameFolder: { effect: "write", summary: "Rename or move a folder (metadata only: keys and paths do not change)", reads: ["params.path"], writes: ["result", NOTES_CORRECTIONS], input: { type: "object", properties: { path: { type: "string" } }, required: ["path"], additionalProperties: false }, output: correctedOutput({ type: "object", properties: { folder: { type: "string" }, moved: { type: "number" } }, required: ["folder", "moved"] }), errors: { 400: "missing or invalid path", 404: "folder not found", 409: "target folder already exists (`details.reason` `exists`), or the target lies inside the folder (`into-itself`); `details.field` is `path`" } },
     listFolderItems: { effect: "read", summary: FOLDER_ITEMS_SUMMARY, reads: ["params.path"], writes: ["result"], query: { recursive: { type: "boolean" } }, output: { type: "object", properties: { path: { type: "string" }, ids: { type: "array", items: { type: "string" } } }, required: ["path", "ids"] }, errors: { 400: "missing or invalid path", 404: "folder not found", 409: "folder not empty (without `recursive`; `details.field` `path`, `details.reason` `not-empty`)" } },
     trash: { effect: "write", summary: "Move the items in body.ids to the trash: the library no longer shows them, their names are free and their public copies are removed, while media@1 still reads them as ready until media.purge; per-id answer: result.ids holds every id that is trashed afterwards, an already trashed one also in result.unchanged (its public copy is removed again), an unknown one is skipped; a store failure for one id does not stop the others: an id that is trashed but whose public copy stayed is in result.copyFailed, and a repeated request removes the copy, an id that could not be moved stays as it was and is in result.failed, and only when no id was trashed and one failed does the step answer with the error", reads: [], writes: ["result"], input: IDS_INPUT, output: MOVE_RESULT_SCHEMA, errors: { 400: `no ids or more than ${MAX_REQUEST_IDS}` } },
     trashFolder: { effect: "write", summary: "Move every ready item in a folder's subtree to the trash, delete its failed and abandoned uploads, and drop the folder rows of that subtree; an upload still under way keeps its folder listed; media.restore recreates the folders of the items it restores; result.ids also holds the items of the subtree already in the trash, named in result.unchanged, so a repeated request reaches them again after the folder is gone; an item that could not be moved stays in the library, keeps the folder listed and is in result.failed, an item whose public copy stayed is in result.copyFailed, as for media.trash", reads: ["params.path"], writes: ["result"], output: { type: "object", properties: { path: { type: "string" }, ids: { type: "array", items: { type: "string" } }, unchanged: { type: "array", items: { type: "string" } }, trashVersions: VERSIONS_SCHEMA, copyFailed: COPY_FAILED_SCHEMA, failed: FAILED_SCHEMA }, required: ["path", "ids", "unchanged", "trashVersions"] }, errors: { 400: "missing or invalid path", 404: "neither a folder nor a trashed item at this path" } },

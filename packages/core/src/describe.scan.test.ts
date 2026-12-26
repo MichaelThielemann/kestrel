@@ -288,10 +288,25 @@ describe("every step that reads the payload declares its schema", () => {
 const FOLDS_INTO_RESULT = "merges its output into the result object an earlier step may have left and starts from an empty object when there is none, and reads no field of it; declaring result? would make a pipeline whose first result writer comes after this step fail the boot check optional-read-order";
 const ENVELOPE_RESULT = "takes the document id, the ids and, when the spec asks for it, the whole answer from the result an earlier step left for the event envelope, and leaves them out when there is none; declaring result? would make a pipeline whose first result writer comes after this step fail the boot check optional-read-order";
 const APPENDS_COOKIES = "appends to the cookies an earlier step may have set; declaring responseCookies? would make a pipeline whose first cookie writer comes after this step fail the boot check optional-read-order";
+const FOLDS_CORRECTIONS = "adds what the steps before it noted about corrected values to its answer or to the list, and starts from an empty list when there is none; declaring corrections? would make a pipeline that writes a second corrected value after this step fail the boot check optional-read-order, and warn on a server without a step that corrects anything";
+const REPORTS_TO_IMPORT = "names a corrected value in the report of an import when an import runs the step; declaring transferJob? would warn on every server without the module that imports";
 
 function exceptions(reason: string, key: string, steps: readonly string[]): [string, string][] {
   return steps.map((step) => [`${step}:${key}`, reason]);
 }
+
+const CORRECTING_STEPS = [
+  "authn-multi/createUser",
+  "authn-multi/importUser",
+  "authn-multi/updateUser",
+  "bulk-default/start",
+  "media-default/createFolder",
+  "media-default/renameFolder",
+  "media-default/update",
+  "media-default/upload",
+  "media-default/uploadWithId",
+  "redirects-default/validate",
+];
 
 const UNDECLARED_READ_EXCEPTIONS = new Map<string, string>([
   ...exceptions(ENVELOPE_RESULT, "result", ["events-direct/emit", "events-queue/emit"]),
@@ -322,6 +337,8 @@ const UNDECLARED_READ_EXCEPTIONS = new Map<string, string>([
     "site-default/planRebuild",
     "workflow-default/emitMissed",
   ]),
+  ...exceptions(FOLDS_CORRECTIONS, "corrections", [...CORRECTING_STEPS, "content-default/create", "content-default/createWithId", "content-default/set", "content-default/update"]),
+  ...exceptions(REPORTS_TO_IMPORT, "transferJob", CORRECTING_STEPS),
 ]);
 
 function unresolvedContextCalls(dir: string, result: Scan): string[] {

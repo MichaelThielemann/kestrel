@@ -76,6 +76,8 @@ export const TRANSFER_ENTRY_REASONS = {
   "text-kept": "a note, and the reason of an entry of which no text was written: the media item holds another text in this language, so the text of the file was left out",
   "framing-kept": "a note, and the reason of the entry of a framing that was not written: the media item holds another focus or other crops, so those of the file were left out",
   "state-not-kept": "a note: the workflow state of the file was not kept",
+  corrected: "a note: a value of the file was stored in a corrected form",
+  "corrected-more": "a note: more values of the entry were stored in a corrected form than the 50 named one by one; it gives the number of all and that of each change, and the values are in the file as sent and in the entry as stored",
   differs: "the site holds the entry with other content",
   unique: "another stored entry holds a value that must be unique",
   exists: "a media item with this id is stored with other bytes or in another place",

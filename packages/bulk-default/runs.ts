@@ -39,11 +39,6 @@ function eventData(value: Record<string, unknown>): { jobId: string; entry: stri
 
 const entryLost = (step: string): Result<never, KestrelError> => err(failure("CONFLICT", `${step}: the run does not hold its entry any more, because it took longer than stuckAfterSeconds or its job was removed; the transaction this step is part of is undone`));
 
-/** A folder path as a media provider files it, without empty segments. */
-export function folderOf(value: unknown): string | null {
-  return typeof value === "string" ? value.split("/").filter((segment) => segment !== "").join("/") : null;
-}
-
 /** Runs the entries of the jobs under way, each in a run of its derived pipeline. */
 export function createRuns(config: BulkConfig, { db, events, logger, now, content, media, lifecycle, facts, rests }: RunsDeps) {
   const routes = new Map(config.routes.map((route): [string, BulkRoute] => [route.pipeline, route]));
@@ -156,7 +151,7 @@ export function createRuns(config: BulkConfig, { db, events, logger, now, conten
     if (media === undefined || recordsWrites(job.pipeline)) return ok(false);
     const file = await media.file(row.targetId);
     if (isErr(file)) return file;
-    return ok(kind === "deleteMedia" ? file.value === null : file.value !== null && file.value.folder === folderOf(job.body.folder));
+    return ok(kind === "deleteMedia" ? file.value === null : file.value !== null && file.value.folder === job.body.folder);
   };
 
   const endBefore = async (row: EntryRow, job: JobRow): Promise<Result<Partial<EntryRow> | null, KestrelError>> => {

@@ -13,7 +13,7 @@ const JOB_PROPERTIES: Record<string, JsonSchema> = {
   id: { type: "string" },
   action: { type: "string", description: "The action as the start route names it; an open list" },
   collection: { type: "string", description: "The collection of the entries, media for media" },
-  body: { type: "object", additionalProperties: true, description: "The body every entry runs with, such as a status, a locale or a comment: the one the start was sent, with the fields the action sets; empty when there is none" },
+  body: { type: "object", additionalProperties: true, description: "The body every entry runs with, such as a status, a locale or a comment: the one the start was sent, with the fields the action sets and the folder of a move as it is stored; empty when there is none" },
   query: { type: "object", additionalProperties: { type: "string" }, description: "The query every entry runs with, such as the locale of a transition, as the start was sent it; empty when there is none" },
   total: { type: "integer" },
   done: { type: "integer" },
@@ -69,8 +69,7 @@ export const JOB_DETAIL: JsonSchema = {
   required: [...JOB_REQUIRED, "failures", "left"],
 };
 
-/** The body `bulk.start` takes. */
-export const START_REQUEST: JsonSchema = {
+const startRequest = (fields: Record<string, JsonSchema>): JsonSchema => ({
   type: "object",
   properties: {
     requestKey: { type: "string", minLength: 1, maxLength: 200, description: "A value the client makes up per start; a repeated request with it gets the same job" },
@@ -84,9 +83,15 @@ export const START_REQUEST: JsonSchema = {
       required: ["kind"],
       additionalProperties: true,
     },
-    body: { type: "object", additionalProperties: true, description: "The body the run of each entry gets" },
+    body: { type: "object", properties: fields, additionalProperties: true, description: "The body the run of each entry gets" },
     query: { type: "object", additionalProperties: { type: "string" }, description: "The query the run of each entry gets" },
   },
   required: ["requestKey", "selection"],
   additionalProperties: false,
-};
+});
+
+/** The body `bulk.start` takes. */
+export const START_REQUEST: JsonSchema = startRequest({});
+
+/** The body `bulk.start` takes for a move of media. */
+export const MOVE_REQUEST: JsonSchema = startRequest({ folder: { type: "string", description: 'For a move, the target folder, "" for the root' } });

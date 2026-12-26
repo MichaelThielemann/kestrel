@@ -202,8 +202,8 @@ export const KNOWN_LIMITS: readonly KnownLimits[] = [
   {
     kind: "media folder",
     limits: { 1024: mediaEntry("$.folder") },
-    others: { limit: "none", fields: 6 },
-    reason: "A transfer file declares 1024. The media steps declare none.",
+    others: { limit: "none", fields: 7 },
+    reason: "A transfer file declares 1024. The media steps and the start of a bulk move declare none.",
   },
   {
     kind: "multi-line text",

@@ -83,7 +83,7 @@ README). Otherwise use `recovery: { username, passwordHash }`, which takes the s
 removes, at the next start, the second factor of the account named `username`, with its lock and its known
 devices. It leaves an empty factor row, so the account sets up a new factor at its next sign-in without an
 enrollment code, also with `requireEnrollmentCode` while another account has a confirmed factor. The account is
-found by its name as stored, through the accounts the `authn@1` module lists (`listUsers`, which `authn-multi`
+found by its name as stored, corrected as `authn-multi` does it, through the accounts the `authn@1` module lists (`listUsers`, which `authn-multi`
 has); with an `authn@1` module that lists none, a configured `recovery` stops the start. A name no account has
 changes nothing. An account that had no factor gets the empty row too, so it sets up its first one without an
 enrollment code. The hash is checked as `authn-multi` checks it: one that is not a `scrypt$` or `scrypt2$` hash

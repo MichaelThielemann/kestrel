@@ -79,17 +79,17 @@ describe("authn/multi setup", () => {
     expect(warnings).toEqual(['authn/multi: recovery set a new password for account "owner" and ended its sessions']);
 
     const reported: ModuleWarningInput[] = [];
-    module.attach?.(instance, boundaryCast<AttachContext>({ warn: (warning: ModuleWarningInput) => void reported.push(warning) }, "host"));
+    module.attach?.(instance, boundaryCast<AttachContext>({ describe: () => ({ pipelines: [] }), warn: (warning: ModuleWarningInput) => void reported.push(warning) }, "host"));
     expect(reported).toEqual([{ check: "recovery-set", message: 'authn/multi: recovery is set for account "owner", so anyone who can change the configuration can take over the account through it', hint: "remove recovery from the configuration once the account has signed in" }]);
     expect(warnings).toHaveLength(1);
-    module.attach?.(instance, boundaryCast<AttachContext>({}, "host"));
+    module.attach?.(instance, boundaryCast<AttachContext>({ describe: () => ({ pipelines: [] }) }, "host"));
     expect(warnings[1]).toBe(reported[0]?.message);
   });
 
   it("reports no boot warning without recovery", async () => {
     const instance = boundaryCast<AuthnMulti>(await module.setup(configSchema.parse({ minPasswordLength: 8 }), makeDeps(createFakePersistence())), "host");
     const reported: ModuleWarningInput[] = [];
-    module.attach?.(instance, boundaryCast<AttachContext>({ warn: (warning: ModuleWarningInput) => void reported.push(warning) }, "host"));
+    module.attach?.(instance, boundaryCast<AttachContext>({ describe: () => ({ pipelines: [] }), warn: (warning: ModuleWarningInput) => void reported.push(warning) }, "host"));
     expect(reported).toEqual([]);
   });
 

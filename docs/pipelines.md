@@ -175,6 +175,49 @@ module's steps are checked, so a type the module is not used for never warns. Th
 pipeline and the missing step; its `check` is `write-without-revision`, `write-without-reference-index`
 or `write-without-link-index`.
 
+### Correcting a Value and Saying So
+
+Names and addresses are what kestrel finds something by, and a space or a control character in one is invisible. The
+steps that write a user name, a role name, a redirect or a folder name correct such a value first and judge the corrected
+one after that, and the answer of the write names every correction in `_corrected`. What an editor writes as text is
+stored as sent. What is corrected is in the README of each module; the form of the member is in
+[api.md](api.md#corrected-values).
+
+A step that corrects notes it in the context, and the step whose `result` is the answer adds it. Both use
+`@michaelthielemann/kestrel-contracts/helpers/corrections`:
+
+```ts
+// the step that corrects: before the write, or the write itself
+const corrected = correctName(sent);
+const noted = noteCorrections(ctx, [{ path: pointerTo("label"), ...corrected }]);
+return ok({ ...noted, payload: { ...ctx.payload, label: corrected.value } });
+
+// the step that answers
+return ok({ ...ctx, result: withCorrections(ctx, stored) });
+```
+
+The first declares `NOTES_CORRECTIONS` in its `writes`, the second passes its `output` through `correctedOutput()`. Pass
+the context the value was sent in: during an import `noteCorrections` also writes the value of the file and the stored one
+into the report of the job, as a note with the reason `corrected`. A value longer than 1024 characters stands in neither.
+The answer names the first 50 corrections in the order of the body and counts all of them. The report names the same 50 for
+an entry, and when there are more, a last note with the reason `corrected-more` gives the number of all. So a step notes
+every correction, those of one field in the order the field holds them, and leaves the limit to `noteCorrections`.
+
+`redirects.validate` notes, and `content.create`, `content.createWithId`, `content.set` and `content.update` add what the
+steps before them noted. The steps of `authn-multi` and `media-default` do both. A pipeline of your own that corrects and
+does not say so gets a boot warning, a `module-warning` that names the pipeline and the step: `corrections-not-answered`
+when no step adds the corrections or a later one replaces the answer, and `corrections-cut` when `authz.fields` at the end
+leaves `_corrected` out for a role. Grant `_corrected` where a write ends with `authz.fields`. The modules look after
+their own steps; for yours, call `unmergedCorrections(kestrel.describe(), "<your module>")` in `attach` and pass
+what it returns to `kestrel.warn`.
+
+A pipeline that a job runs for each of its entries, such as one of `bulk-default`, answers nobody. There the pipeline that
+starts the job corrects the value once, stores the corrected one with the job and says so in its own answer: `bulk.start`
+does it with the folder of a move, and adds to its answer what a step in front of it noted. Without that the boot warns
+with `corrections-not-reported`. The boot finds the start by its argument: the step that starts the job names the pipeline
+there, as in `bulk.start:bulkMoveMedia`. A job whose start does not name the pipeline, or that nothing starts, gets the
+warning as well.
+
 ### Step Arguments
 
 `name:arg` passes a fixed argument. `authz.require:pages.write` calls the step
@@ -268,7 +311,8 @@ before the step that writes the roles:
 steps: ["authn.requireUser", "authz.require:users.manage", "authz.validateRoles:roles", "authn.createUser"]
 ```
 
-A pipeline that omits this step still runs; it simply does not reject an unknown role name.
+A role name counts in the form an account stores it in, so `"editor "` passes as `editor`. A pipeline that omits this
+step still runs; it simply does not reject an unknown role name.
 
 ## Triggers (in `kestrel.config.ts`)
 
@@ -1189,7 +1233,8 @@ the place of the sign-in steps and identifies the user who created the job, with
 stored. `transfer.recordWrite` follows every `content.createWithId`, `content.update` and `content.set` and notes the version
 the write left, so that the import does not take its own writes for somebody else's. `workflow.guard`, `revisions.keepLive`, `content.complete` and `content.createWithId` run with
 `origin=import`. Every other step stays, in order. A check pipeline
-runs the steps in front of the first atomic group that write nothing, then the owning modules' `planImport` steps,
+runs the steps in front of the first atomic group that write nothing, `redirects.correct` in the place of
+`redirects.validate`, which leaves the refusal of a redirect to the import, then the owning modules' `planImport` steps,
 `content.planComplete` where the save runs `content.complete`, and `transfer.recordCheck` with the names of what these
 steps write. At boot, `attach` derives the pipelines again from the manifest and stops the boot when a booted one differs, when a mirrored step reads the request (`token`, `headers`, `ip`) or when a derived pipeline has
 an HTTP or cron trigger. A change to the project's save pipeline therefore reaches the import in the same boot, and an
@@ -1222,3 +1267,6 @@ event inside the atomic group with `events-queue` has no such gap.
   `validate.sanitizeHtml`, `sanitize.svg`); plain-text fields are only validated — length,
   no control characters — and escaped on output, since sanitizing would corrupt legitimate
   text like `5 < 6`. The frontend also escapes; the backend never relies on that alone.
+- A name or an address is refused, or stored as sent, or corrected and named in the answer. See
+  [Correcting a Value and Saying So](#correcting-a-value-and-saying-so). Other values can change without a
+  mention, such as HTML and SVG in sanitizing and the letters of a file name that are replaced.

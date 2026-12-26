@@ -4,7 +4,9 @@ import type { Manifest, ModuleWarningInput, PipelineStepManifest } from "@michae
 import { CONTENT } from "@michaelthielemann/kestrel-contracts/content";
 import "@michaelthielemann/kestrel-contracts/detachedTranslations";
 import { EVENTS } from "@michaelthielemann/kestrel-contracts/events";
+import { correctedOutput, NOTES_CORRECTIONS, unmergedCorrections, withCorrections } from "@michaelthielemann/kestrel-contracts/helpers/corrections";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
+import { correctFolder } from "@michaelthielemann/kestrel-contracts/helpers/identifiers";
 import { parseStepArgument } from "@michaelthielemann/kestrel-contracts/helpers/step-argument";
 import { MEDIA } from "@michaelthielemann/kestrel-contracts/media";
 import { PERSISTENCE } from "@michaelthielemann/kestrel-contracts/persistence2";
@@ -14,10 +16,11 @@ import { failure, KestrelBootError } from "@michaelthielemann/kestrel/errors";
 import { isErr, ok } from "@michaelthielemann/kestrel/result";
 import { validateSchema } from "@michaelthielemann/kestrel/schema";
 import { configSchema, type BulkConfig } from "./config.ts";
+import { correctedStart } from "./corrections.ts";
 import { LOCAL_START, type BulkStart, type Page, type SelectedEntry, type StartedAction } from "./control.ts";
 import { compareWithManifest, factsOf, misplacedSteps, scheduledEvent, type BulkKind } from "./derive.ts";
 import { createBulkDefault, type BulkDefault } from "./impl.ts";
-import { DEFAULT_LIMIT, JOB, JOB_DETAIL, JOBS_PAGE, MAX_LIMIT, PAGE_QUERY, START_REQUEST } from "./schemas.ts";
+import { DEFAULT_LIMIT, JOB, JOB_DETAIL, JOBS_PAGE, MAX_LIMIT, MOVE_REQUEST, PAGE_QUERY, START_REQUEST } from "./schemas.ts";
 
 export { BULK_ENTRY_REASONS, BULK_REQUEST_REASONS, BULK_STOP_CODES, type BulkEntryReason, type BulkRequestReason, type BulkStopCode } from "./reasons.ts";
 export { configSchema } from "./config.ts";
@@ -34,7 +37,7 @@ function setBy(raw: Record<string, string>): Record<string, string> {
   return Object.fromEntries(Object.entries(raw).filter(([key]) => key.startsWith(SET)).map(([key, value]) => [key.slice(SET.length), value]));
 }
 
-function startOf(arg: string, config: BulkConfig): StartedAction {
+function startOf(arg: string, config: BulkConfig): { started: StartedAction; kind: BulkKind } {
   const { target: pipeline, raw } = parseStepArgument(arg);
   const route = config.routes.find((candidate) => candidate.pipeline === pipeline);
   if (route === undefined) throw new KestrelBootError("bulk/default", `bulk.start:${arg}: "${pipeline}" is not a pipeline of the config's routes; name one of them (${config.routes.map((route) => route.pipeline).join(", ")})`, "step-argument");
@@ -49,7 +52,10 @@ function startOf(arg: string, config: BulkConfig): StartedAction {
     if (!FIELD.test(key.slice(SET.length))) throw refused(`"${key}" names no field of the body, which is a name without a dot; write it as set.<field>=<value>, such as set.status=published`);
     if (bodiless !== undefined) throw refused(`"${key}" sets a field of the body, and ${pipeline} ${bodiless}; take it out of the argument`);
   }
-  return { pipeline, action, set: setBy(raw) };
+  const set = setBy(raw);
+  const folder = route.kind === "moveMedia" && set.folder !== undefined ? correctFolder(set.folder) : undefined;
+  if (folder !== undefined && folder.changes.length > 0) throw refused(`"set.folder" names the folder "${set.folder ?? ""}", which is stored as "${folder.value}"; write it as set.folder=${encodeURIComponent(folder.value).replaceAll("%2F", "/")}`);
+  return { started: { pipeline, action, set }, kind: route.kind };
 }
 
 function refusalOf({ spec, description }: PipelineStepManifest, pipeline: string, field: string, value: string): string | null {
@@ -149,7 +155,7 @@ export default defineModule({
     const refused = refusedSets(manifest);
     if (refused.length > 0) throw new Error(`bulk/default: ${refused.join("; ")}`);
     bulk.attached.facts = factsOf(manifest, bulk.config.routes);
-    for (const warning of unwired(manifest, bulk.config)) kestrel.warn?.(warning);
+    for (const warning of [...unwired(manifest, bulk.config), ...unmergedCorrections(manifest, "bulk/default")]) kestrel.warn?.(warning);
     const unobserve = kestrel.observe({ runEnd: (event) => bulk.runs.runEnded(event) });
     return () => {
       unobserve();
@@ -168,13 +174,14 @@ export default defineModule({
 
   steps: (bulk) => ({
     start: stepFactory((arg: string) => {
-      const started = startOf(arg, bulk.config);
+      const { started, kind } = startOf(arg, bulk.config);
       return async (ctx: Context) => {
         const request = startRequest(ctx.body);
         if (request === null) return ctx.fail("VALIDATION", `bulk.start:${arg}: the body names a requestKey, a selection with its kind and entries, and optionally the body and query of each entry`);
-        const job = await bulk.control.start(callerOf(ctx, "start"), started, request);
+        const { noted, corrected } = correctedStart(ctx, request, kind);
+        const job = await bulk.control.start(callerOf(ctx, "start"), started, corrected);
         if (isErr(job)) return ctx.fail(job.error);
-        return ok({ ...ctx, result: job.value });
+        return ok({ ...noted, result: withCorrections(noted, job.value) });
       };
     }),
 
@@ -273,17 +280,18 @@ export default defineModule({
     },
   }),
 
-  describe: () => ({
+  describe: (bulk) => ({
     start: (arg: string) => {
       const { target, raw } = parseStepArgument(arg);
+      const moves = raw.action === undefined || bulk.config.routes.some((route) => route.pipeline === target && route.kind === "moveMedia");
       const set = Object.entries(setBy(raw)).map(([field, value]) => `${field} to "${value}"`).join(" and ");
       return {
         effect: "write" as const,
-        summary: `Store the action ${raw.action ?? "<action>"} on the entries the body selects as a job of the caller and answer it at once; its entries run one by one through the pipeline ${target} in the background, with the rights the caller has at that time. A second request with the same requestKey gets the same job${set === "" ? "" : `. It sets ${set} in the body of every entry`}`,
+        summary: `Store the action ${raw.action ?? "<action>"} on the entries the body selects as a job of the caller and answer it at once; its entries run one by one through the pipeline ${target} in the background, with the rights the caller has at that time. A second request with the same requestKey gets the same job${set === "" ? "" : `. It sets ${set} in the body of every entry`}${moves ? ". The folder of a move is corrected once, for every entry, and the answer says so" : ""}`,
         reads: ["identity", "body"],
-        writes: ["result"],
-        input: START_REQUEST,
-        output: JOB,
+        writes: ["result", ...(moves ? [NOTES_CORRECTIONS] : [])],
+        input: moves ? MOVE_REQUEST : START_REQUEST,
+        output: correctedOutput(JOB),
         errors: {
           400: "a malformed body, or a selection of a kind the action does not know (`details.reason` `selection-kind`), one that names a job and entries (`selection-mixed`), of a job the caller does not have (`job-gone`) or that deleted no documents of the collection (`job-not-reversible`), without an entry (`no-entries`), with more than maxEntries (`too-many-entries`), with an entry twice (`duplicate-entry`) or without the version the action compares (`version-missing`), with a translation for an action that restores none (`translation-not-taken`), a move without a folder (`folder-missing`), or a body that names a field the action sets with another value (`body-fixed`)",
           409: "the caller has maxOpenJobs jobs under way (`details.reason` `too-many-jobs`), named a job to take back that is still under way (`under-way`), used the requestKey for another job (`request-key-used`), or the job was removed while it was being stored, as when the account is deleted (`removed-meanwhile`)",

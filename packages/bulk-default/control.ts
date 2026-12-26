@@ -7,7 +7,6 @@ import type { BulkConfig } from "./config.ts";
 import type { PipelineFacts } from "./derive.ts";
 import type { Lifecycle } from "./lifecycle.ts";
 import type { BulkRequestReason } from "./reasons.ts";
-import { folderOf } from "./runs.ts";
 import { translationOnly } from "./stages.ts";
 import { ENDED_PHASES, ENTRIES, JOBS, OPEN_PHASES, OPEN_STATES, type BulkStop, type EntryFailure, type EntryRow, type JobRow, type Phase } from "./store.ts";
 
@@ -37,7 +36,7 @@ export interface BulkJob {
   action: string;
   /** The collection of the entries, `media` for media. */
   collection: string;
-  /** The body every entry runs with: the one the start was sent, with the fields the action sets. */
+  /** The body every entry runs with: the one the start was sent, with the fields the action sets and the folder of a move as it is stored. */
   body: Record<string, unknown>;
   /** The query every entry runs with, as the start was sent it. */
   query: Record<string, string>;
@@ -218,7 +217,7 @@ export function createControl(config: BulkConfig, { db, now, lifecycle, facts, n
       if (versioned && updatedAt === undefined) return refuse("VALIDATION", "version-missing", `the entry "${id}" comes without updatedAt, which the action compares with the stored one before it writes`, "send the updatedAt each entry was read with", { id });
       if (translationOf !== undefined && route?.translations === undefined) return refuse("VALIDATION", "translation-not-taken", `the entry "${id}" is named as a translation of "${translationOf}", and the action restores no translations`, "leave the entry out, or start an action that restores translations", { id });
     }
-    if (route?.kind === "moveMedia" && folderOf(body?.folder) === null) return refuse("VALIDATION", "folder-missing", "the body names no folder to move to", 'send the target as body.folder, "" for the root');
+    if (route?.kind === "moveMedia" && typeof body?.folder !== "string") return refuse("VALIDATION", "folder-missing", "the body names no folder to move to", 'send the target as body.folder, "" for the root');
     return ok(entries);
   };
 

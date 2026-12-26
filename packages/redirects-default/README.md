@@ -28,6 +28,25 @@ A `from` holds at most 8 wildcards and 512 characters; a longer one is rejected 
 A list holds at most 1000 rules (`MAX_RULES`): saving more fails with `VALIDATION`, and publishing a
 stored longer list keeps the first 1000 and logs the rest as skipped.
 
+## Corrected addresses
+
+`redirects.validate` stores `from` and `to` in the form they are applied in: without control characters, without white
+space at the edges, with a slash at the start of an address inside the site and without one at the end of `from`. A `to`
+with a scheme or a leading `//` gets no slash, so a refused target stays refused. An address of slashes and white space
+only is refused and not made `/`, the home page, unless it was sent as `/`. Letters keep their case and their
+Unicode form, because a `from` has to match what a browser asks for. The checks below judge the corrected value.
+
+The step notes each correction, and the write behind it (`content.set`) names them in `_corrected`, `path` being the row
+and the field, such as `/rules/1/from`, the first 50 one by one; see [api.md](../../docs/api.md#corrected-values). A pipeline whose write does not
+answer them boots with the warning `corrections-not-answered`.
+
+The check pass of an import runs `redirects.correct` in the place of `redirects.validate`: it corrects the rules of the file
+the same way, except an address the stored list holds at the same place as sent, and refuses none. A list that repeats the
+stored one is `unchanged`, and a rule no save takes is refused when the import writes it.
+
+Rules stored before 7.0 are not rewritten and are published as before: white space and slashes at the edges are left out,
+and a rule with a control character is skipped and logged. They are stored corrected with the next save of the list.
+
 ## Rejection reasons
 
 A rejected rule is answered with `400`, `code: "VALIDATION"` and the English message
@@ -38,17 +57,19 @@ localized message: `{ row, field, reason, path? }`. `row` is the 1-based positio
 | Field | `reason` | Rejected when | `path` |
 |---|---|---|---|
 | `from` | `blank` | empty, or not a string | |
+| `from` | `only-slashes` | consists of slashes and white space only and is not `/`; only on a save | |
 | `from` | `too-long` | longer than 512 characters | |
 | `from` | `scheme-or-host` | starts with a scheme or `//` | |
 | `from` | `query-or-fragment` | contains `?` or `#` | |
-| `from` | `control-characters` | contains a control character | |
+| `from` | `control-characters` | contains a control character; only for a stored rule, a save removes it | |
 | `from` | `backslash` | contains a backslash | |
 | `from` | `dot-segments` | has a `..` segment | |
 | `from` | `adjacent-double-wildcards` | two `**` with only a separator between them | |
 | `from` | `too-many-wildcards` | more than 8 wildcards | |
 | `from` | `reserved-path` | can match a path of `reservedPaths` | the reserved prefix, e.g. `/admin` |
 | `to` | `blank` | empty, or not a string | |
-| `to` | `control-characters` | contains a control character | |
+| `to` | `only-slashes` | consists of slashes and white space only and is not `/`; only on a save | |
+| `to` | `control-characters` | contains a control character; only for a stored rule, a save removes it | |
 | `to` | `backslash` | contains a backslash | |
 | `to` | `protocol-relative` | starts with `//` | |
 | `to` | `unsupported-scheme` | a scheme other than `http` or `https` | |
@@ -63,7 +84,7 @@ localized message: `{ row, field, reason, path? }`. `row` is the 1-based positio
 
 An absolute target keeps its host and path as written, and its scheme is compiled in lower case: a rule
 saved with `HTTPS://example.org/x` answers `https://example.org/x` in `redirects.lookup`,
-`redirects.render` and `redirects.json`, while the stored list keeps what the editor typed.
+`redirects.render` and `redirects.json`, while the stored list keeps the letter case the editor typed.
 
 ## Redirect loops
 
@@ -93,7 +114,7 @@ of 20 redirects stays well below that limit and is checked in a fraction of a se
 
 A list that is not a list (`not-a-list`), holds more than 1000 rules (`too-many-rules`) or is too complex
 to check for redirect loops (`too-complex`) is rejected as a whole: `details` is `{ reason }` without `row` and `field`. Duplicate rules are not rejected: the first
-match wins. The first failing check of a row is reported. A row is checked in this order: `from` blank, the form of `to` and its placeholders, the other checks of `from` including reserved paths, then the status; a rule that fails more than one check is reported with the field of the first one in that order.
+match wins. The first failing check of a row is reported. The rows are looked through for `only-slashes` before anything else. A row is checked in this order: `from` blank, the form of `to` and its placeholders, the other checks of `from` including reserved paths, then the status; a rule that fails more than one check is reported with the field of the first one in that order.
 
 `redirects.export` reports each row it leaves out when publishing: as a line in `skipped` and as an
 entry of `skippedRules` with the same `{ row, field?, reason, path? }` structure, in the same order. A row
@@ -257,7 +278,8 @@ on every request.
 
 | Step | Summary | Reads | Writes | Input | Output | Errors | Portable | Atomic-safe |
 |---|---|---|---|---|---|---|---|---|
-| `redirects.validate` | Compile the redirect rules of the payload; VALIDATION names the offending row, also for a rule that redirects into an active automatic redirect and for rules that redirect in a loop | – | – | { rules?: object[] } | – | 400 Row N: <reason>; details carries { row, field, reason, path? } | – | no |
+| `redirects.correct` | Correct the from and to of the redirect rules in the payload as redirects.validate does, except those the stored list holds at the same place as sent, so that a comparison with the stored list finds a real change only; refuses nothing and notes nothing. For the check pass of an import | – | `payload?` | object | – | 503 the stored list could not be read | – | no |
+| `redirects.validate` | Correct the from and to of the redirect rules in the payload (control characters, white space at the edges, the slash at the start and at the end), note each correction for the answer of the write, and compile the rules; VALIDATION names the offending row, also for a rule that redirects into an active automatic redirect and for rules that redirect in a loop | – | `payload?`, `corrections?` | { rules?: object[] } | – | 400 Row N: <reason>; details carries { row, field, reason, path? } | – | no |
 | `redirects.recordMoves` | Apply site.pathsMoved moves to the automatic-redirect state: per document the highest seq wins, a tie inside one run favours the destination path | `payload` | `result.autoRedirects` | { moves?: object[], … } | { autoRedirects: object, … } | 400 payload.moves is missing or malformed | – | no |
 | `redirects.lookup` | End the pipeline with { redirect: { to, status } } on an editor rule or an automatic redirect (a moved document's old path); pass through otherwise | `params.path` | `result?` | – | – (ends: { redirect: object }) | – | – | no |
 | `redirects.match` | Answer { matches, skippedRules }: per path in payload.paths the editor rule that redirects it, or null; tests the rules in the payload when it carries them, the stored rules otherwise, and applies the reserved paths, the skipped rows and the matching of redirects.lookup | `payload` | `result` | { paths: string[], rules?: object[] } | { matches: object[], skippedRules: object[], … } | 400 payload.paths is missing, not a list of strings or longer than 1000; the rules in the payload are not a list | – | no |

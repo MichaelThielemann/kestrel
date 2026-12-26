@@ -122,6 +122,13 @@ describe("authz/roles module: validateRoles via runPipeline", () => {
     expect(res.status).toBe(200);
   });
 
+  it("judges a role name in the form an account stores it in, and names an unknown one as it was sent", async () => {
+    const instance = await boot();
+    const run = (roles: string[]) => runPipeline(rolesPipeline, { payload: { roles } }, { modules: [{ module, instance }] });
+    expect((await run(["editor ", "\tad\u0007min"])).status).toBe(200);
+    expect((await run(["editor ", " ghost"])).details).toEqual({ unknown: [" ghost"] });
+  });
+
   it("answers 400 VALIDATION with the unknown names when a role is not configured", async () => {
     const instance = await boot();
     const res = await runPipeline(rolesPipeline, { payload: { roles: ["editor", "typo-role"] } }, { modules: [{ module, instance }] });

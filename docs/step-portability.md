@@ -224,6 +224,7 @@ prefix).
 | `delivery.readIndexFile` | none |
 | `delivery.readSearchIndex` | none |
 | `delivery.readData` | none |
+| `redirects.correct` | none |
 | `redirects.validate` | none |
 | `redirects.recordMoves` | none |
 | `redirects.lookup` | none |

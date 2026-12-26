@@ -534,6 +534,15 @@ describe("mfa/totp recovery at boot", () => {
     expect(expectOk(await mfa.factorStates())).toEqual(new Map([[ALICE.id, "none"]]));
   });
 
+  it("looks a name with a control character up as it is written first, then without it", async () => {
+    const asked: string[] = [];
+    const db = createFakePersistence();
+    const mfa = await createMfaTotp(config(), db);
+    await recoverFactor(db, { ...recovery, username: "al\u0007ice " }, async (username) => { asked.push(username); return ok(username === "alice" ? ALICE.id : null); }, recordingLogger());
+    expect(asked).toEqual(["al\u0007ice", "alice"]);
+    expect(expectOk(await mfa.factorStates())).toEqual(new Map([[ALICE.id, "none"]]));
+  });
+
   it("checks the hash like the authn module: one that is not a scrypt hash stops the start, one that checks no password changes nothing", async () => {
     const env = await lockedOut();
     await expect(recoverFactor(env.db, { ...recovery, passwordHash: "the new password" }, findAccount, recordingLogger(), env.now)).rejects.toThrow(/^mfa\/totp: passwordHash must look like .*recovery: not a scrypt hash$/);

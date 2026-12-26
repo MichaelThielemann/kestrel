@@ -5324,6 +5324,63 @@
                       },
                       "description": "per locale: required localized fields present"
                     },
+                    "_corrected": {
+                      "type": "object",
+                      "description": "the values stored in another form than they were sent; absent when there are none",
+                      "properties": {
+                        "corrections": {
+                          "type": "array",
+                          "maxItems": 50,
+                          "description": "the first 50 of them, in the order of the body",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "path": {
+                                "type": "string",
+                                "description": "JSON Pointer into the sent body"
+                              },
+                              "written": {
+                                "type": "string",
+                                "maxLength": 1024,
+                                "description": "the stored value; absent when it is longer than 1024 characters"
+                              },
+                              "changes": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string",
+                                  "enum": [
+                                    "edge-white-space",
+                                    "control-characters",
+                                    "unicode-form",
+                                    "address-form"
+                                  ]
+                                }
+                              },
+                              "removed": {
+                                "type": "array",
+                                "maxItems": 16,
+                                "items": {
+                                  "type": "string"
+                                },
+                                "description": "the control characters that were removed, such as U+0007, each once"
+                              }
+                            },
+                            "required": [
+                              "path",
+                              "changes"
+                            ]
+                          }
+                        },
+                        "total": {
+                          "type": "integer",
+                          "description": "how many there are, also those the list leaves out"
+                        }
+                      },
+                      "required": [
+                        "corrections",
+                        "total"
+                      ]
+                    },
                     "_events": {
                       "type": "object",
                       "properties": {
@@ -6013,6 +6070,63 @@
                         "type": "boolean"
                       },
                       "description": "per locale: required localized fields present"
+                    },
+                    "_corrected": {
+                      "type": "object",
+                      "description": "the values stored in another form than they were sent; absent when there are none",
+                      "properties": {
+                        "corrections": {
+                          "type": "array",
+                          "maxItems": 50,
+                          "description": "the first 50 of them, in the order of the body",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "path": {
+                                "type": "string",
+                                "description": "JSON Pointer into the sent body"
+                              },
+                              "written": {
+                                "type": "string",
+                                "maxLength": 1024,
+                                "description": "the stored value; absent when it is longer than 1024 characters"
+                              },
+                              "changes": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string",
+                                  "enum": [
+                                    "edge-white-space",
+                                    "control-characters",
+                                    "unicode-form",
+                                    "address-form"
+                                  ]
+                                }
+                              },
+                              "removed": {
+                                "type": "array",
+                                "maxItems": 16,
+                                "items": {
+                                  "type": "string"
+                                },
+                                "description": "the control characters that were removed, such as U+0007, each once"
+                              }
+                            },
+                            "required": [
+                              "path",
+                              "changes"
+                            ]
+                          }
+                        },
+                        "total": {
+                          "type": "integer",
+                          "description": "how many there are, also those the list leaves out"
+                        }
+                      },
+                      "required": [
+                        "corrections",
+                        "total"
+                      ]
                     },
                     "_events": {
                       "type": "object",
@@ -9799,6 +9913,63 @@
                       },
                       "description": "per locale: required localized fields present"
                     },
+                    "_corrected": {
+                      "type": "object",
+                      "description": "the values stored in another form than they were sent; absent when there are none",
+                      "properties": {
+                        "corrections": {
+                          "type": "array",
+                          "maxItems": 50,
+                          "description": "the first 50 of them, in the order of the body",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "path": {
+                                "type": "string",
+                                "description": "JSON Pointer into the sent body"
+                              },
+                              "written": {
+                                "type": "string",
+                                "maxLength": 1024,
+                                "description": "the stored value; absent when it is longer than 1024 characters"
+                              },
+                              "changes": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string",
+                                  "enum": [
+                                    "edge-white-space",
+                                    "control-characters",
+                                    "unicode-form",
+                                    "address-form"
+                                  ]
+                                }
+                              },
+                              "removed": {
+                                "type": "array",
+                                "maxItems": 16,
+                                "items": {
+                                  "type": "string"
+                                },
+                                "description": "the control characters that were removed, such as U+0007, each once"
+                              }
+                            },
+                            "required": [
+                              "path",
+                              "changes"
+                            ]
+                          }
+                        },
+                        "total": {
+                          "type": "integer",
+                          "description": "how many there are, also those the list leaves out"
+                        }
+                      },
+                      "required": [
+                        "corrections",
+                        "total"
+                      ]
+                    },
                     "restore": {
                       "type": "object",
                       "properties": {
@@ -10715,6 +10886,7 @@
                                 "type": "string",
                                 "enum": [
                                   "blank",
+                                  "only-slashes",
                                   "too-long",
                                   "scheme-or-host",
                                   "query-or-fragment",
@@ -12078,6 +12250,7 @@
                                 "type": "string",
                                 "enum": [
                                   "blank",
+                                  "only-slashes",
                                   "too-long",
                                   "scheme-or-host",
                                   "query-or-fragment",
@@ -16328,6 +16501,63 @@
                               "additionalProperties": false,
                               "description": "the origin of each text in the answer's locale; null for a text without a recorded origin. Separate from provenance, which describes the file"
                             },
+                            "_corrected": {
+                              "type": "object",
+                              "description": "the values stored in another form than they were sent; absent when there are none",
+                              "properties": {
+                                "corrections": {
+                                  "type": "array",
+                                  "maxItems": 50,
+                                  "description": "the first 50 of them, in the order of the body",
+                                  "items": {
+                                    "type": "object",
+                                    "properties": {
+                                      "path": {
+                                        "type": "string",
+                                        "description": "JSON Pointer into the sent body"
+                                      },
+                                      "written": {
+                                        "type": "string",
+                                        "maxLength": 1024,
+                                        "description": "the stored value; absent when it is longer than 1024 characters"
+                                      },
+                                      "changes": {
+                                        "type": "array",
+                                        "items": {
+                                          "type": "string",
+                                          "enum": [
+                                            "edge-white-space",
+                                            "control-characters",
+                                            "unicode-form",
+                                            "address-form"
+                                          ]
+                                        }
+                                      },
+                                      "removed": {
+                                        "type": "array",
+                                        "maxItems": 16,
+                                        "items": {
+                                          "type": "string"
+                                        },
+                                        "description": "the control characters that were removed, such as U+0007, each once"
+                                      }
+                                    },
+                                    "required": [
+                                      "path",
+                                      "changes"
+                                    ]
+                                  }
+                                },
+                                "total": {
+                                  "type": "integer",
+                                  "description": "how many there are, also those the list leaves out"
+                                }
+                              },
+                              "required": [
+                                "corrections",
+                                "total"
+                              ]
+                            },
                             "_events": {
                               "type": "object",
                               "properties": {
@@ -16678,6 +16908,63 @@
                               },
                               "description": "the newly stored items only; an unchanged re-upload is in `items` but not here, and is not announced as an event"
                             },
+                            "_corrected": {
+                              "type": "object",
+                              "description": "the values stored in another form than they were sent; absent when there are none",
+                              "properties": {
+                                "corrections": {
+                                  "type": "array",
+                                  "maxItems": 50,
+                                  "description": "the first 50 of them, in the order of the body",
+                                  "items": {
+                                    "type": "object",
+                                    "properties": {
+                                      "path": {
+                                        "type": "string",
+                                        "description": "JSON Pointer into the sent body"
+                                      },
+                                      "written": {
+                                        "type": "string",
+                                        "maxLength": 1024,
+                                        "description": "the stored value; absent when it is longer than 1024 characters"
+                                      },
+                                      "changes": {
+                                        "type": "array",
+                                        "items": {
+                                          "type": "string",
+                                          "enum": [
+                                            "edge-white-space",
+                                            "control-characters",
+                                            "unicode-form",
+                                            "address-form"
+                                          ]
+                                        }
+                                      },
+                                      "removed": {
+                                        "type": "array",
+                                        "maxItems": 16,
+                                        "items": {
+                                          "type": "string"
+                                        },
+                                        "description": "the control characters that were removed, such as U+0007, each once"
+                                      }
+                                    },
+                                    "required": [
+                                      "path",
+                                      "changes"
+                                    ]
+                                  }
+                                },
+                                "total": {
+                                  "type": "integer",
+                                  "description": "how many there are, also those the list leaves out"
+                                }
+                              },
+                              "required": [
+                                "corrections",
+                                "total"
+                              ]
+                            },
                             "_events": {
                               "type": "object",
                               "properties": {
@@ -16955,6 +17242,63 @@
                               ],
                               "additionalProperties": false,
                               "description": "the origin of each text in the answer's locale; null for a text without a recorded origin. Separate from provenance, which describes the file"
+                            },
+                            "_corrected": {
+                              "type": "object",
+                              "description": "the values stored in another form than they were sent; absent when there are none",
+                              "properties": {
+                                "corrections": {
+                                  "type": "array",
+                                  "maxItems": 50,
+                                  "description": "the first 50 of them, in the order of the body",
+                                  "items": {
+                                    "type": "object",
+                                    "properties": {
+                                      "path": {
+                                        "type": "string",
+                                        "description": "JSON Pointer into the sent body"
+                                      },
+                                      "written": {
+                                        "type": "string",
+                                        "maxLength": 1024,
+                                        "description": "the stored value; absent when it is longer than 1024 characters"
+                                      },
+                                      "changes": {
+                                        "type": "array",
+                                        "items": {
+                                          "type": "string",
+                                          "enum": [
+                                            "edge-white-space",
+                                            "control-characters",
+                                            "unicode-form",
+                                            "address-form"
+                                          ]
+                                        }
+                                      },
+                                      "removed": {
+                                        "type": "array",
+                                        "maxItems": 16,
+                                        "items": {
+                                          "type": "string"
+                                        },
+                                        "description": "the control characters that were removed, such as U+0007, each once"
+                                      }
+                                    },
+                                    "required": [
+                                      "path",
+                                      "changes"
+                                    ]
+                                  }
+                                },
+                                "total": {
+                                  "type": "integer",
+                                  "description": "how many there are, also those the list leaves out"
+                                }
+                              },
+                              "required": [
+                                "corrections",
+                                "total"
+                              ]
                             }
                           },
                           "required": [
@@ -17243,6 +17587,63 @@
                                 "type": "string"
                               },
                               "description": "the newly stored items only; an unchanged re-upload is in `items` but not here, and is not announced as an event"
+                            },
+                            "_corrected": {
+                              "type": "object",
+                              "description": "the values stored in another form than they were sent; absent when there are none",
+                              "properties": {
+                                "corrections": {
+                                  "type": "array",
+                                  "maxItems": 50,
+                                  "description": "the first 50 of them, in the order of the body",
+                                  "items": {
+                                    "type": "object",
+                                    "properties": {
+                                      "path": {
+                                        "type": "string",
+                                        "description": "JSON Pointer into the sent body"
+                                      },
+                                      "written": {
+                                        "type": "string",
+                                        "maxLength": 1024,
+                                        "description": "the stored value; absent when it is longer than 1024 characters"
+                                      },
+                                      "changes": {
+                                        "type": "array",
+                                        "items": {
+                                          "type": "string",
+                                          "enum": [
+                                            "edge-white-space",
+                                            "control-characters",
+                                            "unicode-form",
+                                            "address-form"
+                                          ]
+                                        }
+                                      },
+                                      "removed": {
+                                        "type": "array",
+                                        "maxItems": 16,
+                                        "items": {
+                                          "type": "string"
+                                        },
+                                        "description": "the control characters that were removed, such as U+0007, each once"
+                                      }
+                                    },
+                                    "required": [
+                                      "path",
+                                      "changes"
+                                    ]
+                                  }
+                                },
+                                "total": {
+                                  "type": "integer",
+                                  "description": "how many there are, also those the list leaves out"
+                                }
+                              },
+                              "required": [
+                                "corrections",
+                                "total"
+                              ]
                             }
                           },
                           "required": [
@@ -17956,6 +18357,63 @@
                       ],
                       "additionalProperties": false,
                       "description": "the origin of each text in the answer's locale; null for a text without a recorded origin. Separate from provenance, which describes the file"
+                    },
+                    "_corrected": {
+                      "type": "object",
+                      "description": "the values stored in another form than they were sent; absent when there are none",
+                      "properties": {
+                        "corrections": {
+                          "type": "array",
+                          "maxItems": 50,
+                          "description": "the first 50 of them, in the order of the body",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "path": {
+                                "type": "string",
+                                "description": "JSON Pointer into the sent body"
+                              },
+                              "written": {
+                                "type": "string",
+                                "maxLength": 1024,
+                                "description": "the stored value; absent when it is longer than 1024 characters"
+                              },
+                              "changes": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string",
+                                  "enum": [
+                                    "edge-white-space",
+                                    "control-characters",
+                                    "unicode-form",
+                                    "address-form"
+                                  ]
+                                }
+                              },
+                              "removed": {
+                                "type": "array",
+                                "maxItems": 16,
+                                "items": {
+                                  "type": "string"
+                                },
+                                "description": "the control characters that were removed, such as U+0007, each once"
+                              }
+                            },
+                            "required": [
+                              "path",
+                              "changes"
+                            ]
+                          }
+                        },
+                        "total": {
+                          "type": "integer",
+                          "description": "how many there are, also those the list leaves out"
+                        }
+                      },
+                      "required": [
+                        "corrections",
+                        "total"
+                      ]
                     },
                     "_events": {
                       "type": "object",
@@ -19075,6 +19533,63 @@
                     },
                     "count": {
                       "type": "number"
+                    },
+                    "_corrected": {
+                      "type": "object",
+                      "description": "the values stored in another form than they were sent; absent when there are none",
+                      "properties": {
+                        "corrections": {
+                          "type": "array",
+                          "maxItems": 50,
+                          "description": "the first 50 of them, in the order of the body",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "path": {
+                                "type": "string",
+                                "description": "JSON Pointer into the sent body"
+                              },
+                              "written": {
+                                "type": "string",
+                                "maxLength": 1024,
+                                "description": "the stored value; absent when it is longer than 1024 characters"
+                              },
+                              "changes": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string",
+                                  "enum": [
+                                    "edge-white-space",
+                                    "control-characters",
+                                    "unicode-form",
+                                    "address-form"
+                                  ]
+                                }
+                              },
+                              "removed": {
+                                "type": "array",
+                                "maxItems": 16,
+                                "items": {
+                                  "type": "string"
+                                },
+                                "description": "the control characters that were removed, such as U+0007, each once"
+                              }
+                            },
+                            "required": [
+                              "path",
+                              "changes"
+                            ]
+                          }
+                        },
+                        "total": {
+                          "type": "integer",
+                          "description": "how many there are, also those the list leaves out"
+                        }
+                      },
+                      "required": [
+                        "corrections",
+                        "total"
+                      ]
                     }
                   },
                   "required": [
@@ -19432,6 +19947,63 @@
                     },
                     "moved": {
                       "type": "number"
+                    },
+                    "_corrected": {
+                      "type": "object",
+                      "description": "the values stored in another form than they were sent; absent when there are none",
+                      "properties": {
+                        "corrections": {
+                          "type": "array",
+                          "maxItems": 50,
+                          "description": "the first 50 of them, in the order of the body",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "path": {
+                                "type": "string",
+                                "description": "JSON Pointer into the sent body"
+                              },
+                              "written": {
+                                "type": "string",
+                                "maxLength": 1024,
+                                "description": "the stored value; absent when it is longer than 1024 characters"
+                              },
+                              "changes": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string",
+                                  "enum": [
+                                    "edge-white-space",
+                                    "control-characters",
+                                    "unicode-form",
+                                    "address-form"
+                                  ]
+                                }
+                              },
+                              "removed": {
+                                "type": "array",
+                                "maxItems": 16,
+                                "items": {
+                                  "type": "string"
+                                },
+                                "description": "the control characters that were removed, such as U+0007, each once"
+                              }
+                            },
+                            "required": [
+                              "path",
+                              "changes"
+                            ]
+                          }
+                        },
+                        "total": {
+                          "type": "integer",
+                          "description": "how many there are, also those the list leaves out"
+                        }
+                      },
+                      "required": [
+                        "corrections",
+                        "total"
+                      ]
                     }
                   },
                   "required": [
@@ -21579,6 +22151,63 @@
                       },
                       "description": "per locale: required localized fields present"
                     },
+                    "_corrected": {
+                      "type": "object",
+                      "description": "the values stored in another form than they were sent; absent when there are none",
+                      "properties": {
+                        "corrections": {
+                          "type": "array",
+                          "maxItems": 50,
+                          "description": "the first 50 of them, in the order of the body",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "path": {
+                                "type": "string",
+                                "description": "JSON Pointer into the sent body"
+                              },
+                              "written": {
+                                "type": "string",
+                                "maxLength": 1024,
+                                "description": "the stored value; absent when it is longer than 1024 characters"
+                              },
+                              "changes": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string",
+                                  "enum": [
+                                    "edge-white-space",
+                                    "control-characters",
+                                    "unicode-form",
+                                    "address-form"
+                                  ]
+                                }
+                              },
+                              "removed": {
+                                "type": "array",
+                                "maxItems": 16,
+                                "items": {
+                                  "type": "string"
+                                },
+                                "description": "the control characters that were removed, such as U+0007, each once"
+                              }
+                            },
+                            "required": [
+                              "path",
+                              "changes"
+                            ]
+                          }
+                        },
+                        "total": {
+                          "type": "integer",
+                          "description": "how many there are, also those the list leaves out"
+                        }
+                      },
+                      "required": [
+                        "corrections",
+                        "total"
+                      ]
+                    },
                     "_events": {
                       "type": "object",
                       "properties": {
@@ -22305,6 +22934,63 @@
                         "type": "boolean"
                       },
                       "description": "per locale: required localized fields present"
+                    },
+                    "_corrected": {
+                      "type": "object",
+                      "description": "the values stored in another form than they were sent; absent when there are none",
+                      "properties": {
+                        "corrections": {
+                          "type": "array",
+                          "maxItems": 50,
+                          "description": "the first 50 of them, in the order of the body",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "path": {
+                                "type": "string",
+                                "description": "JSON Pointer into the sent body"
+                              },
+                              "written": {
+                                "type": "string",
+                                "maxLength": 1024,
+                                "description": "the stored value; absent when it is longer than 1024 characters"
+                              },
+                              "changes": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string",
+                                  "enum": [
+                                    "edge-white-space",
+                                    "control-characters",
+                                    "unicode-form",
+                                    "address-form"
+                                  ]
+                                }
+                              },
+                              "removed": {
+                                "type": "array",
+                                "maxItems": 16,
+                                "items": {
+                                  "type": "string"
+                                },
+                                "description": "the control characters that were removed, such as U+0007, each once"
+                              }
+                            },
+                            "required": [
+                              "path",
+                              "changes"
+                            ]
+                          }
+                        },
+                        "total": {
+                          "type": "integer",
+                          "description": "how many there are, also those the list leaves out"
+                        }
+                      },
+                      "required": [
+                        "corrections",
+                        "total"
+                      ]
                     },
                     "_events": {
                       "type": "object",
@@ -23271,7 +23957,7 @@
       },
       "put": {
         "operationId": "setRedirects",
-        "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account → Requires a signed-in caller holding at least one configured role; an account without one may only run the pipelines rolelessPipelines names → Requires permission redirects.write → Validate payload field redirects.rules against its JSON Schema → Compile the redirect rules of the payload; VALIDATION names the offending row, also for a rule that redirects into an active automatic redirect and for rules that redirect in a loop → Replace the redirects document → Write redirects.json to the blobstore: editor rules first, then automatic ones (adds `redirects: { rules, skipped, skippedRules }` to the result)",
+        "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account → Requires a signed-in caller holding at least one configured role; an account without one may only run the pipelines rolelessPipelines names → Requires permission redirects.write → Validate payload field redirects.rules against its JSON Schema → Correct the from and to of the redirect rules in the payload (control characters, white space at the edges, the slash at the start and at the end), note each correction for the answer of the write, and compile the rules; VALIDATION names the offending row, also for a rule that redirects into an active automatic redirect and for rules that redirect in a loop → Replace the redirects document → Write redirects.json to the blobstore: editor rules first, then automatic ones (adds `redirects: { rules, skipped, skippedRules }` to the result)",
         "tags": [
           "redirects"
         ],
@@ -23348,6 +24034,63 @@
                       },
                       "description": "per locale: required localized fields present"
                     },
+                    "_corrected": {
+                      "type": "object",
+                      "description": "the values stored in another form than they were sent; absent when there are none",
+                      "properties": {
+                        "corrections": {
+                          "type": "array",
+                          "maxItems": 50,
+                          "description": "the first 50 of them, in the order of the body",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "path": {
+                                "type": "string",
+                                "description": "JSON Pointer into the sent body"
+                              },
+                              "written": {
+                                "type": "string",
+                                "maxLength": 1024,
+                                "description": "the stored value; absent when it is longer than 1024 characters"
+                              },
+                              "changes": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string",
+                                  "enum": [
+                                    "edge-white-space",
+                                    "control-characters",
+                                    "unicode-form",
+                                    "address-form"
+                                  ]
+                                }
+                              },
+                              "removed": {
+                                "type": "array",
+                                "maxItems": 16,
+                                "items": {
+                                  "type": "string"
+                                },
+                                "description": "the control characters that were removed, such as U+0007, each once"
+                              }
+                            },
+                            "required": [
+                              "path",
+                              "changes"
+                            ]
+                          }
+                        },
+                        "total": {
+                          "type": "integer",
+                          "description": "how many there are, also those the list leaves out"
+                        }
+                      },
+                      "required": [
+                        "corrections",
+                        "total"
+                      ]
+                    },
                     "redirects": {
                       "type": "object",
                       "properties": {
@@ -23380,6 +24123,7 @@
                                 "type": "string",
                                 "enum": [
                                   "blank",
+                                  "only-slashes",
                                   "too-long",
                                   "scheme-or-host",
                                   "query-or-fragment",
@@ -23935,6 +24679,63 @@
                       },
                       "description": "per locale: required localized fields present"
                     },
+                    "_corrected": {
+                      "type": "object",
+                      "description": "the values stored in another form than they were sent; absent when there are none",
+                      "properties": {
+                        "corrections": {
+                          "type": "array",
+                          "maxItems": 50,
+                          "description": "the first 50 of them, in the order of the body",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "path": {
+                                "type": "string",
+                                "description": "JSON Pointer into the sent body"
+                              },
+                              "written": {
+                                "type": "string",
+                                "maxLength": 1024,
+                                "description": "the stored value; absent when it is longer than 1024 characters"
+                              },
+                              "changes": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string",
+                                  "enum": [
+                                    "edge-white-space",
+                                    "control-characters",
+                                    "unicode-form",
+                                    "address-form"
+                                  ]
+                                }
+                              },
+                              "removed": {
+                                "type": "array",
+                                "maxItems": 16,
+                                "items": {
+                                  "type": "string"
+                                },
+                                "description": "the control characters that were removed, such as U+0007, each once"
+                              }
+                            },
+                            "required": [
+                              "path",
+                              "changes"
+                            ]
+                          }
+                        },
+                        "total": {
+                          "type": "integer",
+                          "description": "how many there are, also those the list leaves out"
+                        }
+                      },
+                      "required": [
+                        "corrections",
+                        "total"
+                      ]
+                    },
                     "_events": {
                       "type": "object",
                       "properties": {
@@ -24385,7 +25186,7 @@
       },
       "post": {
         "operationId": "createUser",
-        "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account → Requires a signed-in caller holding at least one configured role; an account without one may only run the pipelines rolelessPipelines names → Requires permission users.manage → Require that the session's password was checked within the last 300 seconds, at login or through authn.confirmPassword; otherwise 403 REAUTH_REQUIRED → Validate the role names at payload.roles against the configured roles; an absent value passes. authz.validateRoles:roles reads payload.roles, the shape authn.createUser and authn.updateUser accept → Create a user → Emit event \"user.created\" to every subscribed handler pipeline and wait for them → Report how the events this run raised were delivered (adds `_events` to the result)",
+        "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account → Requires a signed-in caller holding at least one configured role; an account without one may only run the pipelines rolelessPipelines names → Requires permission users.manage → Require that the session's password was checked within the last 300 seconds, at login or through authn.confirmPassword; otherwise 403 REAUTH_REQUIRED → Validate the role names at payload.roles against the configured roles, each in the form an account stores it in, so white space at its edges and control characters do not count; an absent value passes. authz.validateRoles:roles reads payload.roles, the shape authn.createUser and authn.updateUser accept → Create a user → Emit event \"user.created\" to every subscribed handler pipeline and wait for them → Report how the events this run raised were delivered (adds `_events` to the result)",
         "tags": [
           "users"
         ],
@@ -24426,6 +25227,63 @@
                     },
                     "createdAt": {
                       "type": "number"
+                    },
+                    "_corrected": {
+                      "type": "object",
+                      "description": "the values stored in another form than they were sent; absent when there are none",
+                      "properties": {
+                        "corrections": {
+                          "type": "array",
+                          "maxItems": 50,
+                          "description": "the first 50 of them, in the order of the body",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "path": {
+                                "type": "string",
+                                "description": "JSON Pointer into the sent body"
+                              },
+                              "written": {
+                                "type": "string",
+                                "maxLength": 1024,
+                                "description": "the stored value; absent when it is longer than 1024 characters"
+                              },
+                              "changes": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string",
+                                  "enum": [
+                                    "edge-white-space",
+                                    "control-characters",
+                                    "unicode-form",
+                                    "address-form"
+                                  ]
+                                }
+                              },
+                              "removed": {
+                                "type": "array",
+                                "maxItems": 16,
+                                "items": {
+                                  "type": "string"
+                                },
+                                "description": "the control characters that were removed, such as U+0007, each once"
+                              }
+                            },
+                            "required": [
+                              "path",
+                              "changes"
+                            ]
+                          }
+                        },
+                        "total": {
+                          "type": "integer",
+                          "description": "how many there are, also those the list leaves out"
+                        }
+                      },
+                      "required": [
+                        "corrections",
+                        "total"
+                      ]
                     },
                     "_events": {
                       "type": "object",
@@ -24979,7 +25837,7 @@
       },
       "patch": {
         "operationId": "updateUser",
-        "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account → Requires a signed-in caller holding at least one configured role; an account without one may only run the pipelines rolelessPipelines names → Requires permission users.manage → Require that the session's password was checked within the last 300 seconds, at login or through authn.confirmPassword; otherwise 403 REAUTH_REQUIRED → Validate the role names at payload.roles against the configured roles; an absent value passes. authz.validateRoles:roles reads payload.roles, the shape authn.createUser and authn.updateUser accept → Rename a user or set their roles (a role change ends their sessions) → Emit event \"user.updated\" to every subscribed handler pipeline and wait for them → Report how the events this run raised were delivered (adds `_events` to the result)",
+        "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account → Requires a signed-in caller holding at least one configured role; an account without one may only run the pipelines rolelessPipelines names → Requires permission users.manage → Require that the session's password was checked within the last 300 seconds, at login or through authn.confirmPassword; otherwise 403 REAUTH_REQUIRED → Validate the role names at payload.roles against the configured roles, each in the form an account stores it in, so white space at its edges and control characters do not count; an absent value passes. authz.validateRoles:roles reads payload.roles, the shape authn.createUser and authn.updateUser accept → Rename a user or set their roles (a role change ends their sessions) → Emit event \"user.updated\" to every subscribed handler pipeline and wait for them → Report how the events this run raised were delivered (adds `_events` to the result)",
         "tags": [
           "users"
         ],
@@ -25029,6 +25887,63 @@
                     },
                     "createdAt": {
                       "type": "number"
+                    },
+                    "_corrected": {
+                      "type": "object",
+                      "description": "the values stored in another form than they were sent; absent when there are none",
+                      "properties": {
+                        "corrections": {
+                          "type": "array",
+                          "maxItems": 50,
+                          "description": "the first 50 of them, in the order of the body",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "path": {
+                                "type": "string",
+                                "description": "JSON Pointer into the sent body"
+                              },
+                              "written": {
+                                "type": "string",
+                                "maxLength": 1024,
+                                "description": "the stored value; absent when it is longer than 1024 characters"
+                              },
+                              "changes": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string",
+                                  "enum": [
+                                    "edge-white-space",
+                                    "control-characters",
+                                    "unicode-form",
+                                    "address-form"
+                                  ]
+                                }
+                              },
+                              "removed": {
+                                "type": "array",
+                                "maxItems": 16,
+                                "items": {
+                                  "type": "string"
+                                },
+                                "description": "the control characters that were removed, such as U+0007, each once"
+                              }
+                            },
+                            "required": [
+                              "path",
+                              "changes"
+                            ]
+                          }
+                        },
+                        "total": {
+                          "type": "integer",
+                          "description": "how many there are, also those the list leaves out"
+                        }
+                      },
+                      "required": [
+                        "corrections",
+                        "total"
+                      ]
                     },
                     "_events": {
                       "type": "object",

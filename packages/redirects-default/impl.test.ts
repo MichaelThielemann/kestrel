@@ -139,9 +139,18 @@ describe("lookup", () => {
     expect(errors).toHaveLength(1);
     expect(errors[0]).toMatch(/Row 1/);
   });
+  it("corrects a list for a comparison with the stored one, keeps an address that is stored as sent and refuses none", async () => {
+    const redirects = (stored: unknown) => createRedirects(config, { content: fakeContent(stored).content, blobs: fakeBlobs(), db: createFakePersistence(), logger: stubLogger().logger });
+    const r = await redirects([{ from: " /a", to: "b" }, { from: "/ /", to: "/c" }, "no row"]);
+    expect(expectOk(await r.correct([{ from: " /a", to: " b" }, { from: "/ /", to: "/c" }, "no row", { from: " /a", to: 7 }]))).toEqual([{ from: " /a", to: "/b" }, { from: "/ /", to: "/c" }, "no row", { from: "/a", to: 7 }]);
+    expect(expectOk(await r.correct("no list"))).toBe("no list");
+    const empty = await redirects(undefined);
+    expect(expectOk(await empty.correct([{ from: "/ /", to: "b " }]))).toEqual([{ from: "/ /", to: "/b" }]);
+  });
   it("passes a persistence failure through as TRANSIENT", async () => {
     const content: Pick<Content, "get"> = { async get() { return err(failure("TRANSIENT", "db busy")); } };
     const r = await createRedirects(config, { content: boundaryCast<Content>(content, "host"), blobs: fakeBlobs(), db: createFakePersistence(), logger: stubLogger().logger });
+    expectErr(await r.correct([{ from: "/x", to: "/y" }]), "TRANSIENT");
     const error = expectErr(await r.lookup("/x"), "TRANSIENT");
     expect(error.status).toBe(503);
     expect(error.retryable).toBe(true);

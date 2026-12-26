@@ -250,6 +250,30 @@ in the initial state. A migration onto a stored document keeps the stored state.
 report of the entry as a note (`state-not-kept`) with the document, the locale, the file's state and the state
 written. An import keeps the workflow's ordinary rules.
 
+<a id="corrected-names"></a>**Corrected names and addresses.** An import corrects a user name, a role name, a redirect
+address and a folder name of the file as any other write does (see [api.md](../../docs/api.md#corrected-values)). A
+correction is a note of the entry, `{ reason: "corrected", document, field, value, written }`, with the value of the file
+and the stored one; one longer than 1024 characters is left out of the note. The outcome of the entry stays what it is.
+
+The notes name the first 50 corrections of an entry, in the order the file holds them. When there are more, one last note
+gives the exact number of all and how many values have each change; a value with two changes counts for both:
+
+```json
+{
+  "reason": "corrected-more",
+  "document": "1a1a1a1a-0000-4000-8000-00000000001a",
+  "value": "1200 corrected values, each as sent in the file",
+  "written": "each as stored in the entry; changes: 1200 edge-white-space, 30 address-form"
+}
+```
+
+`value` starts with the number. To see the values that are not named, compare the entry in the file with the stored one.
+
+The check compares the corrected values, so an entry that differs from the stored one only in what a write corrects is
+`unchanged`, and so is one that repeats a stored value that was never corrected. It does not judge a redirect, since an
+automatic redirect in its way may be gone before the import: a rule no save takes ends in the import as `failed`, with the
+step `redirects.validate` and its reason.
+
 **The report.** `transfer.report` pages through one line per entry: area, source and target id, a label, the check
 verdict, the outcome (`created`, `updated`, `unchanged`, `skipped`, `failed`, `cancelled` or `deferred`), why, the
 passes it ran, its attempts, the failure and the notes. A failure names the step and its `details.reason`; one of an
@@ -495,6 +519,8 @@ of this list.
 | `text-kept` | a note, and the reason of an entry of which no text was written: the media item holds another text in this language, so the text of the file was left out |
 | `framing-kept` | a note, and the reason of the entry of a framing that was not written: the media item holds another focus or other crops, so those of the file were left out |
 | `state-not-kept` | a note: the workflow state of the file was not kept |
+| `corrected` | a note: a value of the file was stored in a corrected form |
+| `corrected-more` | a note: more values of the entry were stored in a corrected form than the 50 named one by one; it gives the number of all and that of each change, and the values are in the file as sent and in the entry as stored |
 | `differs` | the site holds the entry with other content |
 | `unique` | another stored entry holds a value that must be unique |
 | `exists` | a media item with this id is stored with other bytes or in another place |

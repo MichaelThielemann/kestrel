@@ -2,7 +2,9 @@ import { z } from "zod";
 import { AUTHN } from "@michaelthielemann/kestrel-contracts/authn";
 import { AUTHZ, type Authz } from "@michaelthielemann/kestrel-contracts/authz";
 import { EVENTS } from "@michaelthielemann/kestrel-contracts/events";
+import { correctedOutput, noteCorrections, NOTES_CORRECTIONS, unmergedCorrections, withCorrections } from "@michaelthielemann/kestrel-contracts/helpers/corrections";
 import { announceRecoveries } from "@michaelthielemann/kestrel-contracts/helpers/events.recovery";
+import { correctName } from "@michaelthielemann/kestrel-contracts/helpers/identifiers";
 import { PERSISTENCE } from "@michaelthielemann/kestrel-contracts/persistence2";
 import { guardStorage } from "@michaelthielemann/kestrel-contracts/helpers/shape-migrations";
 import "@michaelthielemann/kestrel-contracts/verifiedUser";
@@ -16,7 +18,8 @@ import { customFailure, type KestrelError } from "@michaelthielemann/kestrel/err
 import { logWarn, type Logger } from "@michaelthielemann/kestrel/logger";
 import { isErr, ok, type Result } from "@michaelthielemann/kestrel/result";
 import { storage } from "./storage.ts";
-import { createAuthnMulti, sessionId, RECOVERIES, type AuthnMulti, type ImportedUser } from "./impl.ts";
+import { bootstrapWarning, correctionsOf } from "./corrections.ts";
+import { createAuthnMulti, sessionId, RECOVERIES, type AuthnMulti, type ImportedUser, type PublicUser } from "./impl.ts";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 export { AUTHN_REASONS, type AuthnReason } from "./reasons.ts";
 
@@ -90,6 +93,13 @@ const IMPORTED_USER_INPUT: JsonSchema = { type: "object", properties: { username
 
 const USER_OUTPUT: JsonSchema = { type: "object", properties: { id: { type: "string" }, username: { type: "string" }, roles: { type: "array", items: { type: "string" } }, active: { type: "boolean" }, createdAt: { type: "number" } }, required: ["id", "username", "roles", "active", "createdAt"] };
 
+const WRITTEN_USER_OUTPUT: JsonSchema = correctedOutput(USER_OUTPUT);
+
+function answerUser(ctx: Context, sent: { username?: string; roles?: string[] }, user: PublicUser): Context {
+  const noted = noteCorrections(ctx, correctionsOf(sent));
+  return { ...noted, result: withCorrections(noted, user) };
+}
+
 function credentials(payload: Record<string, unknown>): Record<string, string> {
   return Object.fromEntries(Object.entries(payload).filter((e): e is [string, string] => typeof e[1] === "string"));
 }
@@ -106,13 +116,9 @@ function windowSeconds(arg: string): number {
   return Number(arg);
 }
 
-type Instance = AuthnMulti & { readonly recoveryFor: string | null; readonly logger: Logger; readonly authz: Authz | undefined; announce?: () => () => Promise<void>; settle?: (() => Promise<void>) | undefined; settling?: Promise<void> | undefined };
+type Instance = AuthnMulti & { readonly recoveryFor: string | null; readonly logger: Logger; readonly authz: Authz | undefined; readonly bootstrapWarning: ModuleWarningInput | undefined; announce?: () => () => Promise<void>; settle?: (() => Promise<void>) | undefined; settling?: Promise<void> | undefined };
 
 const RECOVERY_EVENT = "user.passwordSet";
-
-function recoveryName(username: string): string {
-  return username.normalize("NFC").trim();
-}
 
 function recoverySetWarning(module: string, username: string): ModuleWarningInput {
   return { check: "recovery-set", message: `${module}: recovery is set for account "${username}", so anyone who can change the configuration can take over the account through it`, hint: "remove recovery from the configuration once the account has signed in" };
@@ -132,7 +138,7 @@ export default defineModule({
     const guarded = await guardStorage(storage(), { db: deps.get(PERSISTENCE), mode: config.storageMigrations });
     if (isErr(guarded)) throw new Error(guarded.error.message);
     const authn = await createAuthnMulti(config, deps.get(PERSISTENCE), Date.now, deps.find(AUTHZ), deps.logger);
-    const instance: Instance = { ...authn, recoveryFor: config.recovery === undefined ? null : recoveryName(config.recovery.username), logger: deps.logger, authz: deps.find(AUTHZ) };
+    const instance: Instance = { ...authn, recoveryFor: config.recovery === undefined ? null : correctName(config.recovery.username).value, logger: deps.logger, authz: deps.find(AUTHZ), bootstrapWarning: bootstrapWarning(config.bootstrap) };
     const db = deps.get(PERSISTENCE);
     const events = deps.find(EVENTS);
     const listening = events !== undefined && deps.eventTriggers.some((entry) => entry.event === RECOVERY_EVENT);
@@ -152,6 +158,7 @@ export default defineModule({
 
   attach: (authn, kestrel) => {
     authn.settle = authn.announce?.();
+    for (const warning of [...(authn.bootstrapWarning === undefined ? [] : [authn.bootstrapWarning]), ...unmergedCorrections(kestrel.describe(), "authn/multi")]) kestrel.warn?.(warning);
     if (authn.recoveryFor === null) return;
     const warning = recoverySetWarning("authn/multi", authn.recoveryFor);
     if (kestrel.warn) kestrel.warn(warning);
@@ -202,7 +209,7 @@ export default defineModule({
       const roles = Array.isArray(ctx.payload.roles) ? ctx.payload.roles.filter((r): r is string => typeof r === "string") : [];
       const created = await authn.createUser({ username, password, roles });
       if (isErr(created)) return ctx.fail(created.error);
-      return ok({ ...ctx, result: created.value });
+      return ok(answerUser(ctx, { username, roles }, created.value));
     },
     ...actorSteps((id) => authn.actorIdentity(id)),
     ...recipientSteps((id) => authn.actorIdentity(id), () => authn.authz),
@@ -211,7 +218,7 @@ export default defineModule({
       if (typeof user === "string") return ctx.fail("VALIDATION", `authn.importUser: ${user}`);
       const created = await authn.importUser(user);
       if (isErr(created)) return ctx.fail(created.error);
-      return ok({ ...ctx, result: created.value });
+      return ok(answerUser(ctx, user, created.value));
     },
     planImport: async (ctx: Context) => {
       const user = importedUser(ctx);
@@ -239,9 +246,10 @@ export default defineModule({
       const username = str(ctx.payload.username);
       const roles = Array.isArray(ctx.payload.roles) ? ctx.payload.roles.filter((r): r is string => typeof r === "string") : undefined;
       if (username === undefined && roles === undefined) return ctx.fail("VALIDATION", "username or roles is required");
-      const updated = await authn.updateUser(id, { ...(username === undefined ? {} : { username }), ...(roles === undefined ? {} : { roles }) });
+      const patch = { ...(username === undefined ? {} : { username }), ...(roles === undefined ? {} : { roles }) };
+      const updated = await authn.updateUser(id, patch);
       if (isErr(updated)) return ctx.fail(updated.error);
-      return ok({ ...ctx, result: updated.value });
+      return ok(answerUser(ctx, patch, updated.value));
     },
     deleteUser: async (ctx: Context) => {
       const id = ctx.params.id;
@@ -395,9 +403,9 @@ export default defineModule({
       effect: "write",
       summary: "Create a user",
       reads: [],
-      writes: ["result"],
+      writes: ["result", NOTES_CORRECTIONS],
       input: { type: "object", properties: { username: { type: "string" }, password: { type: "string" }, roles: { type: "array", items: { type: "string" } } }, required: ["username", "password"], additionalProperties: false },
-      output: { type: "object", properties: { id: { type: "string" }, username: { type: "string" }, roles: { type: "array", items: { type: "string" } }, active: { type: "boolean" }, createdAt: { type: "number" } }, required: ["id", "username", "roles", "active", "createdAt"] },
+      output: WRITTEN_USER_OUTPUT,
       errors: { 400: "invalid input", 409: "another user holds the username, trimmed, in NFC and ignoring letter case (`details.field` `username`)" },
     },
     ...actorStepDescriptions,
@@ -406,9 +414,9 @@ export default defineModule({
       effect: "write",
       summary: "Create the user of an imported entry under params.id, deactivated and with a password nobody knows; an administrator sets a password and activates it. Only a lower-case UUID is accepted as id",
       reads: ["params.id"],
-      writes: ["result"],
+      writes: ["result", NOTES_CORRECTIONS],
       input: IMPORTED_USER_INPUT,
-      output: USER_OUTPUT,
+      output: WRITTEN_USER_OUTPUT,
       errors: { 400: "the id is not a lower-case UUID, or the name or a role is empty", 409: "the id is taken (`details.reason` `exists`) or another user has the name, trimmed, in NFC and ignoring letter case (`username`)" },
     },
     planImport: {
@@ -438,9 +446,9 @@ export default defineModule({
       effect: "write",
       summary: "Rename a user or set their roles (a role change ends their sessions)",
       reads: ["params.id"],
-      writes: ["result"],
+      writes: ["result", NOTES_CORRECTIONS],
       input: { type: "object", properties: { username: { type: "string" }, roles: { type: "array", items: { type: "string" } } }, additionalProperties: false },
-      output: { type: "object", properties: { id: { type: "string" }, username: { type: "string" }, roles: { type: "array", items: { type: "string" } }, active: { type: "boolean" }, createdAt: { type: "number" } }, required: ["id", "username", "roles", "active", "createdAt"] },
+      output: WRITTEN_USER_OUTPUT,
       errors: { 400: "neither username nor roles given, or an empty one", 404: "user not found", 409: "another user holds the username, trimmed, in NFC and ignoring letter case (`CONFLICT`, `details.field` `username`), or the last active admin would lose the admin permission (`LAST_ADMIN`)" },
       atomicSafe: true,
     },

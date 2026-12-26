@@ -5,6 +5,7 @@ import { customFailure, err, failure, isErr, ok, type KestrelError, type Result 
 import type { Document, Persistence, PersistenceError } from "@michaelthielemann/kestrel-contracts/persistence2";
 import { pendingRecoveryEvent, RECOVERY_EVENT_FIELDS } from "@michaelthielemann/kestrel-contracts/helpers/events.recovery";
 import { checkPasswordHash, malformedHashError } from "@michaelthielemann/kestrel-contracts/helpers/password";
+import { canonicalName, storedNames } from "@michaelthielemann/kestrel-contracts/helpers/user-names";
 import { logWarn, type Logger } from "@michaelthielemann/kestrel/logger";
 
 export const FACTORS = "mfa_factors";
@@ -443,7 +444,7 @@ function blankFactor(userId: string, createdAt: number): Omit<FactorRow, "id"> {
 }
 
 /**
- * Removes the second factor of the account `recovery.username` names (trimmed, in NFC, matched as stored), with its
+ * Removes the second factor of the account `recovery.username` names (trimmed, in NFC, matched as stored, or else without control characters), with its
  * lock and known devices, and leaves an empty factor row, so the account sets up a new factor at its next sign-in
  * without an enrollment code. Applies once per value: a start with a value already applied changes nothing, so a
  * factor set up since stays. The hash is checked like the authn module checks it: one that is not a scrypt hash
@@ -451,7 +452,7 @@ function blankFactor(userId: string, createdAt: number): Omit<FactorRow, "id"> {
  * `createMfaTotp` ensures; throws when the database or `findAccount` fails.
  */
 export async function recoverFactor(db: Persistence, recovery: Recovery, findAccount: FindAccount, logger: Logger, now: () => number = Date.now): Promise<void> {
-  const username = recovery.username.normalize("NFC").trim();
+  const username = canonicalName(recovery.username);
   const checked = checkPasswordHash(recovery.passwordHash);
   if (!checked.ok && checked.kind === "malformed") throw malformedHashError("mfa/totp", `recovery: ${checked.reason}`);
   if (!checked.ok) {
@@ -465,9 +466,13 @@ export async function recoverFactor(db: Persistence, recovery: Recovery, findAcc
     logger.info(`mfa/totp: recovery for account "${username}" was applied at ${new Date(applied.value.appliedAt).toISOString()}; it applies again only with another passwordHash`);
     return;
   }
-  const found = await findAccount(username);
-  if (isErr(found)) throw new Error(`mfa/totp: setup failed: ${found.error.message}`);
-  const userId = found.value;
+  let userId: string | null = null;
+  for (const name of storedNames(recovery.username)) {
+    const found = await findAccount(name);
+    if (isErr(found)) throw new Error(`mfa/totp: setup failed: ${found.error.message}`);
+    userId = found.value;
+    if (userId !== null) break;
+  }
   if (userId === null) {
     logWarn(logger, `mfa/totp: recovery names no account "${username}" (names match as stored, letter case included); nothing was changed`);
     return;

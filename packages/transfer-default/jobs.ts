@@ -447,11 +447,11 @@ export function createScheduler(config: TransferConfig, deps: SchedulerDeps, inf
     if (stale.value !== null) {
       patch = stale.value;
     } else if (event.status < 400) {
-      patch = row.pass === "check" ? { state: "settled", check: row.check ?? { status: "new" }, failure: null } : { state: "settled", outcome: row.pass === "import" && row.relink ? "deferred" : written, ...withoutLostRun(row), failure: null, passes, ...withLines(row.notes, lines), ...textsKept(row, lines) };
+      patch = row.pass === "check" ? { state: "settled", check: row.check ?? { status: "new" }, failure: null } : { state: "settled", outcome: row.pass === "import" && row.relink ? "deferred" : written, ...withoutLostRun(row), failure: null, passes, ...withLines(row, lines), ...textsKept(row, lines) };
     } else if (row.pass === "import" && route !== undefined && CREATES.includes(route.kind) && row.claims > 1 && event.status === 409 && event.details?.reason === "exists") {
       const job = await db.findOne<JobRow>(JOBS, { id: row.jobId });
       if (isErr(job)) return job.error;
-      patch = { state: "settled", outcome: row.relink ? "deferred" : "created", reason: job.value?.mode === "migration" ? "exists-possibly-written-by-this-job" : "written-before-lost-outcome", failure: null, passes, ...withLines(row.notes, lines) };
+      patch = { state: "settled", outcome: row.relink ? "deferred" : "created", reason: job.value?.mode === "migration" ? "exists-possibly-written-by-this-job" : "written-before-lost-outcome", failure: null, passes, ...withLines(row, lines) };
     } else if (row.pass === "import" && refused !== null) {
       patch = { state: "settled", outcome: "skipped", reason: INCOMPLETE, check: { ...(row.check ?? { status: "new" }), incomplete: refused }, failure: null, passes };
     } else if (retryable && row.attempts < config.maxAttempts) {

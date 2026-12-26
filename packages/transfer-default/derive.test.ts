@@ -67,6 +67,20 @@ describe("deriveTransferPipelines", () => {
     expect(derived.triggers).toContainEqual({ event: "transfer.checkCreatePage.scheduled", pipeline: "checkCreatePage" });
   });
 
+  it("corrects redirects in the check pass without judging them, where the step is known", () => {
+    const save = [definePipeline({ name: "setRedirects", steps: ["authn.requireUser", "redirects.validate", { atomic: ["content.set:redirects"] }, "redirects.export"] })];
+    const routes: TransferRoute[] = [{ pipeline: "importSetRedirects", save: "setRedirects", kind: "set", collection: "redirects" }];
+    const check = (of: Parameters<typeof moduleOfSteps>[0]) => {
+      const { pipelines, notChecked } = deriveTransferPipelines(save, routes, { moduleOf: moduleOfSteps(of) });
+      expect(notChecked).toEqual([{ pipeline: "checkSetRedirects", step: "redirects.validate" }]);
+      return pipelines.find(({ name }) => name === "checkSetRedirects")?.steps;
+    };
+    const plan = ["content.planImport:redirects?completeWhen=true", "transfer.recordCheck:importCheck"];
+    expect(check([{ name: "redirects/default", steps: ["redirects.correct", "redirects.validate"] }])).toEqual(["transfer.loadEntry:importSetRedirects", "authn.identifyActor", "redirects.correct", ...plan]);
+    expect(check([{ name: "redirects/default", steps: ["redirects.validate"] }])).toEqual(["transfer.loadEntry:importSetRedirects", "authn.identifyActor", ...plan]);
+    expect(check([{ name: "project/redirects", steps: ["redirects.correct", "redirects.validate"] }])).toEqual(["transfer.loadEntry:importSetRedirects", "authn.identifyActor", ...plan]);
+  });
+
   it("judges the required fields of an entry as an import, in the check pass before it is written", () => {
     const judge = "content.complete:pages?status=published&initial=draft";
     const save = [

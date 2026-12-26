@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import type { PipelineDefinition } from "@michaelthielemann/kestrel/definePipeline";
 import { failure } from "@michaelthielemann/kestrel/errors";
 import { err } from "@michaelthielemann/kestrel/result";
+import { unmergedCorrections } from "@michaelthielemann/kestrel-contracts/helpers/corrections";
 import { createFakeBlobstore } from "@michaelthielemann/kestrel-contracts/testing/fakeBlobstore";
 import { expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
 import { bootSite, endsAt, server, stopSites, type Site } from "./__fixtures__/site.ts";
@@ -85,6 +86,47 @@ describe("a bulk job on media whose entries are refused", () => {
     const job = await site.until("owner", id, "finished");
     expect(job.failures.items).toMatchObject([{ id: media[0], code: "CONFLICT", step: "media.update", details: { reason: "name-taken" }, retryable: false }]);
     expect(await Promise.all(media.map((medium) => site.folder(medium)))).toEqual(["", "brochures"]);
+  });
+});
+
+describe("a bulk move to a folder whose name is stored in another form than it was sent", () => {
+  const corrected = (written: string, ...changes: string[]) => ({ corrections: [{ path: "/body/folder", written, changes }], total: 1 });
+
+  it.each([
+    [" brochures ", "brochures", ["edge-white-space"]],
+    ["/brochures//2026/", "brochures/2026", ["address-form"]],
+    [" ", "", ["edge-white-space"]],
+  ])("moves every medium from %j on to %j, and the start says so once", async (sent, stored, changes) => {
+    const site = await bootSite();
+    const media = [await site.addMedia("one.pdf"), await site.addMedia("two.pdf")];
+    for (const id of media) await site.answered("updateMedia", "owner", { params: { id }, body: { folder: "archive" } });
+    const started = await site.start("startMoveMedias", "owner", await site.listed(media), { body: { folder: sent } });
+    expect(started).toMatchObject({ body: { folder: stored }, _corrected: corrected(stored, ...changes) });
+    const job = await site.until("owner", started.id, "finished");
+    expect(job).toMatchObject({ done: 2, failed: 0, body: { folder: stored } });
+    expect(job).not.toHaveProperty("_corrected");
+    expect(await Promise.all(media.map((medium) => site.folder(medium)))).toEqual([stored, stored]);
+  });
+
+  it("answers the job of the same key again, whichever way the folder is written, and says only what this request had corrected", async () => {
+    const site = await bootSite();
+    const media = await site.listed([await site.addMedia("one.pdf")]);
+    const first = await site.start("startMoveMedias", "owner", media, { requestKey: "key", body: { folder: "brochures " } });
+    expect(await site.start("startMoveMedias", "owner", media, { requestKey: "key", body: { folder: "brochures " } })).toMatchObject({ id: first.id, _corrected: corrected("brochures", "edge-white-space") });
+    const plain = await site.start("startMoveMedias", "owner", media, { requestKey: "key", body: { folder: "brochures" } });
+    expect(plain.id).toBe(first.id);
+    expect(plain).not.toHaveProperty("_corrected");
+  });
+
+  it("compares the folder an action sets with the corrected one of the request", async () => {
+    const site = await bootSite({ starts: { startArchive: "bulkMoveMedia?action=archive&set.folder=archive" } });
+    const media = await site.listed([await site.addMedia("one.pdf")]);
+    expect(await site.start("startArchive", "owner", media, { body: { folder: " archive" } })).toMatchObject({ body: { folder: "archive" }, _corrected: corrected("archive", "edge-white-space") });
+  });
+
+  it("leaves nothing for the entries to correct, and no pipeline of the site keeps a correction to itself", async () => {
+    const site = await bootSite();
+    expect(unmergedCorrections(site.kestrel.describe())).toEqual([]);
   });
 });
 

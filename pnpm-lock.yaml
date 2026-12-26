@@ -1047,6 +1047,9 @@ importers:
       '@michaelthielemann/kestrel-persistence-sqlite':
         specifier: workspace:*
         version: link:../persistence-sqlite
+      '@michaelthielemann/kestrel-redirects-default':
+        specifier: workspace:*
+        version: link:../redirects-default
       '@michaelthielemann/kestrel-references-default':
         specifier: workspace:*
         version: link:../references-default

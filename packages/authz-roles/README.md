@@ -8,6 +8,12 @@ permission. `anonymous` takes only read permissions (`pages.read`, `settings.rea
 a wildcard (`*`, `pages.*`) or a permission such as `pages.write` or `media.list` stops boot with
 the offending entry named, because a visitor with no account must never gain more than a read.
 
+**Role names.** An account stores a role name without control characters, in Unicode NFC and without white space at the
+edges. A name in `roles` that is written differently counts in that form, in `fields` and in `authz.listRoles` too, and the
+boot warns with `role-name-corrected`; an account that holds the name as written keeps its permissions. Two names that
+become one, or a name nothing is left of, stay as they are written: no account can be given such a role, and the boot warns
+with `role-name-unusable`. `authz.validateRoles` compares the corrected names and lists an unknown one as it was sent.
+
 **`users.manage` is full access.** `authn-multi` treats it as the admin permission, and a holder of it
 can give any configured role, `*` roles included, to any account, its own too, set the password of any
 other account, admins included, deactivate or delete accounts down to the last admin, and, with
@@ -160,7 +166,7 @@ Not included: ownership/resource checks (the `resource` argument is ignored), ro
 | `authz.describePipelineAccess` | Per booted pipeline, whether the caller passes its authz.require steps | `identity?` | `result.pipelineAccess` | – | { pipelineAccess: object, … } | – | – | no |
 | `authz.listRoles` | The configured role names, in config order | – | `result.roles` | – | { roles: string[], … } | – | – | no |
 | `authz.fields:<arg>` | Keep only the <arg> fields the caller may see: anonymousFields.<arg> without an identity or a configured role; otherwise everything when one of its roles has no field grant for <arg>, else the union of its roles' grants and the anonymous one | `identity?`, `result?` | `result?` | – | – | 403 no field grant on <arg> for a caller without an identity or a configured role | – | no |
-| `authz.validateRoles:<arg>` | Validate the role names at payload.<arg> against the configured roles; an absent value passes. authz.validateRoles:roles reads payload.roles, the shape authn.createUser and authn.updateUser accept | `payload.<arg>` | – | object | – | 400 the value is not an array of known role names | – | no |
+| `authz.validateRoles:<arg>` | Validate the role names at payload.<arg> against the configured roles, each in the form an account stores it in, so white space at its edges and control characters do not count; an absent value passes. authz.validateRoles:roles reads payload.roles, the shape authn.createUser and authn.updateUser accept | `payload.<arg>` | – | object | – | 400 the value is not an array of known role names | – | no |
 
 Used by 111 of 150 pipelines in `examples/minimal`.
 

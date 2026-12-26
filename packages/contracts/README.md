@@ -288,9 +288,9 @@ an account that is gone, deactivated or without a permission),
 `verifyParsedPassword`, `verifyPassword`, `verifyPasswordAsync`, `weakerThan`, `SCRYPT_PARAMS`, `SCRYPT2_PARAMS`,
 `MAX_SCRYPT_MEMORY`),
 `helpers/content-schema` (`documentSchema`, `fieldSchema`, `contentFieldDefinition` — a content field given as `"text"` or as
-`{ type, … }` in its object form, `SLUG_MAX_LENGTH` — the most characters of a `slug` value), `helpers/user-names` (`canonicalName`, `foldName`, `foldedNameClashes` — an
-account name trimmed and in Unicode NFC, the same also in lower case, and the groups of accounts whose names fold
-alike), `helpers/guards` (`isRecord` — a plain object, never an array or `null` — and
+`{ type, … }` in its object form, `SLUG_MAX_LENGTH` — the most characters of a `slug` value), `helpers/user-names` (`canonicalName`, `foldName`, `foldedNameClashes`,
+`storedNames` — an account name trimmed and in Unicode NFC, the same also in lower case, the groups of accounts whose
+names fold alike, and the names an account of a configured name can be stored under), `helpers/guards` (`isRecord` — a plain object, never an array or `null` — and
 `deepEqual`, structural equality of JSON-like values only: a `Date` or `Map` compares as a plain record). `core`,
 `openapi`, `cli`, `upgrade` and `images-default/framing` keep their own `isRecord`: the first four cannot or must not
 depend on this package at runtime (`upgrade` has to run against a project still on an older `contracts`), and
@@ -321,6 +321,13 @@ module says how many jobs a pass takes in turn and whether it reaches the others
 a refused one starts again, and what an entry's change writes besides, such as a time —,
 `helpers/content-writes` (`isContentWrite`, `contentChangeOf`, `missingWriteCompanions` — which steps of a booted manifest
 change a document, and the pipelines that lack a module's companion step for it),
+`helpers/identifiers` (`correctName`, `correctRedirectAddress`, `correctFolder`, `CORRECTION_CHANGES` — a user or role name, a
+redirect address and a folder name in the form they are stored in, with what was changed),
+`helpers/corrections` (`noteCorrections`, `withCorrections`, `pointerTo`, `NOTES_CORRECTIONS`, `CORRECTED_OUTPUT`,
+`correctedOutput`, `WRITTEN_LIMIT`, `CORRECTIONS_LIMIT`, `firstInBody`, `unmergedCorrections` — how a write says in `_corrected` which
+values it corrected, and the pipelines that do not say it),
+`helpers/text-characters` (`controlCharactersIn`, `withoutControlCharacters`, `removedCharacters`, `REMOVED_LIMIT` — the
+control characters of a text, with their positions),
 `helpers/live-when` (`isScalar`, `isStatable`, `stated`, `requirement` — a `liveWhen` condition compared with the value
 one step argument names),
 `helpers/private-file` (`createPrivateDirectory`, `createPrivateFile`, `recreatePrivateFile`, `shareWithGroup`, `discardFile`,

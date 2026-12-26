@@ -9,6 +9,7 @@ import { isErr, ok } from "@michaelthielemann/kestrel/result";
 import { cutAnswer, deepFreeze, FIELD_PATH, parseFieldsArgument, RESOURCE, unsearchableField, unsortableField } from "./fields.ts";
 import { createAuthzRoles, DEFAULT_ROLELESS_PIPELINES, type AuthzRoles } from "./impl.ts";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
+import { correctName } from "@michaelthielemann/kestrel-contracts/helpers/identifiers";
 import type { AuthzReason } from "./reasons.ts";
 export { AUTHZ_REASONS, type AuthzReason } from "./reasons.ts";
 
@@ -117,7 +118,7 @@ export default defineModule({
         return ctx.fail("VALIDATION", `authz.validateRoles:${path}: expected an array of role names`);
       }
       const known = new Set(authz.listRoles());
-      const unknown = raw.filter((role) => !known.has(role));
+      const unknown = raw.filter((role) => !known.has(correctName(role).value));
       if (unknown.length > 0) return ctx.fail("VALIDATION", `authz.validateRoles:${path}: unknown role name(s) ${unknown.map((role) => `"${role}"`).join(", ")}`, { unknown });
       return ok(ctx);
     }),
@@ -170,7 +171,7 @@ export default defineModule({
     },
     validateRoles: (path: string) => ({
       effect: "none" as const,
-      summary: `Validate the role names at payload.${path} against the configured roles; an absent value passes. authz.validateRoles:roles reads payload.roles, the shape authn.createUser and authn.updateUser accept`,
+      summary: `Validate the role names at payload.${path} against the configured roles, each in the form an account stores it in, so white space at its edges and control characters do not count; an absent value passes. authz.validateRoles:roles reads payload.roles, the shape authn.createUser and authn.updateUser accept`,
       reads: [`payload.${path}`],
       writes: [],
       input: { type: "object", additionalProperties: true },

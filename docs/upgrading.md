@@ -1337,6 +1337,31 @@ lists them. Until the migration has run, `kestrel upgrade data` on a copy of the
 `data/storage-shape:authn/multi` (see [`data/storage-shape`](#data-storage-shape)), which names the migration. The
 import of a user (`authn.importUser`, `authn.planImport`) compares names folded as well.
 
+### Names and addresses are corrected on a write
+
+A user name, a role name, the `from` and `to` of a redirect and a folder name are stored without control characters and
+without white space at the edges, names in Unicode NFC, addresses inside the site with a slash at the start, a `from`
+without one at the end. The answer of the write names each correction in `_corrected`; see
+[Corrected values](api.md#corrected-values).
+
+- A control character in a user name is removed, where 6.x stored it. In a role name, a redirect and a folder name it is
+  removed too, and `"editor "` is accepted as `editor` and a space at the edge of a folder part is removed: 6.x answered
+  these with `400`. A client or a test that expects that `400` sees `200`.
+- The `from` or `to` of a redirect that consists of slashes and white space only, such as `/ /`, answers `400` with the
+  reason `only-slashes`; a single `/` stays the home page.
+- A client that refuses unknown members of an answer has to allow `_corrected` on the writes of users, redirects, media and
+  media folders. It must not send the member back.
+- A pipeline of your own that ends such a write with `authz.fields` has to grant `_corrected`. Without the grant the boot
+  warns with `corrections-cut`, and one that ends `media.uploadWithId` with `authz.fields:media` does not boot.
+- A pipeline of your own that runs `redirects.validate` and answers with something else than the result of `content.set`
+  boots with the warning `corrections-not-answered`. See
+  [Correcting a Value and Saying So](pipelines.md#correcting-a-value-and-saying-so).
+- A role name in the config of `authz-roles`, or a name in `bootstrap` of `authn-multi`, that is not in the corrected form
+  boots with a warning that gives the form to write.
+
+Stored values stay as they are and need no migration. An account whose name has a control character signs in as before and
+changes its name only when it is renamed. A list of redirects is stored corrected with its next save.
+
 ### Steps that read the identity
 
 `authz.require`, `revisions.record`, `events.emit`, `mfa.startSetup`, `authn.deactivateUser` and `authn.endSessions`

@@ -798,8 +798,31 @@ section and later are checked against the rule reference.
   (`SLUG_MAX_LENGTH` of `contracts/helpers/content-schema`); a write that carries a longer one answers `400`, and a
   trash entry with such a slug cannot be restored. See `docs/upgrading.md` § Slugs have at most 255 characters.
   Upgrade rule: `data/slug-length`
+- `authn-multi`, `authz-roles`, `redirects-default`, `media-default`, `content-default`: a user name, a role name, the
+  `from` and `to` of a redirect and a folder name are stored without control characters and without white space at the
+  edges. User and role names are stored in Unicode NFC, an address inside the site with a slash at the start, a `from`
+  without slashes at the end and a folder name without empty parts. The answer of the write names what was changed in
+  `_corrected: { corrections: [{ path, written?, changes, removed? }], total }`, the first 50 one by one. 6.x stored a
+  control character in a user name and a redirect as it was sent, and answered `400` for `"editor "`, for a control
+  character in a role name, a redirect or a folder name and for a space at the edge of a folder part. A `from` or `to` of
+  slashes and white space only, such as `/ /`, answers `400` with the reason `only-slashes`. A client that refuses unknown
+  members of an answer has to allow `_corrected`, and a pipeline that ends such a write with `authz.fields` has to grant
+  it. Stored values stay as they are. See `docs/upgrading.md` § Names and addresses are corrected on a write.
+  Upgrade rule: none, by hand
 
 ### Added
+
+- `contracts`: `helpers/identifiers`, `helpers/corrections` and `helpers/text-characters`, with which a step of your own
+  corrects a name and says so in the answer. `redirects-default`, `authn-multi`, `media-default` and `bulk-default` warn at
+  boot about a pipeline that corrects a value and does not say so (`corrections-not-answered`, `corrections-cut`,
+  `corrections-not-reported`). See
+  `docs/pipelines.md` § Correcting a Value and Saying So.
+- `transfer-default`: the report of an import names each corrected name and address as a note with the reason `corrected`,
+  the value of the file and the stored one, the first 50 of an entry one by one and then the number of all with the reason
+  `corrected-more`. The check pass compares the corrected values. For redirects it runs the new step `redirects.correct`,
+  which refuses none; a rule no save takes ends in the import as `failed`.
+- `authz-roles`, `authn-multi`: a role name in the config, or a name in `bootstrap`, that is stored in another form than it
+  is written gets a boot warning (`role-name-corrected`, `role-name-unusable`, `bootstrap-corrected`).
 
 - `upgrade`: `DataContentField.slug` marks a `slug` field in a plugin's `dataModel`, for `data/slug-length`.
 - `core`: `testing/nestedRepetition` with `findNestedRepetition(pattern)`, which names a nested repetition in the
@@ -1404,7 +1427,8 @@ section and later are checked against the rule reference.
   stores the job and answers at once, and a second request with the same `requestKey` gets the same job; `&set.<field>=<value>` sets a
   field of the body every entry runs with, so that publish and unpublish can share one pipeline. `bulk.list`, `bulk.job`,
   `bulk.cancel`, `bulk.retry` and `bulk.remove` serve the user who started the job and nobody else. Each answer about a job
-  carries the `body` and the `query` its entries run with. `bulk.advance` belongs in a cron
+  carries the `body` and the `query` its entries run with. The folder of a move is corrected once, by the start, whose answer
+  says so in `_corrected`. `bulk.advance` belongs in a cron
   pipeline and `bulk.removeUser` behind `user.deleted`. An entry that changed since it was selected is left alone, a passing failure
   is tried three times, a right withdrawn meanwhile stops the job, and documents that refer to each other are deleted in the order
   that works. An entry whose run ended between its write and its event is reported and not written again; a route names in `madeUpFor` the

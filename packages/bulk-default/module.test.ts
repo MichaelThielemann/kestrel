@@ -106,6 +106,7 @@ describe("the steps of bulk/default", () => {
     for (const name of ["set.", "set.seo.title"]) await rejects(`bulk.start:bulkUpdatePage?action=publish&${name}=x`, `"${name}" names no field of the body, which is a name without a dot; write it as set.<field>=<value>, such as set.status=published`);
     for (const pipeline of ["bulkDeletePage", "bulkDeleteMedia"]) await rejects(`bulk.start:${pipeline}?action=delete&set.status=draft`, `"set.status" sets a field of the body, and ${pipeline} deletes its entries, which takes no body; take it out of the argument`);
     await rejects("bulk.start:bulkRestoreNote?action=restore&set.status=draft", '"set.status" sets a field of the body, and bulkRestoreNote restores its entries as the trash holds them; take it out of the argument');
+    await rejects("bulk.start:bulkMoveMedia?action=archive&set.folder=/archive /", '"set.folder" names the folder "/archive /", which is stored as "archive"; write it as set.folder=archive');
     await rejects("bulk.start:bulkRestoreNoteTranslation?action=restore", "bulk.start:bulkRestoreNoteTranslation?action=restore: the route restores the translations behind the documents of another one and has no start of its own; name the route of kind restore that names it in translations");
     await rejects("bulk.loadEntry:bulkUnknown", /"bulkUnknown" is not a pipeline of the config's routes; deriveBulkPipelines writes this step/);
   });
