@@ -11,6 +11,8 @@ import type { MediaFiles } from "@michaelthielemann/kestrel-contracts/media";
 import { failureLine } from "@michaelthielemann/kestrel-contracts/helpers/jobs.advancing";
 import type { Persistence } from "@michaelthielemann/kestrel-contracts/persistence2";
 import { omitHiddenBlocksIn } from "@michaelthielemann/kestrel-contracts/helpers/blocks";
+import { isKept } from "@michaelthielemann/kestrel-contracts/helpers/kept-fields";
+import type { KeptFields } from "@michaelthielemann/kestrel-contracts/keptFields";
 import type { Actor } from "@michaelthielemann/kestrel-contracts/transferContext";
 import { createAdvancing } from "./advancing.ts";
 import type { TransferConfig } from "./config.ts";
@@ -18,9 +20,10 @@ import { scheduledEvent, type ExportRoute } from "./derive.ts";
 import { contentMember, MEDIA_MEMBER, USERS_MEMBER } from "./format.ts";
 import { exportBlockFields } from "./hidden-blocks.ts";
 import { failedLine, outOfTime, placeAndCause, readFailure, spentRead } from "./failedExport.ts";
-import { BLOCK_FIELDS_HINT } from "./hints.ts";
+import { BLOCK_FIELDS_HINT, EXPORT_HINTS } from "./hints.ts";
 import { whileHeld } from "./hold.ts";
 import { packExport, type Packed } from "./pack.ts";
+import type { TransferJobReason } from "./reasons.ts";
 import { brokenPart } from "./source.ts";
 import { stagedPrefix } from "./staging.ts";
 import { stepOf } from "./steps.ts";
@@ -73,6 +76,8 @@ export interface LoadedChunk {
 const DAY_MS = 86_400_000;
 const RUNNING = ["exporting", "packing"];
 const TEXTS = ["alt", "title", "description"] as const;
+const USER_MEMBERS = ["username", "roles", "active"] as const;
+const FILE_MEMBERS = ["filename", "folder", "contentType"] as const;
 const PROVENANCE = ["origin", "tool", "model", "at"] as const;
 const TEXT_ORIGIN = ["kind", "tool", "model"] as const;
 
@@ -284,6 +289,12 @@ export function createExporter(config: TransferConfig, deps: ExporterDeps, info:
     return pick(item, Object.keys(type?.fields ?? {}));
   };
 
+  const membersOf = (task: ExportTask): readonly string[] => {
+    if (task.area === "users") return USER_MEMBERS;
+    if (task.area === "media") return [...FILE_MEMBERS, ...TEXTS, "textOrigin", "provenance", "framing"];
+    return Object.keys((task.collection === null ? undefined : deps.content?.model().types[task.collection])?.fields ?? {});
+  };
+
   const holds = (task: ExportTask, item: Record<string, unknown>, locale: string): boolean => {
     const model = deps.content?.model();
     const type = task.collection === null ? undefined : model?.types[task.collection];
@@ -315,7 +326,7 @@ export function createExporter(config: TransferConfig, deps: ExporterDeps, info:
       if (texts !== null && task.area === "content" && plan.omitHiddenBlocks === true && blockFields !== undefined) texts = omitHiddenBlocksIn(texts, blockFields);
       if (task.area === "media") texts = mediaTexts(item);
       const withLocale = task.locale !== null && texts !== null && Object.keys(texts).length > 0 ? { ...locales, [task.locale]: texts } : locales;
-      const user = { id: key, ...pick(item, ["username", "roles", "active"]) };
+      const user = { id: key, ...pick(item, USER_MEMBERS) };
       if (row !== undefined) {
         const updated = await db.updateOne<EntryRow>(ENTRIES, row.id, { data: task.area === "users" ? user : { ...row.data, locales: withLocale }, updatedAt: now() });
         if (isErr(updated)) return updated;
@@ -337,7 +348,7 @@ export function createExporter(config: TransferConfig, deps: ExporterDeps, info:
         const framing = framingOf(item);
         const data: Record<string, unknown> = {
           id: key,
-          ...pick(item, ["filename", "folder", "contentType"]),
+          ...pick(item, FILE_MEMBERS),
           checksum: createHash("sha256").update(loaded.value.data).digest("hex"),
           ...(isRecord(item.provenance) ? { provenance: pick(item.provenance, PROVENANCE) } : item.provenance === null ? { provenance: null } : {}),
           locales: withLocale,
@@ -436,14 +447,16 @@ export function createExporter(config: TransferConfig, deps: ExporterDeps, info:
       return ok({ actor: { userId: job.value.userId }, query, payload: { ...query } });
     },
 
-    /** Adds what the read pipeline of the run `runId` answered to its export and moves the export on to its next chunk. */
-    async append(runId: string, result: unknown): Promise<Result<{ items: number }, KestrelError>> {
+    /** Adds what the read pipeline of the run `runId` answered to its export and moves the export on to its next chunk; `FORBIDDEN` when a member the file would hold is withheld by `kept`. */
+    async append(runId: string, result: unknown, kept?: KeptFields): Promise<Result<{ items: number }, KestrelError>> {
       const found = await db.findOne<JobRow>(JOBS, { runId, phase: "exporting" });
       if (isErr(found)) return found;
       const job = found.value;
       const plan = job?.plan;
       const task = plan?.tasks[plan.task];
       if (job === null || plan === null || plan === undefined || task === undefined) return err(failure("CONFLICT", "transfer/default: the run holds no chunk of an export"));
+      const withheld = membersOf(task).filter((member) => isKept(kept, member));
+      if (withheld.length > 0) return err(failure("FORBIDDEN", "transfer/default: the account that exports may not see every field, so no file is written", { details: { reason: "withheld-fields" satisfies TransferJobReason }, cause: `withheld fields: ${withheld.join(", ")}`, hint: EXPORT_HINTS["withheld-fields"] }));
       const { items, total } = itemsOf(result);
       const rows = await appendItems(job, plan, task, items);
       if (isErr(rows)) return rows;
@@ -478,7 +491,7 @@ export function createExporter(config: TransferConfig, deps: ExporterDeps, info:
           const released = await db.updateMany<JobRow>(JOBS, { id: job.id, runId: event.runId }, { runId: null, claimedAt: null, plan: { ...job.plan, scheduledAt: null, failed: failure }, updatedAt: now() });
           return isErr(released) ? released.error : null;
         }
-        const reason = event.code === "FORBIDDEN" ? "forbidden" : event.code === "UNAUTHENTICATED" ? "unauthenticated" : "read";
+        const reason = event.code === "FORBIDDEN" ? (failure.cause === "withheld-fields" ? "withheld-fields" : "forbidden") : event.code === "UNAUTHENTICATED" ? "unauthenticated" : "read";
         return fail(job, { reason, message: `reading ${task === undefined ? "the export" : memberOf(task)} failed${placeAndCause(failure)}`, ...(task === undefined ? {} : { member: memberOf(task) }), ...(failure.cause === undefined ? {} : { cause: failure.cause }) });
       })().then((refused) => {
         if (refused !== null) notRecorded(refused);

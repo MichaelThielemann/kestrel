@@ -83,9 +83,9 @@ const SAVE: PipelineDefinition[] = [
   definePipeline({ name: "createPage", steps: [...signedIn, "authz.require:pages.write", "authz.keepFields:pages", { atomic: ["references.check:pages", "content.create:pages", "references.index:pages"] }, "authz.fields:pages?shape=item"] }),
   definePipeline({ name: "updatePage", steps: [...signedIn, "authz.require:pages.write", "authz.keepFields:pages", { atomic: ["references.check:pages", "content.update:pages", "references.index:pages"] }, "authz.fields:pages?shape=item"] }),
   definePipeline({ name: "setSite", steps: [...signedIn, "authz.require:site.write", { atomic: ["content.set:site"] }] }),
-  definePipeline({ name: "uploadMedia", steps: [...signedIn, "authz.require:media.write", "media.upload"] }),
-  definePipeline({ name: "updateMedia", steps: [...signedIn, "authz.require:media.write", "media.update"] }),
-  definePipeline({ name: "frameMedia", steps: [...signedIn, "authz.require:media.write", "images.setFraming"] }),
+  definePipeline({ name: "uploadMedia", steps: [...signedIn, "authz.require:media.write", "authz.keepFields:media", "media.upload", "authz.fields:media?shape=item"] }),
+  definePipeline({ name: "updateMedia", steps: [...signedIn, "authz.require:media.write", "media.update", "authz.fields:media?shape=item"] }),
+  definePipeline({ name: "frameMedia", steps: [...signedIn, "authz.require:media.write", "images.setFraming", "authz.fields:media?shape=item"] }),
   definePipeline({ name: "createUser", steps: [...signedIn, "authz.require:users.manage", "authn.requireRecentAuth:300", "authn.createUser"] }),
   definePipeline({ name: "updateUser", steps: [...signedIn, "authz.require:users.manage", "authn.requireRecentAuth:300", { atomic: ["authn.updateUser"] }] }),
   definePipeline({ name: "activateUser", steps: [...signedIn, "authz.require:users.manage", "authn.requireRecentAuth:300", "authn.activateUser"] }),
@@ -126,7 +126,7 @@ const TOOLS: PipelineDefinition[] = [
   definePipeline({ name: "seedPage", steps: ["content.create:pages"] }),
   definePipeline({ name: "seedPageUpdate", steps: ["content.update:pages"] }),
   definePipeline({ name: "seedSite", steps: ["content.set:site"] }),
-  definePipeline({ name: "seedMedia", steps: [...as, "media.upload"] }),
+  definePipeline({ name: "seedMedia", steps: [...as, "authz.keepFields:media", "media.upload", "authz.fields:media?shape=item"] }),
   definePipeline({ name: "seedMediaTexts", steps: ["media.update"] }),
   definePipeline({ name: "seedFraming", steps: ["images.setFraming"] }),
   definePipeline({ name: "resumeImages", steps: ["images.resume"] }),
@@ -156,7 +156,7 @@ afterEach(async () => {
 async function boot(options: { partBytes?: number; exports?: ExportRoute[]; read?: PipelineDefinition[]; delayMs?: Record<string, number>; logger?: Logger } = {}): Promise<Kestrel> {
   const exports = options.exports ?? EXPORTS;
   const read = [...READ, ...(options.read ?? [])];
-  const derived = deriveTransferPipelines([...SAVE, ...read], ROUTES, { moduleOf: moduleOfSteps([{ name: "authz/roles", steps: ["authz.requireRole", "authz.require", "authz.keepFields", "authz.fields"] }]) }, exports);
+  const derived = deriveTransferPipelines([...SAVE, ...read], ROUTES, { moduleOf: moduleOfSteps([{ name: "authz/roles", steps: ["authz.requireRole", "authz.require", "authz.keepFields", "authz.keepFields", "authz.fields"] }]) }, exports);
   const kestrel = await bootKestrel({
     config: {
       modules: [
@@ -166,7 +166,7 @@ async function boot(options: { partBytes?: number; exports?: ExportRoute[]; read
         { use: "@michaelthielemann/kestrel-references-default", config: { targets: { pages: { content: "pages" } } } },
         { use: "@michaelthielemann/kestrel-media-default", config: { locales: ["de", "en"], defaultLocale: "de" } },
         { use: "@michaelthielemann/kestrel-images-default", config: {} },
-        { use: "@michaelthielemann/kestrel-authz-roles", config: { roles: { admin: ["pages.*", "site.*", "media.*", "users.*"], editor: ["pages.*", "media.*"] }, fields: { editor: { pages: ["id", "title", "parent", "_corrected"], media: ["id", "path"] } } } },
+        { use: "@michaelthielemann/kestrel-authz-roles", config: { roles: { admin: ["pages.*", "site.*", "media.*", "users.*"], editor: ["pages.*", "media.*"] }, fields: { editor: { pages: ["id", "title", "parent", "_corrected"], media: ["id", "path", "_corrected"] } } } },
         { use: "@michaelthielemann/kestrel-authn-multi", config: {} },
         { use: "./signIn.ts", config: {} },
         { use: "./site/stub.ts", config: {} },
@@ -444,7 +444,7 @@ describe("transfer/default export", () => {
   });
 
   it("takes no text of the default language for a translation where the read fills empty fields with it", async () => {
-    const read = [definePipeline({ name: "listFilledPages", steps: [...signedIn, "authz.require:pages.manage", "content.list:pages?fallback=true"] })];
+    const read = [definePipeline({ name: "listFilledPages", steps: [...signedIn, "authz.require:pages.manage", "content.list:pages?fallback=true", "authz.fields:pages?shape=list"] })];
     const source = await boot({ read, exports: EXPORTS.map((route) => (route.pipeline === "exportPages" ? { ...route, read: "listFilledPages" } : route)) });
     const admin = await user(source, "admin", ["admin"]);
     const { pages } = await seed(source, admin);
@@ -476,16 +476,16 @@ describe("transfer/default export", () => {
     expect(await run(target, "readFramed", { params: { id: site.image }, payload: { locale: "en" } })).toMatchObject({ alt: "Garden", textOrigin: { alt: null, title: null, description: null } });
   });
 
-  it("applies the rights and the field cut of the read pipelines to the user who started the export", async () => {
+  it("applies the rights of the read pipelines to the user who started the export, and fails where that user sees an area in part", async () => {
     const source = await boot();
     const admin = await user(source, "admin", ["admin"]);
     const site = await seed(source, admin);
     const editor = { "x-user-id": site.clara, "x-role": "editor" };
 
     const pages = await exported(source, editor, { content: ["pages"] });
-    expect(pages.job.phase).toBe("finished");
-    const archive = unzipSync(await download(source, editor, pages.id, Number(pages.job.parts)));
-    expect(lines(archive, "content/pages.jsonl").find((entry) => entry.id === site.pages.contact)).toEqual({ id: site.pages.contact, locales: { de: { title: "Kontakt", parent: site.pages.team } } });
+    expect(pages.job).toMatchObject({ phase: "failed", failure: { reason: "withheld-fields", member: "content/pages.jsonl" }, parts: 0 });
+    expect(JSON.stringify(pages.job)).not.toContain("related");
+    expect((await exported(source, { "x-user-id": admin, "x-role": "admin" }, { content: ["pages"] })).job.phase).toBe("finished");
 
     const failedEvents: unknown[] = [];
     source.contracts.get(EVENTS).on("transfer.failed", async (_name, data) => {
@@ -496,8 +496,7 @@ describe("transfer/default export", () => {
     expect(failedEvents).toEqual([expect.objectContaining({ jobId: users.id, userId: site.clara, kind: "export", reason: "forbidden" })]);
 
     const media = await exported(source, editor, { media: true });
-    expect(media.job).toMatchObject({ phase: "failed", failure: { reason: "invalid-entry", member: "media.jsonl" }, parts: 0 });
-    expect(String(record(media.job.failure).message)).toContain("filename");
+    expect(media.job).toMatchObject({ phase: "failed", failure: { reason: "withheld-fields", member: "media.jsonl" }, parts: 0 });
   });
 
   it("refuses at boot an export whose read answers pages without declaring the most it answers at once", async () => {

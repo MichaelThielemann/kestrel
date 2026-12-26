@@ -10,6 +10,7 @@ const FILE = {
 } as const;
 
 const NOT_A_REFERENCE = "a ref field holds a value that is not an id, which no import would take";
+const WITHHELD = "the account that started the export may not see every field of an area, and a file without them would look complete";
 const ATTEMPTS = "the work was started `maxAttempts` times without success, and no cause was recorded";
 const FILE_MISSING = "the staged file of a media item is gone from the blobstore, as after a restore of a backup, which leaves such files out";
 const UNKNOWN = "the failure names no reason of this list";
@@ -26,6 +27,7 @@ export const TRANSFER_REQUEST_REASONS = {
   "file-missing": FILE_MISSING,
   creator: "only the user who created the job may do this",
   stop: "the check found entries at which an import with conflictMode stop does not start; `count` says how many",
+  "withheld-fields": WITHHELD,
   "none-failed": "the job has no failed entry and no unlinked reference to try again",
   "omit-hidden-blocks": "no chosen collection has block fields that omitHiddenBlocks could apply to",
   "remove-hidden-blocks": "removeHiddenBlocks was asked for with a conflictMode that never writes over a stored document",
@@ -43,6 +45,7 @@ export const TRANSFER_JOB_REASONS = {
   "not-a-reference": NOT_A_REFERENCE,
   read: "an area of the export could not be read; `cause` holds the reason a failed run gave",
   forbidden: "the user who started the export has no right to read an area",
+  "withheld-fields": WITHHELD,
   unauthenticated: "the user who started the export could not be identified when an area was read",
   attempts: ATTEMPTS,
   expired: "the export was still running when its time was over",

@@ -12,6 +12,7 @@ import { defineModule } from "@michaelthielemann/kestrel/defineModule";
 import { KestrelBootError } from "@michaelthielemann/kestrel/errors";
 import { isErr, ok } from "@michaelthielemann/kestrel/result";
 import { z } from "zod";
+import "@michaelthielemann/kestrel-contracts/keptFields";
 import { blockFieldProblem } from "@michaelthielemann/kestrel-contracts/helpers/blocks";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 import { configSchema } from "./config.ts";
@@ -332,7 +333,7 @@ export default defineModule({
     }),
 
     appendExport: async (ctx: Context) => {
-      const appended = await transfer.exporter.append(ctx.runId, ctx.result);
+      const appended = await transfer.exporter.append(ctx.runId, ctx.result, ctx.keptFields);
       if (isErr(appended)) return ctx.fail(appended.error);
       return ok(ctx);
     },
@@ -544,10 +545,10 @@ export default defineModule({
     }),
     appendExport: {
       effect: "write",
-      summary: "Add the items the read steps answered (a page, a list or one document), as cut for the caller, to the export whose chunk this run holds, with the file of every media item loaded through media@1, and move the export on to its next chunk; writes nothing on the context, so it may follow authz.fields",
+      summary: "Add the items the read steps answered (a page, a list or one document), to the export whose chunk this run holds, with the file of every media item loaded through media@1, and move the export on to its next chunk; refuse it when keptFields leaves out a field the file would hold",
       reads: ["result"],
       writes: [],
-      errors: { 409: "the run holds no chunk of an export" },
+      errors: { 403: "the account may not see every field of the area", 409: "the run holds no chunk of an export" },
     },
     recordWrite: {
       effect: "write",

@@ -15,12 +15,13 @@ export const LIMIT_HINTS: Readonly<Partial<Record<TransferLimit, string>>> = {
 export const NOT_A_REFERENCE_HINT = "choose the entry again in each of these fields or empty it, then export again";
 
 /** The fix for an export that failed, by the reason of its job. */
-export const EXPORT_HINTS: Partial<Readonly<Record<TransferJobReason, string>>> = {
+export const EXPORT_HINTS = {
   attempts: "look in the log for a restart of the server; when one read takes longer than stuckAfterSeconds, raise it",
+  "withheld-fields": "export with an account that sees every field, or leave the area out of the export",
   expired: "run transfer.advance every minute; when the export kept moving, export less at once or raise jobRetentionDays",
   "invalid-entry": "change what is named for each entry: shorten a value that is too long, choose the entry again or empty the field where a value is not an id, let the read pipeline show a member that is missing; then export again",
   "not-a-reference": NOT_A_REFERENCE_HINT,
-};
+} as const satisfies Partial<Record<TransferJobReason, string>>;
 
 export const BLOCK_FIELDS_HINT = "name the json fields that hold blocks as blockFields on the export route of the collection";
 export const UPLOAD_AGAIN_HINT = "upload the file again";

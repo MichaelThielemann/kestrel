@@ -83,8 +83,8 @@ const helpers = defineModule({
 });
 
 const SAVE: PipelineDefinition[] = [
-  definePipeline({ name: "uploadMedia", steps: ["authn.requireUser", "authz.requireRole", "authz.require:media.write", "media.upload"] }),
-  definePipeline({ name: "updateMedia", steps: ["authn.requireUser", "authz.requireRole", "authz.require:media.write", "media.expectTexts", "media.update"] }),
+  definePipeline({ name: "uploadMedia", steps: ["authn.requireUser", "authz.requireRole", "authz.require:media.write", "authz.keepFields:media", "media.upload", "authz.fields:media?shape=item"] }),
+  definePipeline({ name: "updateMedia", steps: ["authn.requireUser", "authz.requireRole", "authz.require:media.write", "media.expectTexts", "media.update", "authz.fields:media?shape=item"] }),
   definePipeline({ name: "frameMedia", steps: ["authn.requireUser", "authz.requireRole", "authz.require:media.write", "test.notYet", "images.setFraming"] }),
 ];
 
@@ -94,7 +94,7 @@ const ROUTES: TransferRoute[] = [
   { pipeline: "importFraming", save: "frameMedia", kind: "framing" },
 ];
 
-const DERIVED = deriveTransferPipelines(SAVE, ROUTES, { moduleOf: moduleOfSteps([{ name: "authz/roles", steps: ["authz.requireRole", "authz.require"] }]) });
+const DERIVED = deriveTransferPipelines(SAVE, ROUTES, { moduleOf: moduleOfSteps([{ name: "authz/roles", steps: ["authz.requireRole", "authz.require", "authz.keepFields"] }]) });
 
 const TRANSFER: PipelineDefinition[] = [
   definePipeline({ name: "seedUser", steps: ["authn.createUser"] }),
@@ -141,7 +141,7 @@ interface Setup {
 const PLAIN: Setup = { save: SAVE, routes: ROUTES, authz: { roles: { admin: ["media.*", "users.*"] } } };
 
 async function boot(setup: Setup = PLAIN): Promise<Kestrel> {
-  const derived = setup === PLAIN ? DERIVED : deriveTransferPipelines(setup.save, setup.routes, { moduleOf: moduleOfSteps([{ name: "authz/roles", steps: ["authz.requireRole", "authz.require", "authz.fields"] }]) });
+  const derived = setup === PLAIN ? DERIVED : deriveTransferPipelines(setup.save, setup.routes, { moduleOf: moduleOfSteps([{ name: "authz/roles", steps: ["authz.requireRole", "authz.require", "authz.keepFields", "authz.fields"] }]) });
   const kestrel = await bootKestrel({
     config: {
       modules: [

@@ -211,7 +211,7 @@ describe("deriveTransferPipelines", () => {
       { pipeline: "exportUsers", read: "listUsers", area: "users" },
     ];
     const derived = deriveTransferPipelines(read, [], { describe: (spec) => (spec === "project.audit" ? { summary: "audit", reads: ["ip"], writes: [] } : undefined) }, exports);
-    expect(derived.pipelines.find((pipeline) => pipeline.name === "exportPages")?.steps).toEqual(["transfer.loadExportChunk:exportPages", "authn.identifyActor", "authz.requireRole", "authz.require:pages.manage", "content.list:pages", "site.attachPaths:pages", "authz.fields:pages?shape=list", "transfer.appendExport"]);
+    expect(derived.pipelines.find((pipeline) => pipeline.name === "exportPages")?.steps).toEqual(["transfer.loadExportChunk:exportPages", "authn.identifyActor", "authz.requireRole", "authz.require:pages.manage", "content.list:pages", "site.attachPaths:pages", "authz.keepFields:pages", "transfer.appendExport"]);
     expect(derived.triggers).toContainEqual({ event: "transfer.exportPages.scheduled", pipeline: "exportPages" });
     expect(derived.refused).toEqual([
       { pipeline: "listMedia", step: "project.audit", message: "the step project.audit reads ip from the request, which an export run does not have" },

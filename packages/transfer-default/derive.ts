@@ -111,7 +111,7 @@ function withoutPrecondition(spec: string): string {
   return rest === "" ? spec.slice(0, query) : `${spec.slice(0, query)}?${rest}`;
 }
 
-function substitute(spec: string): string | null {
+function substitute(spec: string, forExport = false): string | null {
   const name = stepNameOf(spec);
   if (GUARDED_WRITES.has(name)) return name === "content.removeTranslation" ? withoutPrecondition(spec) : withOriginImport(withoutPrecondition(spec));
   if (IDENTIFYING_STEPS.has(name)) return "authn.identifyActor";
@@ -121,6 +121,7 @@ function substitute(spec: string): string | null {
   if (name === "media.update") return `media.importTexts${spec.slice(name.length)}`;
   if (name === "images.setFraming") return `images.importFraming${spec.slice(name.length)}`;
   if (name === "authn.createUser") return `authn.importUser${spec.slice(name.length)}`;
+  if (name === "authz.fields" && forExport) return `authz.keepFields${spec.slice(name.length).split("?")[0] ?? ""}`;
   if (name === "workflow.guard" || name === "revisions.keepLive") return withOriginImport(spec);
   if (name === "content.complete") return withOriginImport(withoutOrigin(spec));
   return spec;
@@ -201,7 +202,9 @@ function refuseRequestBound(derived: DerivedTransfer, source: string, steps: rea
  * may still change its state. Without `moduleOf` no step of the prefix is checked. With `describe`, a save pipeline whose mirrored steps read the request (`token`,
  * `headers`, `ip`) is refused. An export pipeline is its read pipeline by the same rule: it starts with
  * `transfer.loadExportChunk:<pipeline>`, identifies the job's user with `authn.identifyActor`, drops
- * `authn.requireRecentAuth`, runs every other step of the read pipeline unchanged and ends with `transfer.appendExport`.
+ * `authn.requireRecentAuth`, runs `authz.keepFields` in place of `authz.fields`, so that `transfer.appendExport` refuses
+ * an export the caller sees only in part instead of writing it cut, and every other step of the read pipeline unchanged, and
+ * ends with `transfer.appendExport`.
  */
 export function deriveTransferPipelines(saved: readonly PipelineDefinition[], routes: readonly TransferRoute[], steps: DeriveLookup = {}, exports: readonly ExportRoute[] = []): DerivedTransfer {
   const { describe, moduleOf } = steps;
@@ -214,7 +217,7 @@ export function deriveTransferPipelines(saved: readonly PipelineDefinition[], ro
       continue;
     }
     const load = `transfer.loadEntry:${route.pipeline}`;
-    const mirrored = afterIdentify([load, ...mapEntries(save.steps, substitute)], remapStep(route, save.steps));
+    const mirrored = afterIdentify([load, ...mapEntries(save.steps, (spec) => substitute(spec))], remapStep(route, save.steps));
     refuseRequestBound(derived, route.save, mirrored, describe, "an import run");
     const firstGroup = mirrored.findIndex(isAtomicGroup);
     const prefix = pipelineSteps(firstGroup < 0 ? mirrored : mirrored.slice(0, firstGroup));
@@ -242,7 +245,7 @@ export function deriveTransferPipelines(saved: readonly PipelineDefinition[], ro
       derived.refused.push({ pipeline: route.pipeline, message: `the read pipeline "${route.read}" is not booted` });
       continue;
     }
-    const mirrored = [`transfer.loadExportChunk:${route.pipeline}`, ...mapEntries(read.steps, substitute), "transfer.appendExport"];
+    const mirrored = [`transfer.loadExportChunk:${route.pipeline}`, ...mapEntries(read.steps, (spec) => substitute(spec, true)), "transfer.appendExport"];
     refuseRequestBound(derived, route.read, mirrored, describe, "an export run");
     derived.pipelines.push({ name: route.pipeline, steps: mirrored });
     derived.triggers.push({ event: scheduledEvent(route.pipeline), pipeline: route.pipeline });
