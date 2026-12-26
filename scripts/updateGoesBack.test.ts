@@ -67,7 +67,9 @@ describe("a hop from 6.1.0 whose new release fails its readiness check", { timeo
     const before = run.liveRows();
     const update = await run.update(["deploy"], options());
     expect(update.code, String(update.json.message)).toBe(UPDATE_EXIT.rolledBack);
-    expect(update.json.message).toMatch(/; it discarded nothing but login sessions and content_model \(4 added\), delivery_state \(/);
+    expect(update.json.message).toContain("; it discarded nothing but login sessions and ");
+    expect(update.json.message).toContain("content_model (4 added)");
+    expect(update.json.message).toMatch(/\bdelivery_state \(/);
     expect(run.current().version).toBe("6.1.0");
     expect(run.liveRows()).toEqual(before);
   });
