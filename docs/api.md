@@ -257,7 +257,8 @@ without Nuxt: [`../examples/h3`](../examples/h3).
   back: a closed body schema refuses it with 400. The report of an import names the same first 50 per entry and then the
   number of all, see [Corrected names and addresses](../packages/transfer-default/README.md#corrected-names). A bulk job
   answers nobody while it runs: `bulk.job` names per entry in `corrected` the place and the kind of what its run corrected,
-  with the names of removed markup and without the value, see the [README of `bulk-default`](../packages/bulk-default/README.md).
+  with the names of removed markup and without the value, and for one restored from the trash its document, see the
+  [README of `bulk-default`](../packages/bulk-default/README.md).
 - <a id="removed-markup"></a>**Removed markup**: when cleaning takes an element, an attribute or an address out of HTML or
   SVG, the correction of that text or file has the change `disallowed-markup` and a `markup`, which names what is gone and
   never what it held:

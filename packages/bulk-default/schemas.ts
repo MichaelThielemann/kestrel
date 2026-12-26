@@ -69,6 +69,7 @@ const CORRECTED_ENTRY: JsonSchema = {
   type: "object",
   properties: {
     id: { type: "string" },
+    documentId: { type: "string", description: "The document to lead to, for an entry from the trash; absent for any other, whose id is the document or the medium" },
     _corrected: {
       ...CORRECTED,
       description: "The values stored in another form than the action gave them, or than the trash held them, in the document and its translations together",

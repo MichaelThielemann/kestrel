@@ -103,7 +103,7 @@ describe.each(["direct", "queue"] as const)("a bulk job that restores entries fr
     await expect.poll(async () => (await raised(site)).slice(since).sort()).toEqual([`note.restored ${notes[0]?.id ?? ""}`, `note.restored ${notes[1]?.id ?? ""}`, `note.updated ${notes[0]?.id ?? ""}`, `note.updated ${notes[0]?.id ?? ""}`].sort());
   });
 
-  it("names per entry each text it could not bring back as the trash held it, the ones of a translation with the language", async () => {
+  it("names per entry each text it could not bring back as the trash held it, with the document, the ones of a translation with the language", async () => {
     const site = await bootSite({ delivery });
     const [cut, whole, many] = [await addNote(site, ["en", "de"]), await addNote(site, ["en"]), await addNote(site, ["en", "de"])];
     const store = async (id: string, blocks: Record<string, unknown>): Promise<void> => {
@@ -120,6 +120,7 @@ describe.each(["direct", "queue"] as const)("a bulk job that restores entries fr
     expect(job.corrected.total).toBe(2);
     expect(job.corrected.items[0]).toEqual({
       id: first?.id,
+      documentId: cut.id,
       _corrected: {
         corrections: [
           { path: "/blocks/0/text", changes: ["control-characters"], removed: ["U+0000"], locale: "en" },
@@ -129,8 +130,8 @@ describe.each(["direct", "queue"] as const)("a bulk job that restores entries fr
       },
     });
     expect((await site.note(cut.id, "de"))?.blocks).toEqual([{ text: "ok" }, { text: "cd" }]);
-    const { id: of, _corrected } = job.corrected.items[1] ?? {};
-    expect([of, _corrected?.corrections.length, _corrected?.total]).toEqual([third?.id, CORRECTIONS_LIMIT, 2 * CORRECTIONS_LIMIT]);
+    const { id: of, documentId, _corrected } = job.corrected.items[1] ?? {};
+    expect([of, documentId, _corrected?.corrections.length, _corrected?.total]).toEqual([third?.id, many.id, CORRECTIONS_LIMIT, 2 * CORRECTIONS_LIMIT]);
     expect(await site.answered("bulkJob", "owner", { params: { id }, query: { limit: "1", offset: "1" } })).toMatchObject({ corrected: { items: [{ id: third?.id }], total: 2 } });
   });
 
@@ -424,8 +425,8 @@ describe("a restore that does not bring every translation back", () => {
 });
 
 describe("restoring a translation somebody took out of a stored document", () => {
-  async function withoutGerman(site: Site) {
-    const note = await addNote(site);
+  async function withoutGerman(site: Site, added?: { id: string; updatedAt: number }) {
+    const note = added ?? (await addNote(site));
     await site.answered("deleteNoteTranslation", "owner", { params: { id: note.id, locale: "de" } });
     const entry = (await trash(site)).find((item) => item.documentId === note.id && item.kind === "translation");
     if (entry === undefined) throw new Error("the trash has no translation");
@@ -439,6 +440,15 @@ describe("restoring a translation somebody took out of a stored document", () =>
     const { id } = await site.start("startRestoreNotes", "owner", [{ id: entry.id, translationOf: note.id }]);
     expect(await site.until("owner", id, "finished")).toMatchObject({ done: 1, failed: 0 });
     expect(await titles(site, note.id)).toEqual(["Changed", "Erste", "Premier"]);
+  });
+
+  it("names what it corrected with the document the translation is part of again", async () => {
+    const site = await bootSite();
+    const note = await addNote(site);
+    expectOk(await site.kestrel.contracts.get(PERSISTENCE).updateOne("notes", note.id, { [localizedColumn("blocks", "de")]: [{ text: "a\u0000b" }] }));
+    const { entry } = await withoutGerman(site, note);
+    const { id } = await site.start("startRestoreNotes", "owner", [{ id: entry.id, translationOf: note.id }]);
+    expect((await site.until("owner", id, "finished")).corrected).toEqual({ items: [{ id: entry.id, documentId: note.id, _corrected: { corrections: [{ path: "/blocks/0/text", changes: ["control-characters"], removed: ["U+0000"], locale: "de" }], total: 1 } }], total: 1 });
   });
 
   const rewrite = (site: Site, id: string) => site.answered("updateNote", "owner", { params: { id }, body: { title: "Neu", locale: "de" } });

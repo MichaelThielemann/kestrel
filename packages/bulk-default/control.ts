@@ -68,6 +68,8 @@ export interface BulkFailure extends EntryFailure {
 /** An entry of which a value was stored in another form than the action gave it or the trash held it. */
 export interface BulkCorrected {
   id: string;
+  /** The document an entry from the trash belongs to; absent for any other entry, whose `id` is the document or the medium. */
+  documentId?: string;
   _corrected: EntryCorrections;
 }
 
@@ -390,7 +392,7 @@ export function createControl(config: BulkConfig, { db, now, lifecycle, facts, n
         ...(undeclared.value.total === 0 ? {} : { undeclared: { items: undeclared.value.items.map(({ targetId, documentId, undeclared: found }) => ({ id: targetId, documentId: documentId ?? targetId, _undeclared: found ?? { places: [], total: 0 } })), total: undeclared.value.total } }),
       };
       const failures = failed.value.items.map(({ targetId, retryable, failure: why }): BulkFailure => ({ id: targetId, retryable, ...(why ?? { code: "INTERNAL", message: "no cause was recorded" }) }));
-      return ok({ ...view.value, ...gaps, failures: { items: failures, total: view.value.failed }, left: { items: left.value.items.map((entry) => entry.targetId), total: view.value.open }, corrected: { items: corrected.value.items.map(({ targetId, corrected: found }) => ({ id: targetId, _corrected: found ?? { corrections: [], total: 0 } })), total: corrected.value.total } });
+      return ok({ ...view.value, ...gaps, failures: { items: failures, total: view.value.failed }, left: { items: left.value.items.map((entry) => entry.targetId), total: view.value.open }, corrected: { items: corrected.value.items.map(({ targetId, documentId, corrected: found }) => ({ id: targetId, ...(documentId === null ? {} : { documentId }), _corrected: found ?? { corrections: [], total: 0 } })), total: corrected.value.total } });
     },
 
     /** Starts no further entry of the job; what was done stays. */

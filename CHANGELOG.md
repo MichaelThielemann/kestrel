@@ -1973,9 +1973,9 @@ section and later are checked against the rule reference.
   translations, and a selection of kind `job` takes a bulk delete back: exactly the documents that job deleted. Content that
   somebody wrote in the language of a translation meanwhile is not overwritten: the translation stays in the trash. `bulk.job`
   answers in `corrected` the entries of which a restore removed U+0000 or a surrogate without its partner, or a change cleaned HTML of
-  the body, each with `_corrected` as a single write answers it, with the language and without the text. The collections `bulk_jobs` and
-  `bulk_entries` hold no title and no time per entry; a job is removed seven days after its end. See
-  `packages/bulk-default/README.md`.
+  the body, each with `_corrected` as a single write answers it, with the language and without the text, and after a restore with
+  the `documentId`. The collections `bulk_jobs` and `bulk_entries` hold no title and no time per entry; a job is removed seven
+  days after its end. See `packages/bulk-default/README.md`.
 - `presence-memory` (new package `@michaelthielemann/kestrel-presence-memory`, module `presence/memory`, no
   contract): shows who else has a record open. `presence.touch:<type>` marks the signed-in caller as present on
   `params.id` (the single document of a single type without one) and answers `{ present }`, the names of the others

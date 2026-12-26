@@ -72,7 +72,7 @@ describe.each(["direct", "queue"] as const)("a bulk job with events-%s", (delive
     const job = await site.until("owner", id, "finished");
     expect(job).toMatchObject({ done: 2, failed: 1 });
     const _corrected = { corrections: [{ path: "/title", changes: ["disallowed-markup"], markup: { removed: [{ element: "script", count: 1 }], total: 1 } }], total: 1 };
-    expect(job.corrected).toEqual({ items: [{ id: first?.id, _corrected }, { id: last?.id, _corrected }], total: 2 });
+    expect(job.corrected).toStrictEqual({ items: [{ id: first?.id, _corrected }, { id: last?.id, _corrected }], total: 2 });
     expect((await site.page(first?.id ?? ""))?.title).toBe("Renamed");
     const plain = await site.start("startUpdatePages", "owner", await site.addPages(["Four"]), { body: { title: "Renamed" } });
     expect((await site.until("owner", plain.id, "finished")).corrected).toEqual({ items: [], total: 0 });
