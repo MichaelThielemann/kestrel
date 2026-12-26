@@ -306,6 +306,22 @@ describe("examples/minimal: a write that corrects a name or an address says so",
     expect(boundaryCast<Corrections>(several._corrected, "json").corrections.map(({ path }) => path)).toEqual(["/files/0", "/files/2"]);
   });
 
+  it("corrects nothing in a text or a drawing that nests too deep but refuses it, and still reads a stored one", async () => {
+    const details = { reason: "markup-too-deep", depth: 513, limit: 512 };
+    const deep = "<b>".repeat(1_048_000 / 3);
+    const refused = await request("POST", "/pages", { status: "draft", title: "Deep", slug: "deep", body: prose("<p>a</p>", deep) });
+    expect(refused).toMatchObject({ status: 400, json: { code: "VALIDATION", details: { ...details, field: "body", path: "/body/1/props/body" } } });
+    expect(await request("POST", "/media", undefined, images(["plain.svg", "image/svg+xml", svg("<g/>")], ["deep.svg", "image/svg+xml", svg("<g>".repeat(600))]))).toMatchObject({ status: 400, json: { details: { ...details, field: "file", path: "/files/1" } } });
+
+    const page = await saved("POST", "/pages", { status: "draft", title: "Stored", slug: "stored", body: prose("<p>a</p>") });
+    expectOk(await stores!.db.updateOne("pages", String(page.id), { body__de: prose(deep) }));
+    const read = await saved("GET", `/admin/pages/${String(page.id)}`);
+    expect(read.body).toEqual(prose(deep));
+    const renamed = await saved("PATCH", `/pages/${String(page.id)}?expectedUpdatedAt=${String(read.updatedAt)}`, { title: "Renamed" });
+    expect(renamed).toMatchObject({ title: "Renamed", body: prose(deep) });
+    expect(await request("PATCH", `/pages/${String(page.id)}?expectedUpdatedAt=${String(renamed.updatedAt)}`, { body: prose(deep) })).toMatchObject({ status: 400, json: { details } });
+  });
+
   it("refuses a folder name that is empty or leads upwards after the correction", async () => {
     for (const path of [" ", " / ", "\u0007.\u0007.", "a b"]) expect((await request("POST", "/media/folders", { path })).status, JSON.stringify(path)).toBe(400);
   });

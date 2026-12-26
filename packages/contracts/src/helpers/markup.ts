@@ -1,3 +1,58 @@
+import { failure, type KestrelError } from "../errors.ts";
+
+/**
+ * How many elements of a text or an SVG file may stand inside each other. A parser keeps the open elements in a list and
+ * moves or searches all of it for each tag, so its time grows with the length times the depth: 1 MiB of `<b>` took about
+ * 20 seconds. At this depth the worst text costs less than twice what a flat one of its length does.
+ */
+export const MARKUP_DEPTH_LIMIT = 512;
+
+/** Thrown while a text or a file is read whose elements stand deeper inside each other than {@link MARKUP_DEPTH_LIMIT}. */
+export class MarkupTooDeep extends Error {
+  /** The JSON Pointer to the text inside the value that was read, empty for the value itself. */
+  readonly path: string;
+
+  constructor(path = "") {
+    super(`has more than ${MARKUP_DEPTH_LIMIT} elements inside each other`);
+    this.name = "MarkupTooDeep";
+    this.path = path;
+  }
+}
+
+/** Counts the elements a parser has open. */
+export interface NestingGuard {
+  /** It opened one. Throws {@link MarkupTooDeep} for the first one below {@link MARKUP_DEPTH_LIMIT}. */
+  onOpenTag: () => void;
+  /** It closed one. */
+  onCloseTag: () => void;
+}
+
+/** A {@link NestingGuard} for reading one text once, with the names `sanitize-html` gives these options. */
+export function nestingGuard(): NestingGuard {
+  let open = 0;
+  return {
+    onOpenTag() {
+      open += 1;
+      if (open > MARKUP_DEPTH_LIMIT) throw new MarkupTooDeep();
+    },
+    onCloseTag() {
+      open -= 1;
+    },
+  };
+}
+
+/**
+ * The refusal of {@link MarkupTooDeep} markup, such as `what` "the HTML at /body": `details` has `reason`
+ * `markup-too-deep`, the `field` of the body or the form, the `path` to the text or the file, the `limit`, and as `depth`
+ * the first level that was not read any more.
+ */
+export function tooDeepFailure(what: string, place: { field: string; path: string }, hint: string): KestrelError<"VALIDATION"> {
+  return failure("VALIDATION", `${what} was not stored, because more than ${MARKUP_DEPTH_LIMIT} of its elements stand inside each other, and reading it could keep the server busy`, {
+    details: { reason: "markup-too-deep", ...place, depth: MARKUP_DEPTH_LIMIT + 1, limit: MARKUP_DEPTH_LIMIT },
+    hint,
+  });
+}
+
 /** How many elements and attributes {@link MarkupLoss} names. */
 export const MARKUP_LIMIT = 16;
 

@@ -3,6 +3,7 @@ import type { Context, UploadedFile } from "@michaelthielemann/kestrel/context";
 import { defineModule } from "@michaelthielemann/kestrel/defineModule";
 import { ok } from "@michaelthielemann/kestrel/result";
 import { NOTES_CORRECTIONS, noteCorrections, pointerTo, unmergedCorrections, type CorrectedAt } from "@michaelthielemann/kestrel-contracts/helpers/corrections";
+import { MarkupTooDeep, tooDeepFailure } from "@michaelthielemann/kestrel-contracts/helpers/markup";
 import { verifiedMediaType } from "@michaelthielemann/kestrel-contracts/helpers/mediaType";
 import { cleanSvg, DEFAULT_MAX_BYTES, isSvg } from "./impl.ts";
 import { SvgRefused } from "./refusal.ts";
@@ -41,7 +42,9 @@ export default defineModule({
         try {
           cleaned = cleanSvg(new TextDecoder("utf-8").decode(file.data), config.maxBytes);
         } catch (err) {
-          if (err instanceof SvgRefused) return ctx.fail({ ...err.failure, details: { ...err.failure.details, field: file.field, path: pointerTo("files", n) } });
+          const place = { field: file.field, path: pointerTo("files", n) };
+          if (err instanceof SvgRefused) return ctx.fail({ ...err.failure, details: { ...err.failure.details, ...place } });
+          if (err instanceof MarkupTooDeep) return ctx.fail(tooDeepFailure(`sanitize/svg: the SVG file at ${place.path}`, place, "ungroup the drawing, or export it again"));
           return ctx.fail("VALIDATION", `invalid svg: ${err instanceof Error ? err.message : String(err)}`);
         }
         files.push({ ...file, data: new TextEncoder().encode(cleaned.svg), contentType: "image/svg+xml" });
@@ -57,7 +60,7 @@ export default defineModule({
       summary: "Sanitize uploaded SVG files, also SVG content declared as another image type (scripts, handlers, external references removed)",
       reads: ["files"],
       writes: ["files", NOTES_CORRECTIONS],
-      errors: { 413: "svg too large, or its styles once they are copied to the elements (`details.reason` `copied-styles-too-large`)", 400: "invalid svg, or one whose style holds too many rules (`details.reason` `style-too-complex`)" },
+      errors: { 413: "svg too large, or its styles once they are copied to the elements (`details.reason` `copied-styles-too-large`)", 400: "invalid svg, or one whose style holds too many rules or whose elements nest too deep (`details.reason` `style-too-complex`, `markup-too-deep`)" },
     },
   }),
 });

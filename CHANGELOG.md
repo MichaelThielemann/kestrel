@@ -31,9 +31,23 @@ section and later are checked against the rule reference.
 - `sanitize-svg`: an SVG upload is refused with 413 and `details.reason` `copied-styles-too-large` when its class rules take more than
   `maxBytes` once they are copied to the elements. In 6.1.0 a file of 512 KiB grew to almost 300 MB that way, and the check of the size
   saw only the small file. Whoever may upload an SVG could use up the memory of the server.
+- `validate-jsonschema`, `sanitize-svg`: a text in HTML and an SVG file with more than 512 elements inside each other are refused with
+  400 and `details.reason` `markup-too-deep`. In 5.0.0 to 6.1.0 the time to read them grew with the square of the depth: 1 MiB of
+  `<b>` in a field with `format: "html"` kept the server busy for about 20 seconds, 512 KiB of `<g>` in an SVG upload as long, and no
+  other request was answered meanwhile. Whoever may write such a field or upload an SVG could stop the server that way. The
+  refusal takes a few milliseconds. See `docs/api.md` § Nesting limit.
 
 ### Breaking
 
+- `validate-jsonschema`: `validate.sanitize` and `validate.sanitizeHtml` refuse a text with more than 512 elements inside each other
+  with 400 and `details.reason` `markup-too-deep`, and so does `validate.check` where a rule reads the text. Elements that cleaning
+  takes out count as well. Stored texts are read and delivered as before; a write, a restore and an import with one are refused.
+  See `docs/upgrading.md` § HTML and SVG that nest deep.
+  Upgrade rule: `data/deep-html`
+- `sanitize-svg`: `sanitize.svg` refuses a file with more than 512 elements inside each other (`markup-too-deep`), with more than
+  100,000 rules, declarations and comments in one style (`style-too-complex`), both with 400, and one whose styles take more than `maxBytes`
+  once they are copied to the elements (`copied-styles-too-large`, 413). See `docs/upgrading.md` § HTML and SVG that nest deep.
+  Upgrade rule: none, by hand
 - `validate-jsonschema`: where a schema says `"x-kestrel-address": "url" | "email" | "tel" | "hash"`, `validate.check`
   stores the address of a link without control characters, without white space at its edges and, for an anchor, without
   the `#` in front, and answers it in `_corrected`, so the stored value can differ from the sent one. An empty address is
@@ -977,6 +991,9 @@ section and later are checked against the rule reference.
   whose HTML no step cleans, and the start that applies one warns with `migrated-html-not-cleaned`. The README shows how a
   plain text moves into a field with HTML.
 - `upgrade`: `data/unclean-html` reads `richtext` fields as well, whether or not a schema marks them.
+- `upgrade`: `data/deep-html` counts the stored texts with more than 512 elements inside each other, which a write refuses.
+- `contracts`: `helpers/markup` has `nestingGuard`, the `onOpenTag` and `onCloseTag` for `sanitize-html` that stop reading below
+  `MARKUP_DEPTH_LIMIT` with a `MarkupTooDeep`, and `tooDeepFailure`, the refusal for it.
 - `contracts`: `helpers/schema-walk` with the walk through a JSON Schema that the sanitizer and the reference index share
   and the keywords it depends on (`WALK_KEYWORDS`), and `helpers/schema-marks` with the marks it looks for.
 - `redirects-default`: with `waitForDelivery: true`, `redirects.json` and `redirects.render` lead an old address only to one the

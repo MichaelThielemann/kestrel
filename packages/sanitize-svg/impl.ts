@@ -1,6 +1,6 @@
 import sanitizeHtml from "sanitize-html";
 import { failure } from "@michaelthielemann/kestrel/errors";
-import { cutOffElement, tallyMarkup, type MarkupPart, type MarkupTally } from "@michaelthielemann/kestrel-contracts/helpers/markup";
+import { cutOffElement, nestingGuard, tallyMarkup, type MarkupPart, type MarkupTally } from "@michaelthielemann/kestrel-contracts/helpers/markup";
 import { parseClassRules, parseStyleAttribute, type CssDeclaration } from "./css.ts";
 import { SvgRefused } from "./refusal.ts";
 
@@ -316,6 +316,7 @@ function styleElements(svg: string): Array<{ text: string; type: string | undefi
     allowedAttributes: false,
     allowVulnerableTags: true,
     parseStyleAttributes: false,
+    ...nestingGuard(),
     parser: { xmlMode: true },
     exclusiveFilter: (frame) => {
       if (frame.tag === "style") found.push({ text: frame.text, type: frame.attribs["type"] });
@@ -457,22 +458,26 @@ function opensIn(svg: string): string[] {
  * `style` counts only when a part of it was not carried over to the elements as attributes, a tag that is cut off at the
  * end of the file counts as an element, and comments, declarations and allowed attributes without a value count as nothing.
  * The text of a CDATA section is kept as escaped text. Throws `SvgRefused` for a file whose styles hold too many
- * rules, or take more than `maxBytes` once they are copied to the elements.
+ * rules, or take more than `maxBytes` once they are copied to the elements, and `MarkupTooDeep` for one whose elements
+ * nest deeper than `MARKUP_DEPTH_LIMIT` of `kestrel-contracts/helpers/markup`.
  */
 export function cleanSvg(file: string, maxBytes = DEFAULT_MAX_BYTES): { svg: string; removed: MarkupPart[] } {
   const svg = sectionsAsText(file);
   const sheet = collectStyleSheet(svg);
   const tally = tallyMarkup();
   const copies = styleCopies(sheet, maxBytes);
+  const nesting = nestingGuard();
   let opened = 0;
   let unreadStyles = sheet.incomplete;
   const cleaned = sanitizeHtml(svg, {
     ...options(sheet, tally, copies),
     onOpenTag: (tagName) => {
+      nesting.onOpenTag();
       opened += 1;
       if (tagName !== "style" || unreadStyles > 0) tally.opened(tagName);
       if (tagName === "style") unreadStyles -= 1;
     },
+    onCloseTag: nesting.onCloseTag,
   }).trim();
   copies.settle();
   const start = cleaned.indexOf("<svg");

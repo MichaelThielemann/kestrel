@@ -10553,7 +10553,7 @@
             }
           },
           "400": {
-            "description": "missing id or revisionId; the restored fields fail validation; missing id; schema violation (path and message per problem, and the properties the schema does not allow); a referenced document does not exist (DANGLING_REF), or a referenced media file has a type its field does not accept (MEDIA_TYPE_NOT_ACCEPTED); a required field of a live document is empty (`details.reason` `incomplete`, the places in `details.gaps`), or an unknown locale; validation failed; the path is reserved or starts with a locale code, or the written locale is published without a slug of its own",
+            "description": "missing id or revisionId; the restored fields fail validation; missing id; schema violation (path and message per problem, and the properties the schema does not allow); a text with more than 512 elements inside each other (`details.reason` `markup-too-deep`); a referenced document does not exist (DANGLING_REF), or a referenced media file has a type its field does not accept (MEDIA_TYPE_NOT_ACCEPTED); a required field of a live document is empty (`details.reason` `incomplete`, the places in `details.gaps`), or an unknown locale; validation failed; the path is reserved or starts with a locale code, or the written locale is published without a slug of its own",
             "content": {
               "application/json": {
                 "schema": {
@@ -18344,7 +18344,7 @@
             }
           },
           "400": {
-            "description": "invalid svg, or one whose style holds too many rules (`details.reason` `style-too-complex`); no file, invalid folder/provenance, a new folder of more than 1024 characters or an AI tool or model of more than 200 (`details.reason` `too-long`, with `field` and `limit`), or an image with more pixels than maxPixels (`details.reason` `too-many-pixels` with `width`, `height` and `maxPixels`) (per-file for a multi-file request)",
+            "description": "invalid svg, or one whose style holds too many rules or whose elements nest too deep (`details.reason` `style-too-complex`, `markup-too-deep`); no file, invalid folder/provenance, a new folder of more than 1024 characters or an AI tool or model of more than 200 (`details.reason` `too-long`, with `field` and `limit`), or an image with more pixels than maxPixels (`details.reason` `too-many-pixels` with `width`, `height` and `maxPixels`) (per-file for a multi-file request)",
             "content": {
               "application/json": {
                 "schema": {
@@ -23143,7 +23143,7 @@
             }
           },
           "400": {
-            "description": "schema violation (path and message per problem, and the properties the schema does not allow); a referenced document does not exist (DANGLING_REF), or a referenced media file has a type its field does not accept (MEDIA_TYPE_NOT_ACCEPTED); a required field of a live document is empty (`details.reason` `incomplete`, the places in `details.gaps`), or an unknown locale; validation failed; the path is reserved or starts with a locale code, or the written locale is published without a slug of its own",
+            "description": "schema violation (path and message per problem, and the properties the schema does not allow); a text with more than 512 elements inside each other (`details.reason` `markup-too-deep`); a referenced document does not exist (DANGLING_REF), or a referenced media file has a type its field does not accept (MEDIA_TYPE_NOT_ACCEPTED); a required field of a live document is empty (`details.reason` `incomplete`, the places in `details.gaps`), or an unknown locale; validation failed; the path is reserved or starts with a locale code, or the written locale is published without a slug of its own",
             "content": {
               "application/json": {
                 "schema": {
@@ -23969,7 +23969,7 @@
             }
           },
           "400": {
-            "description": "schema violation (path and message per problem, and the properties the schema does not allow); a referenced document does not exist (DANGLING_REF), or a referenced media file has a type its field does not accept (MEDIA_TYPE_NOT_ACCEPTED); a required field of a live document is empty (`details.reason` `incomplete`, the places in `details.gaps`), or an unknown locale; validation failed; the path is reserved or starts with a locale code, or the written locale is published without a slug of its own",
+            "description": "schema violation (path and message per problem, and the properties the schema does not allow); a text with more than 512 elements inside each other (`details.reason` `markup-too-deep`); a referenced document does not exist (DANGLING_REF), or a referenced media file has a type its field does not accept (MEDIA_TYPE_NOT_ACCEPTED); a required field of a live document is empty (`details.reason` `incomplete`, the places in `details.gaps`), or an unknown locale; validation failed; the path is reserved or starts with a locale code, or the written locale is published without a slug of its own",
             "content": {
               "application/json": {
                 "schema": {

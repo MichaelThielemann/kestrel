@@ -2,15 +2,17 @@ import { z } from "zod";
 import "@michaelthielemann/kestrel-contracts/authn";
 import "@michaelthielemann/kestrel-contracts/helpers/completeness";
 import { COMPLETENESS } from "@michaelthielemann/kestrel-contracts/completeness";
+import { MarkupTooDeep, tooDeepFailure } from "@michaelthielemann/kestrel-contracts/helpers/markup";
 import { NOTES_CORRECTIONS, noteCorrections, pointerTo, unmergedCorrections, type CorrectedAt } from "@michaelthielemann/kestrel-contracts/helpers/corrections";
 import { VALIDATE } from "@michaelthielemann/kestrel-contracts/validate";
 import { stepFactory, type Context } from "@michaelthielemann/kestrel/context";
 import { defineModule } from "@michaelthielemann/kestrel/defineModule";
+import type { KestrelError } from "@michaelthielemann/kestrel/errors";
 import { ok } from "@michaelthielemann/kestrel/result";
 import { checkStoredWiring, checkArgument } from "./argument.ts";
 import { createValidator, type Validator } from "./impl.ts";
 import { checkHtmlWrites } from "./rawHtml.ts";
-import { correctedHtml } from "./sanitize.ts";
+import { correctedHtml, type CleanedHtml } from "./sanitize.ts";
 
 export const configSchema = z
   .object({
@@ -28,6 +30,14 @@ function summaryOf(arg: string, corrects: boolean): string {
   const { target, stored } = checkArgument(arg);
   const first = corrects ? `Correct the link addresses that the JSON Schema of payload field ${target} marks, then validate the field against it` : `Validate payload field ${target} against its JSON Schema`;
   return `${first}${stored ? ", whose bounds and choice options refuse nothing here, since an entry of the trash was stored already" : ""}`;
+}
+
+const TOO_DEEP = { 400: "a text with more than 512 elements inside each other (`details.reason` `markup-too-deep`)" };
+
+function refusedDepth(field: string, thrown: unknown): KestrelError {
+  if (!(thrown instanceof MarkupTooDeep)) throw thrown;
+  const path = pointerTo(field) + thrown.path;
+  return tooDeepFailure(`validate/jsonschema: the HTML at ${path}`, { field, path }, "paste the text without its formatting, or take out elements that only wrap others");
 }
 
 export default defineModule({
@@ -55,7 +65,12 @@ export default defineModule({
       return async (ctx: Context) => {
         if (!(field in ctx.payload) || ctx.payload[field] === null) return ok(ctx);
         const corrected: CorrectedAt[] = [];
-        const cleaned = v.sanitize(target, ctx.payload[field], (path, text) => void corrected.push(...correctedHtml(pointerTo(field, ...path), text)), stored);
+        let cleaned: unknown;
+        try {
+          cleaned = v.sanitize(target, ctx.payload[field], (path, text) => void corrected.push(...correctedHtml(pointerTo(field, ...path), text)), stored);
+        } catch (thrown) {
+          return ctx.fail(refusedDepth(field, thrown));
+        }
         return ok({ ...noteCorrections(ctx, corrected, ctx.params.id ?? type), payload: { ...ctx.payload, [field]: cleaned } });
       };
     }),
@@ -64,7 +79,12 @@ export default defineModule({
       return async (ctx: Context) => {
         const value = ctx.payload[field];
         if (typeof value !== "string") return ok(ctx);
-        const cleaned = v.sanitizeHtml(value, stored);
+        let cleaned: CleanedHtml;
+        try {
+          cleaned = v.sanitizeHtml(value, stored);
+        } catch (thrown) {
+          return ctx.fail(refusedDepth(field, thrown));
+        }
         return ok({ ...noteCorrections(ctx, correctedHtml(pointerTo(field), cleaned)), payload: { ...ctx.payload, [field]: cleaned.html } });
       };
     }),
@@ -83,6 +103,7 @@ export default defineModule({
         const ctx = corrects ? corrected(given) : given;
         const result = inspect(ctx.payload[field]);
         if (result.ok) return ok(result.unoffered === undefined ? ctx : { ...ctx, unofferedRestore: [...new Set([...(ctx.unofferedRestore ?? []), ...result.unoffered.map((path) => `${pointerTo(field)}${path}`)])] });
+        if (result.tooDeep !== undefined) return ctx.fail(refusedDepth(field, result.tooDeep));
         const message = `${target}: ${result.problems.map((p) => `${p.path} ${p.message}`).join("; ")}`;
         const details: Record<string, unknown> = { problems: result.problems };
         if (result.unknownProperties.length > 0) details.unknownProperties = result.unknownProperties;
@@ -96,11 +117,11 @@ export default defineModule({
   describe: (v) => ({
     sanitize: (arg: string) => {
       const { target, field, stored } = checkArgument(arg, "validate.sanitize");
-      return { effect: "none" as const, summary: `Sanitize HTML at format:"html" positions of payload field ${target}${stored ? KEEPS_ADDRESSES : ""}`, reads: [], writes: [`payload.${field}?`, NOTES_CORRECTIONS], input: { type: "object", additionalProperties: true }, atomicSafe: true };
+      return { errors: TOO_DEEP, effect: "none" as const, summary: `Sanitize HTML at format:"html" positions of payload field ${target}${stored ? KEEPS_ADDRESSES : ""}`, reads: [], writes: [`payload.${field}?`, NOTES_CORRECTIONS], input: { type: "object", additionalProperties: true }, atomicSafe: true };
     },
     sanitizeHtml: (arg: string) => {
       const { target: field, stored } = checkArgument(arg, "validate.sanitizeHtml");
-      return { effect: "none" as const, summary: `Sanitize the HTML payload field ${field}${stored ? KEEPS_ADDRESSES : ""}`, reads: [], writes: [`payload.${field}?`, NOTES_CORRECTIONS], input: { type: "object", additionalProperties: true }, atomicSafe: true };
+      return { errors: TOO_DEEP, effect: "none" as const, summary: `Sanitize the HTML payload field ${field}${stored ? KEEPS_ADDRESSES : ""}`, reads: [], writes: [`payload.${field}?`, NOTES_CORRECTIONS], input: { type: "object", additionalProperties: true }, atomicSafe: true };
     },
     check: (arg: string) => {
       const { target, field, stored } = checkArgument(arg);

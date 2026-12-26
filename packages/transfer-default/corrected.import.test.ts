@@ -267,6 +267,23 @@ describe("transfer/default importing names and addresses that are stored in anot
     expect(await run("getNote", { params: { id: NOTE } })).toMatchObject({ body: [{ text: '<p><a href="/a">x</a></p>' }] });
   });
 
+  it("names a text and a drawing that nest too deep in the check already, and writes neither", async () => {
+    const booted = await boot();
+    const deep = (element: string) => `<${element}>`.repeat(600);
+    const file = transferFile({ filename: "plan.svg", image: `<svg>${deep("g")}`, note: { title: "A", body: [{ text: "<p>fine</p>" }, { text: deep("b") }] } });
+    const { run, report, confirm } = await checked(booted, await seededUser(booted), file);
+    const refused = { status: "invalid", reason: "check-failed" };
+    const entries = await report();
+    const of = (area: string) => entries.find((entry) => entry.area === area && entry.collection !== "redirects");
+    expect(of("content")).toMatchObject({ check: refused.status, reason: refused.reason, failure: { code: "VALIDATION", step: "validate.sanitize:notes.body", reason: "markup-too-deep" } });
+    expect(of("content")?.failure?.message).toContain("the HTML at /body/1/text was not stored, because more than 512 of its elements stand inside each other");
+    expect(of("media")).toMatchObject({ check: refused.status, reason: refused.reason, failure: { code: "VALIDATION", step: "sanitize.svg", reason: "markup-too-deep" } });
+    await confirm();
+    expect((await booted.run("getNote", { trigger: http, params: { id: NOTE } })).status).toBe(404);
+    expect((await booted.run("getMedia", { trigger: http, params: { id: ITEM } })).status).toBe(404);
+    expect(await run("getRedirects", { params: {} })).toMatchObject({ rules: [{ from: "/a" }, { from: "/c" }] });
+  });
+
   it("finds nothing changed in a file whose corrected values are the stored ones, in every area", async () => {
     const booted = await boot();
     const user = await seededUser(booted);

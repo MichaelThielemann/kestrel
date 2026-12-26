@@ -6876,7 +6876,7 @@
           "corrections?"
         ],
         "errors": {
-          "400": "invalid svg, or one whose style holds too many rules (`details.reason` `style-too-complex`)",
+          "400": "invalid svg, or one whose style holds too many rules or whose elements nest too deep (`details.reason` `style-too-complex`, `markup-too-deep`)",
           "413": "svg too large, or its styles once they are copied to the elements (`details.reason` `copied-styles-too-large`)"
         }
       }
@@ -17396,6 +17396,9 @@
       "module": "validate/jsonschema",
       "factory": true,
       "description": {
+        "errors": {
+          "400": "a text with more than 512 elements inside each other (`details.reason` `markup-too-deep`)"
+        },
         "effect": "none",
         "summary": "Sanitize HTML at format:\"html\" positions of payload field <arg>",
         "reads": [],
@@ -17415,6 +17418,9 @@
       "module": "validate/jsonschema",
       "factory": true,
       "description": {
+        "errors": {
+          "400": "a text with more than 512 elements inside each other (`details.reason` `markup-too-deep`)"
+        },
         "effect": "none",
         "summary": "Sanitize the HTML payload field <arg>",
         "reads": [],
@@ -29954,6 +29960,9 @@
           "name": "validate.sanitize",
           "module": "validate/jsonschema",
           "description": {
+            "errors": {
+              "400": "a text with more than 512 elements inside each other (`details.reason` `markup-too-deep`)"
+            },
             "effect": "none",
             "summary": "Sanitize HTML at format:\"html\" positions of payload field pages.body",
             "reads": [],
@@ -50154,6 +50163,9 @@
           "name": "validate.sanitize",
           "module": "validate/jsonschema",
           "description": {
+            "errors": {
+              "400": "a text with more than 512 elements inside each other (`details.reason` `markup-too-deep`)"
+            },
             "effect": "none",
             "summary": "Sanitize HTML at format:\"html\" positions of payload field pages.body",
             "reads": [],
@@ -58628,6 +58640,9 @@
           "name": "validate.sanitize",
           "module": "validate/jsonschema",
           "description": {
+            "errors": {
+              "400": "a text with more than 512 elements inside each other (`details.reason` `markup-too-deep`)"
+            },
             "effect": "none",
             "summary": "Sanitize HTML at format:\"html\" positions of payload field pages.body",
             "reads": [],
@@ -59677,7 +59692,7 @@
               "corrections?"
             ],
             "errors": {
-              "400": "invalid svg, or one whose style holds too many rules (`details.reason` `style-too-complex`)",
+              "400": "invalid svg, or one whose style holds too many rules or whose elements nest too deep (`details.reason` `style-too-complex`, `markup-too-deep`)",
               "413": "svg too large, or its styles once they are copied to the elements (`details.reason` `copied-styles-too-large`)"
             }
           }

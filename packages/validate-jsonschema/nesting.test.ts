@@ -1,0 +1,119 @@
+import { describe, expect, it } from "vitest";
+import { boundaryCast } from "@michaelthielemann/kestrel/cast";
+import { createContext, type Context } from "@michaelthielemann/kestrel/context";
+import type { KestrelError } from "@michaelthielemann/kestrel/errors";
+import { silentLogger } from "@michaelthielemann/kestrel/logger";
+import type { Result } from "@michaelthielemann/kestrel/result";
+import { createValidator, uncleanTexts } from "./impl.ts";
+import module, { configSchema } from "./module.ts";
+import { cleanHtml, sanitize } from "./sanitize.ts";
+
+const LIMIT = 512;
+const MIB = 1024 * 1024;
+const html = { type: "string", format: "html" };
+const nested = (depth: number, element = "b") => `<${element}>`.repeat(depth) + "a" + `</${element}>`.repeat(depth);
+const filled = (part: string, bytes = MIB) => part.repeat(Math.floor(bytes / part.length));
+
+async function run(step: string, payload: Record<string, unknown>, schema: Record<string, unknown> = html): Promise<Result<Context, KestrelError>> {
+  const validator = await createValidator(configSchema.parse({ schemas: { "notes.body": schema } }), process.cwd(), silentLogger);
+  const [name = "", ...arg] = step.split(":");
+  const factory = boundaryCast<Record<string, (arg: string) => (ctx: Context) => Promise<Result<Context, KestrelError>>>>(module.steps!(validator), "host")[name]!;
+  return factory(arg.join(":"))(createContext({ trigger: { kind: "http", name: "test" }, body: payload, payload }));
+}
+
+async function refusal(step: string, payload: Record<string, unknown>, schema?: Record<string, unknown>): Promise<KestrelError> {
+  const result = await run(step, payload, schema);
+  if (result.ok) throw new Error("the text was accepted");
+  return result.error;
+}
+
+function cpuOf(work: () => void): number {
+  let best = Number.POSITIVE_INFINITY;
+  for (let round = 0; round < 3; round += 1) {
+    const start = process.cpuUsage();
+    work();
+    const { user, system } = process.cpuUsage(start);
+    best = Math.min(best, (user + system) / 1000);
+  }
+  return best;
+}
+
+describe("a text whose elements nest", () => {
+  it("is cleaned as before down to the limit", () => {
+    expect(cleanHtml(nested(LIMIT))).toEqual({ html: nested(LIMIT), removed: [] });
+    expect(cleanHtml(nested(LIMIT, "x"))).toEqual({ html: "a", removed: [{ element: "x", count: LIMIT }] });
+    expect(cleanHtml(`${"<b>".repeat(LIMIT)}<b`).cutOff).toBe("b");
+  });
+
+  it("is refused below it, also where cleaning would take the elements out", () => {
+    for (const text of [nested(LIMIT + 1), nested(LIMIT + 1, "x"), "<b>".repeat(LIMIT + 1), nested(LIMIT + 1, "noscript"), `<svg>${"<g>".repeat(LIMIT)}`, `${"<b>".repeat(LIMIT - 1)}<iframe><i><u>`, `${nested(300)}<table>${nested(LIMIT, "div")}`]) {
+      expect(() => sanitize(text), text.slice(0, 60)).toThrow(/512 elements/);
+    }
+  });
+
+  it("counts what is open at the same time, and no element a parser closes on its own", () => {
+    for (const text of [filled("<li>a", 50_000), filled("<p>a", 50_000), `<table>${filled("<tr><td>a", 50_000)}`, filled("<br>", 50_000), filled("<b></b>", 50_000), `<!-- ${"<b>".repeat(LIMIT * 2)} -->`, `<p title="${"<b>".repeat(LIMIT * 2)}">a</p>`]) {
+      expect(() => sanitize(text), text.slice(0, 60)).not.toThrow();
+    }
+  });
+
+  it("is refused fast, whatever it is made of", () => {
+    for (const text of [filled("<b>"), filled("<x>"), filled("<table><tbody><tr><td>"), "<b>".repeat(MIB / 8) + filled("</x>", MIB / 2), filled("<noscript>"), filled("<svg><g>")]) {
+      expect(cpuOf(() => expect(() => cleanHtml(text)).toThrow()), text.slice(0, 60)).toBeLessThan(200);
+    }
+  });
+
+  it("costs little at the limit", () => {
+    const flat = cpuOf(() => void cleanHtml(filled("<li>a")));
+    for (const part of ["</x>", "<b></b>", "</p>", "<x></x>"]) expect(cpuOf(() => void cleanHtml("<div>".repeat(LIMIT - 1) + filled(part, MIB - 5 * LIMIT))), part).toBeLessThan(Math.max(flat, 100) * 5);
+  });
+});
+
+describe("a write of a text that nests too deep", () => {
+  const details = { reason: "markup-too-deep", field: "body", depth: LIMIT + 1, limit: LIMIT };
+
+  it("is refused with field, place, depth, limit, cause and fix, and nothing is cut", async () => {
+    const schema = { type: "array", items: { type: "object", properties: { text: html } } };
+    const payload = { body: [{ text: "<p>a</p>" }, { text: nested(LIMIT + 1) }] };
+    const error = await refusal("sanitize:notes.body", payload, schema);
+    expect(error).toEqual({
+      code: "VALIDATION",
+      status: 400,
+      retryable: false,
+      message: "validate/jsonschema: the HTML at /body/1/text was not stored, because more than 512 of its elements stand inside each other, and reading it could keep the server busy",
+      details: { ...details, path: "/body/1/text" },
+      hint: "paste the text without its formatting, or take out elements that only wrap others",
+    });
+    expect(payload.body[1]?.text).toBe(nested(LIMIT + 1));
+    expect((await run("sanitize:notes.body", { body: [{ text: nested(LIMIT) }] }, schema)).ok).toBe(true);
+  });
+
+  it("is refused where a field is one text", async () => {
+    expect((await refusal("sanitizeHtml:body", { body: nested(LIMIT + 1) })).details).toEqual({ ...details, path: "/body" });
+    expect((await refusal("sanitize:notes.body", { body: nested(LIMIT + 1) })).details).toEqual({ ...details, path: "/body" });
+  });
+
+  it("is refused by the check already where a rule reads the text, but not for an entry of the trash", async () => {
+    const schema = { type: "object", properties: { text: { ...html, "x-kestrel-rules": ["noEmptyContent"] } } };
+    const body = { text: `<x>${nested(LIMIT)}</x>` };
+    expect((await refusal("check:notes.body", { body }, schema)).details).toEqual({ ...details, path: "/body/text" });
+    expect((await run("check:notes.body?origin=trash", { body }, schema)).ok).toBe(true);
+    const validator = await createValidator(configSchema.parse({ schemas: { "notes.body": schema } }), process.cwd(), silentLogger);
+    expect(validator.check("notes.body", body)).toEqual({ ok: false, problems: [{ path: "/text", message: "has more than 512 elements inside each other" }] });
+  });
+});
+
+describe("a stored text that nests too deep", () => {
+  it("is named, and the others are still looked at", () => {
+    const schema = { type: "array", items: html };
+    const texts = ["<script>a</script>", filled("<b>"), filled("<b>"), "<i onclick='b'>c</i>"];
+    let found: unknown;
+    expect(cpuOf(() => void (found = uncleanTexts(schema, texts)))).toBeLessThan(1000);
+    expect(found).toEqual([
+      { path: [0], removed: ["<script>"] },
+      { path: [1], removed: [], isTooDeep: true },
+      { path: [2], removed: [], isTooDeep: true },
+      { path: [3], removed: ["onclick on <i>"] },
+    ]);
+  });
+});

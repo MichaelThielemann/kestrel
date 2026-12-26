@@ -892,6 +892,18 @@ Nothing to change: without `cron.timezone` the expressions are read in the time 
 difference to the process zone. A time in the hour that zone skips for daylight saving time does not run that day, and a
 time in the hour it repeats runs twice.
 
+### HTML and SVG that nest deep
+
+A text in HTML and an SVG file may have at most 512 elements inside each other, those cleaning takes out included. A write
+with more is refused with `400` and `details.reason` `markup-too-deep`; 6.x read it, which took up to 20 seconds for 1 MiB and
+stopped every other request meanwhile. An SVG file is refused as well when one of its styles has more than 100,000 rules,
+declarations and comments, or when its styles take more than `maxBytes` once they are copied to the elements (see
+[Limits](../packages/sanitize-svg/README.md)). Content that people write does not come near: a list in a list takes two
+levels, and of 22,045 SVG files of a Linux desktop none has more than 16.
+
+What is stored already is read and delivered as before. An entry with such a text cannot be saved with it, brought back from the
+trash or restored from a version. `kestrel upgrade data --db <copy>` lists such texts as [`data/deep-html`](#data-deep-html).
+
 ### Request body limits
 
 These limits changed, all to protect the server from bodies, which are read and parsed before any step runs, so before
@@ -1775,6 +1787,7 @@ old entry's `defaults`, because they belong to the module being removed.
 | [`data/not-a-reference`](#data-not-a-reference) | data | none (warning) | a stored value of a `ref` field that is not an id, with which every export of the entry fails |
 | [`data/unstorable-characters`](#data-unstorable-characters) | data | manual (warning) / none (info) | a stored text with U+0000, which reads as ended there and loses the rest with its next save (warning, with the full text), or with a surrogate without its partner (info) |
 | [`data/unclean-html`](#data-unclean-html) | data | none (warning) | a stored text at a `format: "html"` place of a `validate-jsonschema` schema or in a `richtext` field that loses markup, such as a script, when it is cleaned |
+| [`data/deep-html`](#data-deep-html) | data | none (warning) | a stored text at such a place, or in a `richtext` field, with more than 512 elements inside each other, which a write refuses |
 | [`data/column-type`](#data-column-type) | data | none (error) | a field of the content model whose `persistence-sqlite` column is stored as the other kind of type, text against number, which 7.0 refuses to open |
 | [`data/password-hash`](#data-password-hash) | data | none (error / warning) | an `authn-multi` account whose stored password hash checks no password: a `scrypt$` hash with more than three parts, which can no longer sign in from 7.0 (error), or one that already fails on 6.x (warning) |
 | [`data/username-fold`](#data-username-fold) | data | none (error) | `authn-multi` accounts whose names differ only by letter case, Unicode form or surrounding spaces, for which the storage migration `authn-multi:username-key` of 7.0 refuses to run |
@@ -2378,6 +2391,14 @@ under 7.0, which stores the cleaned text; until then a page shows what is stored
 restoring one runs `validate.sanitize` where the restore pipeline has it. A `dataModel` of a plugin marks a `richtext` field
 with `richtext: true`. A field whose schema cannot be used is named as
 not checked. The tool reads the verified copy only.
+
+#### data-deep-html
+`data/deep-html` reads the same fields as [`data/unclean-html`](#data-unclean-html) and lists the texts with more than 512
+elements inside each other, those cleaning would take out included. One finding per field names their number and the first ten
+with their entry `id` and place, or every one with `--all`. A page still shows such a text, but 7.0 refuses to clean it, so a
+write that carries it answers `400` with `details.reason` `markup-too-deep`, see
+[HTML and SVG that nest deep](#html-and-svg-that-nest-deep). Paste the text again without its formatting, or take out the
+elements that only wrap others. A field in `rawHtml` is left out, because no write cleans it.
 
 #### data-json-body-limit
 `data/json-body-limit` sums, for every collection of the content model, the stored size of every column of each row

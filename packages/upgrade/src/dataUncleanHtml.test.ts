@@ -107,6 +107,33 @@ describe("data/unclean-html", () => {
     expect(again.map(({ message }) => message)).toEqual([expect.stringContaining("a (intro: onclick on <p>, <script>)")]);
   });
 
+  it("counts the texts that nest too deep for a write under a rule of their own, and leaves out a field the config states raw", async () => {
+    const deep = "<b>".repeat(513);
+    const root = await projectRoot({ "notes.body": "body.json", "notes.teaser": html }, { "notes.teaser": "an import from our own editor" });
+    const db = createPersistenceSqlite({ file });
+    await db.ensureCollection("notes", { body__de: "json", body__en: "json", teaser: "string", intro: "string" });
+    await db.createOne("notes", { id: "a", body__de: [{ text: EVIL }, { text: deep }], body__en: null, teaser: deep, intro: `<x>${"<i>".repeat(512)}` });
+    await db.createOne("notes", { id: "b", body__de: [{ text: "<b>".repeat(512) }], body__en: [{ text: deep }], teaser: "", intro: "a" });
+    db.close();
+    const result = await runDataStep(file, root);
+    const found = result.report?.findings.filter(({ rule }) => rule === "data/deep-html") ?? [];
+    expect(found.map(({ id, severity, where, docs }) => [id, severity, where.path, docs])).toEqual([
+      ["data/deep-html:notes.body", "warning", "notes.body", upgradingDocs("data-deep-html")],
+      ["data/deep-html:notes.intro", "warning", "notes.intro", upgradingDocs("data-deep-html")],
+    ]);
+    expect(found[0]?.message).toBe('2 stored text(s) of "notes.body" have more than 512 elements inside each other: a page still shows them, but a write of the field is refused with the reason markup-too-deep: a (body__de/1/text), b (body__en/0/text)');
+    expect(found[0]?.suggestion).toBe("paste each text again without its formatting, or take out the elements that only wrap others, before the entry is saved");
+    expect(found[1]?.message).toContain("a (intro)");
+    expect(result.report?.findings.filter(({ rule }) => rule === "data/unclean-html").map(({ message }) => message)).toEqual([expect.stringMatching(/^1 stored text\(s\) of "notes.body" lose markup .*: a \(body__de\/0\/text: onclick on <p>, <script>\)$/)]);
+    const many = createPersistenceSqlite({ file: join(dir, "many.db") });
+    await many.ensureCollection("notes", { body: "json" });
+    await many.createOne("notes", { id: "a", body: Array.from({ length: 12 }, () => ({ text: deep })) });
+    many.close();
+    const [first, ...others] = uncleanHtmlFindings(join(dir, "many.db"), dir, { schemas: { "notes.body": body } }, undefined);
+    expect(others).toEqual([]);
+    expect(first?.message).toMatch(/^12 stored text\(s\) .*, a \(body\/9\/text\), and 2 more, which --all names$/);
+  });
+
   it("prints stored names without a character a terminal acts on, and cuts them", async () => {
     const attributes = Array.from({ length: 3000 }, (_, index) => `x\u001b[2J${index}="1"`).join(" ");
     const db = createPersistenceSqlite({ file });

@@ -293,6 +293,19 @@ without Nuxt: [`../examples/h3`](../examples/h3).
   description, because only the last part of a sent path counts. The others are declared as `maxLength`. What is stored
   already is not judged: an account with a longer name or role and a longer folder stay usable. Only an export fails on
   them, and names every one. The name at a sign-in takes 320 characters, so that such an account can sign in.
+- <a id="nesting-limit"></a>**Nesting limit**: at most 512 elements of a text in HTML, and of an SVG file, may stand inside
+  each other (`MARKUP_DEPTH_LIMIT` of `@michaelthielemann/kestrel-contracts/helpers/markup`, a fixed number). A parser takes
+  longer for each tag the deeper it stands, so 1 MiB of `<b>` kept a server busy for about 20 seconds. What counts is what
+  the parser has open at a time: elements that cleaning takes out count as well, and a `<p>`, `<li>` or `<td>` that ends
+  because the next one starts does not. A deeper text or file is refused with 400 and never cut:
+
+  ```json
+  { "reason": "markup-too-deep", "field": "body", "path": "/body/3/props/body", "depth": 513, "limit": 512 }
+  ```
+
+  `depth` is the first level that was not read, so it is always one more than `limit`, however deep the text goes. An import
+  names such an entry in its check already, with this reason in `failure`. What is stored already is read and delivered as
+  before, and `kestrel upgrade data` counts it (`data/deep-html`); only a write that carries the text is refused.
 - **Timestamps** are milliseconds since epoch (`createdAt`, `updatedAt`). `date` fields likewise; on
   write, a string is also accepted when it is an ISO-8601 date-time ending in `Z` or `±hh:mm` (`2024-05-01T10:00:00Z`)
   or a date alone (`2024-05-01`), which is read as midnight UTC, with at most 64 characters. Every other string is 400 (`VALIDATION`), since it

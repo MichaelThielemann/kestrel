@@ -103,3 +103,33 @@ describe("a file whose styles grow when they are copied to the elements", () => 
     expect(ms).toBeLessThan(6000);
   });
 });
+
+describe("a file whose elements nest too deep", () => {
+  const nested = (depth: number, element = "g") => svg(`<${element}>`.repeat(depth - 1) + `</${element}>`.repeat(depth - 1));
+
+  it("is refused with the depth, the limit, the cause and the fix, also for elements that would be taken out", async () => {
+    const error = await refusal(nested(513));
+    expect(error).toEqual({
+      code: "VALIDATION",
+      status: 400,
+      retryable: false,
+      message: "sanitize/svg: the SVG file at /files/1 was not stored, because more than 512 of its elements stand inside each other, and reading it could keep the server busy",
+      details: { reason: "markup-too-deep", field: "file", path: "/files/1", depth: 513, limit: 512 },
+      hint: "ungroup the drawing, or export it again",
+    });
+    for (const text of [nested(513, "x"), nested(513, "foreignObject"), "<script>".repeat(513), svg("<g>".repeat(600))]) expect((await refusal(text)).details, text.slice(0, 80)).toMatchObject({ reason: "markup-too-deep" });
+  });
+
+  it("is stored down to the limit", async () => {
+    const result = await upload(nested(512));
+    expect(result.ok && new TextDecoder().decode(result.value.files[1]?.data)).toBe(nested(512));
+  });
+
+  it("is refused fast, whatever it is made of", { timeout: 120_000 }, () => {
+    for (const part of ["<g>", "<script>", "<x>", "<text>a"]) {
+      const { refused, ms } = cleanedAlone(`"<svg>" + ${JSON.stringify(part)}.repeat(${Math.floor((2 * MIB - 5) / part.length)})`);
+      expect(refused, part).toContain("more than 512 elements inside each other");
+      expect(ms, part).toBeLessThan(1000);
+    }
+  });
+});

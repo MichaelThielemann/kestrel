@@ -168,6 +168,7 @@ const CONFIG_CHECKS: ReadonlyArray<{ rule: string; modules: readonly string[] }>
   { rule: "data/blobstore-tmp-suffix", modules: ["blobstore-filesystem"] },
   { rule: "data/undelivered-outputs", modules: ["delivery-static"] },
   { rule: "data/unclean-html", modules: ["validate-jsonschema"] },
+  { rule: "data/deep-html", modules: ["validate-jsonschema"] },
 ];
 
 const MODEL_CHECKS: ReadonlyArray<{ rule: string; modules: readonly string[] }> = [

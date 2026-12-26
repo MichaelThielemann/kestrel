@@ -102,7 +102,9 @@ A link `target` other than `_self` (any case) gets `rel="noopener noreferrer"`, 
 ASCII letter and holds at most 64 ASCII letters, digits, `-` and `_`, so stored content never takes an id
 starting with `_` or a digit; the element itself stays) – run it between two `validate.check`: the first one makes sure of the structure, the second one judges what is stored. `validate.sanitizeHtml:<field>` does the same for a
 whole string field (richtext content fields). Both name each text they took an element, an attribute or an address out of in `_corrected` of the answer, by
-the names of what is gone (see [Removed markup](../../docs/api.md#removed-markup)); a text that is only spelled another way is not named. `oneOf` unions whose branches carry `properties.type.const` (block libraries) are turned into ajv
+the names of what is gone (see [Removed markup](../../docs/api.md#removed-markup)); a text that is only spelled another way is not named.
+A text with more than 512 elements inside each other is refused by both with 400 and `details.reason` `markup-too-deep`, and
+by `validate.check` where a rule has to read it (see [Nesting limit](../../docs/api.md#nesting-limit)). `oneOf` unions whose branches carry `properties.type.const` (block libraries) are turned into ajv
 discriminators at load time: only the matching branch is validated, an unknown `type` yields one
 problem. Not included: `$ref` to remote schemas.
 
@@ -127,7 +129,8 @@ text, the string is cleaned, which changes plain text such as `a <b`. The boot a
 matching branch, or one beside the union, names without the mark, also without a `type`; a member none of them names is
 left out. A `const` or an `enum` under one property, such as `type`, that the branches require tells them apart. The check
 ends after a million steps, which only a schema with very many combinations of branches reaches, and says so in a finding.
-`uncleanTexts(schema, value)` of `./impl` lists the texts of a stored value that lose something when they are cleaned. In a
+`uncleanTexts(schema, value)` of `./impl` lists the texts of a stored value that lose something when they are cleaned, and
+with `isTooDeep` those that are not cleaned because their elements nest too deep. In a
 value that no longer fits the schema, such as one saved before an `enum` was narrowed, it looks in every branch the value may
 have been saved for.
 
@@ -347,8 +350,8 @@ A keyword of the wrong form stops the boot like any invalid schema.
 
 | Step | Summary | Reads | Writes | Input | Output | Errors | Portable | Atomic-safe |
 |---|---|---|---|---|---|---|---|---|
-| `validate.sanitize:<arg>` | Sanitize HTML at format:"html" positions of payload field <arg> | – | `payload.<arg>?`, `corrections?` | object | – | – | – | yes |
-| `validate.sanitizeHtml:<arg>` | Sanitize the HTML payload field <arg> | – | `payload.<arg>?`, `corrections?` | object | – | – | – | yes |
+| `validate.sanitize:<arg>` | Sanitize HTML at format:"html" positions of payload field <arg> | – | `payload.<arg>?`, `corrections?` | object | – | 400 a text with more than 512 elements inside each other (`details.reason` `markup-too-deep`) | – | yes |
+| `validate.sanitizeHtml:<arg>` | Sanitize the HTML payload field <arg> | – | `payload.<arg>?`, `corrections?` | object | – | 400 a text with more than 512 elements inside each other (`details.reason` `markup-too-deep`) | – | yes |
 | `validate.check:<arg>` | Validate payload field <arg> against its JSON Schema | – | – | object | – | 400 schema violation (path and message per problem, and the properties the schema does not allow) | – | yes |
 
 Pipelines in `examples/minimal` using these steps:
