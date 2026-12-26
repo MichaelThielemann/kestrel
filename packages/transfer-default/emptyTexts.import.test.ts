@@ -36,16 +36,20 @@ const signIn = defineModule({
 });
 
 const PAGES = { kind: "multi", fields: { title: { type: "text", required: true, localized: true }, teaser: { type: "text", localized: true }, body: { type: "json", localized: true }, code: { type: "text" } } };
+const SETTINGS = { kind: "single", fields: { claim: { type: "text", localized: true }, phone: { type: "text" }, note: { type: "text" } } };
 const BODY = { type: "array", items: { type: "object", properties: { text: { type: ["string", "null"] } } } };
 
 const SIGNED = ["authn.requireUser", "authz.requireRole"];
 const SAVE: PipelineDefinition[] = ["create", "update"].map((write) => definePipeline({ name: `${write}Page`, steps: [...SIGNED, "authz.require:pages.write", "validate.check:pages.body", { atomic: [`content.${write}:pages`] }] }));
+const SAVE_SETTINGS = definePipeline({ name: "setSettings", steps: [...SIGNED, "authz.require:pages.write", { atomic: ["content.set:settings"] }] });
+const GET_SETTINGS = definePipeline({ name: "getAllSettings", steps: [...SIGNED, "authz.require:pages.manage", "content.get:settings"] });
 const LIST = definePipeline({ name: "listAllPages", steps: [...SIGNED, "authz.require:pages.manage", "content.list:pages"] });
 const ROUTES: TransferRoute[] = [
   { pipeline: "importCreatePage", save: "createPage", kind: "create", collection: "pages" },
   { pipeline: "importUpdatePage", save: "updatePage", kind: "update", collection: "pages" },
+  { pipeline: "importSetSettings", save: "setSettings", kind: "set", collection: "settings" },
 ];
-const EXPORTS: ExportRoute[] = [{ pipeline: "exportPages", read: "listAllPages", area: "content", collection: "pages" }];
+const EXPORTS: ExportRoute[] = [{ pipeline: "exportPages", read: "listAllPages", area: "content", collection: "pages" }, { pipeline: "exportSettings", read: "getAllSettings", area: "content", collection: "settings" }];
 const TOOLS: PipelineDefinition[] = [
   definePipeline({ name: "seedUser", steps: ["authn.createUser"] }),
   ...["startExport", "exportPart", "createUpload", "uploadPart", "stage", "check", "confirm", "job", "report"].map((step) => definePipeline({ name: `t.${step}`, steps: ["test.as", `transfer.${step}`] })),
@@ -68,11 +72,11 @@ interface Target {
 }
 
 async function boot(): Promise<Target> {
-  const derived = deriveTransferPipelines([...SAVE, LIST], ROUTES, { moduleOf: moduleOfSteps([{ name: "authz/roles", steps: ["authz.requireRole", "authz.require"] }, { name: "validate/jsonschema", steps: ["validate.check"] }]) }, EXPORTS);
+  const derived = deriveTransferPipelines([...SAVE, SAVE_SETTINGS, LIST, GET_SETTINGS], ROUTES, { moduleOf: moduleOfSteps([{ name: "authz/roles", steps: ["authz.requireRole", "authz.require"] }, { name: "validate/jsonschema", steps: ["validate.check"] }]) }, EXPORTS);
   const modules = {
     "@michaelthielemann/kestrel-persistence-sqlite": { module: persistenceModule, config: { file: ":memory:" } },
     "./blobstore.ts": { module: blobstore, config: {} },
-    "@michaelthielemann/kestrel-content-default": { module: contentModule, config: { locales: ["de", "en"], defaultLocale: "de", types: { pages: PAGES } } },
+    "@michaelthielemann/kestrel-content-default": { module: contentModule, config: { locales: ["de", "en"], defaultLocale: "de", types: { pages: PAGES, settings: SETTINGS } } },
     "@michaelthielemann/kestrel-validate-jsonschema": { module: validateModule, config: { schemas: { "pages.body": BODY } } },
     "@michaelthielemann/kestrel-authz-roles": { module: authzModule, config: { roles: { admin: ["*"] } } },
     "@michaelthielemann/kestrel-authn-multi": { module: authnModule, config: {} },
@@ -84,7 +88,7 @@ async function boot(): Promise<Target> {
   const kestrel = await bootKestrel({
     config: { modules: Object.entries(modules).map(([use, { config }]) => ({ use, config })), triggers: derived.triggers, http: null },
     modules: Object.fromEntries(Object.entries(modules).map(([use, entry]) => [use, entry.module])),
-    pipelines: [...SAVE, LIST, ...derived.pipelines, ...TOOLS],
+    pipelines: [...SAVE, SAVE_SETTINGS, LIST, GET_SETTINGS, ...derived.pipelines, ...TOOLS],
     logger: silentLogger,
   });
   booted.push(kestrel);
@@ -107,8 +111,8 @@ async function boot(): Promise<Target> {
   return { kestrel, call, until };
 }
 
-async function exported({ call, until }: Target): Promise<Uint8Array> {
-  const params = { id: String(record(await call("t.startExport", { body: { content: ["pages"] } })).id) };
+async function exported({ call, until }: Target, collections: string[] = ["pages"]): Promise<Uint8Array> {
+  const params = { id: String(record(await call("t.startExport", { body: { content: collections } })).id) };
   await until(params.id, "finished");
   return boundaryCast<{ data: Uint8Array }>(await call("t.exportPart", { params, payload: { part: "0" } }), "host").data;
 }
@@ -180,5 +184,33 @@ describe("transfer/default with an emptied text and one that was never entered i
     const target = await boot();
     expect((await imported(target, file)).map(({ failure }) => failure)).not.toContainEqual(expect.anything());
     expect(await shown(target)).toEqual(SHOWN);
+  });
+});
+
+describe("transfer/default replacing filled fields with an export that has them empty", () => {
+  const read = async ({ kestrel }: Target) => {
+    const content = kestrel.contracts.get(CONTENT);
+    const settings = expectOk(await content.get("settings", undefined, { locale: "de" }));
+    const { items } = expectOk(await content.list("pages", {}, { locale: "de" }));
+    return { settings: [settings?.claim, settings?.phone, settings?.note], pages: items.map(({ teaser, code }) => [teaser, code]) };
+  };
+
+  it("empties them in an entry and in a single and reports both as changed", async () => {
+    const source = await boot();
+    const content = source.kestrel.contracts.get(CONTENT);
+    const { id } = expectOk(await content.create("pages", { title: "Page", teaser: "Old teaser", code: "Old code" }, { locale: "de" }));
+    expectOk(await content.set("settings", { claim: "Old claim", phone: "1" }, { locale: "de" }));
+    const target = await boot();
+    await imported(target, await exported(source, ["pages", "settings"]));
+    expect(await read(target)).toEqual({ settings: ["Old claim", "1", null], pages: [["Old teaser", "Old code"]] });
+
+    expectOk(await content.update("pages", id, { teaser: "", code: null }, { locale: "de" }));
+    expectOk(await content.set("settings", { claim: "", phone: null }, { locale: "de" }));
+    const file = await exported(source, ["pages", "settings"]);
+    const report = await imported(target, file);
+
+    expect(report.map(({ collection, check, outcome }) => [collection, check, outcome])).toEqual(expect.arrayContaining([["pages", "changed", "updated"], ["settings", "changed", "updated"]]));
+    expect(await read(target)).toEqual(await read(source));
+    expect(await read(target)).toEqual({ settings: ["", null, null], pages: [[null, null]] });
   });
 });

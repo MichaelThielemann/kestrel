@@ -326,6 +326,20 @@ describe("transfer/default import of a file that leaves fields out", () => {
     expect(await read("en")).toEqual(full.en);
   });
 
+  it("takes a second language that leaves a shared required field out of a single that is not stored yet", async () => {
+    const kestrel = await boot();
+    const admin = await seedAdmin(kestrel);
+
+    const { entries } = await run(kestrel, admin, fileOf({ de: full.de, en: { title: "Te" } }), "migration", "overwrite", true);
+
+    expect(entries.map(({ locale, check, outcome }) => ({ locale, check, outcome }))).toEqual([
+      { locale: "de", check: "new", outcome: "created" },
+      { locale: "en", check: "new", outcome: "created" },
+    ]);
+    const english = expectOk(await kestrel.contracts.get(CONTENT).get("settings", undefined, { locale: "en" }));
+    expect(english).toMatchObject({ title: "Te", owner: "O" });
+  });
+
   it("treats an entry of a collection the same way", async () => {
     const kestrel = await boot();
     const admin = await seedAdmin(kestrel);
@@ -347,8 +361,8 @@ describe("transfer/default import of a file that leaves fields out", () => {
 
     await imported({ de: { claim: null, phone: "" }, en: { claim: "" } });
 
-    expect(await read("de")).toEqual({ ...full.de, claim: null, phone: "" });
-    expect(await read("en")).toEqual({ ...full.en, claim: "", phone: "" });
+    expect(await read("de")).toEqual({ ...full.de, claim: null, phone: null });
+    expect(await read("en")).toEqual({ ...full.en, claim: "", phone: null });
   });
 
   it("keeps a field the importing account does not see, and names its value nowhere", async () => {

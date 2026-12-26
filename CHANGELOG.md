@@ -150,7 +150,7 @@ section and later are checked against the rule reference.
   does not boot until its lists match. Every check pipeline ends in `transfer.recordCheck` with the names of what its steps
   write (`transfer.recordCheck:importCheck,foundRefs`), `content.planImport` takes `origin=new` for a create and
   `completeWhen=true` where the save pipeline runs neither `workflow.guard` nor `content.complete`, and an import creates
-  with `content.createWithId:<type>?origin=import`. `transfer.recordWrite` follows every `content.createWithId`,
+  with `content.createWithId:<type>?origin=import`, and writes a single with `content.set:<type>?origin=import`. `transfer.recordWrite` follows every `content.createWithId`,
   `content.update` and `content.set` of an import pipeline. `media.importTexts` takes the place of `media.update` and
   `images.importFraming` that of `images.setFraming`, and `media.expectTexts` and `images.expectFraming` are left out. A project that calls `deriveTransferPipelines` changes nothing;
   one that does not calls it, or copies the derived list out of the boot message. See `docs/upgrading.md` § Import

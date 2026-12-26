@@ -164,6 +164,16 @@ describe("content/default module steps", () => {
     expect(boundaryCast<ContentDocument>(res.result, "host").title).toBe("My Site");
   });
 
+  it("set without origin=import empties what the payload leaves out, and with it keeps that", async () => {
+    const model = { types: { ...MODEL.types, settings: { kind: "single", fields: { title: { type: "text" }, claim: { type: "text" } } } } };
+    const { instance } = await boot(model);
+    await run(["content.set:settings"], { body: { title: "My Site", claim: "C" } }, instance);
+    const kept = await run(["content.set:settings?origin=import"], { body: { title: "Imported" } }, instance);
+    expect(kept.result).toMatchObject({ title: "Imported", claim: "C" });
+    const replaced = await run(["content.set:settings"], { body: { title: "Saved" } }, instance);
+    expect(replaced.result).toMatchObject({ title: "Saved", claim: null });
+  });
+
   it("accepts null for optional fields and texts on create and set, and for every field on update, but not for another required field on create", async () => {
     const { instance } = await boot();
     const settings = await run(["content.set:settings"], { body: { title: null } }, instance);

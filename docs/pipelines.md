@@ -1299,8 +1299,8 @@ the place of the sign-in steps and identifies the user who created the job, with
 `expectedUpdatedAt=required` of `content.update`, `content.set` and `content.removeTranslation` is dropped, since
 `transfer.loadEntry` itself puts the version the entry was checked against into `query.expectedUpdatedAt` where a document is
 stored. `transfer.recordWrite` follows every `content.createWithId`, `content.update` and `content.set` and notes the version
-the write left, so that the import does not take its own writes for somebody else's. `workflow.guard`, `revisions.keepLive`, `content.complete` and `content.createWithId` run with
-`origin=import`. Every other step stays, in order. A check pipeline
+the write left, so that the import does not take its own writes for somebody else's. `workflow.guard`, `revisions.keepLive`, `content.complete`, `content.createWithId` and `content.set` run with
+`origin=import`, the last so that a single keeps what its entry leaves out. Every other step stays, in order. A check pipeline
 runs the steps in front of the first atomic group that write nothing, `redirects.correct` in the place of
 `redirects.validate`, which leaves the refusal of a redirect to the import, then the owning modules' `planImport` steps,
 `content.planComplete` where the save runs `content.complete`, and `transfer.recordCheck` with the names of what these
