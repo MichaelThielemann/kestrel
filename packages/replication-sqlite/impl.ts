@@ -10,6 +10,7 @@ import { createDirectorySync } from "@michaelthielemann/kestrel-contracts/helper
 import { createDatabaseFile } from "@michaelthielemann/kestrel-contracts/helpers/private-file";
 import { markPreparedRestore, preparedRestoreFiles } from "@michaelthielemann/kestrel-contracts/helpers/prepared-restore";
 import { storageFailure, storageReasonOf, wroteNothing } from "@michaelthielemann/kestrel-contracts/helpers/storage-reason";
+import { openWalDatabase } from "@michaelthielemann/kestrel-contracts/helpers/wal-database";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import type { ModuleHealth } from "@michaelthielemann/kestrel/defineModule";
 import { failure, type KestrelError } from "@michaelthielemann/kestrel/errors";
@@ -511,8 +512,7 @@ export function createReplicationSqlite(config: Config, store: Blobstore, now: (
   const staged = restoreMarker(resolve(config.file));
   const stagedMarker = preparedRestoreFiles(resolve(config.file), "replication").marker;
   createDatabaseFile(config.file);
-  const conn = new DatabaseSync(file);
-  conn.exec("PRAGMA journal_mode = WAL");
+  const conn = openWalDatabase(file, { module: "replication/sqlite", waitMs: 5000, statementWaitMs: 0 });
   let holding = false;
   const holdRead = (): void => {
     conn.exec("BEGIN");

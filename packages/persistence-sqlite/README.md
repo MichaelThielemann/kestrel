@@ -41,6 +41,11 @@ before the call answers `Err(TRANSIENT)`; `0` restores the SQLite default of giv
 process crash cannot corrupt the database, only the last transactions can be lost if the *machine*
 loses power – pair it with `backup/blobstore` or `replication/sqlite` rather than with `FULL`.
 
+Opening the file waits up to `busyTimeoutMs` as well, for a process that opens, restores or writes it at the same moment,
+and blocks the event loop meanwhile. A file that stays locked fails the boot with `database-locked`, naming the file and
+the fix. Processes that start at the same moment may add the columns of the same new fields; each goes on when another
+one was first.
+
 **Page cache.** `cacheSizeMiB` (integer, 1 to 4096, unset by default) sets `PRAGMA cache_size = -<cacheSizeMiB * 1024>`
 on the connection. Without it SQLite keeps its default of about 2 MiB and no pragma is issued. A filter on a non-unique field
 scans the table unless the module that owns the collection declared an index on it. Scans get faster only when the cache holds

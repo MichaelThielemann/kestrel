@@ -24,6 +24,7 @@ export type BootErrorCode =
   | "invalid-config-schema"
   | "setup-failed"
   | "instance-locked"
+  | "database-locked"
   | "pending-migrations"
   | "local-start-without-database"
   | "missing-methods"

@@ -2525,6 +2525,12 @@ section and later are checked against the rule reference.
   edited may lack some.
 - `transfer-default`: an export goes on behind a chunk of which the read pipeline shows no entry. It ended there, and the
   file lacked everything behind it. Affected: 6.1.0, with a read pipeline that takes entries out of the page it read.
+- `persistence-sqlite`, `replication-sqlite`: several processes on one database can start at the same moment. Opening the file
+  did not wait for a process that was opening or writing it, so a start failed now and then with "database is locked"
+  whatever `busyTimeoutMs` said. It waits that long now, `replication-sqlite` five seconds, and then fails with the new code
+  `database-locked`, which names the file, the cause and the fix. Affected: 5.0.0 to 6.1.0.
+- `persistence-sqlite`: of two processes that start at the same moment after an update with a new field, the second no longer
+  fails with "duplicate column name". Affected: 5.0.0 to 6.1.0.
 - `references-default`: the index notices what a process with another configuration or release has saved. After an update
   without a stop the earlier process went on storing references by its own rules, and neither the new one nor its next
   start noticed, so a file only a new rule finds counted as unused and could be deleted. Such a process now leaves a note

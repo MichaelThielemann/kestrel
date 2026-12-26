@@ -1,7 +1,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { randomUUID } from "node:crypto";
 import { dirname } from "node:path";
-import { DatabaseSync, type StatementSync } from "node:sqlite";
+import type { StatementSync } from "node:sqlite";
 import type { AtomicOutcome, AtomicScopeInfo, AtomicVerdict } from "@michaelthielemann/kestrel/atomic";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import type { ModuleHealth, ModuleUsage } from "@michaelthielemann/kestrel/defineModule";
@@ -11,7 +11,9 @@ import { createDirectorySync } from "@michaelthielemann/kestrel-contracts/helper
 import { createDatabaseFile, discardFile, recreatePrivateFile } from "@michaelthielemann/kestrel-contracts/helpers/private-file";
 import { checkedIndexes, checkedRetiredFields, fieldDefinition, unstorableText } from "@michaelthielemann/kestrel-contracts/helpers/persistence";
 import { STORAGE_REASONS, type StorageReason } from "@michaelthielemann/kestrel-contracts/helpers/storage-reason";
+import { openWalDatabase } from "@michaelthielemann/kestrel-contracts/helpers/wal-database";
 import type { CollectionOptions, Document, FieldDefinition, FieldType, Filter, FindManyOptions, NewDocument, Page, PageWithoutTotal, Persistence, PersistenceError, Schema } from "@michaelthielemann/kestrel-contracts/persistence2";
+import { addMissingColumns, columnsOf } from "./columns.ts";
 import { beginGroup, commitGroup, commitOwn, groupTimedOut, groupUnusable, rollback, ROLLBACK_LEFT_UNUSABLE, rollbackData, runReporting, waitedTooLong, type FaultReporter } from "./failures.ts";
 import { quote } from "./identifiers.ts";
 import { reconcileIndexes } from "./indexes.ts";
@@ -94,16 +96,14 @@ export function createPersistenceSqlite(config: Config, deps: PersistenceSqliteD
   const logger = deps.logger ?? silentLogger;
   if (config.file !== ":memory:") createDirectorySync(dirname(config.file));
   createDatabaseFile(config.file);
-  const db = new DatabaseSync(config.file);
-  db.exec("PRAGMA journal_mode = WAL");
-  db.exec(`PRAGMA busy_timeout = ${Math.trunc(config.busyTimeoutMs ?? 5000)}`);
+  const busyTimeoutMs = config.busyTimeoutMs ?? 5000;
+  const db = openWalDatabase(config.file, { module: "persistence/sqlite", waitMs: busyTimeoutMs, statementWaitMs: busyTimeoutMs, setting: "busyTimeoutMs" });
   db.exec("PRAGMA foreign_keys = ON");
   db.exec("PRAGMA synchronous = NORMAL");
   if (config.cacheSizeMiB !== undefined) db.exec(`PRAGMA cache_size = -${Math.trunc(config.cacheSizeMiB) * 1024}`);
   const schemas = new Map<string, Record<string, FieldDefinition>>();
   const acquireTimeoutMs = resolveAcquireTimeoutMs(config);
   const defaultScopeTimeoutMs = config.scopeTimeoutMs ?? 5000;
-  const busyTimeoutMs = config.busyTimeoutMs ?? 5000;
   if (acquireTimeoutMs <= defaultScopeTimeoutMs + busyTimeoutMs) {
     logWarn(
       logger,
@@ -471,12 +471,11 @@ export function createPersistenceSqlite(config: Config, deps: PersistenceSqliteD
         let refused: IncompatibleColumn[] = [];
         const created = run(() => {
           db.exec(`CREATE TABLE IF NOT EXISTS ${table} ("id" TEXT PRIMARY KEY${columns.map((c) => `, ${c}`).join("")})`);
-          const existing = boundaryCast<TableColumn[]>(db.prepare(`PRAGMA table_info(${table})`).all(), "host");
-          if (config.incompatibleColumns !== "warn") refused = incompatibleColumns(definitions, existing, COLUMN_TYPE);
-          if (refused.length > 0) return;
-          const existingNames = new Set(existing.map((c) => c.name));
-          for (const [field, { type }] of Object.entries(definitions)) {
-            if (!existingNames.has(field)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${quote(field, "field")} ${COLUMN_TYPE[type]}`);
+          let existing: TableColumn[] = [];
+          for (let changed = true; changed; changed = addMissingColumns(db, table, definitions, existing, COLUMN_TYPE)) {
+            existing = columnsOf(db, table);
+            if (config.incompatibleColumns !== "warn") refused = incompatibleColumns(definitions, existing, COLUMN_TYPE);
+            if (refused.length > 0) return;
           }
           warnSchemaDrift(db, logger, name, table, definitions, existing, COLUMN_TYPE, retired);
           const indexes = new Set(boundaryCast<Array<{ name: string }>>(db.prepare(`PRAGMA index_list(${table})`).all(), "host").map((i) => i.name));
@@ -487,7 +486,7 @@ export function createPersistenceSqlite(config: Config, deps: PersistenceSqliteD
               if (duplicate) throw new Error(`persistence/sqlite: cannot make "${name}.${field}" unique: value ${JSON.stringify(duplicate.value)} is stored ${duplicate.n} times`);
               db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS ${quote(index, "index")} ON ${table} (${quote(field, "field")})`);
             } else if (indexes.has(index)) {
-              db.exec(`DROP INDEX ${quote(index, "index")}`);
+              db.exec(`DROP INDEX IF EXISTS ${quote(index, "index")}`);
             }
           }
           if (declared !== null) reconcileIndexes(db, logger, name, table, definitions, declared);

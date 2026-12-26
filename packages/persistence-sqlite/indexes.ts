@@ -30,6 +30,6 @@ export function reconcileIndexes(db: DatabaseSync, logger: Logger, collection: s
   for (const { name: index } of boundaryCast<Array<{ name: string }>>(db.prepare(`PRAGMA index_list(${table})`).all(), "host")) {
     if (!pattern.test(index) || wanted.has(index)) continue;
     const columns = boundaryCast<Array<{ name: string | null }>>(db.prepare(`PRAGMA index_info(${quote(index, "index")})`).all(), "host");
-    if (columns.every((c) => c.name !== null && Object.hasOwn(definitions, c.name))) db.exec(`DROP INDEX ${quote(index, "index")}`);
+    if (columns.every((c) => c.name !== null && Object.hasOwn(definitions, c.name))) db.exec(`DROP INDEX IF EXISTS ${quote(index, "index")}`);
   }
 }

@@ -541,7 +541,7 @@ code it does not recognize rather than assume this list is complete.
 |---|---|
 | Config | `invalid-config`, `module-not-loaded`, `module-listed-twice` |
 | Module order | `contract-provided-twice`, `before-and-requires`, `missing-provider`, `provides-itself`, `dependency-cycle`, `module-name-contract` |
-| Module setup | `table-named-twice` (two modules name the same table as instance state), `invalid-config-schema`, `invalid-module-config`, `setup-failed`, `instance-locked`, `pending-migrations`, `local-start-without-database`, `missing-methods` |
+| Module setup | `table-named-twice` (two modules name the same table as instance state), `invalid-config-schema`, `invalid-module-config`, `setup-failed`, `instance-locked`, `database-locked`, `pending-migrations`, `local-start-without-database`, `missing-methods` |
 | Step registration | `steps-threw`, `invalid-read-path`, `invalid-write-path`, `invalid-effect`, `invalid-store-flag`, `step-not-function`, `step-registered-twice`, `step-undescribed`, `describe-shape`, `describe-threw`, `describe-unknown-step` |
 | Pipeline resolution | `pipeline-defined-twice`, `pipeline-empty`, `unknown-step`, `step-argument`, `describe-threw`, `atomic-unsafe-step` |
 | Triggers | `svg-without-sanitizer`, `invalid-allowlist`, `unknown-trigger-pipeline`, `invalid-trigger`, `unknown-time-zone`, `duplicate-route` |
@@ -571,6 +571,9 @@ throws it from `setup()` through `acquireInstanceLock` (`@michaelthielemann/kest
 when another process holds the lock on the file. The reason names that process's host, PID and
 start time and the module setting that allows several processes on purpose. A heartbeat lock file of
 Kestrel 6 whose last heartbeat is younger than its TTL is refused the same way, naming the file.
+`database-locked` is another: `persistence-sqlite` or `replication-sqlite` could not open the file, because another process
+kept it locked for `busyTimeoutMs`, or for five seconds in `replication-sqlite`. Start again once that process has finished
+its start, its restore or its backup.
 
 Module code that throws while boot registers or resolves steps is reported like any other problem.
 A module's `steps()` that throws is `steps-threw`, its `describe()` `describe-threw`, both naming
