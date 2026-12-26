@@ -49,7 +49,7 @@ export const TRANSFER_JOB_REASONS = {
   forbidden: "the user who started the export has no right to read an area",
   "withheld-fields": WITHHELD,
   unauthenticated: "the user who started the export could not be identified when an area was read",
-  "kept-changing": "entries of an area were created, changed or deleted during every read of it, so the file could lack some",
+  "kept-changing": "entries of an area were created, changed or deleted during every read of it, so no file was made",
   attempts: ATTEMPTS,
   expired: "the export was still running when its time was over",
   unknown: UNKNOWN,

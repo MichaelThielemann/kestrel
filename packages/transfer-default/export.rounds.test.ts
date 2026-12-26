@@ -2,6 +2,7 @@ import { strFromU8, unzipSync } from "fflate";
 import { describe, expect, it } from "vitest";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import type { Logger } from "@michaelthielemann/kestrel/logger";
+import { ok } from "@michaelthielemann/kestrel/result";
 import { createContentDefault } from "@michaelthielemann/kestrel-content-default/impl";
 import type { ContentModel } from "@michaelthielemann/kestrel-contracts/content";
 import type { Events } from "@michaelthielemann/kestrel-contracts/events";
@@ -10,6 +11,7 @@ import { createFakeMedia } from "@michaelthielemann/kestrel-contracts/testing/fa
 import { createFakePersistence } from "@michaelthielemann/kestrel-contracts/testing/fakePersistence";
 import { expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
 import { configSchema } from "./config.ts";
+import { createControl } from "./control.ts";
 import { createExporter, type ExportRequest } from "./exports.ts";
 import { ENTRIES, ENTRIES_SCHEMA, JOBS, JOBS_SCHEMA, type EntryRow, type JobRow } from "./store.ts";
 
@@ -98,6 +100,7 @@ async function notes(sort: Sort = { title: "asc" }, isShown: (note: Record<strin
 
 const once = (at: number, change: () => Promise<unknown>) => async (reads: number) => (reads === at ? change() : undefined);
 const NOTES = "content/notes.jsonl";
+const QUIETER = "export again when fewer entries are being created, changed or deleted";
 const past = () => new Promise((resolve) => setTimeout(resolve, 2));
 
 describe("transfer/default: an export of entries that change while it reads them", () => {
@@ -147,6 +150,30 @@ describe("transfer/default: an export of entries that change while it reads them
       for (const { id } of files.splice(0, 1)) on.media.remove(id);
       files.push(on.media.add({ filename: "late.txt", contentType: "text/plain", data: new Uint8Array([99]) }));
     }));
+    expect(job).toMatchObject({ phase: "finished" });
+    expect(missing("media.jsonl", files.map(({ id }) => id))).toEqual([]);
+  });
+
+  it("holds every medium out of more than a thousand", async () => {
+    const on = await exporting({ media: true, locales: ["de"] }, 500);
+    const files = Array.from({ length: 1100 }, (_, n) => on.media.add({ id: `${String(n).padStart(8, "0")}-0000-4000-8000-000000000000`, filename: `${n}.txt`, contentType: "text/plain", data: new Uint8Array([1]) }));
+    const { job, reads, missing } = await on.run(({ limit, offset }) => ({ items: files.slice(offset, offset + limit).map((file) => ({ ...file, provenance: null })), total: files.length }), once(1, async () => {
+      for (const { id } of files.splice(0, 1)) on.media.remove(id);
+    }));
+    expect(job).toMatchObject({ phase: "finished" });
+    expect(missing("media.jsonl", files.map(({ id }) => id))).toEqual([]);
+    expect(reads).toBe(6);
+  });
+
+  it.each([3, COUNT])("reads a medium again that was not there for a moment when its file was to be read, out of %i", async (count) => {
+    const on = await exporting({ media: true, locales: ["de"] });
+    const files = Array.from({ length: count }, (_, n) => on.media.add({ filename: `${n}.txt`, contentType: "text/plain", data: new Uint8Array([n]) }));
+    const load = on.media.load.bind(on.media);
+    const file = on.media.file.bind(on.media);
+    const away = files[1]?.id;
+    on.media.load = async (id) => (id === away ? ok(null) : load(id));
+    on.media.file = async (id) => (id === away ? ok(null) : file(id));
+    const { job, missing } = await on.run(({ limit, offset }) => ({ items: files.slice(offset, offset + limit).map((item) => ({ ...item, provenance: null })), total: files.length }), once(1, async () => Object.assign(on.media, { load, file })));
     expect(job).toMatchObject({ phase: "finished" });
     expect(missing("media.jsonl", files.map(({ id }) => id))).toEqual([]);
   });
@@ -204,34 +231,90 @@ describe("transfer/default: an export of entries that change while it reads them
     expect(missing(NOTES, await on.stored())).toEqual([]);
   });
 
-  it("holds both languages of an entry that is created between the reads of the two", async () => {
+  it("holds an entry that comes or goes between the reads of two languages with both or not at all", async () => {
     const on = await notes({ title: "asc" }, () => true, ["de", "en"]);
+    for (const id of on.ids) expectOk(await on.content.update("notes", id, { title: "in English" }, { locale: "en" }));
     let late = "";
-    const { entries } = await on.run(on.read, once(4, async () => {
+    const { job, reads, entries, missing } = await on.run(on.read, async (count) => {
+      if (count !== 4) return;
       late = await on.create("a");
       expectOk(await on.content.update("notes", late, { title: "a in English" }, { locale: "en" }));
-    }));
-    expect(Object.keys(entries(NOTES).find(({ id }) => id === late)?.locales ?? {}).sort()).toEqual(["de", "en"]);
+      await on.remove(on.ids[34]);
+    });
+    expect(job).toMatchObject({ phase: "finished", counts: { content: { notes: 34 } } });
+    expect(reads).toBe(8);
+    expect(entries(NOTES).filter(({ locales }) => Object.keys(locales ?? {}).length !== 2)).toEqual([]);
+    expect(missing(NOTES, [...on.ids, late])).toEqual([on.ids[34], late]);
   });
 
-  it("ends after a second round when entries are edited all the time and none changes its place", async () => {
+  it("reads once when entries are edited all the time and none changes its place", async () => {
     const on = await notes();
     const { job, reads, missing } = await on.run(on.read, async () => on.rename(on.ids[3], titleOf(3)));
     expect(job).toMatchObject({ phase: "finished" });
     expect(missing(NOTES, on.ids)).toEqual([]);
-    expect(reads).toBe(8);
+    expect(reads).toBe(4);
   });
 
-  it("fails without a file when entries come and go during every round, and says why and what to do", async () => {
+  it.each([["one language", ["de"], 4], ["two languages", ["de", "en"], 9]] as const)("reads once in %s although an entry is created in front of every chunk", async (_what, locales, once) => {
+    const on = await notes({ title: "asc" }, () => true, [...locales]);
+    let left = 6;
+    const { job, reads, missing } = await on.run(on.read, async (count) => (left-- > 0 ? on.create(`a-${count}`) : undefined));
+    expect(job).toMatchObject({ phase: "finished", failure: null });
+    expect(missing(NOTES, on.ids)).toEqual([]);
+    expect(reads).toBe(once);
+  });
+
+  it("goes on as soon as the entries a round missed were read in a later one or are gone", async () => {
     const on = await notes();
+    const { job, reads, missing } = await on.run(on.read, async (count) => {
+      if (count > 4) expect(expectOk(await on.db.count(ENTRIES, { area: "ids", sourceId: "held" }))).toBe(1);
+      if (count === 1) for (const id of on.ids.slice(0, 2)) await on.remove(id);
+      if (count === 3) await on.remove(on.ids[10]);
+      await on.create(`z-${count}`);
+    });
+    expect(job).toMatchObject({ phase: "finished" });
+    const survivors = on.ids.filter((_id, n) => ![0, 1, 10].includes(n));
+    expect(missing(NOTES, survivors)).toEqual([]);
+    expect(reads).toBeGreaterThan(5);
+    expect(reads).toBeLessThanOrEqual(12);
+  });
+
+  it("holds an entry that was deleted and is restored under its id behind the reader", async () => {
+    const on = await notes();
+    const away = on.ids[15] ?? "";
+    const { job, reads, missing } = await on.run(on.read, async (count) => {
+      if (count === 1) await on.remove(away);
+      if (count === 2) expectOk(await on.content.imports.createWithId("notes", away, { title: titleOf(15) }, { locale: "de" }));
+      await on.create(`z-${count}`);
+    });
+    expect(job).toMatchObject({ phase: "finished" });
+    expect(missing(NOTES, on.ids)).toEqual([]);
+    expect(reads).toBeGreaterThan(4);
+  });
+
+  it("fails without a file when the read pipeline hides an entry and others come and go during every round, and says why and what to do", async () => {
+    const on = await notes({ title: "asc" }, ({ title }) => title !== titleOf(20));
     const { job, reads } = await on.run(on.read, async (count) => (await on.create(`a-${count}`), on.remove(on.ids[count])));
     expect(job).toMatchObject({ phase: "failed", parts: [], failure: { reason: "kept-changing", member: NOTES } });
-    expect(job?.failure?.message).toBe(`${NOTES} was read 5 times, and entries were created, changed or deleted during each of them, so the file could lack some`);
-    expect(on.warned).toEqual([expect.objectContaining({ reason: "kept-changing", hint: "export again when fewer entries are being created, changed or deleted" })]);
+    expect(job?.failure?.message).toBe(`${NOTES} was read 5 times, and entries were created, changed or deleted during each of them, so no file was made; ${QUIETER}`);
+    expect(on.warned).toEqual([expect.objectContaining({ reason: "kept-changing", hint: QUIETER })]);
     expect(reads).toBe(20);
+    expect(expectOk(await on.db.count(ENTRIES, {}))).toBe(0);
   });
 
-  it("never lacks an entry in silence, whatever changes between two reads", async () => {
+  it("keeps the ids it notes out of the report", async () => {
+    const on = await notes();
+    const seen: unknown[] = [];
+    await on.run(on.read, async (count) => {
+      const running = expectOk(await on.db.findOne<JobRow>(JOBS, { phase: "exporting" }));
+      if (count !== 2) return;
+      const control = createControl(config, { db: on.db, now: Date.now, removeParts: async () => null, failWithoutFiles: async () => null });
+      for (const outcome of [undefined, "failed"]) seen.push(expectOk(await control.report(running?.id ?? "", 100, 0, outcome)).items.map(({ area }) => area));
+    });
+    expect(seen).toEqual([Array.from({ length: 20 }, () => "content"), []]);
+  });
+
+  it("never lacks an entry or a language in silence, whatever changes between two reads", async () => {
     const outcomes: Record<string, number> = {};
     for (let seed = 1; seed <= 120; seed++) {
       let state = seed;
@@ -240,29 +323,45 @@ describe("transfer/default: an export of entries that change while it reads them
         return state % below;
       };
       const sorts: Sort[] = [{ title: "asc" }, { title: "desc" }, { updatedAt: "desc" }, { updatedAt: "asc" }];
-      const on = await notes(sorts[seed % sorts.length], seed % 3 === 0 ? ({ title }) => String(title).charCodeAt(4) % 3 !== 0 : () => true);
+      const hides = seed % 3 === 0;
+      const locales = seed % 2 === 0 ? ["de"] : ["de", "en"];
+      const on = await notes(sorts[random(sorts.length)], hides ? ({ title }) => String(title).charCodeAt(4) % 3 !== 0 : () => true, locales);
+      const translate = async (id: string) => expectOk(await on.content.update("notes", id, { title: `${id} in English` }, { locale: "en" }));
+      for (const id of on.ids) await translate(id);
       const left = random(3) === 0 ? Infinity : 2 + random(8);
       let always = await on.stored();
-      const { job, missing } = await on.run(on.read, async (reads) => {
+      let atEnd = always;
+      const away: string[] = [];
+      const { job, entries, missing } = await on.run(on.read, async (reads) => {
+        atEnd = await on.stored();
         if (reads > left) return;
         for (let n = random(3); n > 0; n--) {
           const now = expectOk(await on.content.list("notes")).items.map(({ id }) => id);
-          const any = now[random(now.length)];
+          const any = now[random(now.length)] ?? "";
           const title = `${["a", "m", "z"][random(3)]}-${String(random(1000)).padStart(3, "0")}`;
-          const what = random(3);
-          if (what === 0) await on.remove(any);
-          else if (what === 1) await on.rename(any, title);
-          else await on.create(title);
+          const what = random(4);
+          if (what === 0) {
+            await on.remove(any);
+            away.push(any);
+          } else if (what === 1) await on.rename(any, title);
+          else if (what === 2) await translate(await on.create(title));
+          else if (away.length > 0) {
+            const back = away.splice(random(away.length), 1)[0] ?? "";
+            expectOk(await on.content.imports.createWithId("notes", back, { title }, { locale: "de" }));
+            await translate(back);
+          }
           const shown = await on.stored();
           always = always.filter((id) => shown.includes(id));
         }
       });
-      const phase = String(job?.phase);
+      const phase = `${hides ? "hiding " : ""}${String(job?.phase)}`;
       outcomes[phase] = (outcomes[phase] ?? 0) + 1;
-      if (phase === "finished") expect(missing(NOTES, always), `seed ${seed}`).toEqual([]);
-      else expect(job?.failure, `seed ${seed}`).toMatchObject({ reason: "kept-changing" });
+      if (job?.phase === "finished") {
+        expect(missing(NOTES, hides ? always.filter((id) => atEnd.includes(id)) : on.ids.filter((id) => atEnd.includes(id))), `seed ${seed}`).toEqual([]);
+        if (!hides) expect(entries(NOTES).filter((entry) => Object.keys(entry.locales ?? {}).length !== locales.length), `seed ${seed}`).toEqual([]);
+      } else expect(job?.failure, `seed ${seed}`).toMatchObject({ reason: "kept-changing" });
     }
-    expect(outcomes.finished).toBeGreaterThan(80);
+    expect(outcomes.finished).toBeGreaterThan(70);
   });
 });
 

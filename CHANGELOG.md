@@ -2480,10 +2480,10 @@ section and later are checked against the rule reference.
   `POST /admin/users/:id/audit/anonymize` for that user again. The media list with a search or with subfolders orders
   items with the same value by their `id`.
 - `transfer-default`: an export no longer lacks entries without a word when others are created, moved or deleted while it
-  reads them, or a language of an entry created between the reads of two languages. When something changed during the read
-  of a collection, the media or the users, the export reads them again, and after five times without a quiet one it fails with the
-  new reason `kept-changing` instead of finishing with a file that could lack some. Affected: 6.1.0; an export made while entries were
-  being edited may lack some.
+  reads them, or a language of an entry created or deleted between the reads of two languages. The export reads a collection,
+  the media or the users again until it has read every entry that was there from the start. After five rounds in which it could not it
+  fails with the new reason `kept-changing` and makes no file. Affected: 6.1.0; an export made while entries were being
+  edited may lack some.
 - `transfer-default`: an export goes on behind a chunk of which the read pipeline shows no entry. It ended there, and the
   file lacked everything behind it. Affected: 6.1.0, with a read pipeline that takes entries out of the page it read.
 - `references-default`, `transfer-default`, `validate-jsonschema`, `contracts`: saving, checking and importing an entry

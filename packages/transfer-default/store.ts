@@ -135,6 +135,8 @@ export interface ExportRound {
   trace: string;
   /** The trace of the whole round before it; `null` in the first one. */
   before: string | null;
+  /** Whether the ids the store held before the first round are noted, and with them the ids each chunk answers. */
+  noted: boolean;
 }
 
 /** What an export reads and how far it got: its tasks, the current one and the offset of its next chunk. */
@@ -300,9 +302,10 @@ export interface JobRow extends Document {
 
 /**
  * The area an entry belongs to; `framing` is the framing of a media entry, staged as an entry of its own. The texts of
- * a medium per locale and the active flag of a user are entries the import adds after the check (`details`, `flag`).
+ * a medium per locale and the active flag of a user are entries the import adds after the check (`details`, `flag`). A row
+ * of the area `ids` is no entry: it holds ids an export has to read or has read.
  */
-export type Area = "content" | "media" | "framing" | "users" | "details" | "flag";
+export type Area = "content" | "media" | "framing" | "users" | "details" | "flag" | "ids";
 
 export interface EntryRow extends Document {
   jobId: string;

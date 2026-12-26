@@ -133,7 +133,7 @@ export function createExporter(config: TransferConfig, deps: ExporterDeps, info:
   const advancing = createAdvancing(deps.logger, "exports", () => advanceAll());
   const { nudge, track } = advancing;
   const hold = { now, stuckMs, staysHeld: advancing.staysHeld };
-  const rounds = createRounds({ content: deps.content, media: deps.media, now });
+  const rounds = createRounds({ db, content: deps.content, media: deps.media, now });
   const archivePrefix = (jobId: string): string => `${config.prefix}uploads/${jobId}/`;
 
   const keysOf = async (prefix: string, except?: string): Promise<Result<string[], KestrelError>> => {
@@ -321,8 +321,9 @@ export function createExporter(config: TransferConfig, deps: ExporterDeps, info:
     return isErr(put) ? put : ok({ file: [blob], checksum: createHash("sha256").update(loaded.value.data).digest("hex") });
   };
 
-  const appendItems = async (job: JobRow, plan: ExportPlan, task: ExportTask, items: readonly Record<string, unknown>[]): Promise<Result<number, KestrelError>> => {
+  const appendItems = async (job: JobRow, plan: ExportPlan, task: ExportTask, items: readonly Record<string, unknown>[]): Promise<Result<{ next: number; gone: ReadonlySet<string> }, KestrelError>> => {
     let next = plan.rows;
+    const gone = new Set<string>();
     const single = task.area === "content" && task.collection !== null && deps.content?.model().types[task.collection]?.kind === "single";
     const keyOf = (item: Record<string, unknown>): string | null => (single ? (task.collection ?? null) : typeof item.id === "string" ? item.id : null);
     const keyed = items.flatMap((item) => {
@@ -357,7 +358,10 @@ export function createExporter(config: TransferConfig, deps: ExporterDeps, info:
       } else {
         const staged = await stageFile(job, key);
         if (isErr(staged)) return staged;
-        if (staged.value === null) continue;
+        if (staged.value === null) {
+          gone.add(key);
+          continue;
+        }
         const framing = framingOf(item);
         const data: Record<string, unknown> = {
           id: key,
@@ -371,7 +375,7 @@ export function createExporter(config: TransferConfig, deps: ExporterDeps, info:
         if (isErr(created)) return created;
       }
     }
-    return ok(next);
+    return ok({ next, gone });
   };
 
   const describe = (request: ExportRequest): Result<ExportDescription, KestrelError> => {
@@ -456,7 +460,7 @@ export function createExporter(config: TransferConfig, deps: ExporterDeps, info:
       if (isErr(claimed)) return claimed;
       if (claimed.value !== 1) return ok({ skipped: "claimed by another run" });
       const chunk = info.chunkOf(pipeline);
-      const round = await rounds.begin(plan, chunk);
+      const round = await rounds.begin(job.value.id, plan, chunk);
       if (isErr(round)) return round;
       if (round.value !== null) {
         const noted = await db.updateMany<JobRow>(JOBS, { id: job.value.id, runId }, { plan: { ...plan, round: round.value } });
@@ -479,9 +483,9 @@ export function createExporter(config: TransferConfig, deps: ExporterDeps, info:
       const { items, total } = itemsOf(result);
       const rows = await appendItems(job, plan, task, items);
       if (isErr(rows)) return rows;
-      const position = await rounds.next(plan, { ids: items.map(({ id }) => id), total, size: info.chunkOf(task.pipeline) });
+      const position = await rounds.next(job.id, plan, { ids: items.map(({ id }) => id), gone: rows.value.gone, total, size: info.chunkOf(task.pipeline) });
       if (isErr(position)) return position;
-      const next: ExportPlan = { ...plan, ...position.value, scheduledAt: null, rows: rows.value, progressAt: now(), failed: null };
+      const next: ExportPlan = { ...plan, ...position.value, scheduledAt: null, rows: rows.value.next, progressAt: now(), failed: null };
       const moved = await db.updateMany<JobRow>(JOBS, { id: job.id, runId, phase: "exporting" }, { plan: next, generation: job.generation + 1, runId: null, claimedAt: null, attempts: 0, updatedAt: now() });
       if (isErr(moved)) return moved;
       if (moved.value === 1) return ok({ items: items.length });

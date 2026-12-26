@@ -12,7 +12,7 @@ import { changedMeanwhile, wrongPhase } from "./phase.ts";
 import type { CorrectedLine, CorrectedMoreLine } from "@michaelthielemann/kestrel-contracts/helpers/corrections";
 import type { TransferReportLine } from "@michaelthielemann/kestrel-contracts/transferContext";
 import type { OverwritePlan } from "./plan.ts";
-import { ENTRIES, JOBS, OPEN, type ConflictMode, type EntryCheck, type EntryFailure, type EntryRow, type JobKind, type JobRow, type Mode, type Outcome, type Pass, type Summary } from "./store.ts";
+import { ENTRIES, JOBS, OPEN, type Area, type ConflictMode, type EntryCheck, type EntryFailure, type EntryRow, type JobKind, type JobRow, type Mode, type Outcome, type Pass, type Summary } from "./store.ts";
 
 const DAY_MS = 86_400_000;
 
@@ -53,6 +53,8 @@ function labelOf(row: EntryRow): string | null {
   }
   return null;
 }
+
+const REPORTED: Area[] = ["content", "media", "framing", "users", "details", "flag"];
 
 /** What the job's creator and the holders of the import permission do with a job: check, confirm, cancel, retry, read its report. */
 export function createControl(config: TransferConfig, deps: { db: Persistence; now: () => number; removeParts: (jobId: string) => Promise<KestrelError | null>; failWithoutFiles: (job: JobRow) => Promise<KestrelError | null>; logger?: Logger | undefined }) {
@@ -175,7 +177,7 @@ export function createControl(config: TransferConfig, deps: { db: Persistence; n
 
     /** One page of a job's report, in entry order; `outcome` narrows it to one outcome. */
     async report(jobId: string, limit: number, offset: number, outcome?: string): Promise<Result<{ items: ReportEntry[]; total: number }, KestrelError>> {
-      const page = await db.findMany<EntryRow>(ENTRIES, { jobId, ...(outcome === undefined ? {} : { outcome }) }, { sort: { n: "asc" }, limit, offset, withTotal: true });
+      const page = await db.findMany<EntryRow>(ENTRIES, { jobId, ...(outcome === undefined ? { area: { in: REPORTED } } : { outcome }) }, { sort: { n: "asc" }, limit, offset, withTotal: true });
       if (isErr(page)) return page;
       const items = page.value.items.map((row): ReportEntry => {
         const check = row.check;
