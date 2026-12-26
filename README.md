@@ -156,7 +156,7 @@ line naming no migration.
 every field of the step inputs, the content model and the transfer file, and compares the fields of one kind. It prints
 the numbers and writes everything they count to `input-fields-report/report.txt`, which CI keeps for seven days as the
 artifact `input-fields-report-node-<version>`. A run without findings does not prove that fields of one kind are treated
-alike: what a module does behind the declaration is not seen, and neither is anything under "Not covered". The test
+alike: what a module does behind the declaration is not seen there, and neither is anything under "Not covered". The test
 fails on
 
 - a field without a kind: say in `scripts/inputFields/kinds.ts` what is entered there,
@@ -164,6 +164,16 @@ fails on
   alike, or say in `scripts/inputFields/knownDifferences.ts` what makes them differ today,
 - a Zod schema, a check of a value with one, or a step that reads the body and declares no input, that is not listed in
   `scripts/inputFields/places.ts`: name the input of the register that reads it, or why no field comes from it.
+
+What the modules make of a value is compared in `scripts/storedInputs.test.ts`. It starts `examples/minimal`, sends the same
+values over HTTP on every way a module gets a typed text on, such as creating, renaming and importing an account, and reads
+each one again. The report is `input-fields-report/stored.txt`. The test fails on
+
+- a value that is stored otherwise than in the like fields, or otherwise than it was sent without a correction in the
+  answer, unless `scripts/storedInputs/knownDifferences.ts` says what makes it so today,
+- a write whose answer gives another value than the next read, or any status but 200 and 400,
+- a field somebody types into that has no way: add one in `scripts/storedInputs/`, or say in `apart.ts` there why it needs
+  none.
 
 ## Conventions
 
