@@ -316,7 +316,7 @@ export default defineModule({
     list: { effect: "read", summary: `The jobs the caller started, the newest first, with their counts and, for a stopped one, the reason. ${OWN_ONLY}`, reads: ["identity", "query"], writes: ["result"], query: PAGE_QUERY, output: JOBS_PAGE, errors: { 400: "an invalid limit or offset" } },
     job: {
       effect: "read",
-      summary: `The caller's job params.id with its counts, one page of its failed entries with the reason of each, one page of the entries without an outcome, and one page of the entries of which a value was stored in another form than the action gave it or the trash held it; limit and offset hold for each. ${OWN_ONLY}`,
+      summary: `The caller's job params.id with its counts, one page of its failed entries with the reason of each, one page of the entries without an outcome, one page of the entries of which a value was stored in another form than the action gave it or the trash held it, and, for a restore, one page each of the entries with an empty required text and of those with a value that is no longer offered; limit and offset hold for each. ${OWN_ONLY}`,
       reads: ["params.id", "identity", "query"],
       writes: ["result"],
       query: PAGE_QUERY,
