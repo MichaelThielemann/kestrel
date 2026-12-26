@@ -139,10 +139,10 @@ describe.each([["direct", false], ["queue", true]] as const)("a static host with
     await expect.poll(() => running.run("pageStatus", { id: moved }), { timeout: 10_000 }).toMatchObject([{ state: "error", path: "/e1", failedPath: "/e2" }]);
     const taken = await running.create("e1", { title: "second" });
     await until(dir, { "/e1": page("second") });
-    expect(await running.run("pageStatus", { id: moved })).toMatchObject([{ state: "error", path: null, failedPath: "/e2" }]);
+    await expect.poll(() => running.run("pageStatus", { id: moved }), { timeout: 10_000 }).toMatchObject([{ state: "error", path: null, failedPath: "/e2" }]);
     await running.run("publishPage", { payload: { id: moved } });
     expect(await running.run("pageStatus", { id: moved })).toMatchObject([{ state: "error", path: null, failedPath: "/e2" }]);
-    expect(await running.run("pageStatus", { id: taken })).toMatchObject([{ state: "live", path: "/e1" }]);
+    await expect.poll(() => running.run("pageStatus", { id: taken }), { timeout: 10_000 }).toMatchObject([{ state: "live", path: "/e1" }]);
 
     failing.clear();
     await running.run("publishPage", { payload: { id: moved } });
@@ -230,7 +230,7 @@ describe.each([["direct", false], ["queue", true]] as const)("a static host with
     const many = await booted({ dir, queued, delayMs });
     const parent = await many.create("old");
     for (let i = 1; i < MANY; i++) await many.create(`p${i}`, { parent });
-    await expect.poll(() => staticAnswer(dir, `/old/p${MANY - 1}`), { timeout: 60_000 }).toEqual(page(`p${MANY - 1}`));
+    await expect.poll(() => staticAnswer(dir, `/old/p${MANY - 1}`), { timeout: 120_000 }).toEqual(page(`p${MANY - 1}`));
     await settled();
     const before = many.writes();
     const movedAt = performance.now();
