@@ -1934,6 +1934,7 @@
         "authz.describePipelineAccess",
         "authz.listRoles",
         "authz.fields",
+        "authz.keepFields",
         "authz.validateRoles"
       ],
       "eventHook": false,
@@ -3224,6 +3225,7 @@
         "revisions.list",
         "revisions.read",
         "revisions.restore",
+        "revisions.reportCopy",
         "revisions.reportRestore",
         "revisions.label",
         "revisions.reassignAuthor",
@@ -6642,6 +6644,7 @@
           "required": []
         },
         "errors": {
+          "400": "a field the caller must not change (details.reason \"kept-field\", named in details.fields)",
           "409": "a document with that id or a unique value already exists"
         }
       }
@@ -6823,7 +6826,7 @@
           "required": []
         },
         "errors": {
-          "400": "missing id",
+          "400": "missing id, or a field the caller must not change (details.reason \"kept-field\", named in details.fields)",
           "404": "no such document",
           "409": "a unique value already exists"
         }
@@ -6990,6 +6993,24 @@
         ],
         "writes": [
           "result?"
+        ],
+        "errors": {
+          "403": "no field grant on <arg> for a caller without an identity or a configured role"
+        }
+      }
+    },
+    {
+      "name": "authz.keepFields",
+      "module": "authz/roles",
+      "factory": true,
+      "description": {
+        "effect": "none",
+        "summary": "Name the fields of <arg> the caller may change, those authz.fields:<arg> lets it read whole, so that the write behind this step leaves every other field as it is and refuses a request that sends one; a caller kept to no grant may change every field",
+        "reads": [
+          "identity?"
+        ],
+        "writes": [
+          "keptFields?"
         ],
         "errors": {
           "403": "no field grant on <arg> for a caller without an identity or a configured role"
@@ -17484,6 +17505,7 @@
           },
           "additionalProperties": false
         },
+        "requiredUnless": "keptFields",
         "query": {
           "locale": {
             "type": "string",
@@ -17494,7 +17516,7 @@
           }
         },
         "errors": {
-          "400": "validation failed"
+          "400": "validation failed; or, by `details.reason`, the request sends a field its caller must not change (`kept-field`, named in `details.fields`), a required one of these is empty (`kept-required`) or refused (`kept-invalid`)"
         },
         "atomicSafe": true
       }
@@ -17525,6 +17547,7 @@
           },
           "additionalProperties": false
         },
+        "requiredUnless": "keptFields",
         "query": {
           "locale": {
             "type": "string",
@@ -17667,7 +17690,7 @@
           ]
         },
         "errors": {
-          "400": "validation failed",
+          "400": "validation failed; or, by `details.reason`, the request sends a field its caller must not change (`kept-field`, named in `details.fields`), a required one of these is empty (`kept-required`) or refused (`kept-invalid`)",
           "409": "a document with that id already exists"
         },
         "atomicSafe": true
@@ -17701,6 +17724,7 @@
           },
           "additionalProperties": false
         },
+        "requiredUnless": "keptFields",
         "query": {
           "locale": {
             "type": "string",
@@ -17843,7 +17867,7 @@
           ]
         },
         "errors": {
-          "400": "validation failed, or params.id is not a lower-case UUID",
+          "400": "validation failed, or params.id is not a lower-case UUID; or, by `details.reason`, the request sends a field its caller must not change (`kept-field`, named in `details.fields`), a required one of these is empty (`kept-required`) or refused (`kept-invalid`)",
           "409": "the id is taken (`details.reason` `exists`)"
         },
         "atomicSafe": true
@@ -17886,7 +17910,7 @@
           }
         },
         "errors": {
-          "400": "validation failed, an unknown locale, or params.id is not a lower-case UUID"
+          "400": "validation failed, an unknown locale, or params.id is not a lower-case UUID; or, by `details.reason`, the request sends a field its caller must not change (`kept-field`, named in `details.fields`), a required one of these is empty (`kept-required`) or refused (`kept-invalid`)"
         },
         "atomicSafe": true
       }
@@ -17917,6 +17941,7 @@
           },
           "additionalProperties": false
         },
+        "requiredUnless": "keptFields",
         "query": {
           "locale": {
             "type": "string",
@@ -18064,7 +18089,7 @@
           ]
         },
         "errors": {
-          "400": "validation failed",
+          "400": "validation failed; or, by `details.reason`, the request sends a field its caller must not change (`kept-field`, named in `details.fields`), a required one of these is empty (`kept-required`) or refused (`kept-invalid`)",
           "409": "expectedUpdatedAt is stale (details.reason \"stale\", details.updatedAt)"
         },
         "atomicSafe": true
@@ -18394,7 +18419,7 @@
           ]
         },
         "errors": {
-          "400": "validation failed",
+          "400": "validation failed; or, by `details.reason`, the request sends a field its caller must not change (`kept-field`, named in `details.fields`), a required one of these is empty (`kept-required`) or refused (`kept-invalid`)",
           "404": "not found",
           "409": "expectedUpdatedAt is stale (details.reason \"stale\", details.updatedAt)"
         },
@@ -18999,6 +19024,7 @@
           "params.id",
           "body",
           "payload",
+          "keptFields?",
           "unofferedRestore?"
         ],
         "errors": {
@@ -19057,7 +19083,7 @@
           "properties": {
             "_incomplete": {
               "type": "object",
-              "description": "the empty required fields the restored entry has, one entry of gaps per language; missing when it has none or did not stand live",
+              "description": "the empty required fields the restored entry has, one entry of gaps per language; missing when it has none or did not stand live, and without gaps when only fields are empty that the caller may not see",
               "properties": {
                 "locale": {
                   "type": "string"
@@ -20641,7 +20667,7 @@
           ]
         },
         "errors": {
-          "400": "missing id or expectedUpdatedAt, or a copy over maxSnapshotBytes (details.reason \"tooLarge\")",
+          "400": "missing id or expectedUpdatedAt, a copy over maxSnapshotBytes (details.reason \"tooLarge\"), or a field the caller must not change (details.reason \"kept-field\", named in details.fields)",
           "404": "no such document",
           "409": "stale (details.reason \"stale\")"
         },
@@ -20747,7 +20773,8 @@
           "body",
           "payload",
           "query",
-          "appliedCopy"
+          "appliedCopy",
+          "keptFields?"
         ],
         "query": {
           "locale": {
@@ -21200,6 +21227,25 @@
                   "items": {
                     "type": "string"
                   }
+                },
+                "notice": {
+                  "type": "object",
+                  "description": "Fields the restore left as they are because the account may not change them, for whoever that holds, whether or not the version differs in them",
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "kept-fields"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "message"
+                  ]
                 }
               },
               "required": [
@@ -21239,7 +21285,7 @@
       "factory": true,
       "description": {
         "effect": "read",
-        "summary": "Put a <arg> revision's snapshot into the body, so the steps behind it save it like any other write and branch the history at that revision; fields the model has dropped since are left out",
+        "summary": "Put a <arg> revision's snapshot into the body, so the steps behind it save it like any other write and branch the history at that revision; fields the model has dropped since are left out, and so are those the caller must not change, which keep the value they have",
         "reads": [
           "params.id",
           "params.revisionId"
@@ -21259,6 +21305,55 @@
       }
     },
     {
+      "name": "revisions.reportCopy",
+      "module": "revisions/default",
+      "factory": false,
+      "description": {
+        "effect": "none",
+        "summary": "Say in _appliedCopy.notice of the result, to a caller that sees the document in part, that the working copy revisions.applyCopy put on the context went into the document with every field; the words are the same whether or not it differed in those the caller does not see",
+        "reads": [
+          "appliedCopy?"
+        ],
+        "writes": [
+          "result._appliedCopy?"
+        ],
+        "extendsOutput": {
+          "type": "object",
+          "properties": {
+            "_appliedCopy": {
+              "type": "object",
+              "description": "Present for a caller that sees the document in part: the working copy went into the document with every field, whether or not it differs in those the caller does not see",
+              "properties": {
+                "notice": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "applied-fields"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "message"
+                  ]
+                }
+              },
+              "required": [
+                "notice"
+              ]
+            }
+          },
+          "required": []
+        },
+        "atomicSafe": true
+      }
+    },
+    {
       "name": "revisions.reportRestore",
       "module": "revisions/default",
       "factory": false,
@@ -21266,7 +21361,8 @@
         "effect": "none",
         "summary": "Add what the restore of this run left out to the result as `restore`; without a known content model the result stays as it is",
         "reads": [
-          "restoreReport?"
+          "restoreReport?",
+          "revisionParent?"
         ],
         "writes": [
           "result.restore?"
@@ -21291,6 +21387,25 @@
                   "items": {
                     "type": "string"
                   }
+                },
+                "notice": {
+                  "type": "object",
+                  "description": "Fields the restore left as they are because the account may not change them, for whoever that holds, whether or not the version differs in them",
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "kept-fields"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "message"
+                  ]
                 }
               },
               "required": [
@@ -27709,7 +27824,7 @@
           ]
         },
         "errors": {
-          "400": "missing id, or a time not in the future",
+          "400": "missing id, a time not in the future, or a state the caller does not see (details.reason \"kept-field\")",
           "404": "no such document or locale",
           "409": "the transition does not start from the state the document will be in"
         },
@@ -27746,7 +27861,7 @@
           ]
         },
         "errors": {
-          "400": "missing id"
+          "400": "missing id, or a state the caller does not see (details.reason \"kept-field\")"
         },
         "atomicSafe": true
       }
@@ -29632,6 +29747,7 @@
                 "status"
               ]
             },
+            "requiredUnless": "keptFields",
             "query": {
               "locale": {
                 "type": "string",
@@ -29808,7 +29924,7 @@
               ]
             },
             "errors": {
-              "400": "validation failed",
+              "400": "validation failed; or, by `details.reason`, the request sends a field its caller must not change (`kept-field`, named in `details.fields`), a required one of these is empty (`kept-required`) or refused (`kept-invalid`)",
               "409": "a document with that id already exists"
             },
             "atomicSafe": true
@@ -30202,6 +30318,7 @@
                 "status"
               ]
             },
+            "requiredUnless": "keptFields",
             "query": {
               "locale": {
                 "type": "string",
@@ -30419,7 +30536,7 @@
               ]
             },
             "errors": {
-              "400": "validation failed",
+              "400": "validation failed; or, by `details.reason`, the request sends a field its caller must not change (`kept-field`, named in `details.fields`), a required one of these is empty (`kept-required`) or refused (`kept-invalid`)",
               "409": "a document with that id already exists"
             },
             "atomicSafe": true
@@ -43349,6 +43466,25 @@
                       "items": {
                         "type": "string"
                       }
+                    },
+                    "notice": {
+                      "type": "object",
+                      "description": "Fields the restore left as they are because the account may not change them, for whoever that holds, whether or not the version differs in them",
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "kept-fields"
+                          ]
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ]
                     }
                   },
                   "required": [
@@ -50210,7 +50346,7 @@
           "module": "revisions/default",
           "description": {
             "effect": "read",
-            "summary": "Put a pages revision's snapshot into the body, so the steps behind it save it like any other write and branch the history at that revision; fields the model has dropped since are left out",
+            "summary": "Put a pages revision's snapshot into the body, so the steps behind it save it like any other write and branch the history at that revision; fields the model has dropped since are left out, and so are those the caller must not change, which keep the value they have",
             "reads": [
               "params.id",
               "params.revisionId"
@@ -50690,7 +50826,7 @@
               ]
             },
             "errors": {
-              "400": "validation failed",
+              "400": "validation failed; or, by `details.reason`, the request sends a field its caller must not change (`kept-field`, named in `details.fields`), a required one of these is empty (`kept-required`) or refused (`kept-invalid`)",
               "404": "not found",
               "409": "expectedUpdatedAt is stale (details.reason \"stale\", details.updatedAt)"
             },
@@ -50800,7 +50936,8 @@
             "effect": "none",
             "summary": "Add what the restore of this run left out to the result as `restore`; without a known content model the result stays as it is",
             "reads": [
-              "restoreReport?"
+              "restoreReport?",
+              "revisionParent?"
             ],
             "writes": [
               "result.restore?"
@@ -50825,6 +50962,25 @@
                       "items": {
                         "type": "string"
                       }
+                    },
+                    "notice": {
+                      "type": "object",
+                      "description": "Fields the restore left as they are because the account may not change them, for whoever that holds, whether or not the version differs in them",
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "kept-fields"
+                          ]
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ]
                     }
                   },
                   "required": [
@@ -52401,7 +52557,7 @@
               ]
             },
             "errors": {
-              "400": "missing id, or a time not in the future",
+              "400": "missing id, a time not in the future, or a state the caller does not see (details.reason \"kept-field\")",
               "404": "no such document or locale",
               "409": "the transition does not start from the state the document will be in"
             },
@@ -52584,7 +52740,7 @@
               ]
             },
             "errors": {
-              "400": "missing id, or a time not in the future",
+              "400": "missing id, a time not in the future, or a state the caller does not see (details.reason \"kept-field\")",
               "404": "no such document or locale",
               "409": "the transition does not start from the state the document will be in"
             },
@@ -54396,6 +54552,7 @@
               },
               "additionalProperties": false
             },
+            "requiredUnless": "keptFields",
             "query": {
               "locale": {
                 "type": "string",
@@ -54551,7 +54708,7 @@
               ]
             },
             "errors": {
-              "400": "validation failed",
+              "400": "validation failed; or, by `details.reason`, the request sends a field its caller must not change (`kept-field`, named in `details.fields`), a required one of these is empty (`kept-required`) or refused (`kept-invalid`)",
               "409": "expectedUpdatedAt is stale (details.reason \"stale\", details.updatedAt)"
             },
             "atomicSafe": true
@@ -54838,6 +54995,7 @@
                 "title"
               ]
             },
+            "requiredUnless": "keptFields",
             "query": {
               "locale": {
                 "type": "string",
@@ -55013,7 +55171,7 @@
               ]
             },
             "errors": {
-              "400": "validation failed",
+              "400": "validation failed; or, by `details.reason`, the request sends a field its caller must not change (`kept-field`, named in `details.fields`), a required one of these is empty (`kept-required`) or refused (`kept-invalid`)",
               "409": "expectedUpdatedAt is stale (details.reason \"stale\", details.updatedAt)"
             },
             "atomicSafe": true
@@ -57392,7 +57550,7 @@
               ]
             },
             "errors": {
-              "400": "missing id"
+              "400": "missing id, or a state the caller does not see (details.reason \"kept-field\")"
             },
             "atomicSafe": true
           }
@@ -57487,7 +57645,7 @@
               ]
             },
             "errors": {
-              "400": "missing id"
+              "400": "missing id, or a state the caller does not see (details.reason \"kept-field\")"
             },
             "atomicSafe": true
           }
@@ -58551,7 +58709,7 @@
               ]
             },
             "errors": {
-              "400": "validation failed",
+              "400": "validation failed; or, by `details.reason`, the request sends a field its caller must not change (`kept-field`, named in `details.fields`), a required one of these is empty (`kept-required`) or refused (`kept-invalid`)",
               "404": "not found",
               "409": "expectedUpdatedAt is stale (details.reason \"stale\", details.updatedAt)"
             },
@@ -59179,7 +59337,7 @@
               ]
             },
             "errors": {
-              "400": "validation failed",
+              "400": "validation failed; or, by `details.reason`, the request sends a field its caller must not change (`kept-field`, named in `details.fields`), a required one of these is empty (`kept-required`) or refused (`kept-invalid`)",
               "404": "not found",
               "409": "expectedUpdatedAt is stale (details.reason \"stale\", details.updatedAt)"
             },

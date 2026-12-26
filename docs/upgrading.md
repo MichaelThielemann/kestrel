@@ -1571,6 +1571,41 @@ that requires a signed-in caller or a permission `anonymous` lacks. A gate after
 pipeline that only reads passes. Gate it, or name it in `publicWrites` when it is meant to be reachable without
 signing in (a login, the second-factor setup). `pipelines/public-write` lists every such pipeline.
 
+### A field grant holds for writing too
+
+This concerns projects whose `authz-roles` config names a content type under `fields` for a role that writes it.
+
+In 6.x the grant cut only the answers of pipelines that end with `authz.fields`. A save by such a role emptied the
+fields it does not see in an entry of a single type, a restored version put them back to an old value, and the answer to
+the write contained them all. The role can now change only the fields its grant names whole, and the boot refuses
+(`attach-failed`, module `authz/roles`) a pipeline that writes the type without the two steps:
+
+```ts
+steps: ["authn.requireUser", "authz.require:pages.write", "authz.keepFields:pages", "validate.check:pages.body",
+        { atomic: ["content.update:pages"] }, "revisions.record:pages", "authz.fields:pages?shape=item"]
+```
+
+- `authz.keepFields:<type>` stands behind `authz.require` and in front of every step that handles the entry, also in the
+  pipelines that restore a version, save, apply or discard a working copy, restore from the trash, run or plan a transition,
+  take a plan back and remove a translation, and in front of `persistence.createOne` and `persistence.updateOne`.
+- `authz.fields:<type>?shape=item` comes last, behind the steps that write, in every one of them that answers the entry,
+  also where `content.get` or another read stands behind the write.
+- `revisions.reportCopy` stands behind the writes of the pipeline that runs `revisions.applyCopy`, as `revisions.reportRestore`
+  does for a restore. It tells the role that the copy went in with the fields it does not see.
+- Name in the grant what the client reads of the answer: `_corrected`, `_incomplete`, `_unoffered`, `updatedAt`, `_translations`, and
+  `restore` for a restored version, `_appliedCopy` for an applied working copy. Name the state field for a role that runs or plans transitions.
+- A client must leave out the fields the role does not receive, and must not send them as `null`: the write answers 400 with
+  `details.reason` `kept-field` and changes nothing.
+- A role that does not see a required field cannot create an entry of the type. Grant the field, or let another role create.
+
+`kestrel check` lists the pipelines of which the boot cannot be sure (`restricted-write`): only several such roles
+together hold the permissions, or the grant names the resource by another word than the type. The pipelines of bulk jobs, of
+imports and of exports are derived from these. Where you pass `moduleOfSteps` a list of your own to derive them, add
+`authz.keepFields` and `authz.fields` to the steps of `authz/roles` in it.
+
+Look at entries of single types such a role has saved with 6.x: an empty field the role does not see may have been lost by
+that save. The versions of the entry (`revisions.list`, `revisions.read`) hold the earlier value.
+
 ### Rate limit on public writes
 
 While a module registers `ratelimit.check` (`ratelimit-memory`, for example), a pipeline in `publicWrites` that does

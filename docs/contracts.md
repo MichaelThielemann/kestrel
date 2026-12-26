@@ -237,6 +237,27 @@ always a declared one: a step that ends the run without declaring `terminalOutpu
 `anonymous: "required"`, this is `authz-roles`' own check: another `authz@1` provider has neither the
 step nor the checks, so under it every caller receives the whole answer.
 
+### Fields a write must leave as they are
+
+`keptFields` (`@michaelthielemann/kestrel-contracts/keptFields`) is a context extension: `except` names the fields a run
+may change, and every other field of the entry it writes keeps its value. `authz.keepFields:<resource>` of `authz-roles`
+sets it for a caller kept to a field grant; without it a run may change every field. `whole` says that a step put a
+stored record into the payload that is written as it is, such as `content.loadTrash` and `revisions.applyCopy`.
+
+A step that writes an entry, or that answers something about one, honours it with the functions of
+`helpers/kept-fields`, so no module needs to know roles or merges by itself:
+
+| Function | What it does |
+|---|---|
+| `refusedSentFields` | the refusal (`kept-field`) of a request that sends a field the run must not change |
+| `heldFields` | the stored values to put under the sent ones, so that a replacing write keeps them |
+| `partedGaps` | the empty required fields, parted into those an answer may name and the others |
+| `keptFailure`, `refusedKept` | the refusals that name no field in the answer (`kept-required`, `kept-invalid`) and give the names, and the words of the check, to the log |
+| `withoutKept`, `withoutKeptCorrections` | values and corrections without the fields an answer must not name |
+
+A step of your own reads `ctx.keptFields` and does not have to declare it: the boot would otherwise ask for a step that
+writes it in projects without field grants.
+
 ## Contract test: `contracts/persistence2.contract.test.ts`
 
 Every implementation calls this function with a factory.

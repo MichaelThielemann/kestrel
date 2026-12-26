@@ -566,7 +566,15 @@ leaves the two timestamps out. A name such as `constructor` is an unknown field.
 `?status=x` or `?status[eq]=x` equals, `?status[in]=a,b` is one of, `?qty[gte]=5` and `?qty[lte]=5` bound a number, date or timestamp; a boolean takes `eq` only, and one field takes one operator.
 A value the field's schema rejects → 400 with `details.problems`; otherwise 400 with `details.reason` `invalid-filter-value`, `unsupported-filter-operator` or
 `conflicting-filter-operators` and `details.field`. A parameter for a field the argument does not list is ignored, and a fixed filter of the argument cannot be overridden.
-Put `authz.fields:<resource>?shape=list` after `content.list` in a pipeline a caller kept to a field grant reaches: a filter by a field the grant does not name whole → 400 with `details.reason` `unreadable-field`. `limit` and `offset` must be integers (`limit` ≥ 1, `offset` ≥ 0); an invalid value or a
+Put `authz.fields:<resource>?shape=list` after `content.list` in a pipeline a caller kept to a field grant reaches: a filter by a field the grant does not name whole → 400 with `details.reason` `unreadable-field`.
+
+A caller kept to a field grant changes only the fields it receives whole (`authz.keepFields:<resource>` in the write
+pipelines). It leaves the others out of a `POST`, `PATCH` or `PUT`, also as `null`: they keep their value, and a request that sends one → 400 with `details.reason`
+`kept-field` and the names in `details.fields`. A write such a field stands in the way of → 400 with `kept-required` (a
+required one is empty) or `kept-invalid` (its stored value is refused), without a name. The answer to a restore of a
+version then has `restore.notice` with `code` `kept-fields`.
+
+`limit` and `offset` must be integers (`limit` ≥ 1, `offset` ≥ 0); an invalid value or a
 `limit` above the ceiling (`maxLimit` in the `content/default` config, default 200) → 400. Without
 `limit`, the list returns at most `defaultLimit` items (`content/default` config, default `maxLimit`);
 `total` counts every match, so page through with `offset`. Write calls need `pages.write`, deletion needs `pages.delete`

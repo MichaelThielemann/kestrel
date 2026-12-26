@@ -326,6 +326,23 @@ a resource without an anonymous grant and for a grant naming a field no pipeline
 the grant does not name — one a module adds later included — never reaches a visitor. An answer a
 step ends the run with before the cut (`resolvePage`'s redirect hit) must be closed and fully granted.
 
+### What a Role with a Field Grant May Write
+
+A role `fields` names for a resource changes only the fields it receives whole. A pipeline that writes an entry
+says so in two places:
+
+```ts
+steps: ["authn.requireUser", "authz.require:pages.write", "authz.keepFields:pages", { atomic: ["content.update:pages"] },
+        "revisions.record:pages", "authz.fields:pages?shape=item"]
+```
+
+`authz.keepFields:<resource>` stands in front of the first step that handles the entry, also of `content.loadTrash`,
+`validate.check`, `references.check`, `workflow.guard` and `revisions.restore`. Every step behind it leaves the fields
+the caller does not see as they are, refuses a request that sends one, and names none in an answer.
+`authz.fields:<resource>?shape=item` ends the pipeline, because a write answers the whole entry. The boot refuses a
+pipeline such a role is sure to reach without them. See the
+[README of `authz-roles`](../packages/authz-roles/README.md).
+
 ### What a Client Can Rely On
 
 A client never gets the pattern matcher. `authz.describePipelineAccess`, behind
@@ -831,6 +848,9 @@ match the step's own declaration never reaches the step:
   fails with `VALIDATION`, `$.<name>`: "is required". The OpenAPI output marks such a parameter `required`. Boot
   fails a pipeline with a cron or event trigger whose step lists one (`unsatisfied-read`), since such a run carries a
   parameter only when an earlier step declares that it writes `query` or `query.<name>`.
+- `requiredUnless` names a context key. In a run where an earlier step set it, the check does not ask for the members
+  the top level of `input` lists as `required`, because the step judges them by what is stored. The `content.*` writes
+  name `keptFields`: the caller cannot send a required field it does not see.
 - Query parameters arrive as strings (repeated keys as string arrays). For the check the runner
   builds a coerced copy of the declared keys only: `"10"` → `10` for `integer`/`number`,
   `"true"`/`"false"` → boolean, a single string → `[string]` for an `array`; text that does not

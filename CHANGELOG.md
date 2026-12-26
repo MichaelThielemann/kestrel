@@ -69,6 +69,13 @@ section and later are checked against the rule reference.
   did in the usual one; before, only the elements went and their text stayed. That version drops the rest of a text with more than 1,000 elements inside each other without an error.
   Here such a text is refused at 512 and never stored shortened.
 
+- `authz-roles`: a role with a field grant (`fields`) received every field of an entry it wrote, also those its grant leaves
+  out, and could change them. In 6.0.0 to 6.1.0 `authz.fields` cut what a pipeline answers only where it stood, and neither the
+  boot nor `kestrel check` said that a write pipeline lacked it. Projects that name a content type under `fields` for a role that
+  writes it are concerned. The boot now refuses such a pipeline, and a refusal of a write names no field the role does not
+  receive. With one of these releases, end every pipeline that writes such a type with `authz.fields:<type>?shape=item`; what
+  the role sends is not limited by that. See `docs/upgrading.md` § A field grant holds for writing too.
+
 ### Breaking
 
 - `validate-jsonschema`: `validate.sanitize` and `validate.sanitizeHtml` refuse a text with more than 512 elements inside each other
@@ -1034,6 +1041,15 @@ section and later are checked against the rule reference.
   the name of the item. A host or a check of yours that expects ASCII names has to accept these. Names already stored do
   not change.
   Upgrade rule: none, by hand
+- `authz-roles`: **a field grant holds for writing too.** A role `fields` names for a content type changes only the fields
+  its grant names whole. The boot refuses a pipeline that writes the type and that such a role reaches, unless
+  `authz.keepFields:<type>` stands in front of the first step that handles the entry and `authz.fields:<type>?shape=item` at
+  the end, and `kestrel check` lists the ones it cannot be sure of (`restricted-write`). Behind the new step a request that
+  sends a field the role does not see, `null` included, answers 400 with `details.reason` `kept-field`; creating an entry of
+  a type with a required field it does not see answers 400 with `kept-required`, and so does a save or a transition that
+  leaves such a field empty in a live entry. A role that runs or plans transitions of `workflow-default` needs the state
+  field in its grant. `persistence.createOne` and `persistence.updateOne` refuse such a field as well. A project without `fields` needs nothing. See `docs/upgrading.md` § A field grant holds for writing too.
+  Upgrade rule: none, by hand
 
 ### Added
 
@@ -1046,6 +1062,22 @@ section and later are checked against the rule reference.
   written (`data/not-a-reference`). `DataContentField.reference` marks such a field in a plugin's `dataModel`.
 - `contracts`: `WriteCompanion` of `./helpers/content-writes` takes `before`, for a step that has to run ahead of the save,
   and `types`, the types that need it whether or not a pipeline names them.
+- `authz-roles`: `authz.keepFields:<resource>` puts the names of the fields a caller with a field grant may change into
+  `keptFields` on the context. It sets nothing for a caller that sees everything.
+- `contracts`: the context extension `keptFields` (`@michaelthielemann/kestrel-contracts/keptFields`) says which fields of an
+  entry a run must leave as they are, and `helpers/kept-fields` holds what a writing step needs to honour it: the refusal of
+  a sent field, the merge with what is stored, the empty required fields an answer may name, and the refusals that name
+  none. `content-default`, `revisions-default`, `migrations-default`, `workflow-default`, `site-default`,
+  `validate-jsonschema`, `references-default` and `redirects-default` use it, with the reasons `kept-field`, `kept-required`
+  and `kept-invalid`. See `docs/contracts.md` § Fields a write must leave as they are.
+- `core`: `describe().requiredUnless` names a context key. In a run where an earlier step set it, the input check does not
+  ask for the required members of the body, because the step judges them by what is stored. The boot refuses a value that
+  is no context key, a key every run may hold such as `body`, and one without an `input`.
+- `revisions-default`: `restore.notice` with the code `kept-fields` in the answer to a restore by a caller that sees the
+  document in part. It says with the same words in every such restore that the other fields keep the value of today. The
+  new step `revisions.reportCopy` tells such a caller in `_appliedCopy.notice`, with the code `applied-fields`, that an
+  applied working copy went into the document whole. A warning in the log names the hidden fields that both the copy and
+  the document changed when a copy moves to the changed document.
 - `validate-jsonschema`: the boot and `kestrel check` report a union in which one branch takes a string as HTML and
   another as plain text (`html-or-plain-text`), because such a string is cleaned. A `const` or an `enum` under one property
   that the branches require, such as `type` or `kind`, tells them apart, also for `validate.sanitize`.
@@ -2349,6 +2381,13 @@ section and later are checked against the rule reference.
   unlisted type keeps its name ending in `.bin` when it is uploaded again (`x-html.bin` became `x-html-bin.bin`), and a
   name in another script is no longer reduced to its extension.
 - `transfer-default`: an import gives a medium the file name the transfer file holds, such as one somebody renamed it to.
+- `content-default`, `revisions-default`: a save by a role with a field grant no longer empties the fields it does not see.
+  In 6.0.0 to 6.1.0 `content.set` replaced the whole entry, so a field the role never received, and therefore did not send,
+  was stored empty without a word; an entry with such a required field could not be saved at all. Restoring a version put
+  such fields back to the value of the version, also without a word. Projects that name a content type under `fields` for a
+  role that saves a single type or restores versions are concerned: where the project records versions, those of the entry
+  (`revisions.list`) hold what was lost. With one of these releases, let such a role write no single type and restore no
+  version. A pipeline needs `authz.keepFields` for it, see `docs/upgrading.md` § A field grant holds for writing too.
 - `site-default`, `delivery-static`: with `allowConcurrentProcesses: true`, the process that had not saved an entry
   answered with its old path, and when it published the entry, it removed the files of the page. No restart and no
   `delivery.resumeStale` brought them back. Each process now reads the stored paths before `site.resolve` and
