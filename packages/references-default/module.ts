@@ -4,6 +4,7 @@ import type { Identity } from "@michaelthielemann/kestrel-contracts/authn";
 import { AUTHZ, type AuthzError } from "@michaelthielemann/kestrel-contracts/authz";
 import { CONTENT } from "@michaelthielemann/kestrel-contracts/content";
 import { MEDIA } from "@michaelthielemann/kestrel-contracts/media";
+import { MIGRATIONS } from "@michaelthielemann/kestrel-contracts/migrations";
 import { PERSISTENCE } from "@michaelthielemann/kestrel-contracts/persistence2";
 import "@michaelthielemann/kestrel-contracts/transferContext";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
@@ -13,7 +14,7 @@ import { logWarn } from "@michaelthielemann/kestrel/logger";
 import { isErr, ok, type Result } from "@michaelthielemann/kestrel/result";
 import { customFailure } from "@michaelthielemann/kestrel/errors";
 import { createReferencesDefault, INDEX_BUILDING, MEDIA_TYPE_NOT_ACCEPTED, MEDIA_TYPE_NOT_ACCEPTED_STATUS, readSchemaFile, type IndexEntry, type References, type Referrer, type Refused, type SchemaSource } from "./impl.ts";
-import { buildAtStart, progressText } from "./rebuild.ts";
+import { keepBuilt, progressText, type Upkeep } from "./rebuild.ts";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 import { DELETE_REFUSAL_SCHEMA, deletePipelineSteps, type DeletePipelineRuns, type DeleteRefusal } from "@michaelthielemann/kestrel-contracts/helpers/deleteRefusals";
 import { parseStepArgument } from "@michaelthielemann/kestrel-contracts/helpers/step-argument";
@@ -42,9 +43,9 @@ function refusalReason(refused: Refused): string {
   return `${refused.path.length === 0 ? "" : `${refused.path.join(".")} `}accepts only ${refused.accept.join(", ")}; the chosen file is ${refused.contentType}`;
 }
 
-type Instance = References & { endBuild: () => Promise<void>; reportAccess?: (identity: Identity, type: string) => Promise<Result<boolean, AuthzError>>; reportTypes?: () => string[]; deletePipelineRuns?: DeletePipelineRuns };
+type Instance = References & { upkeep: Upkeep; reportAccess?: (identity: Identity, type: string) => Promise<Result<boolean, AuthzError>>; reportTypes?: () => string[]; deletePipelineRuns?: DeletePipelineRuns };
 
-const BUILDING = { 503: `the reference index is still being built after an update or a change of its configuration (\`details.reason\` \`${INDEX_BUILDING}\`, with \`done\` and \`total\`)` };
+const BUILDING = { 503: `the reference index is being built after an update, a change of its configuration or a call of \`references.rebuild\` (\`details.reason\` \`${INDEX_BUILDING}\`, with \`done\` and \`total\`)` };
 
 const guardSpec = (target: string): string => `references.guard:${target}`;
 
@@ -100,7 +101,7 @@ export default defineModule({
   name: "references/default",
   provides: [],
   requires: [CONTENT, PERSISTENCE],
-  optional: [MEDIA, AUTHZ],
+  optional: [MEDIA, AUTHZ, MIGRATIONS],
   configSchema,
 
   async setup(config, deps): Promise<Instance> {
@@ -119,8 +120,9 @@ export default defineModule({
       Date.now,
       deps.find(MEDIA),
       (message, data) => logWarn(deps.logger, message, data),
+      deps.find(MIGRATIONS),
     );
-    const instance = Object.assign(refs, { endBuild: await buildAtStart(refs, deps.logger) });
+    const instance = Object.assign(refs, { upkeep: await keepBuilt(refs, deps.logger) });
     if (verb === undefined || authz === undefined) return instance;
     return Object.assign(instance, { reportAccess: (identity: Identity, type: string) => authz.can(identity, `${type}.${verb}`), reportTypes: () => Object.keys(content.model().types) });
   },
@@ -143,7 +145,7 @@ export default defineModule({
     return { ok: true, note: progressText("the reference index", building), progress: { what: "reference index", ...progress, ...(failed ? { failed } : {}) } };
   },
 
-  teardown: (refs) => refs.endBuild(),
+  teardown: (refs) => refs.upkeep.end(),
 
   steps: (refs) => ({
     check: stepFactory((type: string) => async (ctx: Context) => {
@@ -273,7 +275,10 @@ export default defineModule({
     },
     rebuild: async (ctx: Context) => {
       const result = await refs.rebuild();
-      if (isErr(result)) return ctx.fail(result.error);
+      if (isErr(result)) {
+        refs.upkeep.retry(result.error);
+        return ctx.fail(result.error);
+      }
       return ok({ ...ctx, result: result.value });
     },
   }),

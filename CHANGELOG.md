@@ -1977,10 +1977,15 @@ section and later are checked against the rule reference.
   `TRANSIENT` (503, `Retry-After`, `details.reason` `reference-index-building` with `done` and `total`), since half an
   index would let a delete through that a reference forbids. A build that fails after the start is tried again by itself.
   See `docs/upgrading.md` § references-default: the index is built while the server answers.
-- `references-default`: a rebuild skips no entry when others are deleted while it runs, and a guard never finds an entry
-  without its references while the entry is indexed again. `references.scan` no longer blocks the server either.
-- `references-default`: an index whose build ended in the middle counts as unfinished also when the next start runs with the
-  configuration before the change.
+- `references-default`: `references.rebuild` runs in the same steps, and from its call until it is complete the steps that
+  read the index refuse with the same 503, so a delete never relies on references from before a migration. A process that
+  ends in between, at whatever point, builds the index anew at its next start, which refuses them until then, also when that
+  start runs with the configuration before the change. A failed rebuild is tried again by itself.
+- `references-default`: a rebuild skips no entry when others are deleted while it runs, and a save never leaves its entry
+  without references while it is indexed again. `references.scan` no longer blocks the server either.
+- `references-default`: the start builds the index anew after a migration `migrations-default` has applied since the last
+  build, and after the migrations of the same start. Until now a start whose module order put `references-default`
+  first indexed the entries from before the migration, and a process that ended before `references.rebuild` ran kept that index.
 - `content-default`: a `date` field written over HTTP as an ISO date or date-time is accepted, as documented; the
   declared input of the write steps refused every string with `expected number, got string`. The answer stays
   milliseconds. A step of a project's own behind `content.validate`, `content.planImport` or a write step now sees the

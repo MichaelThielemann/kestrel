@@ -4,6 +4,7 @@ import type { Content, ContentDocument, ContentModel, FieldDefinition, FieldType
 import { err, failure, isErr, ok, type KestrelError, type Result } from "@michaelthielemann/kestrel-contracts/errors";
 import { eachPage } from "@michaelthielemann/kestrel-contracts/helpers/paging";
 import type { MediaFiles } from "@michaelthielemann/kestrel-contracts/media";
+import type { Migrations } from "@michaelthielemann/kestrel-contracts/migrations";
 import type { Document, Persistence } from "@michaelthielemann/kestrel-contracts/persistence2";
 import type { FoundRef } from "@michaelthielemann/kestrel-contracts/transferContext";
 import { isGeneratedId } from "@michaelthielemann/kestrel-contracts/helpers/transfer";
@@ -117,15 +118,20 @@ export interface References {
   referrers(target: string, id: string): Promise<Result<Referrer[], ReferencesError>>;
   scan(): Promise<Result<{ checked: number; broken: number }, ReferencesError>>;
   report(target?: string): Promise<Result<IndexEntry[], ReferencesError>>;
-  /** Indexes every document again and then removes the entries whose document is gone, one rebuild after the other. The event loop gets its turn at least every few milliseconds, and saves may go on meanwhile. */
+  /**
+   * Indexes every document again and then removes the entries whose document is gone, one rebuild after the other. The
+   * event loop gets its turn at least every few milliseconds, and saves may go on meanwhile. From the call until the
+   * last rebuild asked for succeeds, `referrers`, `scan` and `report` answer `TRANSIENT` with `details.reason`
+   * {@link INDEX_BUILDING}, since they need the whole index, and the stored index counts as unfinished for the next
+   * start. A rebuild that cannot store that changes nothing and fails.
+   */
   rebuild(): Promise<Result<Rebuilt, ReferencesError>>;
   /**
-   * Rebuilds the index when the extraction config differs from the one it was built with, and records the new one at the
-   * end. From the call until it succeeds `referrers`, `scan` and `report` answer `TRANSIENT` with `details.reason`
-   * {@link INDEX_BUILDING}, since they need the whole index.
+   * Rebuilds the index as `rebuild` does when it is unfinished, or when the extraction config or the applied
+   * migrations differ from those it was built with. The refusal of reads starts with the call here, too.
    */
   reconcile(): Promise<Result<Reconciled, ReferencesError>>;
-  /** How far `reconcile` is, or `null` while the index is complete. */
+  /** How far the running or failed build is, or `null` while the index is complete. */
   building(): Building | null;
   /** Ends a rebuild or a scan after the document or entry it is at; an index that is not complete is built anew at the next start. */
   stop(): Promise<void>;
@@ -197,7 +203,7 @@ export function extractionHash(config: Config, model: ContentModel): string {
   return createHash("sha256").update(JSON.stringify(canonical(input))).digest("hex");
 }
 
-export function createReferencesDefault(config: Config, content: Content, db: Persistence, now: () => number = Date.now, media?: MediaFiles, warn: Warn = () => {}): References {
+export function createReferencesDefault(config: Config, content: Content, db: Persistence, now: () => number = Date.now, media?: MediaFiles, warn: Warn = () => {}, migrations?: Pick<Migrations, "list">): References {
   const model = content.model();
   const locales = model.locales ?? [];
   const fieldsOfType = (type: string, kind: FieldType): Array<[string, FieldDefinition]> =>
@@ -334,7 +340,15 @@ export function createReferencesDefault(config: Config, content: Content, db: Pe
   };
 
   const types = Object.keys(model.types).filter((type) => refFields(type).length > 0 || bodyFields(type).length > 0);
-  const whole = createRebuild({ db, content, hash: extractionHash(config, model), types, ready, write });
+  const extraction = extractionHash(config, model);
+  const hashNow = async (): Promise<Result<string, ReferencesError>> => {
+    const listed = await migrations?.list();
+    if (listed === undefined) return ok(extraction);
+    if (isErr(listed)) return err(failure("TRANSIENT", `references/default: the applied migrations could not be read: ${listed.error.message}`, { cause: listed.error }));
+    const applied = listed.value.applied.map(({ id }) => id).sort();
+    return ok(applied.length === 0 ? extraction : createHash("sha256").update(JSON.stringify([extraction, applied])).digest("hex"));
+  };
+  const whole = createRebuild({ db, content, hashNow, types, ready, write });
 
   return {
     async missing(type, data) {

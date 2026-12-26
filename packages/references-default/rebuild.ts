@@ -60,8 +60,8 @@ export function progressText(subject: string, { done, total, failed }: Building)
 export interface RebuildInput {
   db: Persistence;
   content: Content;
-  /** The hash of what the index extracts under the running configuration. */
-  hash: string;
+  /** Answers the hash of all that decides which rows a complete index holds, apart from the entries themselves. */
+  hashNow: () => Promise<Result<string, RebuildError>>;
   /** The types whose entries have rows. */
   types: readonly string[];
   ready: Promise<void>;
@@ -73,16 +73,26 @@ export interface RebuildInput {
  * Builds the index entry by entry while the process goes on serving. The walk pages by id, so an entry that is created
  * or deleted meanwhile moves no other one out of a page. An entry whose rows a save writes at the same moment is read
  * again after it, and the save never waits for the walk, since it may hold the store in an atomic group.
+ *
+ * From the call of a rebuild the index counts as incomplete: here through `building`, and for the next start through a
+ * stored hash that matches none, written ahead of the first changed row. Only the build of the newest call ends that.
  */
-export function createRebuild({ db, content, hash, types, ready, write }: RebuildInput) {
+export function createRebuild({ db, content, hashNow, types, ready, write }: RebuildInput) {
   const saves = new Map<string, Promise<void>>();
   let own: { key: string; overtaken: boolean } | null = null;
   let building: Building | null = null;
-  let complete = false;
+  let asked = 0;
   let stopping = false;
   let last: Promise<unknown> = Promise.resolve();
+  let lastMark: Promise<unknown> = Promise.resolve();
 
   const stopped = (): RebuildError | null => (stopping ? failure("TRANSIENT", "references/default: the work on the reference index was ended, because the server stops", { hint: "run the pipeline again once the server is up" }) : null);
+
+  const marking = <T>(work: () => Promise<T>): Promise<T> => {
+    const run = lastMark.then(work);
+    lastMark = run.catch(() => undefined);
+    return run;
+  };
 
   const alone = <T>(work: () => Promise<T>): Promise<T> => {
     const run = last.then(work);
@@ -179,54 +189,67 @@ export function createRebuild({ db, content, hash, types, ready, write }: Rebuil
     return isErr(row) ? row : ok(row.value?.hash ?? null);
   };
 
-  const writeHash = async (value: string): Promise<Result<void, RebuildError>> => {
-    const stored = await readHash();
-    if (isErr(stored)) return stored;
-    const written = stored.value === null ? await db.createOne(META, { id: EXTRACTION, hash: value }) : await db.updateOne(META, EXTRACTION, { hash: value });
-    return isErr(written) ? written : ok();
-  };
+  const markUnfinished = (): Promise<Result<void, RebuildError>> =>
+    marking(async () => {
+      await ready;
+      const stored = await readHash();
+      const marked: Result<unknown, RebuildError> = isErr(stored) || stored.value === null || stored.value === UNFINISHED ? stored : await db.updateOne(META, EXTRACTION, { hash: UNFINISHED });
+      if (!isErr(marked)) return ok();
+      return err(failure("TRANSIENT", `references/default: the reference index was not rebuilt, and a start before the next attempt may take it for complete, because it could not be marked as unfinished: ${marked.error.message}`, { cause: marked.error }));
+    });
 
-  const build = async (): Promise<Result<Rebuilt, RebuildError>> => {
-    const progress = building;
-    if (progress !== null) {
-      const total = await countEntries();
-      if (isErr(total)) return total;
-      Object.assign(progress, { done: 0, total: total.value, failed: false });
-    }
+  const markComplete = (turn: number, hash: string): Promise<Result<void, RebuildError>> =>
+    marking(async () => {
+      if (turn !== asked) return ok();
+      const stored = await readHash();
+      if (isErr(stored)) return stored;
+      const written = stored.value === null ? await db.createOne(META, { id: EXTRACTION, hash }) : await db.updateOne(META, EXTRACTION, { hash });
+      if (isErr(written)) return written;
+      if (turn === asked) building = null;
+      return ok();
+    });
+
+  const build = async (turn: number, progress: Building): Promise<Result<Rebuilt, RebuildError>> => {
+    const hash = await hashNow();
+    if (isErr(hash)) return hash;
+    const total = await countEntries();
+    if (isErr(total)) return total;
+    Object.assign(progress, { done: 0, total: total.value, failed: false });
     const pace = createPacer();
     const walked = await walk(pace, () => {
-      if (progress === null) return;
       progress.done += 1;
       progress.total = Math.max(progress.total, progress.done);
     });
     if (isErr(walked)) return walked;
     const dropped = await dropOrphans(pace);
     if (isErr(dropped)) return dropped;
-    const written = await writeHash(hash);
-    if (isErr(written)) return written;
-    building = null;
-    complete = true;
-    return walked;
+    const complete = await markComplete(turn, hash.value);
+    return isErr(complete) ? complete : walked;
   };
 
-  const orFailed = async <T>(work: () => Promise<Result<T, RebuildError>>): Promise<Result<T, RebuildError>> => {
+  const orFailed = async <T>(progress: Building, work: () => Promise<Result<T, RebuildError>>): Promise<Result<T, RebuildError>> => {
     let succeeded = false;
     try {
       const result = await work();
       succeeded = !isErr(result);
       return result;
     } finally {
-      if (!succeeded && building !== null) building.failed = true;
+      if (!succeeded) progress.failed = true;
     }
   };
 
-  const rebuild = (): Promise<Result<Rebuilt, RebuildError>> =>
-    alone(() =>
-      orFailed(async () => {
-        await ready;
-        return build();
+  const rebuild = (): Promise<Result<Rebuilt, RebuildError>> => {
+    asked += 1;
+    const turn = asked;
+    const progress = (building ??= { done: 0, total: 0, failed: false });
+    const marked = markUnfinished();
+    return alone(() =>
+      orFailed(progress, async () => {
+        const mark = await marked;
+        return isErr(mark) ? mark : build(turn, progress);
       }),
     );
+  };
 
   return {
     alone,
@@ -245,20 +268,22 @@ export function createRebuild({ db, content, hash, types, ready, write }: Rebuil
       });
     },
 
-    reconcile: async (): Promise<Result<Reconciled, RebuildError>> => {
-      if (complete) return ok({ rebuilt: false });
-      building ??= { done: 0, total: 0, failed: false };
-      return orFailed<Reconciled>(async () => {
-        await ready;
-        const stored = await readHash();
-        if (isErr(stored)) return stored;
-        if (stored.value === hash) {
-          building = null;
-          complete = true;
-          return ok({ rebuilt: false });
-        }
-        const marked = stored.value === null ? ok() : await writeHash(UNFINISHED);
-        if (isErr(marked)) return marked;
+    reconcile: (): Promise<Result<Reconciled, RebuildError>> => {
+      const before = asked;
+      const progress = (building ??= { done: 0, total: 0, failed: false });
+      return orFailed<Reconciled>(progress, async () => {
+        const current = await marking(async () => {
+          await ready;
+          const stored = await readHash();
+          if (isErr(stored)) return stored;
+          const hash = await hashNow();
+          if (isErr(hash)) return hash;
+          const matches = stored.value === hash.value;
+          if (matches && asked === before) building = null;
+          return ok(matches);
+        });
+        if (isErr(current)) return current;
+        if (current.value) return ok({ rebuilt: false });
         const built = await rebuild();
         return isErr(built) ? built : ok({ rebuilt: true, ...built.value });
       });
@@ -274,59 +299,81 @@ export function createRebuild({ db, content, hash, types, ready, write }: Rebuil
 
 interface Startable {
   reconcile(): Promise<Result<Reconciled, RebuildError>>;
+  rebuild(): Promise<Result<Rebuilt, RebuildError>>;
+  building(): Building | null;
   stop(): Promise<void>;
+}
+
+/** The work on the index a module started and has to end. */
+export interface Upkeep {
+  /** Logs `error`, with which a rebuild failed, and tries again after a growing pause until the index is complete. */
+  retry: (error: unknown) => void;
+  /** Ends the build and the attempts. */
+  end: () => Promise<void>;
 }
 
 /**
  * Brings the index to the running configuration. It answers once that is done, or after {@link BOOT_WAIT_MS} while the
- * build goes on beside the server. A build that fails within that time fails the start; a later failure is logged and
- * tried again after a growing pause. The answered function ends the build and the attempts.
+ * build goes on beside the server. A build that fails within that time fails the start; after a later failure it is
+ * tried again.
  */
-export async function buildAtStart(refs: Startable, logger: Logger): Promise<() => Promise<void>> {
+export async function keepBuilt(refs: Startable, logger: Logger): Promise<Upkeep> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   let wake = (): void => {};
   let ended = false;
+  let attempts: Promise<void> | undefined;
   const sleep = (ms: number): Promise<null> =>
     new Promise((resolve) => {
       wake = () => resolve(null);
       timer = setTimeout(wake, ms);
     });
 
-  const logged = (built: Reconciled): void => {
-    if (built.rebuilt) logger.info("references/default: index rebuilt", { documents: built.documents, entries: built.entries });
-  };
+  const built = ({ documents, entries }: Rebuilt): void => logger.info("references/default: index rebuilt", { documents, entries });
 
-  const goOn = async (first: Promise<Result<Reconciled, RebuildError>>): Promise<void> => {
-    let attempt = first;
-    for (let wait = FIRST_RETRY_MS; ; wait = Math.min(wait * 2, LAST_RETRY_MS)) {
-      const built = await attempt.catch((error: unknown) => err(error));
-      if (built.ok) return logged(built.value);
-      if (ended) return;
-      logger.error("references/default: the reference index could not be built, so what reads it is refused until an attempt succeeds", { ...errorData(built.error), retryInMs: wait });
+  const tryAgain = async (failed: unknown): Promise<void> => {
+    let error = failed;
+    for (let wait = FIRST_RETRY_MS; !ended; wait = Math.min(wait * 2, LAST_RETRY_MS)) {
+      logger.error("references/default: the reference index could not be built, so what reads it is refused until an attempt succeeds", { ...errorData(error), retryInMs: wait });
       const slept = sleep(wait);
       timer?.unref();
       await slept;
-      if (ended) return;
-      attempt = refs.reconcile();
+      if (ended || refs.building()?.failed !== true) return;
+      const again = await refs.rebuild().catch((thrown: unknown) => err(thrown));
+      if (again.ok) return built(again.value);
+      error = again.error;
     }
   };
 
+  const retry = (error: unknown): void => {
+    if (ended) return;
+    attempts ??= tryAgain(error).finally(() => {
+      attempts = undefined;
+    });
+  };
+
   const first = refs.reconcile();
-  const built = await Promise.race([first, sleep(BOOT_WAIT_MS)]).finally(() => clearTimeout(timer));
-  let going: Promise<void> | undefined;
-  if (built === null) {
+  const done = await Promise.race([first, sleep(BOOT_WAIT_MS)]).finally(() => clearTimeout(timer));
+  let beside: Promise<void> | undefined;
+  if (done === null) {
     logWarn(logger, "references/default: the reference index is still being built, so deletes, usage lists and the report of missing targets are refused with 503 until it is complete", { hint: "wait for the line \"references/default: index rebuilt\"; `kestrel status` shows how far it is" });
-    going = goOn(first);
-  } else if (isErr(built)) {
-    throw new Error(`references/default: the reference index could not be rebuilt: ${built.error.message}`);
-  } else {
-    logged(built.value);
+    beside = first.then((late) => {
+      if (!late.ok) retry(late.error);
+      else if (late.value.rebuilt) built(late.value);
+    }, retry);
+  } else if (isErr(done)) {
+    throw new Error(`references/default: the reference index could not be rebuilt: ${done.error.message}`);
+  } else if (done.value.rebuilt) {
+    built(done.value);
   }
-  return async () => {
-    ended = true;
-    clearTimeout(timer);
-    wake();
-    await refs.stop();
-    await going;
+  return {
+    retry,
+    async end() {
+      ended = true;
+      clearTimeout(timer);
+      wake();
+      await refs.stop();
+      await beside;
+      await attempts;
+    },
   };
 }

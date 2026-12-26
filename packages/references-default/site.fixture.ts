@@ -59,17 +59,25 @@ export interface Gate {
   waiting: Promise<void>;
 }
 
-export function gateAt(hooks: Hooks, reads: number): Gate {
-  let open = (): void => {};
-  let arrive = (): void => {};
-  const opened = new Promise<void>((resolve) => (open = resolve));
-  const waiting = new Promise<void>((resolve) => (arrive = resolve));
+export function gatesAt(hooks: Hooks, ...reads: number[]): Gate[] {
+  const held = reads.map((at) => {
+    let open = (): void => {};
+    let arrive = (): void => {};
+    const opened = new Promise<void>((resolve) => (open = resolve));
+    const waiting = new Promise<void>((resolve) => (arrive = resolve));
+    return { at, open, arrive, opened, waiting };
+  });
   let read = 0;
   hooks.get = async () => {
     read += 1;
-    if (read !== reads) return;
-    arrive();
-    await opened;
+    const gate = held.find(({ at }) => at === read);
+    if (gate === undefined) return;
+    gate.arrive();
+    await gate.opened;
   };
-  return { open, waiting };
+  return held;
+}
+
+export function gateAt(hooks: Hooks, reads: number): Gate {
+  return gatesAt(hooks, reads)[0]!;
 }

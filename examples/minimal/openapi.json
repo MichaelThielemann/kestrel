@@ -12522,7 +12522,7 @@
             }
           },
           "503": {
-            "description": "the reference index is still being built after an update or a change of its configuration (`details.reason` `reference-index-building`, with `done` and `total`)",
+            "description": "the reference index is being built after an update, a change of its configuration or a call of `references.rebuild` (`details.reason` `reference-index-building`, with `done` and `total`)",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -12849,7 +12849,7 @@
             }
           },
           "503": {
-            "description": "the reference index is still being built after an update or a change of its configuration (`details.reason` `reference-index-building`, with `done` and `total`)",
+            "description": "the reference index is being built after an update, a change of its configuration or a call of `references.rebuild` (`details.reason` `reference-index-building`, with `done` and `total`)",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -13056,7 +13056,7 @@
             }
           },
           "503": {
-            "description": "the reference index is still being built after an update or a change of its configuration (`details.reason` `reference-index-building`, with `done` and `total`)",
+            "description": "the reference index is being built after an update, a change of its configuration or a call of `references.rebuild` (`details.reason` `reference-index-building`, with `done` and `total`)",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -13270,7 +13270,7 @@
             }
           },
           "503": {
-            "description": "the reference index is still being built after an update or a change of its configuration (`details.reason` `reference-index-building`, with `done` and `total`); the store is unavailable",
+            "description": "the reference index is being built after an update, a change of its configuration or a call of `references.rebuild` (`details.reason` `reference-index-building`, with `done` and `total`); the store is unavailable",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -13550,7 +13550,7 @@
             }
           },
           "503": {
-            "description": "the reference index is still being built after an update or a change of its configuration (`details.reason` `reference-index-building`, with `done` and `total`); the store is unavailable",
+            "description": "the reference index is being built after an update, a change of its configuration or a call of `references.rebuild` (`details.reason` `reference-index-building`, with `done` and `total`); the store is unavailable",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -17941,7 +17941,7 @@
             }
           },
           "503": {
-            "description": "the reference index is still being built after an update or a change of its configuration (`details.reason` `reference-index-building`, with `done` and `total`)",
+            "description": "the reference index is being built after an update, a change of its configuration or a call of `references.rebuild` (`details.reason` `reference-index-building`, with `done` and `total`)",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -19886,7 +19886,7 @@
             }
           },
           "503": {
-            "description": "the reference index is still being built after an update or a change of its configuration (`details.reason` `reference-index-building`, with `done` and `total`)",
+            "description": "the reference index is being built after an update, a change of its configuration or a call of `references.rebuild` (`details.reason` `reference-index-building`, with `done` and `total`)",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -20997,7 +20997,7 @@
             }
           },
           "503": {
-            "description": "the reference index is still being built after an update or a change of its configuration (`details.reason` `reference-index-building`, with `done` and `total`); details.reason \"body-budget\": the bodies of other requests use up the memory set aside for uploads (details.pot \"files\") or for JSON and form fields (\"json\"), and nothing has run",
+            "description": "the reference index is being built after an update, a change of its configuration or a call of `references.rebuild` (`details.reason` `reference-index-building`, with `done` and `total`); details.reason \"body-budget\": the bodies of other requests use up the memory set aside for uploads (details.pot \"files\") or for JSON and form fields (\"json\"), and nothing has run",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -21503,7 +21503,7 @@
             }
           },
           "503": {
-            "description": "the reference index is still being built after an update or a change of its configuration (`details.reason` `reference-index-building`, with `done` and `total`); details.reason \"body-budget\": the bodies of other requests use up the memory set aside for uploads (details.pot \"files\") or for JSON and form fields (\"json\"), and nothing has run",
+            "description": "the reference index is being built after an update, a change of its configuration or a call of `references.rebuild` (`details.reason` `reference-index-building`, with `done` and `total`); details.reason \"body-budget\": the bodies of other requests use up the memory set aside for uploads (details.pot \"files\") or for JSON and form fields (\"json\"), and nothing has run",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -22607,7 +22607,7 @@
             }
           },
           "503": {
-            "description": "the reference index is still being built after an update or a change of its configuration (`details.reason` `reference-index-building`, with `done` and `total`); the store is unavailable",
+            "description": "the reference index is being built after an update, a change of its configuration or a call of `references.rebuild` (`details.reason` `reference-index-building`, with `done` and `total`); the store is unavailable",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",

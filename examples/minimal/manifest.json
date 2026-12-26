@@ -2713,7 +2713,8 @@
       ],
       "optional": [
         "media@1",
-        "authz@1"
+        "authz@1",
+        "migrations@1"
       ],
       "config": {
         "schema": {
@@ -19097,676 +19098,6 @@
       }
     },
     {
-      "name": "references.check",
-      "module": "references/default",
-      "factory": true,
-      "description": {
-        "effect": "read",
-        "summary": "Referenced ids of <arg> must exist, and a referenced media file must have a type its field accepts",
-        "reads": [],
-        "writes": [],
-        "input": {
-          "type": "object",
-          "additionalProperties": true
-        },
-        "errors": {
-          "400": "a referenced document does not exist (DANGLING_REF), or a referenced media file has a type its field does not accept (MEDIA_TYPE_NOT_ACCEPTED)"
-        },
-        "atomicSafe": true
-      }
-    },
-    {
-      "name": "references.remap",
-      "module": "references/default",
-      "factory": true,
-      "description": {
-        "effect": "read",
-        "summary": "Rewrite every reference of a <arg> entry in body and payload to the id remap.ids gives for <target>:<old id>, at the positions references.index indexes; write every reference found before the rewrite to foundRefs, and each field remap.defer names that the entry holds as null",
-        "reads": [
-          "remap?",
-          "body",
-          "payload"
-        ],
-        "writes": [
-          "body",
-          "payload",
-          "foundRefs"
-        ],
-        "input": {
-          "type": "object",
-          "additionalProperties": true
-        },
-        "errors": {
-          "400": "remap.defer names a field that is not an optional ref field, or a new id in remap.ids is not a lower-case UUID"
-        },
-        "atomicSafe": true
-      }
-    },
-    {
-      "name": "references.index",
-      "module": "references/default",
-      "factory": true,
-      "description": {
-        "effect": "write",
-        "summary": "Index the references of a <arg> document",
-        "reads": [
-          "result.id"
-        ],
-        "writes": [],
-        "atomicSafe": true
-      }
-    },
-    {
-      "name": "references.unindex",
-      "module": "references/default",
-      "factory": true,
-      "description": {
-        "effect": "write",
-        "summary": "Drop indexed references of a <arg> document",
-        "reads": [
-          "params.id"
-        ],
-        "writes": [],
-        "errors": {
-          "400": "missing id"
-        },
-        "atomicSafe": true
-      }
-    },
-    {
-      "name": "references.guard",
-      "module": "references/default",
-      "factory": true,
-      "description": {
-        "effect": "read",
-        "summary": "Refuse deletion while <arg> is referenced",
-        "reads": [
-          "params.id"
-        ],
-        "writes": [],
-        "errors": {
-          "400": "missing id",
-          "409": "still referenced",
-          "503": "the reference index is still being built after an update or a change of its configuration (`details.reason` `reference-index-building`, with `done` and `total`)"
-        },
-        "atomicSafe": true
-      }
-    },
-    {
-      "name": "references.referrers",
-      "module": "references/default",
-      "factory": true,
-      "description": {
-        "effect": "read",
-        "summary": "Documents referencing a <arg>",
-        "reads": [
-          "params.id"
-        ],
-        "writes": [
-          "result"
-        ],
-        "errors": {
-          "400": "missing id",
-          "503": "the reference index is still being built after an update or a change of its configuration (`details.reason` `reference-index-building`, with `done` and `total`)"
-        },
-        "output": {
-          "type": "object",
-          "properties": {
-            "referrers": {
-              "type": "array",
-              "items": {
-                "type": "object",
-                "properties": {
-                  "type": {
-                    "type": "string"
-                  },
-                  "fields": {
-                    "type": "array",
-                    "items": {
-                      "type": "string"
-                    }
-                  },
-                  "id": {
-                    "type": "string"
-                  },
-                  "via": {
-                    "type": "string",
-                    "enum": [
-                      "field",
-                      "body"
-                    ]
-                  },
-                  "locales": {
-                    "type": "array",
-                    "items": {
-                      "type": "string"
-                    },
-                    "description": "The locales under which the document references the target; empty when a reference sits in a field that is not localized, so the use holds in every language"
-                  }
-                },
-                "required": [
-                  "type",
-                  "fields",
-                  "id",
-                  "via",
-                  "locales"
-                ]
-              }
-            }
-          },
-          "required": [
-            "referrers"
-          ]
-        },
-        "atomicSafe": true
-      }
-    },
-    {
-      "name": "references.referrersMany",
-      "module": "references/default",
-      "factory": true,
-      "description": {
-        "effect": "read",
-        "summary": "Documents referencing each of up to 200 <arg> ids",
-        "reads": [],
-        "writes": [
-          "result"
-        ],
-        "query": {
-          "ids": {
-            "type": "string"
-          }
-        },
-        "output": {
-          "type": "object",
-          "properties": {
-            "referrers": {
-              "type": "object",
-              "additionalProperties": {
-                "type": "array",
-                "items": {
-                  "type": "object",
-                  "properties": {
-                    "type": {
-                      "type": "string"
-                    },
-                    "fields": {
-                      "type": "array",
-                      "items": {
-                        "type": "string"
-                      }
-                    },
-                    "id": {
-                      "type": "string"
-                    },
-                    "via": {
-                      "type": "string",
-                      "enum": [
-                        "field",
-                        "body"
-                      ]
-                    },
-                    "locales": {
-                      "type": "array",
-                      "items": {
-                        "type": "string"
-                      },
-                      "description": "The locales under which the document references the target; empty when a reference sits in a field that is not localized, so the use holds in every language"
-                    }
-                  },
-                  "required": [
-                    "type",
-                    "fields",
-                    "id",
-                    "via",
-                    "locales"
-                  ]
-                }
-              }
-            }
-          },
-          "required": [
-            "referrers"
-          ]
-        },
-        "errors": {
-          "400": "missing ids or more than 200 ids",
-          "503": "the reference index is still being built after an update or a change of its configuration (`details.reason` `reference-index-building`, with `done` and `total`)"
-        },
-        "atomicSafe": true
-      }
-    },
-    {
-      "name": "references.guardAll",
-      "module": "references/default",
-      "factory": true,
-      "description": {
-        "effect": "read",
-        "summary": "Refuse while any of result.ids of <arg> is referenced",
-        "reads": [
-          "result.ids"
-        ],
-        "writes": [],
-        "errors": {
-          "409": "still referenced",
-          "503": "the reference index is still being built after an update or a change of its configuration (`details.reason` `reference-index-building`, with `done` and `total`)"
-        }
-      }
-    },
-    {
-      "name": "references.dropReferenced",
-      "module": "references/default",
-      "factory": true,
-      "description": {
-        "effect": "read",
-        "summary": "Keep only the <arg> ids in result.ids that nothing references and add each referenced one to result.skipped as { id, reason: \"referenced\" }, so a following delete leaves it alone",
-        "reads": [
-          "result.ids",
-          "result.skipped?"
-        ],
-        "writes": [
-          "result.ids",
-          "result.skipped"
-        ],
-        "extendsOutput": {
-          "type": "object",
-          "properties": {
-            "ids": {
-              "type": "array",
-              "items": {
-                "type": "string"
-              }
-            },
-            "skipped": {
-              "type": "array",
-              "items": {
-                "type": "object",
-                "properties": {
-                  "id": {
-                    "type": "string"
-                  },
-                  "reason": {
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "id",
-                  "reason"
-                ]
-              }
-            }
-          },
-          "required": [
-            "ids",
-            "skipped"
-          ]
-        },
-        "errors": {
-          "503": "the reference index is still being built after an update or a change of its configuration (`details.reason` `reference-index-building`, with `done` and `total`)"
-        }
-      }
-    },
-    {
-      "name": "references.scan",
-      "module": "references/default",
-      "factory": false,
-      "description": {
-        "effect": "write",
-        "summary": "Re-check every reference",
-        "reads": [],
-        "writes": [
-          "result"
-        ],
-        "errors": {
-          "503": "the reference index is still being built after an update or a change of its configuration (`details.reason` `reference-index-building`, with `done` and `total`)"
-        },
-        "output": {
-          "type": "object",
-          "properties": {
-            "checked": {
-              "type": "number"
-            },
-            "broken": {
-              "type": "number"
-            }
-          },
-          "required": [
-            "checked",
-            "broken"
-          ]
-        }
-      }
-    },
-    {
-      "name": "references.report",
-      "module": "references/default",
-      "factory": false,
-      "description": {
-        "effect": "read",
-        "summary": "Broken references; with reportVerb only those of collections the caller may <fromType>.<reportVerb>",
-        "reads": [],
-        "writes": [
-          "result"
-        ],
-        "query": {
-          "target": {
-            "type": "string"
-          }
-        },
-        "errors": {
-          "400": "unknown target",
-          "503": "the reference index is still being built after an update or a change of its configuration (`details.reason` `reference-index-building`, with `done` and `total`)"
-        },
-        "output": {
-          "type": "array",
-          "items": {
-            "type": "object",
-            "properties": {
-              "fromType": {
-                "type": "string"
-              },
-              "fromId": {
-                "type": "string"
-              },
-              "field": {
-                "type": "string"
-              },
-              "locale": {
-                "type": "string"
-              },
-              "toTarget": {
-                "type": "string"
-              },
-              "toId": {
-                "type": "string"
-              },
-              "via": {
-                "type": "string",
-                "enum": [
-                  "field",
-                  "body"
-                ]
-              },
-              "broken": {
-                "type": "boolean"
-              },
-              "checkedAt": {
-                "type": [
-                  "number",
-                  "null"
-                ]
-              }
-            },
-            "required": [
-              "fromType",
-              "fromId",
-              "field",
-              "locale",
-              "toTarget",
-              "toId",
-              "via",
-              "broken",
-              "checkedAt"
-            ]
-          }
-        },
-        "atomicSafe": true
-      }
-    },
-    {
-      "name": "references.reportScope",
-      "module": "references/default",
-      "factory": false,
-      "description": {
-        "effect": "read",
-        "summary": "Whether references.report leaves rows out for the caller, as result.filtered",
-        "reads": [],
-        "writes": [
-          "result"
-        ],
-        "output": {
-          "type": "object",
-          "properties": {
-            "filtered": {
-              "type": "boolean"
-            }
-          },
-          "required": [
-            "filtered"
-          ]
-        },
-        "atomicSafe": true
-      }
-    },
-    {
-      "name": "references.rebuild",
-      "module": "references/default",
-      "factory": false,
-      "description": {
-        "effect": "write",
-        "summary": "Rebuild the reference index",
-        "reads": [],
-        "writes": [
-          "result"
-        ],
-        "output": {
-          "type": "object",
-          "properties": {
-            "documents": {
-              "type": "number"
-            },
-            "entries": {
-              "type": "number"
-            }
-          },
-          "required": [
-            "documents",
-            "entries"
-          ]
-        }
-      }
-    },
-    {
-      "name": "links.extract",
-      "module": "links/default",
-      "factory": true,
-      "description": {
-        "effect": "write",
-        "summary": "Index external links of <arg>",
-        "reads": [
-          "result.id"
-        ],
-        "writes": [],
-        "atomicSafe": true
-      }
-    },
-    {
-      "name": "links.unextract",
-      "module": "links/default",
-      "factory": true,
-      "description": {
-        "effect": "write",
-        "summary": "Drop indexed links of <arg>",
-        "reads": [
-          "params.id"
-        ],
-        "writes": [],
-        "errors": {
-          "400": "missing id"
-        },
-        "atomicSafe": true
-      }
-    },
-    {
-      "name": "links.check",
-      "module": "links/default",
-      "factory": false,
-      "description": {
-        "effect": "write",
-        "summary": "Check due links",
-        "reads": [],
-        "writes": [
-          "result"
-        ],
-        "output": {
-          "type": "object",
-          "properties": {
-            "urls": {
-              "type": "number"
-            },
-            "checked": {
-              "type": "number"
-            },
-            "broken": {
-              "type": "number"
-            },
-            "skipped": {
-              "type": "number"
-            }
-          },
-          "required": [
-            "urls",
-            "checked",
-            "broken",
-            "skipped"
-          ]
-        }
-      }
-    },
-    {
-      "name": "links.report",
-      "module": "links/default",
-      "factory": false,
-      "description": {
-        "effect": "read",
-        "summary": "Broken links; with reportVerb only those of collections the caller may <fromType>.<reportVerb>",
-        "reads": [],
-        "writes": [
-          "result"
-        ],
-        "query": {
-          "type": {
-            "type": "string"
-          }
-        },
-        "output": {
-          "type": "array",
-          "items": {
-            "type": "object",
-            "properties": {
-              "url": {
-                "type": "string"
-              },
-              "fromType": {
-                "type": "string"
-              },
-              "fromId": {
-                "type": "string"
-              },
-              "field": {
-                "type": "string"
-              },
-              "locale": {
-                "type": "string"
-              },
-              "ok": {
-                "type": [
-                  "boolean",
-                  "null"
-                ]
-              },
-              "status": {
-                "type": [
-                  "number",
-                  "null"
-                ]
-              },
-              "error": {
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
-              "checkedAt": {
-                "type": [
-                  "number",
-                  "null"
-                ]
-              }
-            },
-            "required": [
-              "url",
-              "fromType",
-              "fromId",
-              "field",
-              "locale",
-              "ok",
-              "status",
-              "error",
-              "checkedAt"
-            ]
-          }
-        },
-        "errors": {
-          "400": "unknown type"
-        },
-        "atomicSafe": true
-      }
-    },
-    {
-      "name": "links.reportScope",
-      "module": "links/default",
-      "factory": false,
-      "description": {
-        "effect": "read",
-        "summary": "Whether links.report leaves rows out for the caller, as result.filtered",
-        "reads": [],
-        "writes": [
-          "result"
-        ],
-        "output": {
-          "type": "object",
-          "properties": {
-            "filtered": {
-              "type": "boolean"
-            }
-          },
-          "required": [
-            "filtered"
-          ]
-        },
-        "atomicSafe": true
-      }
-    },
-    {
-      "name": "links.rebuild",
-      "module": "links/default",
-      "factory": false,
-      "description": {
-        "effect": "write",
-        "summary": "Rebuild the link index",
-        "reads": [],
-        "writes": [
-          "result"
-        ],
-        "output": {
-          "type": "object",
-          "properties": {
-            "documents": {
-              "type": "number"
-            },
-            "entries": {
-              "type": "number"
-            }
-          },
-          "required": [
-            "documents",
-            "entries"
-          ]
-        }
-      }
-    },
-    {
       "name": "revisions.saveCopy",
       "module": "revisions/default",
       "factory": true,
@@ -20962,6 +20293,676 @@
           "400": "missing id",
           "404": "no such revision",
           "500": "a migration failed (message names the migration, document and locale)"
+        }
+      }
+    },
+    {
+      "name": "references.check",
+      "module": "references/default",
+      "factory": true,
+      "description": {
+        "effect": "read",
+        "summary": "Referenced ids of <arg> must exist, and a referenced media file must have a type its field accepts",
+        "reads": [],
+        "writes": [],
+        "input": {
+          "type": "object",
+          "additionalProperties": true
+        },
+        "errors": {
+          "400": "a referenced document does not exist (DANGLING_REF), or a referenced media file has a type its field does not accept (MEDIA_TYPE_NOT_ACCEPTED)"
+        },
+        "atomicSafe": true
+      }
+    },
+    {
+      "name": "references.remap",
+      "module": "references/default",
+      "factory": true,
+      "description": {
+        "effect": "read",
+        "summary": "Rewrite every reference of a <arg> entry in body and payload to the id remap.ids gives for <target>:<old id>, at the positions references.index indexes; write every reference found before the rewrite to foundRefs, and each field remap.defer names that the entry holds as null",
+        "reads": [
+          "remap?",
+          "body",
+          "payload"
+        ],
+        "writes": [
+          "body",
+          "payload",
+          "foundRefs"
+        ],
+        "input": {
+          "type": "object",
+          "additionalProperties": true
+        },
+        "errors": {
+          "400": "remap.defer names a field that is not an optional ref field, or a new id in remap.ids is not a lower-case UUID"
+        },
+        "atomicSafe": true
+      }
+    },
+    {
+      "name": "references.index",
+      "module": "references/default",
+      "factory": true,
+      "description": {
+        "effect": "write",
+        "summary": "Index the references of a <arg> document",
+        "reads": [
+          "result.id"
+        ],
+        "writes": [],
+        "atomicSafe": true
+      }
+    },
+    {
+      "name": "references.unindex",
+      "module": "references/default",
+      "factory": true,
+      "description": {
+        "effect": "write",
+        "summary": "Drop indexed references of a <arg> document",
+        "reads": [
+          "params.id"
+        ],
+        "writes": [],
+        "errors": {
+          "400": "missing id"
+        },
+        "atomicSafe": true
+      }
+    },
+    {
+      "name": "references.guard",
+      "module": "references/default",
+      "factory": true,
+      "description": {
+        "effect": "read",
+        "summary": "Refuse deletion while <arg> is referenced",
+        "reads": [
+          "params.id"
+        ],
+        "writes": [],
+        "errors": {
+          "400": "missing id",
+          "409": "still referenced",
+          "503": "the reference index is being built after an update, a change of its configuration or a call of `references.rebuild` (`details.reason` `reference-index-building`, with `done` and `total`)"
+        },
+        "atomicSafe": true
+      }
+    },
+    {
+      "name": "references.referrers",
+      "module": "references/default",
+      "factory": true,
+      "description": {
+        "effect": "read",
+        "summary": "Documents referencing a <arg>",
+        "reads": [
+          "params.id"
+        ],
+        "writes": [
+          "result"
+        ],
+        "errors": {
+          "400": "missing id",
+          "503": "the reference index is being built after an update, a change of its configuration or a call of `references.rebuild` (`details.reason` `reference-index-building`, with `done` and `total`)"
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "referrers": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "type": {
+                    "type": "string"
+                  },
+                  "fields": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "id": {
+                    "type": "string"
+                  },
+                  "via": {
+                    "type": "string",
+                    "enum": [
+                      "field",
+                      "body"
+                    ]
+                  },
+                  "locales": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "description": "The locales under which the document references the target; empty when a reference sits in a field that is not localized, so the use holds in every language"
+                  }
+                },
+                "required": [
+                  "type",
+                  "fields",
+                  "id",
+                  "via",
+                  "locales"
+                ]
+              }
+            }
+          },
+          "required": [
+            "referrers"
+          ]
+        },
+        "atomicSafe": true
+      }
+    },
+    {
+      "name": "references.referrersMany",
+      "module": "references/default",
+      "factory": true,
+      "description": {
+        "effect": "read",
+        "summary": "Documents referencing each of up to 200 <arg> ids",
+        "reads": [],
+        "writes": [
+          "result"
+        ],
+        "query": {
+          "ids": {
+            "type": "string"
+          }
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "referrers": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string"
+                    },
+                    "fields": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "id": {
+                      "type": "string"
+                    },
+                    "via": {
+                      "type": "string",
+                      "enum": [
+                        "field",
+                        "body"
+                      ]
+                    },
+                    "locales": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      },
+                      "description": "The locales under which the document references the target; empty when a reference sits in a field that is not localized, so the use holds in every language"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "fields",
+                    "id",
+                    "via",
+                    "locales"
+                  ]
+                }
+              }
+            }
+          },
+          "required": [
+            "referrers"
+          ]
+        },
+        "errors": {
+          "400": "missing ids or more than 200 ids",
+          "503": "the reference index is being built after an update, a change of its configuration or a call of `references.rebuild` (`details.reason` `reference-index-building`, with `done` and `total`)"
+        },
+        "atomicSafe": true
+      }
+    },
+    {
+      "name": "references.guardAll",
+      "module": "references/default",
+      "factory": true,
+      "description": {
+        "effect": "read",
+        "summary": "Refuse while any of result.ids of <arg> is referenced",
+        "reads": [
+          "result.ids"
+        ],
+        "writes": [],
+        "errors": {
+          "409": "still referenced",
+          "503": "the reference index is being built after an update, a change of its configuration or a call of `references.rebuild` (`details.reason` `reference-index-building`, with `done` and `total`)"
+        }
+      }
+    },
+    {
+      "name": "references.dropReferenced",
+      "module": "references/default",
+      "factory": true,
+      "description": {
+        "effect": "read",
+        "summary": "Keep only the <arg> ids in result.ids that nothing references and add each referenced one to result.skipped as { id, reason: \"referenced\" }, so a following delete leaves it alone",
+        "reads": [
+          "result.ids",
+          "result.skipped?"
+        ],
+        "writes": [
+          "result.ids",
+          "result.skipped"
+        ],
+        "extendsOutput": {
+          "type": "object",
+          "properties": {
+            "ids": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "skipped": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "reason": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "id",
+                  "reason"
+                ]
+              }
+            }
+          },
+          "required": [
+            "ids",
+            "skipped"
+          ]
+        },
+        "errors": {
+          "503": "the reference index is being built after an update, a change of its configuration or a call of `references.rebuild` (`details.reason` `reference-index-building`, with `done` and `total`)"
+        }
+      }
+    },
+    {
+      "name": "references.scan",
+      "module": "references/default",
+      "factory": false,
+      "description": {
+        "effect": "write",
+        "summary": "Re-check every reference",
+        "reads": [],
+        "writes": [
+          "result"
+        ],
+        "errors": {
+          "503": "the reference index is being built after an update, a change of its configuration or a call of `references.rebuild` (`details.reason` `reference-index-building`, with `done` and `total`)"
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "checked": {
+              "type": "number"
+            },
+            "broken": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "checked",
+            "broken"
+          ]
+        }
+      }
+    },
+    {
+      "name": "references.report",
+      "module": "references/default",
+      "factory": false,
+      "description": {
+        "effect": "read",
+        "summary": "Broken references; with reportVerb only those of collections the caller may <fromType>.<reportVerb>",
+        "reads": [],
+        "writes": [
+          "result"
+        ],
+        "query": {
+          "target": {
+            "type": "string"
+          }
+        },
+        "errors": {
+          "400": "unknown target",
+          "503": "the reference index is being built after an update, a change of its configuration or a call of `references.rebuild` (`details.reason` `reference-index-building`, with `done` and `total`)"
+        },
+        "output": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "fromType": {
+                "type": "string"
+              },
+              "fromId": {
+                "type": "string"
+              },
+              "field": {
+                "type": "string"
+              },
+              "locale": {
+                "type": "string"
+              },
+              "toTarget": {
+                "type": "string"
+              },
+              "toId": {
+                "type": "string"
+              },
+              "via": {
+                "type": "string",
+                "enum": [
+                  "field",
+                  "body"
+                ]
+              },
+              "broken": {
+                "type": "boolean"
+              },
+              "checkedAt": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "fromType",
+              "fromId",
+              "field",
+              "locale",
+              "toTarget",
+              "toId",
+              "via",
+              "broken",
+              "checkedAt"
+            ]
+          }
+        },
+        "atomicSafe": true
+      }
+    },
+    {
+      "name": "references.reportScope",
+      "module": "references/default",
+      "factory": false,
+      "description": {
+        "effect": "read",
+        "summary": "Whether references.report leaves rows out for the caller, as result.filtered",
+        "reads": [],
+        "writes": [
+          "result"
+        ],
+        "output": {
+          "type": "object",
+          "properties": {
+            "filtered": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "filtered"
+          ]
+        },
+        "atomicSafe": true
+      }
+    },
+    {
+      "name": "references.rebuild",
+      "module": "references/default",
+      "factory": false,
+      "description": {
+        "effect": "write",
+        "summary": "Rebuild the reference index",
+        "reads": [],
+        "writes": [
+          "result"
+        ],
+        "output": {
+          "type": "object",
+          "properties": {
+            "documents": {
+              "type": "number"
+            },
+            "entries": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "documents",
+            "entries"
+          ]
+        }
+      }
+    },
+    {
+      "name": "links.extract",
+      "module": "links/default",
+      "factory": true,
+      "description": {
+        "effect": "write",
+        "summary": "Index external links of <arg>",
+        "reads": [
+          "result.id"
+        ],
+        "writes": [],
+        "atomicSafe": true
+      }
+    },
+    {
+      "name": "links.unextract",
+      "module": "links/default",
+      "factory": true,
+      "description": {
+        "effect": "write",
+        "summary": "Drop indexed links of <arg>",
+        "reads": [
+          "params.id"
+        ],
+        "writes": [],
+        "errors": {
+          "400": "missing id"
+        },
+        "atomicSafe": true
+      }
+    },
+    {
+      "name": "links.check",
+      "module": "links/default",
+      "factory": false,
+      "description": {
+        "effect": "write",
+        "summary": "Check due links",
+        "reads": [],
+        "writes": [
+          "result"
+        ],
+        "output": {
+          "type": "object",
+          "properties": {
+            "urls": {
+              "type": "number"
+            },
+            "checked": {
+              "type": "number"
+            },
+            "broken": {
+              "type": "number"
+            },
+            "skipped": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "urls",
+            "checked",
+            "broken",
+            "skipped"
+          ]
+        }
+      }
+    },
+    {
+      "name": "links.report",
+      "module": "links/default",
+      "factory": false,
+      "description": {
+        "effect": "read",
+        "summary": "Broken links; with reportVerb only those of collections the caller may <fromType>.<reportVerb>",
+        "reads": [],
+        "writes": [
+          "result"
+        ],
+        "query": {
+          "type": {
+            "type": "string"
+          }
+        },
+        "output": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "url": {
+                "type": "string"
+              },
+              "fromType": {
+                "type": "string"
+              },
+              "fromId": {
+                "type": "string"
+              },
+              "field": {
+                "type": "string"
+              },
+              "locale": {
+                "type": "string"
+              },
+              "ok": {
+                "type": [
+                  "boolean",
+                  "null"
+                ]
+              },
+              "status": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "error": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "checkedAt": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "url",
+              "fromType",
+              "fromId",
+              "field",
+              "locale",
+              "ok",
+              "status",
+              "error",
+              "checkedAt"
+            ]
+          }
+        },
+        "errors": {
+          "400": "unknown type"
+        },
+        "atomicSafe": true
+      }
+    },
+    {
+      "name": "links.reportScope",
+      "module": "links/default",
+      "factory": false,
+      "description": {
+        "effect": "read",
+        "summary": "Whether links.report leaves rows out for the caller, as result.filtered",
+        "reads": [],
+        "writes": [
+          "result"
+        ],
+        "output": {
+          "type": "object",
+          "properties": {
+            "filtered": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "filtered"
+          ]
+        },
+        "atomicSafe": true
+      }
+    },
+    {
+      "name": "links.rebuild",
+      "module": "links/default",
+      "factory": false,
+      "description": {
+        "effect": "write",
+        "summary": "Rebuild the link index",
+        "reads": [],
+        "writes": [
+          "result"
+        ],
+        "output": {
+          "type": "object",
+          "properties": {
+            "documents": {
+              "type": "number"
+            },
+            "entries": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "documents",
+            "entries"
+          ]
         }
       }
     },
@@ -26836,7 +26837,7 @@
             },
             "errors": {
               "400": "unknown target",
-              "503": "the reference index is still being built after an update or a change of its configuration (`details.reason` `reference-index-building`, with `done` and `total`)"
+              "503": "the reference index is being built after an update, a change of its configuration or a call of `references.rebuild` (`details.reason` `reference-index-building`, with `done` and `total`)"
             },
             "output": {
               "type": "array",
@@ -29166,7 +29167,7 @@
             "errors": {
               "400": "missing id",
               "409": "still referenced",
-              "503": "the reference index is still being built after an update or a change of its configuration (`details.reason` `reference-index-building`, with `done` and `total`)"
+              "503": "the reference index is being built after an update, a change of its configuration or a call of `references.rebuild` (`details.reason` `reference-index-building`, with `done` and `total`)"
             },
             "atomicSafe": true
           }
@@ -29430,7 +29431,7 @@
             "writes": [],
             "errors": {
               "409": "still referenced",
-              "503": "the reference index is still being built after an update or a change of its configuration (`details.reason` `reference-index-building`, with `done` and `total`)"
+              "503": "the reference index is being built after an update, a change of its configuration or a call of `references.rebuild` (`details.reason` `reference-index-building`, with `done` and `total`)"
             }
           }
         },
@@ -30228,7 +30229,7 @@
             "errors": {
               "400": "missing id",
               "409": "still referenced",
-              "503": "the reference index is still being built after an update or a change of its configuration (`details.reason` `reference-index-building`, with `done` and `total`)"
+              "503": "the reference index is being built after an update, a change of its configuration or a call of `references.rebuild` (`details.reason` `reference-index-building`, with `done` and `total`)"
             },
             "atomicSafe": true
           },
@@ -31897,7 +31898,7 @@
               ]
             },
             "errors": {
-              "503": "the reference index is still being built after an update or a change of its configuration (`details.reason` `reference-index-building`, with `done` and `total`)"
+              "503": "the reference index is being built after an update, a change of its configuration or a call of `references.rebuild` (`details.reason` `reference-index-building`, with `done` and `total`)"
             }
           }
         },
@@ -39324,7 +39325,7 @@
             ],
             "errors": {
               "400": "missing id",
-              "503": "the reference index is still being built after an update or a change of its configuration (`details.reason` `reference-index-building`, with `done` and `total`)"
+              "503": "the reference index is being built after an update, a change of its configuration or a call of `references.rebuild` (`details.reason` `reference-index-building`, with `done` and `total`)"
             },
             "output": {
               "type": "object",
@@ -39611,7 +39612,7 @@
             },
             "errors": {
               "400": "missing ids or more than 200 ids",
-              "503": "the reference index is still being built after an update or a change of its configuration (`details.reason` `reference-index-building`, with `done` and `total`)"
+              "503": "the reference index is being built after an update, a change of its configuration or a call of `references.rebuild` (`details.reason` `reference-index-building`, with `done` and `total`)"
             },
             "atomicSafe": true
           }
@@ -40491,7 +40492,7 @@
             ],
             "errors": {
               "400": "missing id",
-              "503": "the reference index is still being built after an update or a change of its configuration (`details.reason` `reference-index-building`, with `done` and `total`)"
+              "503": "the reference index is being built after an update, a change of its configuration or a call of `references.rebuild` (`details.reason` `reference-index-building`, with `done` and `total`)"
             },
             "output": {
               "type": "object",
@@ -40923,7 +40924,7 @@
             },
             "errors": {
               "400": "missing ids or more than 200 ids",
-              "503": "the reference index is still being built after an update or a change of its configuration (`details.reason` `reference-index-building`, with `done` and `total`)"
+              "503": "the reference index is being built after an update, a change of its configuration or a call of `references.rebuild` (`details.reason` `reference-index-building`, with `done` and `total`)"
             },
             "atomicSafe": true
           }
@@ -42929,7 +42930,7 @@
               ]
             },
             "errors": {
-              "503": "the reference index is still being built after an update or a change of its configuration (`details.reason` `reference-index-building`, with `done` and `total`)"
+              "503": "the reference index is being built after an update, a change of its configuration or a call of `references.rebuild` (`details.reason` `reference-index-building`, with `done` and `total`)"
             }
           }
         },
@@ -43235,7 +43236,7 @@
               ]
             },
             "errors": {
-              "503": "the reference index is still being built after an update or a change of its configuration (`details.reason` `reference-index-building`, with `done` and `total`)"
+              "503": "the reference index is being built after an update, a change of its configuration or a call of `references.rebuild` (`details.reason` `reference-index-building`, with `done` and `total`)"
             }
           }
         },
@@ -44365,7 +44366,7 @@
               "result"
             ],
             "errors": {
-              "503": "the reference index is still being built after an update or a change of its configuration (`details.reason` `reference-index-building`, with `done` and `total`)"
+              "503": "the reference index is being built after an update, a change of its configuration or a call of `references.rebuild` (`details.reason` `reference-index-building`, with `done` and `total`)"
             },
             "output": {
               "type": "object",
@@ -49744,7 +49745,7 @@
               "result"
             ],
             "errors": {
-              "503": "the reference index is still being built after an update or a change of its configuration (`details.reason` `reference-index-building`, with `done` and `total`)"
+              "503": "the reference index is being built after an update, a change of its configuration or a call of `references.rebuild` (`details.reason` `reference-index-building`, with `done` and `total`)"
             },
             "output": {
               "type": "object",

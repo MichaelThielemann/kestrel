@@ -183,6 +183,8 @@ describe("http.healthPath", () => {
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ ok: true, restartRequired: false, progress: [{ what: "index", percent: 48 }] });
     expect(kestrel.health().modules).toEqual([{ module: "watcher/switchable", ...state }]);
+    state = { ok: true, note: "20 of 41", progress: { what: "index", done: 20, total: 41, failed: true } };
+    expect(await (await fetch(`${base}/health`)).text()).toBe('{"ok":true,"restartRequired":false,"progress":[{"what":"index","percent":48,"failed":true}]}');
     state = { ok: true };
     expect(await (await fetch(`${base}/health`)).json()).toEqual({ ok: true, restartRequired: false });
     await kestrel.stop();

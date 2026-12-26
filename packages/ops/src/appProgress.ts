@@ -35,5 +35,5 @@ export async function readAppProgress(url: string): Promise<AppProgress[] | null
 export function progressWarning({ what, percent, failed }: AppProgress): string {
   return failed === true
     ? fixedText`the app could not build its ${what} (${percent} %) and refuses the requests that need it with 503; its log names the cause, and it tries again by itself`
-    : fixedText`the app is still building its ${what} (${percent} %) and refuses the requests that need it with 503 until it is complete; no action is needed`;
+    : fixedText`the app is still building its ${what} (${percent} %) and refuses the requests that need it with 503 until it is complete; a scheduled run it refuses does its work at its next schedule`;
 }

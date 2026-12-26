@@ -61,7 +61,8 @@ and a rename: `renameBlock(document, "serviced-apartments", "apartments")`.
 The boot-time `migrations.applied` (mode `"apply"`) fires inside `setup()`, before event triggers
 run in `start()`. With `events-direct` it is held in memory and runs its pipelines once `start()`
 does; a process that ends before that loses it, and the rebuilds an event trigger would run (paths,
-`references.rebuild`, `links.rebuild`) are then started through their own routes. With `events-queue` it is stored and delivered to every pipeline subscribed to it
+`links.rebuild`) are then started through their own routes. `references-default` builds its index anew at each
+start that finds a newly applied migration, without the event. With `events-queue` it is stored and delivered to every pipeline subscribed to it
 on the worker's first tick. An `apply()` triggered through a pipeline reaches event triggers with
 either module. After a partial failure the event still fires, covering only the migrations that
 were applied before the failing one.

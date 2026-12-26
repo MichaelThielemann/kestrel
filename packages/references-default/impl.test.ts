@@ -199,10 +199,11 @@ describe("references/default", () => {
       return { db, content, refs };
     }
 
-    it("keeps every referrer visible while the run goes on", async () => {
+    it("keeps every stored entry while the run goes on, and refuses to read them", async () => {
       const seen: number[] = [];
-      const { content, refs } = await withListHook(async (_call, live) => {
-        seen.push(expectOk(await live.referrers("media", "m1")).length);
+      const { db, content, refs } = await withListHook(async (_call, live) => {
+        expect(expectErr(await live.referrers("media", "m1"), "TRANSIENT").details).toMatchObject({ reason: "reference-index-building" });
+        seen.push(expectOk(await db.count(INDEX, { toId: "m1" })));
         return ok(undefined);
       });
       for (let i = 0; i < 120; i++) {
@@ -212,6 +213,7 @@ describe("references/default", () => {
       expect(expectOk(await refs.rebuild())).toEqual({ documents: 120, entries: 120 });
       expect(seen.length).toBeGreaterThan(1);
       expect(seen.filter((count) => count !== 120)).toEqual([]);
+      expect(expectOk(await refs.referrers("media", "m1"))).toHaveLength(120);
     });
 
     it("keeps the entries of a document visible while index() reads it", async () => {
@@ -227,9 +229,8 @@ describe("references/default", () => {
       expectOk(await refs.index("pages", page.id));
       sampling = true;
       expectOk(await refs.index("pages", page.id));
-      expectOk(await refs.rebuild());
       sampling = false;
-      expect(seen.length).toBeGreaterThan(1);
+      expect(seen.length).toBeGreaterThan(0);
       expect(seen.every((count) => count === 1)).toBe(true);
     });
 
@@ -246,11 +247,10 @@ describe("references/default", () => {
 
     it("removes entries of missing documents and of types without ref or json fields, keeps a document saved during the run", async () => {
       let late = "";
-      const { db, content, refs } = await withListHook(async (call, live, store) => {
-        if (call !== 1) return ok(undefined);
-        late = (await createDoc(store, "pages", { title: "late", hero: "m1" })).id;
+      const { db, content, refs } = await withListHook(async () => ok(undefined), async (live) => {
+        if (late !== "") return;
+        late = (await createDoc(content, "pages", { title: "late", hero: "m1" })).id;
         expectOk(await live.index("pages", late));
-        return ok(undefined);
       });
       const kept = await createDoc(content, "pages", { title: "kept", hero: "m1" });
       const stale = { field: "hero", locale: "", toTarget: "media", toId: "m1", broken: false, checkedAt: null };
@@ -268,7 +268,8 @@ describe("references/default", () => {
       expectOk(await refs.index("pages", page.id));
       await db.createOne(INDEX, { fromType: "pages", fromId: "deleted", field: "hero", locale: "", toTarget: "media", toId: "m1", broken: false, checkedAt: null });
       expectErr(await refs.rebuild(), "TRANSIENT");
-      expect(expectOk(await refs.referrers("media", "m1")).map((r) => r.id).sort()).toEqual(["deleted", page.id].sort());
+      expect(expectOk(await db.findMany<IndexEntry>(INDEX, {})).items.map((row) => row.fromId).sort()).toEqual(["deleted", page.id].sort());
+      expect(expectErr(await refs.referrers("media", "m1"), "TRANSIENT").details).toMatchObject({ reason: "reference-index-building", failed: true });
     });
   });
 
@@ -394,7 +395,7 @@ describe("references/default", () => {
     const { refs, content, db } = await setup();
     const page = await createDoc(content, "pages", { title: "a", hero: "m1" });
     expectOk(await refs.index("pages", page.id));
-    const steps = module.steps!(refs);
+    const steps = module.steps!(Object.assign(refs, { upkeep: { retry: () => {}, end: async () => {} } }));
     const calls: Array<() => Promise<Result<Context, KestrelError>>> = [
       () => steps.check("pages")(ctx({}, { title: "a", hero: "m1" })),
       () => steps.index("pages")(ctxWithResult({ id: page.id })),

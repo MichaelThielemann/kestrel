@@ -6,6 +6,7 @@ import type { Content, ContentDocument, ContentModel } from "@michaelthielemann/
 import { failure } from "@michaelthielemann/kestrel-contracts/errors";
 import { CONTENT } from "@michaelthielemann/kestrel-contracts/content";
 import { MEDIA } from "@michaelthielemann/kestrel-contracts/media";
+import { MIGRATIONS } from "@michaelthielemann/kestrel-contracts/migrations";
 import { PERSISTENCE } from "@michaelthielemann/kestrel-contracts/persistence2";
 import { createFakeMedia } from "@michaelthielemann/kestrel-contracts/testing/fakeMedia";
 import { createFakePersistence } from "@michaelthielemann/kestrel-contracts/testing/fakePersistence";
@@ -218,8 +219,8 @@ describe("references/default: a media target", () => {
     expect(await reasons({ media: false })).toEqual(["invalid config: targets.page.media: invalid_value"]);
   });
 
-  it("declares media@1 and authz@1 as optional and fails setup, naming the target, when a media target has no provider", async () => {
-    expect(module.optional).toEqual([MEDIA, AUTHZ]);
+  it("declares media@1, authz@1 and migrations@1 as optional and fails setup, naming the target, when a media target has no provider", async () => {
+    expect(module.optional).toEqual([MEDIA, AUTHZ, MIGRATIONS]);
     const deps = depsWith(new Map<string, unknown>([[CONTENT.name, fakeContent()], [PERSISTENCE.name, createFakePersistence()]]));
     const config = configSchema.parse({ targets: { media: { media: true } } });
     await expect(module.setup(config, deps)).rejects.toThrow('references/default: target "media" reads media@1, but no module provides it');

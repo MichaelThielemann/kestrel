@@ -27,25 +27,39 @@ read, fails setup. A file is read once at setup; with `watch: true` it is read a
 modification time changes, and a failed re-read keeps the last good schema, as does a re-read whose
 `x-kestrel-accept` setup would refuse; such a file is logged as a warning once and not read again until
 its modification time changes.
-The index rebuilds itself at boot whenever its extraction config changes: setup hashes the targets,
-the `ref` and `json` fields, the locales and the keywords the walk reads of each schema, compares the
+The index rebuilds itself at boot whenever its extraction config or the applied migrations change: setup
+hashes the targets, the `ref` and `json` fields, the locales, the keywords the walk reads of each schema
+and the ids of the migrations a `migrations@1` provider lists as applied, compares the
 hash with the one stored in `references_meta`, and on a difference (or no stored hash) rebuilds the
-index. Setup waits up to one second for it, which is enough for a small site; a longer rebuild goes on
+index. With such a provider the module is set up after it, so the build reads what a migration of the same
+start wrote. Setup waits up to one second for it, which is enough for a small site; a longer rebuild goes on
 beside the running server, one entry after the other, and gives requests their turn about every 10 ms.
-Until it is complete, every step that reads the index (`guard`, `guardAll`, `dropReferenced`,
+`references.rebuild` does the same work on request. From its call, and from the start of the build at boot,
+until the index is complete, every step that reads the index (`guard`, `guardAll`, `dropReferenced`,
 `referrers`, `referrersMany`, `report`, `scan`) refuses with `TRANSIENT` (503, `Retry-After: 5`) and
 `details: { reason: "reference-index-building", done, total, retryAfterSeconds }`, the reason exported
 as `INDEX_BUILDING` from `@michaelthielemann/kestrel-references-default/impl`, since an answer from half
 an index would let a delete through that a reference forbids. `check`, `index`, `unindex`, `remap` and
 `reportScope` work as always, so entries can be saved meanwhile: the rebuild reads an entry again that a
-save changes at the same moment. Until then the module's `health()` stays ok and carries a `note` and
-`progress` with the entries done, and `http.healthPath` and `kestrel status` show the percentage. The
-new hash is stored last: a process that ends in the middle rebuilds from the beginning at its next
-start. A rebuild that fails within the first second fails the boot. One that fails later is logged with
-its cause and tried again after 5 s, then after twice as long each time up to 5 min; `details.failed` is
+save changes at the same moment. While the index is not complete the module's `health()` stays ok and carries a `note` and
+`progress` with the entries done, and `http.healthPath` and `kestrel status` show the percentage. A
+rebuild marks the stored hash as unfinished before it changes the first entry of the index and stores the new hash
+last: a process that ends in between rebuilds from the beginning at its next start and refuses the reads until
+then. When the mark cannot be stored, the rebuild fails, says so and changes nothing. With several rebuilds asked for,
+only the end of the last one ends the refusal. A rebuild that fails within the first second of the boot fails the
+boot. One that fails later, a requested one included, is logged with its cause and tried again after 5 s, then after twice as long each time up to 5 min; `details.failed` is
 `true` from the failure until the next attempt begins. A schema that changes while the process runs
 (with `watch`) applies to later writes; the next boot rebuilds. Documents written while the module was
 not loaded are not picked up while the hash stays the same; `references.rebuild` repairs that.
+A migration that runs while the server answers (`migrations.apply`) changes entries without indexing them, and
+nothing is refused until `references.rebuild` is called: run it on `migrations.applied`. While `migrations/default` with
+`mode: "off"` leaves a migration pending, the index holds only what the current model finds in the entries as they are, so a
+reference at a place only the previous model knows protects nothing; delete nothing until the migration is applied and
+the index rebuilt.
+The refusal and the coordination between a rebuild and a save hold within one process. With
+`allowConcurrentProcesses` in `persistence-sqlite`, another process goes on reading the index during a rebuild, and what
+it saves at the same moment can be overwritten in the index by the older references: end the other processes that write or
+delete content before a rebuild.
 Targets are declared in config: `targets: { pages: { content: "pages" }, media: { media: true } }`;
 every `ref` field must point to a configured target (checked at boot). A target is a type of
 `content@1` (`{ content: "<type>" }`), the files of the `media@1` provider (`{ media: true }`), or a
@@ -104,10 +118,9 @@ does not exist, MEDIA_TYPE_NOT_ACCEPTED when a referenced media file has a type 
 before a delete (CONFLICT when the index still holds referrers); `references.scan` (cron) re-checks
 every entry and marks `broken`; `references.report` lists broken entries (optional `target` in the
 payload); `references.rebuild` reindexes every document of all content one by one and then removes the
-entries whose document no longer exists or whose type has no `ref` or `json` field any more, so the guards
-see every referrer while it runs, and a failed run leaves the entries it did not reach as they were. On a complete
-index it refuses nothing while it runs. Two rebuilds or scans never run at the same time: the later one waits and then reads every
-entry itself.
+entries whose document no longer exists or whose type has no `ref` or `json` field any more. From its call until it
+succeeds the steps that read the index refuse with 503, and a failed run leaves the entries it did not reach as they
+were. Two rebuilds or scans never run at the same time: the later one waits and then reads every entry itself.
 Reindexed entries start unchecked (`broken: false`), so `references.report` lists nothing for them until
 the next `references.scan`;
 `references.referrers:<target>` answers "who references `params.id`" (for delete dialogs) with
@@ -163,7 +176,7 @@ collections of the content model, whether or not that collection has a row to re
 
 <!-- kestrel-docs:start -->
 ## Generated from the manifest
-`@michaelthielemann/kestrel-references-default` – module `references/default`: provides no contract; requires `content@1`, `persistence@2`; optional `media@1`, `authz@1`.
+`@michaelthielemann/kestrel-references-default` – module `references/default`: provides no contract; requires `content@1`, `persistence@2`; optional `media@1`, `authz@1`, `migrations@1`.
 
 | Config | Type | Required | Default |
 |---|---|---|---|
@@ -180,13 +193,13 @@ collections of the content model, whether or not that collection has a row to re
 | `references.remap:<arg>` | Rewrite every reference of a <arg> entry in body and payload to the id remap.ids gives for <target>:<old id>, at the positions references.index indexes; write every reference found before the rewrite to foundRefs, and each field remap.defer names that the entry holds as null | `remap?`, `body`, `payload` | `body`, `payload`, `foundRefs` | object | – | 400 remap.defer names a field that is not an optional ref field, or a new id in remap.ids is not a lower-case UUID | – | yes |
 | `references.index:<arg>` | Index the references of a <arg> document | `result.id` | – | – | – | – | – | yes |
 | `references.unindex:<arg>` | Drop indexed references of a <arg> document | `params.id` | – | – | – | 400 missing id | – | yes |
-| `references.guard:<arg>` | Refuse deletion while <arg> is referenced | `params.id` | – | – | – | 400 missing id; 409 still referenced; 503 the reference index is still being built after an update or a change of its configuration (`details.reason` `reference-index-building`, with `done` and `total`) | – | yes |
-| `references.referrers:<arg>` | Documents referencing a <arg> | `params.id` | `result` | – | { referrers: object[], … } | 400 missing id; 503 the reference index is still being built after an update or a change of its configuration (`details.reason` `reference-index-building`, with `done` and `total`) | – | yes |
-| `references.referrersMany:<arg>` | Documents referencing each of up to 200 <arg> ids | – | `result` | ?ids: string | { referrers: object, … } | 400 missing ids or more than 200 ids; 503 the reference index is still being built after an update or a change of its configuration (`details.reason` `reference-index-building`, with `done` and `total`) | – | yes |
-| `references.guardAll:<arg>` | Refuse while any of result.ids of <arg> is referenced | `result.ids` | – | – | – | 409 still referenced; 503 the reference index is still being built after an update or a change of its configuration (`details.reason` `reference-index-building`, with `done` and `total`) | – | no |
-| `references.dropReferenced:<arg>` | Keep only the <arg> ids in result.ids that nothing references and add each referenced one to result.skipped as { id, reason: "referenced" }, so a following delete leaves it alone | `result.ids`, `result.skipped?` | `result.ids`, `result.skipped` | – | { ids: string[], skipped: object[], … } | 503 the reference index is still being built after an update or a change of its configuration (`details.reason` `reference-index-building`, with `done` and `total`) | – | no |
-| `references.scan` | Re-check every reference | – | `result` | – | { checked: number, broken: number, … } | 503 the reference index is still being built after an update or a change of its configuration (`details.reason` `reference-index-building`, with `done` and `total`) | – | no |
-| `references.report` | Broken references; with reportVerb only those of collections the caller may <fromType>.<reportVerb> | – | `result` | ?target: string | object[] | 400 unknown target; 503 the reference index is still being built after an update or a change of its configuration (`details.reason` `reference-index-building`, with `done` and `total`) | – | yes |
+| `references.guard:<arg>` | Refuse deletion while <arg> is referenced | `params.id` | – | – | – | 400 missing id; 409 still referenced; 503 the reference index is being built after an update, a change of its configuration or a call of `references.rebuild` (`details.reason` `reference-index-building`, with `done` and `total`) | – | yes |
+| `references.referrers:<arg>` | Documents referencing a <arg> | `params.id` | `result` | – | { referrers: object[], … } | 400 missing id; 503 the reference index is being built after an update, a change of its configuration or a call of `references.rebuild` (`details.reason` `reference-index-building`, with `done` and `total`) | – | yes |
+| `references.referrersMany:<arg>` | Documents referencing each of up to 200 <arg> ids | – | `result` | ?ids: string | { referrers: object, … } | 400 missing ids or more than 200 ids; 503 the reference index is being built after an update, a change of its configuration or a call of `references.rebuild` (`details.reason` `reference-index-building`, with `done` and `total`) | – | yes |
+| `references.guardAll:<arg>` | Refuse while any of result.ids of <arg> is referenced | `result.ids` | – | – | – | 409 still referenced; 503 the reference index is being built after an update, a change of its configuration or a call of `references.rebuild` (`details.reason` `reference-index-building`, with `done` and `total`) | – | no |
+| `references.dropReferenced:<arg>` | Keep only the <arg> ids in result.ids that nothing references and add each referenced one to result.skipped as { id, reason: "referenced" }, so a following delete leaves it alone | `result.ids`, `result.skipped?` | `result.ids`, `result.skipped` | – | { ids: string[], skipped: object[], … } | 503 the reference index is being built after an update, a change of its configuration or a call of `references.rebuild` (`details.reason` `reference-index-building`, with `done` and `total`) | – | no |
+| `references.scan` | Re-check every reference | – | `result` | – | { checked: number, broken: number, … } | 503 the reference index is being built after an update, a change of its configuration or a call of `references.rebuild` (`details.reason` `reference-index-building`, with `done` and `total`) | – | no |
+| `references.report` | Broken references; with reportVerb only those of collections the caller may <fromType>.<reportVerb> | – | `result` | ?target: string | object[] | 400 unknown target; 503 the reference index is being built after an update, a change of its configuration or a call of `references.rebuild` (`details.reason` `reference-index-building`, with `done` and `total`) | – | yes |
 | `references.reportScope` | Whether references.report leaves rows out for the caller, as result.filtered | – | `result` | – | { filtered: boolean, … } | – | – | yes |
 | `references.rebuild` | Rebuild the reference index | – | `result` | – | { documents: number, entries: number, … } | – | – | no |
 

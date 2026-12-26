@@ -253,7 +253,7 @@ describe("status of what a running app still builds", () => {
     const s = await answering(JSON.stringify({ ok: true, restartRequired: false, progress: [{ what: "reference index", percent: 48 }] }));
     const { code, json, stderr } = await s.status();
     expect(json.building).toEqual([{ what: "reference index", percent: 48 }]);
-    expect(warningsOf(json)).toContain("the app is still building its reference index (48 %) and refuses the requests that need it with 503 until it is complete; no action is needed");
+    expect(warningsOf(json)).toContain("the app is still building its reference index (48 %) and refuses the requests that need it with 503 until it is complete; a scheduled run it refuses does its work at its next schedule");
     expect(stderr).toContain("still building its reference index (48 %)");
     expect(code).toBe(0);
   });

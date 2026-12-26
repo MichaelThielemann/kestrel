@@ -846,15 +846,25 @@ than its own timeout, and no wait of the tool extends that.
 
 #### The reference index after an update
 
-The first start after a change of the content model, the locales or the config of `references-default` builds
-the reference index anew. The start waits up to one second for it. After that the app is ready and goes on
+The first start after a change of the content model, the locales or the config of `references-default`, or with a
+newly applied migration, builds the reference index anew. The start waits up to one second for it. After that the app is ready and goes on
 building beside its requests: pages, saves and the health path answer as always, while deletes that a reference
 can forbid, usage lists, emptying the trash and the report of missing targets are refused with 503,
 `Retry-After: 5` and the `details.reason` `reference-index-building`. The log has a warning when the start did
 not wait for the end, and `references/default: index rebuilt` once the index is complete. `kestrel status` names
 the state with its percentage as a warning and in `building` of `--json`, when the target has a `readyUrl` whose
-answer passes on the `progress` of the health path, as `http.healthPath` does. No action is needed, and a
-process that ends meanwhile starts over at its next start.
+answer passes on the `progress` of the health path, as `http.healthPath` does. A process that ends meanwhile
+starts over at its next start.
+
+The same holds from every call of `references.rebuild`, by a route or on `migrations.applied`, until it is complete.
+
+The build needs nothing from you, but two things wait for a scheduled run, since a refused one is not repeated:
+
+- A cron that needs the index, such as the purge of the trash or of expired media or `references.scan`, and starts during the
+  build ends with the 503 and does its work at its next schedule. To have it earlier, run its pipeline again once the log says
+  `references/default: index rebuilt`.
+- A rebuilt index holds every reference as not yet checked, so the report of missing targets stays empty until
+  `references.scan` has run. Run it once after the build when you need the report before the next scheduled scan.
 
 Measured with the core, `persistence-sqlite`, `content-default` and `references-default` on an AMD Ryzen 9 7950X with an NVMe
 SSD and Node 22.23, three runs each, while other work kept the 32 threads of the machine busy (load average 36 to 59). An entry has two

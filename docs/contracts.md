@@ -493,7 +493,8 @@ format; the steps-only module `references-default` takes care of the rest with i
 - `references.scan` marks broken references via cron.
 - `references.report` lists them.
 - `references.rebuild` reindexes every document in place and drops the entries of documents that no
-  longer exist; the guards keep seeing every referrer while it runs.
+  longer exist. From its call until it succeeds, the guards and every other step that reads the index
+  refuse with 503 (`details.reason` `reference-index-building`), also after a restart in between.
 
 Targets are declared by its config: content types by name, everything else (media) by persistence
 collection.

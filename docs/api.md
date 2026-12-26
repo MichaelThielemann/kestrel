@@ -1340,7 +1340,8 @@ Stats: `failed` counts every run or step whose outcome is not ok — 4xx include
 | GET | `/admin/links/broken` | `[{ url, fromType, fromId, field, locale, ok, status, error, checkedAt }]` – external links that failed the nightly check (`?type=pages` filters) (`pages.manage`) |
 | POST | `/admin/links/rebuild` | `{ documents, entries }` (`pages.manage`) |
 
-After an update that changes the content model, the reference index can still be built while the server answers. Until it is complete,
+After an update that changes the content model, the reference index can still be built while the server answers, and
+`POST /admin/references/rebuild` builds it on request. From then until it is complete,
 `/admin/references/broken`, `/admin/references/to/…` and every delete a reference can forbid answer 503 (`TRANSIENT`) with
 `Retry-After` and `details: { reason: "reference-index-building", done, total, retryAfterSeconds }`, in entries of the content model, plus `failed: true` after a failed
 attempt. A client shows that the index is being built and how far it is, never that nothing refers to the item.

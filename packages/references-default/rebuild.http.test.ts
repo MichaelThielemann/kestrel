@@ -3,10 +3,12 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { CONTENT, type Content } from "@michaelthielemann/kestrel-contracts/content";
 import { MEDIA } from "@michaelthielemann/kestrel-contracts/media";
+import { MIGRATIONS, type Migrations } from "@michaelthielemann/kestrel-contracts/migrations";
 import { PERSISTENCE } from "@michaelthielemann/kestrel-contracts/persistence2";
 import { createFakeMedia } from "@michaelthielemann/kestrel-contracts/testing/fakeMedia";
 import { createFakePersistence } from "@michaelthielemann/kestrel-contracts/testing/fakePersistence";
 import { boot, defineModule, definePipeline, silentLogger, type Kestrel } from "@michaelthielemann/kestrel";
+import { ok } from "@michaelthielemann/kestrel/result";
 import references from "./module.ts";
 import { gateAt, site, targets } from "./site.fixture.ts";
 
@@ -15,14 +17,14 @@ afterEach(async () => {
   for (const close of closers.splice(0).reverse()) await close();
 });
 
-async function booted(content: Content): Promise<Kestrel> {
+async function booted(content: Content, migrate?: () => Migrations): Promise<Kestrel> {
   const db = createFakePersistence();
   const media = createFakeMedia();
   const configSchema = z.object({}).strict();
   const kestrel = await boot({
     config: {
       http: { port: 0, host: "127.0.0.1" },
-      modules: [{ use: "store", config: {} }, { use: "content", config: {} }, { use: "media", config: {} }, { use: "references", config: { targets } }],
+      modules: [{ use: "store", config: {} }, { use: "content", config: {} }, { use: "media", config: {} }, { use: "references", config: { targets } }, ...(migrate === undefined ? [] : [{ use: "migrations", config: {} }])],
       triggers: [{ http: "GET /used/:id", pipeline: "used" }],
     },
     modules: {
@@ -30,6 +32,7 @@ async function booted(content: Content): Promise<Kestrel> {
       content: defineModule({ name: "content/test", provides: [CONTENT], requires: [], configSchema, setup: async () => content }),
       media: defineModule({ name: "media/test", provides: [MEDIA], requires: [], configSchema, setup: async () => media }),
       references,
+      migrations: defineModule({ name: "migrations/test", provides: [MIGRATIONS], requires: [CONTENT], configSchema, setup: async () => migrate?.() ?? Promise.reject(new Error("not configured")) }),
     },
     pipelines: [definePipeline({ name: "used", steps: ["references.referrers:media"] })],
     logger: silentLogger,
@@ -79,5 +82,16 @@ describe("a server whose reference index has to be built", () => {
     const used = await fetch(`${base}/used/m1`);
     expect(used.status).toBe(200);
     expect(await used.json()).toMatchObject({ referrers: expect.objectContaining({ length: 40 }) as unknown });
+  });
+
+  it("indexes what a migration of the same start left, wherever the config lists it", async () => {
+    const { content, docs } = site(5);
+    const kestrel = await booted(content, () => {
+      for (const [id, doc] of docs) docs.set(id, { ...doc, hero: "m2" });
+      const notNeeded = () => Promise.reject(new Error("not needed"));
+      return { list: async () => ok({ applied: [{ id: "move", appliedAt: 1, documents: 5, durationMs: 1 }], pending: [] }), check: notNeeded, apply: notNeeded };
+    });
+    const used = await kestrel.run("used", { trigger: { kind: "http", name: "GET /used/:id" }, params: { id: "m2" } });
+    expect(used.result).toMatchObject({ referrers: expect.objectContaining({ length: 5 }) as unknown });
   });
 });
