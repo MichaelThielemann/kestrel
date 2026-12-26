@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CORRECTION_CHANGES, correctFolder, correctName, correctRedirectAddress, type CorrectedValue } from "./identifiers.ts";
+import { CORRECTION_CHANGES, correctFolder, correctName, correctRedirectAddress, type CorrectedValue , correctLinkAddress, LINK_ADDRESS_PARTS, type LinkAddressPart } from "./identifiers.ts";
 import { controlCharactersIn, removedCharacters } from "./text-characters.ts";
 import { canonicalName } from "./user-names.ts";
 
@@ -123,5 +123,36 @@ describe("helpers/identifiers", () => {
     const started = performance.now();
     from(`${"/ ".repeat(200_000)}a${"/ ".repeat(200_000)}`);
     expect(performance.now() - started).toBeLessThan(2_000);
+  });
+});
+
+describe("correctLinkAddress", () => {
+  const change = (value: string, part: LinkAddressPart) => correctLinkAddress(value, part);
+
+  it.each(LINK_ADDRESS_PARTS)("removes control characters anywhere and white space at the edges of a %s", (part) => {
+    expect(change("\u00a0 a\tb\nc\ufeff ", part)).toEqual({ value: "abc", changes: ["edge-white-space", "control-characters"], removed: ["U+0009", "U+000A"] });
+    expect(change("A b\u200bc", part)).toEqual({ value: "A b\u200bc", changes: [] });
+    expect(change("  ", part)).toEqual({ value: "", changes: ["edge-white-space"] });
+    expect(change("", part)).toEqual({ value: "", changes: [] });
+  });
+
+  it("removes the leading # of an anchor, and of an anchor only", () => {
+    expect(change("#top", "hash")).toEqual({ value: "top", changes: ["address-form"] });
+    expect(change(" ## top", "hash")).toEqual({ value: "top", changes: ["edge-white-space", "address-form"] });
+    expect(change("#", "hash")).toEqual({ value: "", changes: ["address-form"] });
+    expect(change("#top", "url")).toEqual({ value: "#top", changes: [] });
+  });
+
+  it("changes nothing a second time", () => {
+    const pieces = ["", " ", "#", "a", "\t", "\u00a0", "\u200b", "@", "/"];
+    for (const a of pieces) for (const b of pieces) for (const c of pieces) for (const d of pieces) for (const part of LINK_ADDRESS_PARTS) {
+      const once = change(`${a}${b}${c}${d}`, part).value;
+      expect(change(once, part)).toEqual({ value: once, changes: [] });
+    }
+  });
+
+  it("leaves a scheme and a protocol-relative address for the check to judge", () => {
+    expect(change(" javascript:alert(1)", "url").value).toBe("javascript:alert(1)");
+    expect(change("\u0000//evil.example", "url").value).toBe("//evil.example");
   });
 });

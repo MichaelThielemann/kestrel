@@ -51,6 +51,23 @@ therefore one problem, `must NOT have fewer than 2 items`, for a list with one e
 { "type": ["array", "null"], "maxItems": 5, "if": { "minItems": 1 }, "then": { "minItems": 2 } }
 ```
 
+`validate.check` also corrects. A string whose schema says `"x-kestrel-address"` holds a part of the address of a link:
+`"url"`, `"email"`, `"tel"` or `"hash"` (an anchor); any other value stops the boot, and so does the mark at a place the
+module does not read, such as `then`. For a schema with the mark the step first removes, at those strings, control
+characters wherever they stand (tab and line break included), white space at both edges and the `#` in front of an
+anchor, then judges the corrected value: `" javascript:x"` is corrected and still refused by its `pattern`. Nothing else
+is changed, neither letter case nor the Unicode form. A member of an object whose address is empty is left out, and an
+object of which only `type` then stays is stored as `null`, so a required link with an address of spaces is refused. The
+step notes each correction for the answer of the write (`_corrected`); `origin=trash` corrects nothing, and a schema
+without the mark is only judged, as before. The function is `correctLinkAddress` of
+`@michaelthielemann/kestrel-contracts/helpers/identifiers`, which a browser can load as well.
+
+```json
+{ "type": "object", "properties": { "type": { "type": "string" }, "url": { "type": "string", "x-kestrel-address": "url" } } }
+```
+
+A schema of your own, such as the one of a navigation, is corrected only where it carries the mark.
+
 `validate.sanitize:<type>.<field>` rewrites strings at schema positions marked `format: "html"`
 through an allowlist (`HTML_ALLOWLIST` in `sanitize.ts`: text/list/table tags, `a[href|title|target|rel]`,
 `img[src|alt|…]`, `id`/`class`/`lang`/`dir` on every element, schemes http/https/mailto/tel/kestrel,

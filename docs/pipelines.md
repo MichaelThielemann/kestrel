@@ -80,7 +80,7 @@ Steps are strings that Kestrel resolves against the step registry at boot. A pip
 `.ts` file under `pipelines/`, or an embedded host passes `PipelineDefinition` objects to `boot()`.
 An unknown step aborts boot. A step may appear more than once:
 `validate.check` comes before `validate.sanitize` (sanitizing needs a schema-conformant
-structure) and once more after it, so the stored body is guaranteed schema-conformant.
+structure; where the schema marks link addresses, this run corrects them as well) and once more after it, so the stored body is guaranteed schema-conformant.
 
 A pipeline that stores a field whose schema marks HTML (`format: "html"`) and does not run `validate.sanitize` and
 `validate.check` for it before the write stops the boot; without the check, HTML in a value of another shape than the schema
@@ -195,6 +195,11 @@ Names and addresses are what kestrel finds something by, and a space or a contro
 steps that write a user name, a role name, a redirect or a folder name correct such a value first and judge the corrected
 one after that, and the answer of the write names every correction in `_corrected`. What is corrected is in the README of
 each module; the form of the member is in [api.md](api.md#corrected-values).
+
+The address of a link is one of these: where a schema says `"x-kestrel-address"`, `validate.check` corrects the string,
+notes it and judges the corrected value (see the README of `validate-jsonschema`). Its manifest declares that write only
+for a field whose schema has the mark, so `corrections-not-answered` names only pipelines in which an address is
+corrected.
 
 What an editor writes as text is stored as sent, white space and control characters included. Two characters are the
 exception, because no text column and no browser holds them: U+0000 and a surrogate without its partner. The steps that

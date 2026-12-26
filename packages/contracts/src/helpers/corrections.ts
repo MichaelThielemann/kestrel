@@ -154,10 +154,27 @@ function correctedLine(ctx: Context, one: CorrectedAt): Omit<CorrectedLine, "rea
   return { ...(field === undefined ? {} : { field }), ...(fits(sent) ? { value: sent } : {}), ...correctionOf(one) };
 }
 
-function counted(before: NotedCorrections["changes"] | undefined, changed: readonly CorrectedAt[]): NotedCorrections["changes"] {
-  const counts = { "edge-white-space": 0, "control-characters": 0, "unicode-form": 0, "address-form": 0, shortened: 0, ...before };
-  for (const { changes } of changed) for (const change of changes) counts[change] += 1;
-  return counts;
+function joined(earlier: Correction, later: Correction): Correction {
+  const removed = [...new Set([...(earlier.removed ?? []), ...(later.removed ?? [])])].slice(0, REMOVED_LIMIT);
+  return {
+    path: later.path,
+    ...(later.written === undefined ? {} : { written: later.written }),
+    changes: CORRECTION_CHANGES.filter((change) => earlier.changes.includes(change) || later.changes.includes(change)),
+    ...(removed.length === 0 ? {} : { removed }),
+  };
+}
+
+function merged(before: NotedCorrections | undefined, added: readonly Correction[]): NotedCorrections {
+  const entries = new Map((before?.corrections ?? []).map((one) => [one.path, one]));
+  const counts = { "edge-white-space": 0, "control-characters": 0, "unicode-form": 0, "address-form": 0, shortened: 0, ...before?.changes };
+  let total = before?.total ?? 0;
+  for (const one of added) {
+    const earlier = entries.get(one.path);
+    if (earlier === undefined) total += 1;
+    for (const change of one.changes) if (!earlier?.changes.includes(change)) counts[change] += 1;
+    entries.set(one.path, earlier === undefined ? one : joined(earlier, one));
+  }
+  return { corrections: [...entries.values()], total, changes: counts };
 }
 
 function closingLine({ total, changes }: NotedCorrections): Omit<CorrectedMoreLine, "reason" | "document"> {
@@ -172,8 +189,9 @@ function closingLine({ total, changes }: NotedCorrections): Omit<CorrectedMoreLi
 
 /**
  * `ctx` with every value of `list` that was changed noted for the answer of the write: the first
- * {@link CORRECTIONS_LIMIT} in the order of the body one by one, all of them in the total. `list` holds the values of one
- * field in the order that field holds them. In the run of an import, whose answer nobody reads, the same ones become
+ * {@link CORRECTIONS_LIMIT} in the order of the body one by one, all of them in the total. A value noted before is one
+ * entry with every change of both and the value stored last. `list` holds the values of one field in the order that
+ * field holds them. In the run of an import, whose answer nobody reads, the same ones become
  * lines of the job's report ({@link CorrectedLine}) with the value of the file, about `document`, `params.id` unless
  * given; when there are more, a last line ({@link CorrectedMoreLine}) gives the number of all and how many have each change.
  * Called with the context the values were sent in, before a corrected payload replaces them.
@@ -182,11 +200,8 @@ export function noteCorrections(ctx: Context, list: readonly CorrectedAt[], docu
   const changed = list.filter(({ changes }) => changes.length > 0);
   if (changed.length === 0) return ctx;
   const first = firstInBody(ctx.payload, changed, fieldOf);
-  const corrections: NotedCorrections = {
-    corrections: firstInBody(ctx.payload, [...(ctx.corrections?.corrections ?? []), ...first.map(correctionOf)], fieldOf),
-    total: (ctx.corrections?.total ?? 0) + changed.length,
-    changes: counted(ctx.corrections?.changes, changed),
-  };
+  const noted = merged(ctx.corrections, changed.map(correctionOf));
+  const corrections: NotedCorrections = { ...noted, corrections: firstInBody(ctx.payload, noted.corrections, fieldOf) };
   for (const one of first) ctx.transferJob?.report({ reason: "corrected", document, ...correctedLine(ctx, one) });
   if (corrections.total > CORRECTIONS_LIMIT) ctx.transferJob?.report({ reason: "corrected-more", document, ...closingLine(corrections) });
   return { ...ctx, corrections };

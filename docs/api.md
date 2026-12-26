@@ -234,7 +234,11 @@ without Nuxt: [`../examples/h3`](../examples/h3).
   16, and is there exactly when `changes` holds `control-characters`. In a name, a file name or an address these are
   U+0000 to U+001F with tab and line break, U+007F to U+009F, U+FFFE, U+FFFF and a surrogate without its partner, in a
   text only U+0000 and such a surrogate, which is named by its number, such as `U+D83D`. A value nothing is left of is
-  refused like an empty one. A password is never corrected. No read answers the member, and a client does not send it
+  refused like an empty one, apart from a part of a link address: `url`, `email`, `tel` or `hash` of a link, where the
+  schema marks it, loses control characters, white space at its edges and, for an anchor, the `#` in front
+  (`address-form`), and nothing else. A part that is then empty is left out of the link and answered with `"written": ""`;
+  a link of which only `type` stays is `null`. A link sent without any address is accepted as it is, as far as the schema
+  of the field allows it. A password is never corrected. No read answers the member, and a client does not send it
   back: a closed body schema refuses it with 400. The report of an import names the same first 50 per entry and then the
   number of all, see [Corrected names and addresses](../packages/transfer-default/README.md#corrected-names).
 - <a id="length-limits"></a>**Length limits**: each kind of value has one greatest length on every way that writes it. The

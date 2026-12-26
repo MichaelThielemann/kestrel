@@ -32,3 +32,10 @@ export const FILLED_MARKS: readonly SchemaMark[] = ["x-kestrel-filled", "x-kestr
   consequence: "an empty place there would keep nothing from going live",
   byValidator: true,
 }));
+
+/** The mark of a string that holds a part of the address of a link, such as `"x-kestrel-address": "url"`, which `validate.check` corrects. */
+export const ADDRESS_MARK: SchemaMark = {
+  name: "x-kestrel-address",
+  marks: (node) => Object.hasOwn(node, "x-kestrel-address"),
+  consequence: "white space and control characters in an address there would be stored as they were sent",
+};

@@ -4,12 +4,14 @@ import { basename, dirname, resolve } from "node:path";
 import { Ajv2020, type ErrorObject, type ValidateFunction } from "ajv/dist/2020.js";
 import addFormats from "ajv-formats";
 import type { Completeness } from "@michaelthielemann/kestrel-contracts/completeness";
+import type { CorrectedAt } from "@michaelthielemann/kestrel-contracts/helpers/corrections";
 import type { Problem, Validate, Validation } from "@michaelthielemann/kestrel-contracts/validate";
-import { FILLED_MARKS, HTML_MARK } from "@michaelthielemann/kestrel-contracts/helpers/schema-marks";
+import { ADDRESS_MARK, FILLED_MARKS, HTML_MARK } from "@michaelthielemann/kestrel-contracts/helpers/schema-marks";
 import { schemaWalk, unreadMarksText } from "@michaelthielemann/kestrel-contracts/helpers/schema-walk";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import type { ModuleWarningInput } from "@michaelthielemann/kestrel/defineModule";
 import type { Logger } from "@michaelthielemann/kestrel/logger";
+import { checkAddressParts, correctAddresses, marksAddresses } from "./addresses.ts";
 import { withoutBounds } from "./bounds.ts";
 import { addDecimalsKeyword } from "./decimals.ts";
 import { compileWithGaps, type CompiledWithGaps } from "./gaps.ts";
@@ -49,6 +51,10 @@ export interface Validator extends Validate, Completeness {
   storedInspector(target: string): (value: unknown) => Inspection;
   sanitize(target: string, value: unknown): unknown;
   sanitizeHtml(html: string): string;
+  /** Whether the schema of `target` marks an address with `x-kestrel-address`. */
+  marksAddresses(target: string): boolean;
+  /** `value` with the marked addresses corrected, as `correctAddresses` of `./addresses.ts` does; a value over the size limits stays. */
+  correctAddresses(target: string, value: unknown): { value: unknown; corrected: CorrectedAt[] };
   /** The findings of a schema that is valid but can change plain text: see {@link mixedTexts}. */
   warnings(): ModuleWarningInput[];
   /** The fields whose schema marks HTML, as the schemas were when the module was set up. */
@@ -263,8 +269,9 @@ function compileChecked(schema: Record<string, unknown>): CompiledWithGaps {
 }
 
 function checkMarks(schema: Record<string, unknown>): void {
-  const unread = schemaWalk(schema, matchesPattern).unread([HTML_MARK, ...FILLED_MARKS]);
+  const unread = schemaWalk(schema, matchesPattern).unread([HTML_MARK, ADDRESS_MARK, ...FILLED_MARKS]);
   if (unread.length > 0) throw new Error(unreadMarksText(unread));
+  checkAddressParts(schema);
 }
 
 function compileSchema(schema: Record<string, unknown>): Compiled {
@@ -444,6 +451,12 @@ export async function createValidator(config: Config, root: string, logger: Logg
       return sanitizeBySchema(schema, value);
     },
     sanitizeHtml: sanitize,
+    marksAddresses: (target) => marksAddresses(compiledFor(target).schema),
+    correctAddresses(target, value) {
+      const { depth, nodes } = measure(value);
+      if (depth > config.maxDepth || nodes > config.maxNodes) return { value, corrected: [] };
+      return correctAddresses(compiledFor(target).schema, target.slice(target.indexOf(".") + 1), value);
+    },
     warnings: () => [...compiled].flatMap(([target, { schema }]) => mixedTextWarnings(target, schema)),
     htmlFields: fields,
     rawHtml,

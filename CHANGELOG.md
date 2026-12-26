@@ -27,6 +27,14 @@ section and later are checked against the rule reference.
 
 ### Breaking
 
+- `validate-jsonschema`: where a schema says `"x-kestrel-address": "url" | "email" | "tel" | "hash"`, `validate.check`
+  stores the address of a link without control characters, without white space at its edges and, for an anchor, without
+  the `#` in front, and answers it in `_corrected`, so the stored value can differ from the sent one. An empty address is
+  left out of the link instead of being refused by a `pattern`, and a link of which only `type` stays is stored as
+  `null`. An e-mail address is stored as typed: one with an umlaut domain stays so and is not turned into Punycode, which
+  is the job of whatever builds the `mailto:` link. A pipeline of your own that runs the step on such a field and does not
+  answer `_corrected` gets the boot warning `corrections-not-answered`. A schema without the mark is judged as before.
+  Upgrade rule: none, by hand
 - `validate-jsonschema`: the boot refuses a schema with `format: "html"` at a place `validate.sanitize` does not read
   (`if`, `then`, `else`, `not`, `contains`, `dependentSchemas`, `propertyNames`, `unevaluatedProperties`, `unevaluatedItems`
   and every keyword the module does not know), or with a `$ref` in it that is not by JSON Pointer or `$anchor`, or that

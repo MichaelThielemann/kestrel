@@ -2,6 +2,7 @@ import { z } from "zod";
 import "@michaelthielemann/kestrel-contracts/authn";
 import { COMPLETENESS } from "@michaelthielemann/kestrel-contracts/completeness";
 import { VALIDATE } from "@michaelthielemann/kestrel-contracts/validate";
+import { noteCorrections, NOTES_CORRECTIONS, unmergedCorrections } from "@michaelthielemann/kestrel-contracts/helpers/corrections";
 import { stepFactory, type Context } from "@michaelthielemann/kestrel/context";
 import { defineModule } from "@michaelthielemann/kestrel/defineModule";
 import { ok } from "@michaelthielemann/kestrel/result";
@@ -19,9 +20,10 @@ export const configSchema = z
   })
   .strict();
 
-function summaryOf(arg: string): string {
+function summaryOf(arg: string, corrects: boolean): string {
   const { target, stored } = checkArgument(arg);
-  return `Validate payload field ${target} against its JSON Schema${stored ? ", whose bounds refuse nothing here, since an entry of the trash was stored already" : ""}`;
+  const first = corrects ? `Correct the link addresses that the JSON Schema of payload field ${target} marks, then validate the field against it` : `Validate payload field ${target} against its JSON Schema`;
+  return `${first}${stored ? ", whose bounds refuse nothing here, since an entry of the trash was stored already" : ""}`;
 }
 
 export default defineModule({
@@ -38,7 +40,7 @@ export default defineModule({
 
   attach: (v, kestrel) => {
     checkStoredWiring(kestrel.describe());
-    for (const warning of v.warnings()) kestrel.warn?.(warning);
+    for (const warning of [...v.warnings(), ...unmergedCorrections(kestrel.describe(), "validate/jsonschema")]) kestrel.warn?.(warning);
     checkHtmlWrites(v, kestrel);
   },
 
@@ -60,8 +62,14 @@ export default defineModule({
       const { target, field, stored } = checkArgument(arg);
       if (!v.targets().includes(target)) throw new Error(`validate.check: no schema configured for "${target}"`);
       const inspect = stored ? v.storedInspector(target) : (value: unknown) => v.inspect(target, value);
-      return async (ctx: Context) => {
-        if (!(field in ctx.payload) || ctx.payload[field] === null) return ok(ctx);
+      const corrects = !stored && v.marksAddresses(target);
+      const corrected = (ctx: Context): Context => {
+        const found = v.correctAddresses(target, ctx.payload[field]);
+        return found.value === ctx.payload[field] ? ctx : { ...noteCorrections(ctx, found.corrected), payload: { ...ctx.payload, [field]: found.value } };
+      };
+      return async (given: Context) => {
+        if (!(field in given.payload) || given.payload[field] === null) return ok(given);
+        const ctx = corrects ? corrected(given) : given;
         const result = inspect(ctx.payload[field]);
         if (result.ok) return ok(ctx);
         const message = `${target}: ${result.problems.map((p) => `${p.path} ${p.message}`).join("; ")}`;
@@ -74,9 +82,13 @@ export default defineModule({
     }),
   }),
 
-  describe: () => ({
+  describe: (v) => ({
     sanitize: (target: string) => ({ effect: "none" as const, summary: `Sanitize HTML at format:"html" positions of payload field ${target}`, reads: [], writes: [`payload.${target.slice(target.indexOf(".") + 1)}?`], input: { type: "object", additionalProperties: true }, atomicSafe: true }),
     sanitizeHtml: (field: string) => ({ effect: "none" as const, summary: `Sanitize the HTML payload field ${field}`, reads: [], writes: [`payload.${field}?`], input: { type: "object", additionalProperties: true }, atomicSafe: true }),
-    check: (arg: string) => ({ effect: "none" as const, summary: summaryOf(arg), reads: [], writes: [], input: { type: "object", additionalProperties: true }, errors: { 400: "schema violation (path and message per problem, and the properties the schema does not allow)" }, atomicSafe: true }),
+    check: (arg: string) => {
+      const { target, field, stored } = checkArgument(arg);
+      const corrects = !stored && v.targets().includes(target) && v.marksAddresses(target);
+      return { effect: "none" as const, summary: summaryOf(arg, corrects), reads: [], writes: corrects ? [`payload.${field}?`, NOTES_CORRECTIONS] : [], input: { type: "object", additionalProperties: true }, errors: { 400: "schema violation (path and message per problem, and the properties the schema does not allow)" }, atomicSafe: true };
+    },
   }),
 });

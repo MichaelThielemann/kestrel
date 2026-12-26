@@ -256,3 +256,22 @@ describe("unmergedCorrections", () => {
     expect(unmergedCorrections(pipeline(corrects, silent), "authn/multi")).toEqual([]);
   });
 });
+
+describe("two corrections at one path", () => {
+  const first = { path: "/body/0/text", value: "<p>a</p>", changes: ["control-characters" as const], removed: ["U+0007"] };
+  const second = { path: "/body/0/text", value: "<p>b</p>", changes: ["edge-white-space" as const, "control-characters" as const], removed: ["U+0007", "U+0009"] };
+
+  it("are one entry with the last stored value, every change and every removed character", () => {
+    const noted = noteCorrections(noteCorrections(context(), [first]), [second]);
+    expect(noted.corrections).toEqual({
+      corrections: [{ path: "/body/0/text", written: "<p>b</p>", changes: ["edge-white-space", "control-characters"], removed: ["U+0007", "U+0009"] }],
+      total: 1,
+      changes: { "edge-white-space": 1, "control-characters": 1, "unicode-form": 0, "address-form": 0, shortened: 0 },
+    });
+  });
+
+  it("drops the written value when the last one is too long to repeat", () => {
+    const long = { ...second, value: "x".repeat(WRITTEN_LIMIT + 1) };
+    expect(noteCorrections(noteCorrections(context(), [first]), [long]).corrections?.corrections[0]).not.toHaveProperty("written");
+  });
+});

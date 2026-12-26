@@ -7,7 +7,8 @@ export const CORRECTION_CHANGES = ["edge-white-space", "control-characters", "un
  * `edge-white-space`: white space at the start or the end was removed, in a folder name at the edges of each part.
  * `control-characters`: characters that show nothing were removed, wherever they stood. `unicode-form`: the letters
  * were put in Unicode NFC. `address-form`: a slash was added at the start or removed at the end of an address inside
- * the site, an empty part of a folder name was removed, or a file name was put in the form its address takes.
+ * the site, an empty part of a folder name was removed, the `#` in front of an anchor was removed, or a file name was put
+ * in the form its address takes.
  * `shortened`: a part of a file name is lost, because it was cut off in front of the extension or has no form in ASCII.
  */
 export type CorrectionChange = (typeof CORRECTION_CHANGES)[number];
@@ -91,4 +92,30 @@ export function correctFolder(folder: string): CorrectedValue {
   const value = trimmed.filter((part) => part !== "").join("/");
   if (value !== trimmed.join("/")) found.add("address-form");
   return corrected(folder, value, found);
+}
+
+/** The parts of the address of a link a schema can name with `x-kestrel-address`. */
+export const LINK_ADDRESS_PARTS = ["url", "email", "tel", "hash"] as const;
+
+/** A part of the address of a link: the address of a page, an e-mail address, a phone number or an anchor. */
+export type LinkAddressPart = (typeof LINK_ADDRESS_PARTS)[number];
+
+/**
+ * A part of the address of a link: without control characters, wherever they stand, and without white space at its
+ * edges. An anchor also loses the `#` at its start. Everything else stays as it was typed, such as letter case, the
+ * Unicode form and white space inside.
+ */
+export function correctLinkAddress(address: string, part: LinkAddressPart): CorrectedValue {
+  const found = new Set<CorrectionChange>();
+  const printable = withoutControlCharacters(address);
+  if (printable !== address) found.add("control-characters");
+  let value = printable.trim();
+  if (value !== printable) found.add("edge-white-space");
+  if (part === "hash" && value.startsWith("#")) {
+    const anchor = value.replace(/^[#\s]+/, "");
+    found.add("address-form");
+    if (/\s/.test(value.slice(0, value.length - anchor.length))) found.add("edge-white-space");
+    value = anchor;
+  }
+  return corrected(address, value, found);
 }

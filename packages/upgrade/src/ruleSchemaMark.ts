@@ -1,5 +1,5 @@
 import { isSchemaNode } from "@michaelthielemann/kestrel-contracts/helpers/json-schema";
-import { FILLED_MARKS, HTML_MARK, REFERENCE_MARKS, type SchemaMark } from "@michaelthielemann/kestrel-contracts/helpers/schema-marks";
+import { ADDRESS_MARK, FILLED_MARKS, HTML_MARK, REFERENCE_MARKS, type SchemaMark } from "@michaelthielemann/kestrel-contracts/helpers/schema-marks";
 import { schemaWalk } from "@michaelthielemann/kestrel-contracts/helpers/schema-walk";
 import { matchesPattern } from "@michaelthielemann/kestrel-validate-jsonschema/patterns";
 import { isRecord } from "./guards.ts";
@@ -10,7 +10,7 @@ import { schemaAt } from "./ruleSchemaPattern.ts";
 const ID = "validate/schema-mark";
 
 const READERS: ReadonlyArray<{ token: string; marks: readonly SchemaMark[] }> = [
-  { token: "validate-jsonschema", marks: [HTML_MARK, ...FILLED_MARKS] },
+  { token: "validate-jsonschema", marks: [HTML_MARK, ADDRESS_MARK, ...FILLED_MARKS] },
   { token: "references-default", marks: REFERENCE_MARKS },
 ];
 
