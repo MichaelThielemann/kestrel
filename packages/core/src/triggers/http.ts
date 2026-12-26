@@ -106,7 +106,7 @@ function hasPathControl(decoded: string): boolean {
  * segments with `hasDotSegment` first, as the HTTP server and the h3 adapter do.
  */
 export function matchRoute(routes: readonly Route[], method: string, pathname: string): { route: Route; params: Record<string, string> } | undefined {
-  const parts = pathname === "/" ? [] : pathname.replace(/\/+$/, "").slice(1).split("/");
+  const parts = pathname === "/" ? [] : pathname.replace(/(?<!\/)\/+$/, "").slice(1).split("/");
   for (const route of sortedBySpecificity(routes)) {
     if (route.method !== method) continue;
     const last = route.segments[route.segments.length - 1];

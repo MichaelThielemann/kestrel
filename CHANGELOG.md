@@ -44,6 +44,8 @@ section and later are checked against the rule reference.
   would build more than 20,000 elements for it is refused with 400 and `details.reason` `formatting-too-complex`. In 5.0.0 to 6.1.0
   whoever may write such a field could store 72 KiB that a browser turns into 4 million elements, which stopped the tab of each
   visitor of the page for about half a minute. See `docs/api.md` § Nesting limit.
+- `core`, `h3`: a request path with many slashes no longer keeps the server busy. In 5.0.0 to 6.1.0 16,000 of them, about as many as Node
+  takes in a request line, took 150 ms to match with the routes, and every client may send such a request.
 - `sanitize-svg`: an upload of several SVG files lets other requests in between two files. Before, up to 10 MiB of them were read
   in one go.
 - `delivery-static`: the search index and llms-full.txt read a page in the time its length takes, however deep its elements stand

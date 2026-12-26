@@ -32,6 +32,19 @@ describe("http routes", () => {
     expect(() => parseRoute("GET /*path/more", "x")).toThrow(/wildcard must be the last segment/);
   });
 
+  it("matches without the slashes at the end of the path", () => {
+    expect(matchRoute(routes, "GET", "/pages/a///")?.params).toEqual({ id: "a" });
+    expect(matchRoute(routes, "GET", "//")).toBeUndefined();
+    expect(matchRoute([parseRoute("GET /site/*path", "resolve")], "GET", "/site//a//")?.params).toEqual({ path: "/a" });
+  });
+
+  it("reads a path with a long run of slashes inside in the time its length takes", () => {
+    const started = process.cpuUsage();
+    expect(matchRoute(routes, "GET", `/pages${"/".repeat(1 << 16)}b`)).toBeUndefined();
+    const { user, system } = process.cpuUsage(started);
+    expect((user + system) / 1000).toBeLessThan(500);
+  });
+
   it("prefers the more specific route regardless of registration order", () => {
     const param = parseRoute("GET /media/:id", "getMedia");
     const literal = parseRoute("GET /media/folders", "listFolders");
