@@ -315,7 +315,7 @@ describe("transfer/default media import", () => {
   });
 
   it("boots and runs a framing import whose save pipeline cuts the answer to the media field grants", async () => {
-    const kestrel = await boot({ save: FRAMING_CUT, routes: FRAMING_CUT_ROUTES, authz: { roles: { admin: ["media.*", "users.*"] }, anonymous: ["media.read"], anonymousFields: { media: ["id"] }, fields: { admin: { media: ["id", "framing"] } } } });
+    const kestrel = await boot({ save: FRAMING_CUT, routes: FRAMING_CUT_ROUTES, authz: { roles: { admin: ["media.*", "users.*"] }, anonymous: ["media.read"], anonymousFields: { media: ["id"] }, fields: { admin: { media: ["id", "framing", "folder", "filename", "provenance"] } } } });
     const { report } = await importFile(kestrel);
     expect(report.find((entry) => entry.area === "framing")).toMatchObject({ outcome: "updated", targetId: IMAGE, failure: null });
   });

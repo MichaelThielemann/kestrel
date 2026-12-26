@@ -10,8 +10,15 @@ import { takenFile, uploadedFile, uploadedNames } from "./uploadedNames.ts";
 
 type Uploads = Pick<Media, "upload" | "uploadWithId" | "replace" | "toPublicItem" | "logLeftOut" | "sanitizesSvg">;
 
+const refusedIn = (ctx: Context, fields: readonly string[]) => refusedSentFields(ctx, "media", fields);
+
+/** The refusal of a request to `media.uploadWithId` or `media.planImport` that sends a field of the item its caller must not change. */
+export const refusedWithId = (ctx: Context): ReturnType<typeof refusedIn> => refusedIn(ctx, ["folder", "filename", "provenance"]);
+
 /** Runs `media.upload`: stores the files of the request; the step ends the run itself when each of them was there already. */
 export async function upload(media: Uploads, sent: Context): Promise<StepResult> {
+  const refusal = refusedIn(sent, ["folder", "provenance"]);
+  if (refusal !== undefined) return sent.fail(refusal);
   const ctx = sentTexts(sent);
   if (ctx.files.length === 0) return ctx.fail("VALIDATION", "no file uploaded (multipart field expected)");
   const { noted, folder = "" } = sentFolder(ctx, "folder");
@@ -50,6 +57,8 @@ export async function upload(media: Uploads, sent: Context): Promise<StepResult>
 
 /** Runs `media.uploadWithId`: stores the one file of the request as the item `params.id`, and ends the run itself when the item was there already. */
 export async function uploadWithId(media: Uploads, sent: Context): Promise<StepResult> {
+  const refusal = refusedWithId(sent);
+  if (refusal !== undefined) return sent.fail(refusal);
   const ctx = sentTexts(sent);
   if (!ctx.params.id) return ctx.fail("VALIDATION", "missing id");
   const [file, ...more] = ctx.files;
@@ -65,7 +74,7 @@ export async function uploadWithId(media: Uploads, sent: Context): Promise<StepR
 
 /** Runs `media.replace`: puts the one file of the request under the item `params.id`, and ends the run itself when the item held these bytes already. */
 export async function replaceItem(media: Uploads, sent: Context): Promise<StepResult> {
-  const refusal = refusedSentFields(sent, "media", ["provenance"]);
+  const refusal = refusedIn(sent, ["provenance"]);
   if (refusal !== undefined) return sent.fail(refusal);
   const ctx = sentTexts(sent);
   if (!ctx.params.id) return ctx.fail("VALIDATION", "missing id");

@@ -22,7 +22,7 @@ import { storage } from "./storage.ts";
 import { createFolder, renameFolder } from "./folders.steps.ts";
 import { removeItem } from "./removal.steps.ts";
 import { expectTexts, importTexts, localeOf, updateItem } from "./texts.steps.ts";
-import { replaceItem, upload, uploadWithId } from "./uploads.steps.ts";
+import { refusedWithId, replaceItem, upload, uploadWithId } from "./uploads.steps.ts";
 import { areasOf, type BlobArea } from "./blobAreas.ts";
 import { createMediaDefault, MEDIA_KINDS, publishedFileOf, SORTABLE, type ListOptions, type Media, type MediaKind, type MetadataStatus, type SortField, type TrashListOptions } from "./impl.ts";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
@@ -271,6 +271,8 @@ export default defineModule({
     uploadWithId: (ctx: Context): Promise<StepResult> => uploadWithId(media, ctx),
     replace: (ctx: Context): Promise<StepResult> => replaceItem(media, ctx),
     planImport: async (ctx: Context): Promise<StepResult> => {
+      const refusal = refusedWithId(ctx);
+      if (refusal !== undefined) return ctx.fail(refusal);
       if (!ctx.params.id) return ctx.fail("VALIDATION", "missing id");
       const [file, ...more] = ctx.files;
       if (file === undefined || more.length > 0) return ctx.fail("VALIDATION", "media.planImport takes exactly one file");
@@ -444,7 +446,7 @@ export default defineModule({
       input: { type: "object", properties: { folder: FOLDER_INPUT, provenance: { type: "string", description: "origin (human|ai|mixed|unknown) or JSON of the provenance object, applied to every file; omitted means unknown" } }, additionalProperties: false },
       output: UPLOAD_RESULT_SCHEMA,
       terminalOutput: UPLOAD_RESULT_SCHEMA,
-      errors: { 400: `no file, invalid folder/provenance, ${UPLOAD_TOO_LONG}, or an image with more pixels than maxPixels (\`details.reason\` \`too-many-pixels\` with \`width\`, \`height\` and \`maxPixels\`) (per-file for a multi-file request)`, 409: "the folder already has a file with that name (`details.reason` `name-taken`, `details.field: \"location\"`) (per-file for a multi-file request); the same bytes again are idempotent, not a conflict", 413: "file exceeds maxBytes (per-file for a multi-file request)", 415: "type not allowed, or an image whose metadata cannot be removed while stripImageMetadata is on and unstrippableImages is \"reject\" (per-file for a multi-file request)" },
+      errors: { 400: `no file, invalid folder/provenance, ${UPLOAD_TOO_LONG}, ${KEPT_FIELD}, or an image with more pixels than maxPixels (\`details.reason\` \`too-many-pixels\` with \`width\`, \`height\` and \`maxPixels\`) (per-file for a multi-file request)`, 409: "the folder already has a file with that name (`details.reason` `name-taken`, `details.field: \"location\"`) (per-file for a multi-file request); the same bytes again are idempotent, not a conflict", 413: "file exceeds maxBytes (per-file for a multi-file request)", 415: "type not allowed, or an image whose metadata cannot be removed while stripImageMetadata is on and unstrippableImages is \"reject\" (per-file for a multi-file request)" },
     },
     uploadWithId: {
       effect: "write",
@@ -455,7 +457,7 @@ export default defineModule({
       input: { type: "object", properties: { folder: FOLDER_INPUT, filename: { type: "string", description: "the name the item takes; by default the one the upload gives the file" }, provenance: { type: "string", description: "origin (human|ai|mixed|unknown) or JSON of the provenance object; omitted means unknown" } }, additionalProperties: false },
       output: WRITTEN_ITEM_SCHEMA,
       terminalOutput: WRITTEN_ITEM_SCHEMA,
-      errors: { 400: `not exactly one file, params.id not a lower-case UUID, an invalid folder or provenance, or ${UPLOAD_TOO_LONG}`, 409: "the id holds another file (`details.reason` `exists`), or the folder already has a file with that name under another id (`details.field` `location`)", 413: "file exceeds maxBytes", 415: "type not allowed, or an image whose metadata cannot be removed while stripImageMetadata is on and unstrippableImages is \"reject\"", 503: "an upload under params.id is still under way" },
+      errors: { 400: `not exactly one file, params.id not a lower-case UUID, an invalid folder or provenance, ${KEPT_FIELD}, or ${UPLOAD_TOO_LONG}`, 409: "the id holds another file (`details.reason` `exists`), or the folder already has a file with that name under another id (`details.field` `location`)", 413: "file exceeds maxBytes", 415: "type not allowed, or an image whose metadata cannot be removed while stripImageMetadata is on and unstrippableImages is \"reject\"", 503: "an upload under params.id is still under way" },
     },
     replace: {
       effect: "write",
@@ -475,7 +477,7 @@ export default defineModule({
       writes: ["importCheck"],
       multipart: true,
       input: { type: "object", properties: { folder: FOLDER_INPUT, filename: { type: "string", description: "the name the item takes; by default the one the upload gives the file" }, provenance: { type: "string", description: "origin (human|ai|mixed|unknown) or JSON of the provenance object; omitted means unknown" } }, additionalProperties: false },
-      errors: { 400: `not exactly one file, params.id not a lower-case UUID, an invalid folder or provenance, or ${UPLOAD_TOO_LONG}`, 413: "file exceeds maxBytes", 415: "type not allowed", 503: "an upload under params.id is still under way" },
+      errors: { 400: `not exactly one file, params.id not a lower-case UUID, an invalid folder or provenance, ${KEPT_FIELD}, or ${UPLOAD_TOO_LONG}`, 413: "file exceeds maxBytes", 415: "type not allowed", 503: "an upload under params.id is still under way" },
     },
     get: { effect: "read", summary: "Media metadata", reads: ["params.id"], writes: ["result"], query: { locale: { type: "string" } }, output: MEDIA_ITEM_SCHEMA, errors: { 400: "unknown locale", 404: "not found" } },
     list: { effect: "read", summary: "List media, newest first; anonymous callers may only fetch by ids; with texts, q also matches the alt text, title and description", reads: ["identity?"], writes: ["result", "searchedFields?"], query: { folder: { type: "string" }, recursive: { type: "boolean" }, q: { type: "string" }, texts: { type: "boolean" }, sort: { type: "string" }, type: { type: "string", enum: [...MEDIA_KINDS] }, limit: { type: "integer", minimum: 1, maximum: media.listLimits().max }, offset: { type: "integer", minimum: 0 }, ids: { type: "string" }, locale: { type: "string" } }, output: { type: "object", properties: { items: { type: "array", items: MEDIA_ITEM_SCHEMA }, total: { type: "number" } }, required: ["items", "total"] }, errors: { 400: "invalid folder, unknown locale, invalid type, or limit above maxLimit", 401: "no identity and no ids (unless anonymousList is \"all\")", 403: "no ids and, with an authz module, no listPermission" } },

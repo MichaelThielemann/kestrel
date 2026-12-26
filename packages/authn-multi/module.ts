@@ -80,6 +80,9 @@ export const configSchema = z
   })
   .strict();
 
+const WRITABLE_FIELDS = ["username", "roles"];
+const IMPORTED_FIELDS = [...WRITABLE_FIELDS, "active"];
+
 function importedUser(ctx: Context): ImportedUser | string {
   const id = ctx.params.id;
   const username = ctx.payload.username;
@@ -92,6 +95,7 @@ function importedUser(ctx: Context): ImportedUser | string {
   return { id, username, roles, ...(active === undefined ? {} : { active }) };
 }
 
+const KEPT_FIELD = "a field its caller must not change (`details.reason` `kept-field`)";
 const USERNAME = textOfAtMost(LENGTH_LIMITS.accountName);
 const ROLES: JsonSchema = { type: "array", items: textOfAtMost(LENGTH_LIMITS.roleName) };
 const TOO_LONG = `a name of more than ${LENGTH_LIMITS.accountName} characters or a role of more than ${LENGTH_LIMITS.roleName} (\`details.reason\` \`too-long\`)`;
@@ -212,6 +216,8 @@ export default defineModule({
       return ok(ctx);
     },
     createUser: async (ctx: Context) => {
+      const refusal = refusedSentFields(ctx, "users", WRITABLE_FIELDS);
+      if (refusal !== undefined) return ctx.fail(refusal);
       const username = str(ctx.payload.username);
       const password = str(ctx.payload.password);
       if (!username || !password) return ctx.fail("VALIDATION", "username and password are required");
@@ -223,6 +229,8 @@ export default defineModule({
     ...actorSteps((id) => authn.actorIdentity(id)),
     ...recipientSteps((id) => authn.actorIdentity(id), () => authn.authz),
     importUser: async (ctx: Context) => {
+      const refusal = refusedSentFields(ctx, "users", IMPORTED_FIELDS);
+      if (refusal !== undefined) return ctx.fail(refusal);
       const user = importedUser(ctx);
       if (typeof user === "string") return ctx.fail("VALIDATION", `authn.importUser: ${user}`);
       const created = await authn.importUser(user);
@@ -230,6 +238,8 @@ export default defineModule({
       return ok(answerUser(ctx, user, created.value));
     },
     planImport: async (ctx: Context) => {
+      const refusal = refusedSentFields(ctx, "users", IMPORTED_FIELDS);
+      if (refusal !== undefined) return ctx.fail(refusal);
       const user = importedUser(ctx);
       if (typeof user === "string") return ctx.fail("VALIDATION", `authn.planImport: ${user}`);
       const planned = await authn.planImport(user);
@@ -252,7 +262,7 @@ export default defineModule({
     updateUser: async (ctx: Context) => {
       const id = ctx.params.id;
       if (id === undefined) throw new Error("authn.updateUser: no params.id (boot's dataflow check already proved this route always provides it)");
-      const refusal = refusedSentFields(ctx, "users", ["username", "roles"]);
+      const refusal = refusedSentFields(ctx, "users", WRITABLE_FIELDS);
       if (refusal !== undefined) return ctx.fail(refusal);
       const username = str(ctx.payload.username);
       const roles = Array.isArray(ctx.payload.roles) ? ctx.payload.roles.filter((r): r is string => typeof r === "string") : undefined;
@@ -417,7 +427,7 @@ export default defineModule({
       writes: ["result", NOTES_CORRECTIONS],
       input: { type: "object", properties: { username: USERNAME, password: { type: "string" }, roles: ROLES }, required: ["username", "password"], additionalProperties: false },
       output: WRITTEN_USER_OUTPUT,
-      errors: { 400: `invalid input, or ${TOO_LONG}`, 409: "another user holds the username, trimmed, in NFC and ignoring letter case (`details.field` `username`)" },
+      errors: { 400: `invalid input, ${KEPT_FIELD}, or ${TOO_LONG}`, 409: "another user holds the username, trimmed, in NFC and ignoring letter case (`details.field` `username`)" },
     },
     ...actorStepDescriptions,
     ...recipientStepDescriptions,
@@ -428,7 +438,7 @@ export default defineModule({
       writes: ["result", NOTES_CORRECTIONS],
       input: IMPORTED_USER_INPUT,
       output: WRITTEN_USER_OUTPUT,
-      errors: { 400: `the id is not a lower-case UUID, the name or a role is empty, or ${TOO_LONG}`, 409: "the id is taken (`details.reason` `exists`) or another user has the name, trimmed, in NFC and ignoring letter case (`username`)" },
+      errors: { 400: `the id is not a lower-case UUID, the name or a role is empty, ${KEPT_FIELD}, or ${TOO_LONG}`, 409: "the id is taken (`details.reason` `exists`) or another user has the name, trimmed, in NFC and ignoring letter case (`username`)" },
     },
     planImport: {
       effect: "read",
@@ -436,7 +446,7 @@ export default defineModule({
       reads: ["params.id"],
       writes: ["importCheck"],
       input: IMPORTED_USER_INPUT,
-      errors: { 400: "the id is not a lower-case UUID, or the name or a role is empty" },
+      errors: { 400: `the id is not a lower-case UUID, the name or a role is empty, or ${KEPT_FIELD}` },
     },
     listUsers: {
       effect: "read",
@@ -460,7 +470,7 @@ export default defineModule({
       writes: ["result", NOTES_CORRECTIONS],
       input: { type: "object", properties: { username: USERNAME, roles: ROLES }, additionalProperties: false },
       output: WRITTEN_USER_OUTPUT,
-      errors: { 400: `neither username nor roles given, an empty one, ${TOO_LONG}, or one its caller must not change (\`details.reason\` \`kept-field\`)`, 404: "user not found", 409: "another user holds the username, trimmed, in NFC and ignoring letter case (`CONFLICT`, `details.field` `username`), or the last active admin would lose the admin permission (`LAST_ADMIN`)" },
+      errors: { 400: `neither username nor roles given, an empty one, ${KEPT_FIELD}, or ${TOO_LONG}`, 404: "user not found", 409: "another user holds the username, trimmed, in NFC and ignoring letter case (`CONFLICT`, `details.field` `username`), or the last active admin would lose the admin permission (`LAST_ADMIN`)" },
       atomicSafe: true,
     },
     deleteUser: {

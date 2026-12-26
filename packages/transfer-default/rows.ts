@@ -102,7 +102,8 @@ export async function requestOf(blobs: Blobstore, route: TransferRoute, row: Ent
     case "upload": {
       const bytes = await stagedFile(blobs, row);
       if (isErr(bytes)) return bytes;
-      const body: Record<string, unknown> = { folder: data.folder ?? "" };
+      const body: Record<string, unknown> = {};
+      if (data.folder !== null && data.folder !== undefined) body.folder = data.folder;
       if (data.provenance !== null && data.provenance !== undefined) body.provenance = JSON.stringify(data.provenance);
       if (typeof data.filename === "string") body.filename = data.filename;
       const filename = typeof data.filename === "string" ? data.filename : "file";

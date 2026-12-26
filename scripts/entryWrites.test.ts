@@ -8,7 +8,6 @@ import { descriptionOf, shippedSteps, type ShippedSteps } from "./shippedSteps.t
 const FOLLOWS_A_WRITE = "stands behind a write of the same entry in its pipeline, which the check of authz-roles holds to the grant";
 const FILLS_THE_BODY = "puts a stored entry into the payload for the write behind it, which the check of authz-roles holds to the grant";
 const CLEANS = "cleans the payload of the write behind it, which the check of authz-roles holds to the grant";
-const MEDIA = "writes a media item, whose own answer to a file that was there already leaves the fields out, and the cut at the end the others";
 const HONOURS_ON_ITS_OWN: Readonly<Record<string, string>> = {
   "content.dropTrash": FOLLOWS_A_WRITE,
   "site.indexPath": FOLLOWS_A_WRITE,
@@ -20,9 +19,6 @@ const HONOURS_ON_ITS_OWN: Readonly<Record<string, string>> = {
   "revisions.restore": FILLS_THE_BODY,
   "migrations.upgrade": FILLS_THE_BODY,
   "redirects.validate": "judges the redirects field of the write behind it, and names no type in its argument",
-  "media.replace": MEDIA,
-  "media.upload": MEDIA,
-  "media.uploadWithId": MEDIA,
   "revisions.label": "names a version, and shows the state in it only to a caller that sees it, which the check of authz-roles asks for as a read",
   "transfer.appendExport": "refuses an export that would lack the fields",
   "site.indexMounts": "judges the paths a write in front of it changed, and names no type in its argument",
@@ -57,6 +53,8 @@ const ANSWERS_WITHOUT_IT: Readonly<Record<string, string>> = {
   "media.replace": "answers a media item, which the check of authz-roles asks to be cut as a read",
   "media.upload": "answers media items, which the check of authz-roles asks to be cut as a read",
   "media.uploadWithId": "answers a media item, which the check of authz-roles asks to be cut as a read",
+  "authn.createUser": "answers an account, which the check of authz-roles asks to be cut as a read",
+  "authn.importUser": "runs for an import, whose run answers nobody",
   "authn.updateUser": "answers an account, which the check of authz-roles asks to be cut as a read",
   "images.importFraming": "runs for an import, whose run answers nobody",
   "images.setFraming": "answers a media item, which the check of authz-roles asks to be cut as a read",
@@ -68,7 +66,7 @@ const ANSWERS_WITHOUT_IT: Readonly<Record<string, string>> = {
   "workflow.unschedule": "answers how many plans it took back",
 };
 
-const HELD_AS_ITEMS: Readonly<Record<string, readonly string[]>> = { media: ["images.importFraming", "images.setFraming", "media.importTexts", "media.update"], users: ["authn.updateUser"] };
+const HELD_AS_ITEMS: Readonly<Record<string, readonly string[]>> = { media: ["images.importFraming", "images.setFraming", "media.importTexts", "media.replace", "media.update", "media.upload", "media.uploadWithId"], users: ["authn.createUser", "authn.importUser", "authn.updateUser"] };
 
 const GRANTS: Config = { roles: { editor: ["pages.*"] }, roleClaim: "roles", anonymous: [], fields: { editor: { pages: ["id", "title"], media: ["id"], users: ["id"] } } };
 

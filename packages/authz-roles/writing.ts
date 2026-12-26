@@ -4,7 +4,18 @@ import type { Config, GateWarning } from "./impl.ts";
 import { answeringStep, answersEntry, answersSomeone, contentModulesOf, cutResourceOf, grantsOf, identifies, judge, KEEP, keptBefore, own, reaching, resourcesOf, resourcesOfItems, typeOf, writtenTypes, type GateFindings, type GateManifest, type Lack, type ManifestStep } from "./restricted.ts";
 
 const NAMES_NO_FIELD: ReadonlySet<string> = new Set(["references.remap"]);
-const ITEM_WRITES: Readonly<Record<string, string>> = { "authn.updateUser": "users", "images.importFraming": "media", "images.setFraming": "media", "media.importTexts": "media", "media.update": "media" };
+const ITEM_WRITES: Readonly<Record<string, string>> = {
+  "authn.createUser": "users",
+  "authn.importUser": "users",
+  "authn.updateUser": "users",
+  "images.importFraming": "media",
+  "images.setFraming": "media",
+  "media.importTexts": "media",
+  "media.replace": "media",
+  "media.update": "media",
+  "media.upload": "media",
+  "media.uploadWithId": "media",
+};
 
 const REPORTS = [
   { of: "revisions.restore", step: "revisions.reportRestore", member: "restore", says: "a restore leaves the fields a caller does not see as they are" },

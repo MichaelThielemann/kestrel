@@ -64,6 +64,12 @@ const PIPELINES = [
   pipeline("uploadItem", [...kept("media"), "media.upload", cut("media")]),
   pipeline("replaceItem", [...kept("media"), "media.replace", cut("media")]),
   pipeline("changeUser", [...kept("users"), "authn.updateUser", cut("users")]),
+  pipeline("addUser", [...kept("users"), "authn.createUser", cut("users")]),
+  pipeline("takeUser", [...kept("users"), "authn.importUser"]),
+  pipeline("planUser", [...kept("users"), "authn.planImport"]),
+  pipeline("takeItem", [...kept("media"), "media.uploadWithId", cut("media")]),
+  pipeline("planItem", [...kept("media"), "media.planImport"]),
+  owner("listUsers", "authn.listUsers"),
   pipeline("getDraft", [...gate("drafts.write"), "content.get:drafts", cut("drafts")]),
   pipeline("getPage", [...gate("pages.write"), "content.get:pages", cut("pages")]),
   pipeline("listVersions", [...kept("posts"), "revisions.list:posts"]),
@@ -184,6 +190,31 @@ describe("a read by an account that sees an entry in part", () => {
     const file = { field: "file", filename: "g.png", contentType: "image/png", data: PNG };
     const item = await done("owner", "upload", { files: [file] });
     expect(await run("editor", "replaceItem", { params: { id: String(item.id) }, body: { provenance: '{"origin":"human"}' }, files: [file] })).toMatchObject({ status: 400, details: { reason: "kept-field", fields: [{ field: "provenance" }] } });
+  });
+
+  it("creates and imports no account with a role it does not see", async () => {
+    const sent = { username: "uwe", password: PASSWORD };
+    const params = { id: "0e0e0e0e-0000-4000-8000-00000000000e" };
+    const refused = { status: 400, details: { reason: "kept-field", fields: [{ field: "roles" }] } };
+    expect(await run("editor", "addUser", { body: { ...sent, roles: ["admin"] } })).toMatchObject(refused);
+    for (const name of ["takeUser", "planUser"]) {
+      expect(await run("editor", name, { params, body: { username: "uwe", roles: ["admin"] } }), name).toMatchObject(refused);
+      expect(await run("editor", name, { params, body: { username: "uwe", active: true } }), name).toMatchObject({ status: 400, details: { fields: [{ field: "active" }] } });
+    }
+    const named = async () => boundaryCast<Row[]>(await done("owner", "listUsers"), "json").filter(({ username }) => username === "uwe");
+    expect(await named()).toEqual([]);
+    const { id } = await done("editor", "addUser", { body: sent });
+    expect(await named()).toMatchObject([{ id, roles: [] }]);
+  });
+
+  it("uploads into no folder and with no provenance it does not see", async () => {
+    const files = [{ field: "file", filename: "h.png", contentType: "image/png", data: Buffer.concat([PNG, PNG, PNG]) }];
+    const params = { id: "0e0e0e0e-0000-4000-8000-00000000000f" };
+    for (const [field, value] of Object.entries({ folder: "hidden-folder", provenance: "human" })) {
+      for (const name of ["uploadItem", "takeItem", "planItem"]) expect(await run("editor", name, { params, body: { [field]: value }, files }), `${name} ${field}`).toMatchObject({ status: 400, details: { reason: "kept-field", fields: [{ field }] } });
+    }
+    expect(await done("owner", "listItems", { query: { q: "h.png" } })).toMatchObject({ total: 0 });
+    expect(await done("editor", "takeItem", { params, body: { filename: "i.png" }, files })).toEqual({ id: params.id, filename: "i.png" });
   });
 
   it("learns from no size what a field it does not see holds", async () => {
