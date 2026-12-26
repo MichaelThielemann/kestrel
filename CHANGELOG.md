@@ -1029,7 +1029,9 @@ section and later are checked against the rule reference.
   reasons `markup-too-deep` and `frames-too-complex`, each with the situation it stands for.
 - `sanitize-svg`: `SVG_REASONS` lists the reasons `style-too-complex` and `copied-styles-too-large`, each with the situation it stands for.
 - `contracts`: `helpers/schema-walk` with the walk through a JSON Schema that the sanitizer and the reference index share
-  and the keywords it depends on (`WALK_KEYWORDS`), and `helpers/schema-marks` with the marks it looks for.
+  and the keywords it depends on (`WALK_KEYWORDS`), and `helpers/schema-marks` with the marks it looks for. The
+  `undeclared` of a walk names the parts of a value the schema does not declare, a block whose type is gone or a member no
+  schema for its place knows, and its `withoutUndeclared` answers the value without them.
 - `redirects-default`: with `waitForDelivery: true`, `redirects.json` and `redirects.render` lead an old address only to one the
   page is delivered at, and leave the redirect out while there is none. Rules of editors, `redirects.lookup` and
   `redirects.listAuto` do not wait. When the delivery cannot say where the pages lie, the steps answer 503 and the file

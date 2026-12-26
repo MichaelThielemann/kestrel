@@ -18,6 +18,118 @@ function marksAt(schema: SchemaNode, value: unknown, isStored = false): Record<s
 
 const unread = (schema: SchemaNode, marks = [HTML_MARK]): string[] => schemaWalk(schema, matches).unread(marks).map(({ place }) => place);
 
+const row = (properties: SchemaNode): SchemaNode => ({ type: "object", properties, additionalProperties: false });
+const kindOf = (type: string, props: SchemaNode, slots: SchemaNode = {}): SchemaNode => ({ ...row({ id: {}, type: { const: type }, props: row(props), slots: row(slots) }), required: ["type"] });
+const blocks: SchemaNode = {
+  type: "array",
+  items: { $ref: "#/$defs/node" },
+  $defs: {
+    node: { oneOf: [{ $ref: "#/$defs/hero" }, { $ref: "#/$defs/columns" }] },
+    hero: kindOf("hero", {
+      heading: { anyOf: [{ type: "string", maxLength: 3 }, { type: "null" }] },
+      tone: { enum: ["calm"] },
+      link: { anyOf: [{ ...row({ type: { type: "string", enum: ["url", "mail"] }, href: {}, to: {} }), required: ["type"] }, { type: "null" }] },
+      media: { anyOf: [{ oneOf: [row({ type: { const: "image" }, id: {} }), row({ type: { const: "video" }, id: {}, poster: {} })] }, { type: "null" }] },
+      rows: { anyOf: [{ type: "array", items: row({ text: { type: "string" } }) }, { type: "null" }] },
+    }),
+    columns: kindOf("columns", {}, { main: { type: "array", items: { $ref: "#/$defs/node" } } }),
+  },
+};
+const undeclaredAt = (schema: SchemaNode, value: unknown): string[] => schemaWalk(schema, matches).undeclared(value).map(({ path, kind, name }) => `${path.join("/")} ${kind} ${name}`);
+const declaredPart = (schema: SchemaNode, value: unknown): unknown => schemaWalk(schema, matches).withoutUndeclared(value);
+
+describe("undeclared", () => {
+  it.each([
+    ["a block whose type is gone, with its slots", [{ type: "hero" }, { type: "quote", props: { text: "x" }, slots: { main: [{ type: "hero", props: { old: 1 } }] } }], ["1 type quote"], [{ type: "hero" }]],
+    ["a field of a block, whatever it holds", [{ type: "hero", props: { heading: "x", old: null } }], ["0/props/old member old"], [{ type: "hero", props: { heading: "x" } }]],
+    ["a field of a row", [{ type: "hero", props: { rows: [{ text: "x", note: "y" }, { text: "z" }] } }], ["0/props/rows/0/note member note"], [{ type: "hero", props: { rows: [{ text: "x" }, { text: "z" }] } }]],
+    ["a slot", [{ type: "columns", slots: { side: [{ type: "hero" }], main: [] } }], ["0/slots/side member side"], [{ type: "columns", slots: { main: [] } }]],
+    ["a member beside those of the block", [{ type: "hero", alias: "x" }], ["0/alias member alias"], [{ type: "hero" }]],
+    ["what stands in a slot", [{ type: "columns", slots: { main: [{ type: "quote" }, { type: "hero", props: { old: 1 } }] } }], ["0/slots/main/0 type quote", "0/slots/main/1/props/old member old"], [{ type: "columns", slots: { main: [{ type: "hero", props: {} }] } }]],
+    ["a member of a link", [{ type: "hero", props: { link: { type: "url", href: "/", rel: "x" } } }], ["0/props/link/rel member rel"], [{ type: "hero", props: { link: { type: "url", href: "/" } } }]],
+    ["an object in a field whose type is gone", [{ type: "hero", props: { media: { type: "audio", id: "m1" } } }], ["0/props/media type audio"], [{ type: "hero", props: {} }]],
+    ["a member only an object of another type has", [{ type: "hero", props: { media: { type: "image", id: "m1", poster: "m2" } } }], ["0/props/media/poster member poster"], [{ type: "hero", props: { media: { type: "image", id: "m1" } } }]],
+  ])("finds %s", (_what, value, places, left) => {
+    const before = structuredClone(value);
+    expect(undeclaredAt(blocks, value)).toEqual(places);
+    expect(declaredPart(blocks, value)).toEqual(left);
+    expect(value).toEqual(before);
+    expect(undeclaredAt(blocks, left)).toEqual([]);
+  });
+
+  it.each([
+    ["an option that is no longer offered", [{ type: "hero", props: { tone: "loud" } }]],
+    ["a type that is one of an enum, such as that of a link", [{ type: "hero", props: { link: { type: "file", href: "x" } } }]],
+    ["a text over its bound", [{ type: "hero", props: { heading: "too long" } }]],
+    ["a value of another type", [{ type: "hero", props: { heading: 5, rows: {}, link: "x" } }, "text", 7, null]],
+    ["a block without a type or with one that is no text", [{ props: {} }, { type: 5 }]],
+    ["no value", null],
+  ])("leaves %s, and answers the same object", (_what, value) => {
+    expect(undeclaredAt(blocks, value)).toEqual([]);
+    expect(declaredPart(blocks, value)).toBe(value);
+  });
+
+  it("answers the parts it does not touch as they are, and null for a value that is undeclared as a whole", () => {
+    const kept = { type: "hero", props: { heading: "x" } };
+    const left = declaredPart(blocks, [kept, { type: "quote" }]);
+    expect(left).toEqual([kept]);
+    expect(Array.isArray(left) && left[0] === kept).toBe(true);
+    const single = { oneOf: [kindOf("hero", {})] };
+    expect(undeclaredAt(single, { type: "quote" })).toEqual([" type quote"]);
+    expect(declaredPart(single, { type: "quote" })).toBeNull();
+  });
+
+  it("declares everything an open schema admits, and what one of the branches the object can be meant for knows", () => {
+    expect(undeclaredAt({ properties: { a: {} } }, { b: 1 })).toEqual([]);
+    expect(undeclaredAt({ properties: { a: {} }, additionalProperties: { type: "string" } }, { b: 1 })).toEqual([]);
+    expect(undeclaredAt({ oneOf: [kindOf("hero", {}), { type: "object" }] }, { type: "quote" })).toEqual([]);
+    expect(undeclaredAt({ oneOf: [kindOf("hero", {}), true] }, { type: "quote" })).toEqual([]);
+    expect(undeclaredAt({ anyOf: [row({ a: {} }), row({ b: {} })] }, { a: 1, b: 2, c: 3 })).toEqual(["c member c"]);
+    expect(undeclaredAt({ anyOf: [row({ a: row({ x: {} }) }), row({ a: row({ x: {}, y: {} }) })] }, { a: { x: 1, y: 2, z: 3 } })).toEqual(["a/z member z"]);
+    expect(undeclaredAt({ properties: { type: { const: "hero" } }, additionalProperties: false }, { type: "quote" })).toEqual([]);
+  });
+
+  it.each([
+    ["the type beside null", { anyOf: [row({ type: { enum: ["primary"] }, label: {} }), { type: "null" }] }, { type: "secondary", label: "x" }],
+    ["a member that tells branches apart", { anyOf: [row({ size: { enum: ["s"] }, label: {} }), row({ href: {} })] }, { size: "xl", label: "x" }],
+    ["a member of a branch with a type", { anyOf: [row({ type: { const: "a" }, size: { enum: ["s"] }, body: {} }), row({ href: {} })] }, { type: "a", size: "xl", body: "x" }],
+    ["a member of two branches of one type", { oneOf: [row({ type: { const: "a" }, size: { enum: ["s"] }, page: {} }), row({ type: { const: "a" }, size: { enum: ["m"] } })] }, { type: "a", size: "m", page: "x" }],
+    ["a constant other than the type", { oneOf: [row({ kind: { const: "a" }, x: {} }), row({ kind: { const: "b" }, y: {} })] }, { kind: "c", x: 1, y: 2 }],
+  ])("declares what a branch knows after its enum or constant was changed: %s", (_what, schema, value) => {
+    expect(undeclaredAt(schema, value)).toEqual([]);
+    expect(undeclaredAt(schema, { ...value, old: 1 })).toEqual(["old member old"]);
+  });
+
+  it("tells types apart by a const behind allOf or a reference", () => {
+    const composed = { oneOf: [{ allOf: [{ properties: { type: { $ref: "#/$defs/a" } } }, { properties: { x: {} } }] }, { properties: { type: { const: "b" } } }] };
+    expect(undeclaredAt({ items: composed, $defs: { a: { const: "a" } } }, [{ type: "a" }, { type: "b" }, { type: "c" }])).toEqual(["2 type c"]);
+  });
+
+  it("keeps an entry at a place of prefixItems, since the others would move to schemas that are not theirs", () => {
+    const schema = { prefixItems: [{ oneOf: [kindOf("a", {})] }, { oneOf: [kindOf("b", {})] }], items: { oneOf: [kindOf("c", {})] } };
+    const value = [{ type: "gone", props: { old: 1 } }, { type: "b", props: { old: 1 } }, { type: "gone" }, { type: "c" }];
+    expect(undeclaredAt(schema, value)).toEqual(["1/props/old member old", "2 type gone"]);
+    expect(declaredPart(schema, value)).toEqual([value[0], { type: "b", props: {} }, { type: "c" }]);
+  });
+
+  it("looks into blocks nested a hundred levels deep", () => {
+    const nested = (levels: number): unknown => Array.from({ length: levels }).reduce<unknown>((inner) => ({ type: "columns", slots: { main: [inner] } }), { type: "quote" });
+    expect(schemaWalk(blocks, matches).undeclared([nested(100)]).map(({ kind, name }) => `${kind} ${name}`)).toEqual(["type quote"]);
+    expect(schemaWalk(blocks, matches).withoutUndeclared([nested(1)])).toEqual([{ type: "columns", slots: { main: [] } }]);
+  });
+
+  it("asks every schema of a part: behind a reference, beside it, in allOf and by a pattern", () => {
+    const schema = { allOf: [{ $ref: "#/$defs/part" }, { properties: { a: { properties: { gone: false } } } }], $defs: { part: { properties: { a: {} }, patternProperties: { x: {} }, additionalProperties: false } } };
+    expect(undeclaredAt(schema, { a: { gone: 1, kept: 1 }, xy: 1, b: 1 })).toEqual(["a/gone member gone", "b member b"]);
+  });
+
+  it("follows schemas and values that refer to themselves", () => {
+    const tree = { ...row({ name: {}, child: { $ref: "#" } }) };
+    expect(undeclaredAt(tree, { child: { child: { old: 1 }, name: "x" } })).toEqual(["child/child/old member old"]);
+    expect(undeclaredAt({ $ref: "#/$defs/a", $defs: { a: { anyOf: [{ $ref: "#/$defs/a" }, row({})] } } }, { b: 1 })).toEqual([]);
+  });
+});
+
 describe("mapStrings", () => {
   it("gives a string every schema that judges it", () => {
     const schema = { ...mark("own"), allOf: [mark("all")], anyOf: [mark("any"), { type: "number", mark: "number" }], oneOf: [{ $ref: "#/$defs/one", mark: "beside" }], $defs: { one: mark("one") } };

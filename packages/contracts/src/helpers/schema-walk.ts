@@ -8,6 +8,15 @@ export type ValuePath = ReadonlyArray<string | number>;
 /** A schema that judges a value: its node, then the nodes its chain of `$ref`s leads to. The value has to pass each of them. */
 export type Judge = readonly SchemaNode[];
 
+/** A part of a value its schema does not declare. */
+export interface UndeclaredPlace {
+  path: ValuePath;
+  /** `type`: an object whose `type` none of the schemas for its place has. `member`: a member the object around it does not know. */
+  kind: "type" | "member";
+  /** The value of that `type`, or the name of the member. */
+  name: string;
+}
+
 /** A mark nothing reads where it stands. */
 export interface UnreadMark {
   /** The JSON Pointer, behind `#`, of the node that carries the mark, or of the `$ref` that cannot be followed. */
@@ -57,6 +66,26 @@ export interface SchemaWalk {
    * `properties` describes, of which those beside a `$ref` hide those at its target.
    */
   mapStrings(value: unknown, visit: (text: string, judges: readonly Judge[], path: ValuePath) => string, isStored?: boolean): unknown;
+  /**
+   * The parts of `value` the schema does not declare, in the order of the value and each without the parts inside it:
+   *
+   * - an object in a union of which every branch that takes an object has a `const` for `type`, none of them the `type`
+   *   of the object, such as a block whose type is gone;
+   * - a member that no branch knows, those with a `const` for another `type` aside, while the schema admits no others by
+   *   `additionalProperties: false`, or that it forbids by `false`.
+   *
+   * Everything else is declared, also where it breaks the schema: a value outside an `enum`, that of a `type` included,
+   * over a bound or of another JSON type, an entry too many, an object without a `type`, and whatever a schema that is
+   * open or missing says nothing about. An object closed by `unevaluatedProperties`, `then` or `dependentSchemas` alone
+   * counts as open. An entry at a place of `prefixItems` is declared as well, since the entries behind it would move to
+   * schemas that are not theirs; unless its own `type` is gone, the undeclared parts inside it are named.
+   */
+  undeclared(value: unknown): UndeclaredPlace[];
+  /**
+   * `value` without the parts {@link SchemaWalk.undeclared} names: members and entries are left out, and a `value` that
+   * is such a part itself becomes `null`. Nothing to leave out answers `value` itself, which is never changed.
+   */
+  withoutUndeclared(value: unknown): unknown;
   /** The nodes `node` leads to by `$ref`, itself first. */
   chainOf(node: SchemaNode): Judge;
   /** The members `node` itself gives fixed values, those behind a `$ref` in its `properties` included. */
@@ -98,6 +127,40 @@ interface Shape {
   members: readonly SchemaNode[];
   unions: ReadonlyArray<readonly unknown[]>;
   tag: unknown;
+}
+
+type Beyond = UndeclaredPlace["kind"] | ReadonlyMap<string | number, Beyond>;
+
+const DECLARED: Beyond = new Map();
+const isWhole = (beyond: Beyond): beyond is UndeclaredPlace["kind"] => typeof beyond === "string";
+
+function beyondEvery(a: Beyond, b: Beyond): Beyond {
+  if (isWhole(a) || isWhole(b)) return isWhole(a) ? a : b;
+  if (a.size === 0 || b.size === 0) return a.size === 0 ? b : a;
+  return new Map([...a, ...[...b].map(([key, inner]): [string | number, Beyond] => [key, beyondEvery(a.get(key) ?? DECLARED, inner)])]);
+}
+
+function beyondAny(a: Beyond, b: Beyond): Beyond {
+  if (isWhole(a) || isWhole(b)) return isWhole(a) ? b : a;
+  return new Map([...a].map(([key, inner]): [string | number, Beyond] => [key, beyondAny(inner, b.get(key) ?? DECLARED)]).filter(([, beyond]) => isWhole(beyond) || beyond.size > 0));
+}
+
+function without(value: unknown, beyond: Beyond): unknown {
+  if (isWhole(beyond)) return null;
+  if (beyond.size === 0 || typeof value !== "object" || value === null) return value;
+  const isKept = (key: string | number): boolean => !isWhole(beyond.get(key) ?? DECLARED);
+  const inner = (key: string | number, part: unknown): unknown => without(part, beyond.get(key) ?? DECLARED);
+  if (Array.isArray(value)) return value.flatMap((entry: unknown, index) => (isKept(index) ? [inner(index, entry)] : []));
+  return Object.fromEntries(Object.entries(value).filter(([key]) => isKept(key)).map(([key, member]: [string, unknown]) => [key, inner(key, member)]));
+}
+
+function placesOf(value: unknown, beyond: Beyond, path: ValuePath): UndeclaredPlace[] {
+  if (isWhole(beyond)) return [{ path, kind: beyond, name: beyond === "type" && isSchemaNode(value) ? String(value.type) : String(path.at(-1)) }];
+  if (beyond.size === 0 || typeof value !== "object" || value === null) return [];
+  return Object.entries(value).flatMap(([name, part]: [string, unknown]) => {
+    const key = Array.isArray(value) ? Number(name) : name;
+    return placesOf(part, beyond.get(key) ?? DECLARED, [...path, key]);
+  });
 }
 
 const LISTS: ReadonlySet<string> = new Set(["allOf", "anyOf", "oneOf", "prefixItems"]);
@@ -292,6 +355,73 @@ function createWalk(given: SchemaNode, matches: PatternMatcher): SchemaWalk {
     return index < first.length ? first[index] : node.items;
   };
 
+  const passedFor = memoized((schema: SchemaNode): readonly Shape[] => {
+    const reached = new Set<SchemaNode>();
+    visitAll([schema], (part) => {
+      if (reached.has(part)) return [];
+      reached.add(part);
+      return shapeOf(part).members;
+    });
+    return [...reached].map(shapeOf);
+  });
+
+  const typesOf = memoized((schema: SchemaNode): readonly unknown[] =>
+    passedFor(schema)
+      .flatMap(({ own }) => own)
+      .flatMap((node) => (isSchemaNode(node.properties) && isSchemaNode(node.properties.type) ? chainOf(node.properties.type) : []))
+      .flatMap((node) => (Object.hasOwn(node, "const") ? [node.const] : [])),
+  );
+
+  const tupleOf = memoized((schema: SchemaNode): number => Math.max(0, ...passedFor(schema).flatMap(({ own }) => own.map((node) => list(node.prefixItems).length))));
+
+  const beyondOf = (whole: unknown): Beyond => {
+    const known = new Map<object, Map<SchemaNode, Beyond>>();
+    const byKey = (node: SchemaNode, key: string, member: unknown): Beyond => {
+      const schemas = membersOf(node, key);
+      if (schemas.includes(false)) return "member";
+      let beyond = DECLARED;
+      for (const schema of schemas) beyond = beyondEvery(beyond, bySchema(schema, member));
+      return beyond;
+    };
+    const byNode = (node: SchemaNode, part: object, tuple: number): Beyond => {
+      const inside = new Map<string | number, Beyond>();
+      for (const [name, member] of Object.entries(part)) {
+        const key = Array.isArray(part) ? Number(name) : name;
+        const beyond = typeof key === "number" ? bySchema(entryOf(node, key), member) : byKey(node, key, member);
+        if (isWhole(beyond) ? typeof key === "string" || key >= tuple : beyond.size > 0) inside.set(key, beyond);
+      }
+      return inside;
+    };
+    const byUnion = (branches: readonly unknown[], part: object): Beyond => {
+      const open = branches.filter(isSchemaNode).filter((branch) => hasType(branch, part));
+      if (open.length === 0 || branches.includes(true)) return DECLARED;
+      const type = isSchemaNode(part) && typeof part.type === "string" ? part.type : undefined;
+      let beyond: Beyond = "type";
+      for (const branch of open) {
+        if (type === undefined || typesOf(branch).every((fixed) => fixed === type)) beyond = beyondAny(beyond, bySchema(branch, part));
+        if (!isWhole(beyond) && beyond.size === 0) break;
+      }
+      return beyond;
+    };
+    const bySchema = (given: unknown, part: unknown): Beyond => {
+      if (!isSchemaNode(given) || typeof part !== "object" || part === null) return DECLARED;
+      const schema = meantBy(given);
+      const judged = known.get(part) ?? new Map<SchemaNode, Beyond>();
+      known.set(part, judged);
+      const found = judged.get(schema);
+      if (found !== undefined) return found;
+      judged.set(schema, DECLARED);
+      let beyond = DECLARED;
+      for (const { own, unions } of passedFor(schema)) {
+        for (const node of own) beyond = beyondEvery(beyond, byNode(node, part, tupleOf(schema)));
+        for (const branches of unions) beyond = beyondEvery(beyond, byUnion(branches, part));
+      }
+      judged.set(schema, beyond);
+      return beyond;
+    };
+    return bySchema(root, whole);
+  };
+
   const survey = (followed: ReadonlySet<string>, on: { reached?: (at: NodeAt) => void; lost?: (at: NodeAt, keyword: string) => void; unfollowed?: (place: string, isDisputed: boolean) => void }): void => {
     const reached = new Set<object>();
     const beside: Lost[] = [];
@@ -330,6 +460,8 @@ function createWalk(given: SchemaNode, matches: PatternMatcher): SchemaWalk {
   };
 
   return {
+    undeclared: (value) => placesOf(value, beyondOf(value), []),
+    withoutUndeclared: (value) => without(value, beyondOf(value)),
     chainOf,
     fixedOf,
     membersOf,

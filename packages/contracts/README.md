@@ -305,7 +305,10 @@ filter on, and the `raw` strings; a key given twice keeps its last entry), `help
 `isSchemaNode`, `jsonTypeOf`, `declaresType`, `typeTag` — what a single node of a JSON Schema says), `helpers/schema-walk`
 (`schemaWalk`, `WALK_KEYWORDS`, `unreadMarksText` — which schemas judge each string of a value, also of a stored one that no
 longer fits, which members tell the branches of a union apart and which keywords decide it, for the sanitizer of
-`validate-jsonschema` and the index of `references-default`, and the marks that stand where neither looks), `helpers/schema-marks` (`HTML_MARK`,
+`validate-jsonschema` and the index of `references-default`, and the marks that stand where neither looks; and which parts of a
+stored value its schema does not declare any more, a block whose `type` is gone or a member no schema for its place knows
+(`undeclared`), with the value without them (`withoutUndeclared`); a value that only breaks an `enum` or a bound is
+declared), `helpers/schema-marks` (`HTML_MARK`,
 `REFERENCE_MARKS`, `FILLED_MARKS` — the keywords such a walk looks for and what follows where one is not read), `helpers/links` (`collectInternalRefs`),
 `helpers/deleteRefusals` (`DeleteRefusal`, `DELETE_REFUSAL_SCHEMA`, `DELETE_REFUSAL_IDS`, `TranslationRefusals`,
 `TRANSLATION_REFUSALS_SCHEMA`, `translationOf`, `deletePipelineSteps`, `missingTranslationAnswers`,
