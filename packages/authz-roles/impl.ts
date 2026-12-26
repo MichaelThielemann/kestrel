@@ -300,6 +300,8 @@ export interface GateWarning {
   pipeline: string;
   message: string;
   hint: string;
+  /** Set where no step of a pipeline settles the finding. */
+  note?: true;
 }
 
 function routesOf(manifest: Pick<Manifest, "triggers">, wanted: (method: string) => boolean): Map<string, string[]> {

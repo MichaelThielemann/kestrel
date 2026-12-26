@@ -279,6 +279,12 @@ export interface ModuleWarningInput {
    * every start for the same condition: it must not carry a value that changes with the data, such as a count or a time.
    */
   stopsDeploy?: true;
+  /**
+   * Set when a project settles the condition only by giving something up, so that it is worth knowing and no fault: the
+   * log carries it as information, and `kestrel check` lists it as a note, which fails no run. Not together with
+   * `stopsDeploy`.
+   */
+  note?: true;
 }
 
 /** What a module's `attach` hook receives: the {@link Introspection} of the booted instance and the boot warning channel. */

@@ -54,6 +54,8 @@ export interface ModuleWarning {
   pipeline?: string;
   /** Present when the module marked the condition as safe to start with but not safe to deploy; see {@link ModuleWarningInput.stopsDeploy}. */
   stopsDeploy?: true;
+  /** Present when the condition is worth knowing and no fault; see {@link ModuleWarningInput.note}. */
+  note?: true;
 }
 
 /** A condition the host found before the boot and passed in {@link BootInput.warnings}. */
@@ -124,8 +126,10 @@ export function moduleWarningChannel(warnings: BootWarning[], built: () => Manif
         ...introspection,
         warn(input: ModuleWarningInput) {
           if (!open) throw new Error(`${module}: warn() was called after the attach phase ended; report boot warnings from attach()`);
-          const warning: ModuleWarning = { code: "module-warning", message: input.message, ...(input.hint === undefined ? {} : { hint: input.hint }), module, check: input.check, ...(input.pipeline === undefined ? {} : { pipeline: input.pipeline }), ...(input.stopsDeploy === true ? { stopsDeploy: true } : {}) };
-          logWarn(logger, warning.message, { module, check: warning.check, ...(warning.pipeline === undefined ? {} : { pipeline: warning.pipeline }), ...(warning.hint === undefined ? {} : { hint: warning.hint }) });
+          const warning: ModuleWarning = { code: "module-warning", message: input.message, ...(input.hint === undefined ? {} : { hint: input.hint }), module, check: input.check, ...(input.pipeline === undefined ? {} : { pipeline: input.pipeline }), ...(input.stopsDeploy === true ? { stopsDeploy: true } : {}), ...(input.note === true ? { note: true } : {}) };
+          const data = { module, check: warning.check, ...(warning.pipeline === undefined ? {} : { pipeline: warning.pipeline }), ...(warning.hint === undefined ? {} : { hint: warning.hint }) };
+          if (warning.note === true) logger.info(warning.message, data);
+          else logWarn(logger, warning.message, data);
           warnings.push(warning);
           built()?.warnings.push(warning);
         },

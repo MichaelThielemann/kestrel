@@ -53,6 +53,16 @@ describe("module-warning", () => {
     await kestrel.stop();
   });
 
+  it("carries note to kestrel.warnings and the manifest, and logs it as information", async () => {
+    const logged: Array<{ level: string; message: string; data: Record<string, unknown> | undefined }> = [];
+    const at = (level: string) => (message: string, data?: Record<string, unknown>) => void logged.push({ level, message, data });
+    const kestrel = await boot(input([attaching("probe/warner", (k) => k.warn?.({ ...WARNING, note: true }))], { ...silentLogger, info: at("info"), warn: at("warn") }));
+    expect(kestrel.warnings).toEqual([{ ...EXPECTED, note: true }]);
+    expect(kestrel.describe().warnings).toEqual(kestrel.warnings);
+    expect(logged.filter(({ message }) => message === WARNING.message)).toEqual([{ level: "info", message: WARNING.message, data: { module: "probe/warner", check: "probe-check", pipeline: "probe" } }]);
+    await kestrel.stop();
+  });
+
   it("carries the fix as hint to kestrel.warnings, the manifest and the log line, and omits it when the module names none", async () => {
     const logged: Array<{ message: string; data: Record<string, unknown> | undefined }> = [];
     const logger: Logger = { ...silentLogger, warn: (message, data) => logged.push({ message, data }) };

@@ -65,7 +65,7 @@ function shownBy(manifest: GateManifest, pipeline: PipelineManifest, step: Manif
   return shows === undefined ? undefined : { ...of, lack: unkept(pipeline, step, `${shows}, also from a field it does not see`), certain: false };
 }
 
-function uncutWarnings(config: Config, manifest: GateManifest, pipeline: PipelineManifest, answering: ManifestStep | undefined, contentModules: ReadonlySet<string>): GateFindings["warnings"] {
+function uncutNotes(config: Config, manifest: GateManifest, pipeline: PipelineManifest, answering: ManifestStep | undefined, contentModules: ReadonlySet<string>): GateFindings["warnings"] {
   const everyType = [...new Set(manifest.pipelines.flatMap(({ steps }) => steps.flatMap((step) => (contentModules.has(step.module) ? [typeOf(step) ?? ""] : []))))];
   const shown = [
     ...(answering === undefined ? [] : [{ step: answering, shows: own(SHOWS_EVERY_TYPE, answering.name), types: everyType }, { step: answering, shows: own(SHOWS_UNCUT, answering.name), types: [typeOf(answering) ?? ""] }]),
@@ -81,6 +81,7 @@ function uncutWarnings(config: Config, manifest: GateManifest, pipeline: Pipelin
         pipeline: pipeline.name,
         message: `authz/roles: pipeline "${pipeline.name}" runs ${step.spec}, which ${shows}, also those ${grants.join(" and ")} ${grants.length === 1 ? "keeps" : "keep"} from a caller`,
         hint: "give the permission of the pipeline only to roles without a field grant for a content type",
+        note: true as const,
       },
     ];
   });
@@ -90,16 +91,17 @@ function uncutWarnings(config: Config, manifest: GateManifest, pipeline: Pipelin
  * Every pipeline that answers an entry, a media item or an account of which some role sees only a part, without the
  * step that makes the field grant hold for the answer: `authz.fields` at the end of one that answers it whole, and
  * `authz.keepFields` in front of a step that shows it in a form of its own, such as an earlier version. `problems` and
- * `warnings` are parted as in `restrictedWrites`; a step that shows single fields the grant may name is a warning, and
- * so is one that shows addresses, states or fields of entries that no step cuts, `references.guard` in its refusal included. A pipeline that writes the type is left to
- * `restrictedWrites`, and one that answers nobody, or never learns who the caller is, needs neither step.
+ * `warnings` are parted as in `restrictedWrites`; a step that shows single fields the grant may name is a warning. One
+ * that shows addresses, states or fields of entries that no other step cuts is a warning with `note`, `references.guard`
+ * in its refusal included. A pipeline that writes the type is left to `restrictedWrites`, and one that answers nobody,
+ * or never learns who the caller is, needs neither step.
  */
 export function restrictedReads(config: Config, manifest: GateManifest): GateFindings {
   const contentModules = contentModulesOf(manifest);
   const found: GateFindings = { problems: [], warnings: [] };
   for (const pipeline of manifest.pipelines.filter(identifies).filter(answersSomeone(manifest))) {
     const step = answeringStep(pipeline, contentModules);
-    found.warnings.push(...uncutWarnings(config, manifest, pipeline, step, contentModules));
+    found.warnings.push(...uncutNotes(config, manifest, pipeline, step, contentModules));
     if (step === undefined) continue;
     const shown = shownBy(manifest, pipeline, step, contentModules);
     if (shown === undefined || writtenTypes(pipeline, contentModules).has(shown.type)) continue;

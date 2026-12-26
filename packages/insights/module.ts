@@ -85,6 +85,7 @@ const BOOT_WARNING: JsonSchema = {
     message: { type: "string", description: "What is wrong, why and what follows from it" },
     hint: { type: "string", description: "What to do about it; absent when no fix is certain" },
     stopsDeploy: { type: "boolean", description: "Present and true when the instance may start with the condition but must not be deployed over production data" },
+    note: { type: "boolean", description: "Present and true when the condition is worth knowing and no fault, because a project settles it only by giving something up" },
   },
   required: ["code", "message"],
   additionalProperties: { type: "string", description: "The context of the condition, e.g. pipeline, step, event, key" },

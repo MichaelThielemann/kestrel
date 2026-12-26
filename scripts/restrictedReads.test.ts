@@ -23,6 +23,8 @@ function found(steps: string[], { trigger = "http", given = config(), others = [
   return { problems, warnings: warnings.map(({ message, hint }) => `${message} | ${hint}`) };
 }
 
+const settled = (steps: string[]): boolean[] => restrictedReads(config(), shippedManifest(shipped, { read: steps, other: [...SIGNED, "content.get:pages", CUT] })).warnings.map(({ note }) => note !== true);
+
 describe("restrictedReads", () => {
   it("refuses a pipeline that answers the entry whole, and names what follows and the fix", () => {
     expect(found([...SIGNED, "content.get:pages"])).toEqual({
@@ -64,6 +66,11 @@ describe("restrictedReads", () => {
     });
     expect(found(["authn.requireUser", "authz.require:reports.read", "links.report"], { others })).toEqual(NONE);
     expect(found([...SIGNED, "site.applyRebuild"], { others }).warnings).toEqual([expect.stringContaining("site.applyRebuild, which names the addresses entries of every type would have")]);
+  });
+
+  it("only notes what no other step cuts, and warns of what one does", () => {
+    for (const uncut of ["links.report", "insights.readStats", "delivery.readStatus:pages", "references.guard:pages"]) expect(settled([...SIGNED, uncut]), uncut).toEqual([false]);
+    expect(settled([...SIGNED, "workflow.status:pages"])).toEqual([true]);
   });
 
   it.each(["delivery.readStatus", "delivery.readTypeStatus"])("only warns of %s, whose addresses no other step cuts, for the type it names", (step) => {

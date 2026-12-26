@@ -89,6 +89,30 @@ describe("kestrel check", { timeout: 60_000 }, () => {
     expect((await runCli(["check", "--root", dir, "--bogus"])).code).toBe(2);
   });
 
+  it("prints a note of a module, lists it apart from the warnings and does not fail on it with --fail-on warning", async () => {
+    const dir = copyProject(join(FIXTURES, "setup-marker"), "check-note");
+    dirs.push(dir);
+    writeFileSync(join(dir, "modules", "marker.ts"), `import { z } from "zod";
+import { defineModule } from "@michaelthielemann/kestrel/defineModule";
+
+export default defineModule({
+  name: "marker/local",
+  provides: [],
+  requires: [],
+  configSchema: z.object({}).strict(),
+  setup: async () => ({}),
+  attach: (_instance, kestrel) => kestrel.warn?.({ check: "marker-check", message: "the marker shows a title", note: true }),
+});
+`);
+    const options = ["check", "--root", dir, "--fail-on", "warning", "--run-setup", "./modules/marker.ts"];
+    const json = await runCli([...options, "--json"]);
+    expect(json.code).toBe(0);
+    expect(report(json.stdout)).toMatchObject({ warnings: [], notes: [{ code: "module-warning", module: "marker/local", check: "marker-check", note: true }] });
+    const human = await runCli(options);
+    expect(human.code).toBe(0);
+    expect(human.stdout.trimEnd().split("\n").slice(1)).toEqual(["note     module-warning    module marker/local · check marker-check", "         the marker shows a title", "0 problems: 0 errors, 0 warnings · 1 note"]);
+  });
+
   it("fails on a schema keyword the validator does not evaluate, naming the step and the keyword's path once for two pipelines", async () => {
     const dir = copyProject(join(FIXTURES, "schema-keyword"), "check-schema-keyword");
     dirs.push(dir);
@@ -210,6 +234,7 @@ describe("kestrel check text output", () => {
       issues: [],
       errors: [],
       warnings: [{ code: "module-warning", message: "the probe found something odd", module: "probe/warner", check: "probe-check", pipeline: "probe" }, { code: "module-warning", message: "the probe is not cleaned up", hint: "run probe.clean on a cron", module: "probe/warner", check: "probe-clean" }],
+      notes: [],
       notChecked: [],
       host: [],
       sandbox: { rewritten: [], consented: [], outside: [] },
