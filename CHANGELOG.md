@@ -74,12 +74,16 @@ section and later are checked against the rule reference.
   boot nor `kestrel check` said that a write pipeline lacked it. Projects that name a content type under `fields` for a role that
   writes it are concerned. The boot now refuses such a pipeline, and a refusal of a write names no field the role does not
   receive. With one of these releases, end every pipeline that writes such a type with `authz.fields:<type>?shape=item`; what
-  the role sends is not limited by that. See `docs/upgrading.md` § A field grant holds for writing too.
+  the role sends is not limited by that. It could also change the texts, the folder, the provenance and the framing of a media
+  item and the name and the roles of an account where its grant leaves them out. See `docs/upgrading.md` § A field grant holds
+  for writing too.
 - `authz-roles`, `revisions-default`, `workflow-default`, `site-default`, `transfer-default`: a role with a field grant could
   read fields its grant leaves out. In 6.0.0 to 6.1.0 nothing said that a pipeline which answers an entry, a list, a media item
   or an account lacks `authz.fields`. `revisions.read` answered a version whole and `revisions.list` the state of each,
   `site.readTree` and `site.previewPath` the titles and addresses of other entries, and in 6.1.0 `workflow.status` and
-  `workflow.history` a state the role does not see; no step could cut these answers. In 6.1.0 an export of a role left out what
+  `workflow.history` a state the role does not see; no step could cut these answers. `bytes` of a version told how
+  much the hidden fields hold, and `media.list` with `folder=` or `type=` which items lie in a folder or are of a type the role
+  does not see. In 6.1.0 an export of a role left out what
   `authz.fields` cut, but ended as complete, and it held everything where the read pipeline lacked the step. Projects that name
   a resource under `fields` for a role are concerned. The boot now refuses such a pipeline, and these steps leave the fields
   out. With one of these releases, end every pipeline that reads such an entry with `authz.fields:<resource>`, and give the
@@ -1065,7 +1069,10 @@ section and later are checked against the rule reference.
   sends a field the role does not see, `null` included, answers 400 with `details.reason` `kept-field`; creating an entry of
   a type with a required field it does not see answers 400 with `kept-required`, and so does a save or a transition that
   leaves such a field empty in a live entry. A role that runs or plans transitions of `workflow-default` needs the state
-  field in its grant. `persistence.createOne` and `persistence.updateOne` refuse such a field as well. A project without `fields` needs nothing. See `docs/upgrading.md` § A field grant holds for writing too.
+  field in its grant. `persistence.createOne` and `persistence.updateOne` refuse such a field as well, and so do `media.update`,
+  `images.setFraming` and `authn.updateUser`, which need `authz.keepFields:<resource>` in front of them where a role has a grant
+  for media items or accounts. A project without `fields` needs nothing. See `docs/upgrading.md` § A field grant holds for
+  writing too.
   Upgrade rule: none, by hand
 - `content-default`, `revisions-default`: a `json` field takes at most 512 lists and objects inside each other
   (`JSON_DEPTH_LIMIT` of `kestrel-contracts/helpers/json-depth`), on every way that writes one: a save, an import, a restore
@@ -1082,12 +1089,14 @@ section and later are checked against the rule reference.
   value is above `maxDepth` or `maxNodes` of the provider is not delivered; its page goes offline with the reason
   `value-too-large`, and the log names the entry, the field, the cause and the fix. Files written before keep the old content
   until the page is rendered again. See `docs/upgrading.md` § Content the schemas no longer declare is not delivered.
+  Upgrade rule: none, by hand
 - `authz-roles`: **a field grant holds for reading in every pipeline.** The boot refuses a pipeline that a role `fields` names
   for a resource reaches when it answers an entry, a list, a media item or an account without `authz.fields` at its end, or runs
   `revisions.read`, `revisions.readCopy` or `content.listTrash` without `authz.keepFields:<type>` in front. `kestrel check` lists
-  the ones it cannot be sure of (`restricted-read`), among them pipelines that show a state, a title or an address and reports
-  over entries of every type. A project without `fields` needs nothing. See `docs/upgrading.md` § A field grant holds for reading
-  in every pipeline.
+  the ones it cannot be sure of (`restricted-read`), among them pipelines that show a state, a title or an address, reports
+  over entries of every type and a delete that `references.guard` can refuse. Such a caller finds no `bytes` in a version or a
+  working copy, and `media.list` with `folder=` or `type=` answers it 400 unless its grant names `folder` or `contentType`. A
+  project without `fields` needs nothing. See `docs/upgrading.md` § A field grant holds for reading in every pipeline.
   Upgrade rule: none, by hand
 - `transfer-default`: **an export of a collection the user sees in part fails** with the reason `withheld-fields`, without a
   file, instead of a file that lacks the fields and says that it is complete. `deriveTransferPipelines` puts

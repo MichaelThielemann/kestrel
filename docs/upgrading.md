@@ -1644,6 +1644,9 @@ steps: ["authn.requireUser", "authz.require:pages.write", "authz.keepFields:page
 - A client must leave out the fields the role does not receive, and must not send them as `null`: the write answers 400 with
   `details.reason` `kept-field` and changes nothing.
 - A role that does not see a required field cannot create an entry of the type. Grant the field, or let another role create.
+- With a grant for media items or accounts, `authz.keepFields:<resource>` stands in front of `media.update`, `images.setFraming` and
+  `authn.updateUser` too, and the write refuses a text, the folder, the provenance, the framing, a name or the roles the
+  grant leaves out. The refusal of `images.setFraming` names `framing`, which holds the focus and the crops.
 
 `kestrel check` lists the pipelines of which the boot cannot be sure (`restricted-write`): only several such roles
 together hold the permissions, or the grant names the resource by another word than the type. The pipelines of bulk jobs, of
@@ -1671,14 +1674,20 @@ reaches that lacks the step for what it answers:
   the end. The boot otherwise refuses the answer to a file that was there already.
 
 A client finds `notice.code` `withheld-fields` in the answers of the second group. It must not read a missing field as an
-empty one there. An empty `path` in a preview then means that the address is not shown.
+empty one there. An empty `path` in a preview then means that the address is not shown. `bytes` is missing in the versions and
+the working copies such a role receives, because the size tells how much the other fields hold; a view has to do without it.
+
+`media.list` with `folder=` or `type=` answers such a role, and an anonymous caller, 400 with `details.reason`
+`unreadable-field` unless its grant names `folder` or `contentType`. Add the field to the grant where a client offers the filter.
 
 An export of a collection the user sees in part now fails with the reason `withheld-fields` and has no file. Let an account
 export that sees every field, or leave the area out.
 
-`links.report`, `references.report`, `references.referrers`, `references.referrersMany`, `insights.readStats` and
-`events.listDead` answer for entries of every type, and no step cuts them. `kestrel check` reports a pipeline with one of
-them that such a role reaches. Give its permission to roles without a field grant for a content type.
+`links.report`, `references.report`, `references.referrers`, `references.referrersMany`, `insights.readStats`,
+`site.applyRebuild`, `delivery.servedPaths` and `events.listDead` answer for entries of every type, `delivery.readStatus` and
+`delivery.readTypeStatus` name addresses of entries, and `references.guard` names in its refusal the fields that refer to the
+item. No step cuts these. `kestrel check` reports a pipeline with one of them that such a role reaches. Give its permission
+to roles without a field grant for a content type.
 
 ### Rate limit on public writes
 
