@@ -1089,7 +1089,7 @@ section and later are checked against the rule reference.
   value is above `maxDepth` or `maxNodes` of the provider is not delivered; its page goes offline with the reason
   `value-too-large`, and the log names the entry, the field, the cause and the fix. Files written before keep the old content
   until the page is rendered again. See `docs/upgrading.md` § Content the schemas no longer declare is not delivered.
-  Upgrade rule: none, by hand
+  Upgrade rule: `data/undeclared-content`
 - `authz-roles`: **a field grant holds for reading in every pipeline.** The boot refuses a pipeline that a role `fields` names
   for a resource reaches when it answers an entry, a list, a media item or an account without `authz.fields` at its end, or runs
   `revisions.read`, `revisions.readCopy` or `content.listTrash` without `authz.keepFields:<type>` in front. `kestrel check` lists
@@ -1114,7 +1114,7 @@ section and later are checked against the rule reference.
   `kept-undeclared`, without a number. Affected
   are sites with `validate-jsonschema` that took a type or a member out of a schema. See `docs/upgrading.md` § Content the
   schemas no longer declare is not delivered.
-  Upgrade rule: none, by hand
+  Upgrade rule: `data/undeclared-content`
 - `transfer-default`, `cli`: an import with `conflictMode` `overwrite` skips an entry whose stored document would lose such
   parts, with the reason `undeclared-content`. The check names the entries and places in `problems.undeclared` and their numbers in
   `undeclared` of the job; `transfer.confirm` with `removeUndeclared: true` and `kestrel transfer import --remove-undeclared`
@@ -1192,6 +1192,15 @@ section and later are checked against the rule reference.
   document where the rule of a field cannot read a text; `unjudgedFailure` makes the refusal of it. `MARKUP_REASONS` lists the
   reasons `markup-too-deep` and `frames-too-complex`, each with the situation it stands for.
 - `sanitize-svg`: `SVG_REASONS` lists the reasons `style-too-complex` and `copied-styles-too-large`, each with the situation it stands for.
+- `upgrade`: `data/undeclared-content` counts, per field and name, what stored `json` values hold and their schema no longer
+  declares, in the trash on their own, says separately how many hidden blocks become visible once their entry is saved (`info`),
+  and names the values too large to look into (`warning`). `data/unclean-html` and `data/deep-html` leave these parts out. The subpath `./undeclared` has the same count for a
+  loaded config.
+- `cli`: `kestrel check` warns with `undeclared-content-delivered` (in `--json` under `host`) about a pipeline that hands such
+  parts to visitors because `content.dropUndeclared` is missing. With `--db` it prints the counts as a note
+  (`undeclared-content`, in `--json` under `notes`), on which `--fail-on warning` does not fail. A start logs neither.
+- `ops`: `kestrel update prepare` prints the counts of stored content the release no longer declares, taken from the copy
+  after the migrations. `RunOptions.reviewContent` hands the counts to `runUpdate`; a notice with `isNote` is no warning.
 - `upgrade`: `data/deep-json` names the stored values of `json` fields with more than 512 lists and objects inside each other,
   and on their own those of entries in the trash, which cannot be brought back with them.
 - `contracts`: `helpers/json-depth` has `JSON_DEPTH_LIMIT`, the check `nestsTooDeep`, the refusal of a write `depthRefusal`, the

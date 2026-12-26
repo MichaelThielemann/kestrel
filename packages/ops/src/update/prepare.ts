@@ -161,6 +161,14 @@ async function rehearseOriginals(ctx: UpdateContext, database: string, store: Ob
   return { name: "originals", ok: problems.length === 0, detail, counts: { referenced: referenced.length, withoutBlob: missing.length, withoutBlobBefore: before, read: sample.length, unreadable: unreadable.length } };
 }
 
+async function reviewStored(ctx: UpdateContext, database: string): Promise<void> {
+  try {
+    for (const { message, hint, isNote } of (await ctx.reviewContent?.(database)) ?? []) ctx.out[isNote === true ? "info" : "warn"](message, hint === undefined ? {} : { hint });
+  } catch (cause) {
+    ctx.out.warn(`the stored content was not searched for parts the release no longer declares: ${messageOf(cause)}`, { hint: "run kestrel upgrade data --db <copy>, which lists them; the update goes on without this list" });
+  }
+}
+
 async function rehearse(ctx: UpdateContext, plan: UpdatePlan, copy: string, options: PrepareOptions): Promise<{ rehearsal: Rehearsal; cause: unknown }> {
   const database = ctx.workspace.path("rehearsal.db");
   copyFileSync(copy, database);
@@ -208,6 +216,7 @@ async function rehearse(ctx: UpdateContext, plan: UpdatePlan, copy: string, opti
     const work = checked.work;
     checks.push(...(await timed("take-over", async () => rehearseTakeOver(ctx, database, work)).catch((cause: unknown) => [thrown("take-over")(cause)])));
   }
+  await reviewStored(ctx, database);
   const integrity = integrityCheck(database);
   checks.push({ name: "integrity", ok: integrity === "ok", detail: integrity });
   checks.push(await timed("originals", () => rehearseOriginals(ctx, database, store, before, options.fullMedia)));
@@ -246,7 +255,8 @@ async function failed(ctx: UpdateContext, step: PrepareStep, message: string, ex
  * exist only in the deploy job), a warning for a variable the release needs to start and seems not to have
  * ({@link warnMissingEnv}), the health check's type, and the clock skew against the store, measured with a probe written into the backup
  * location), plan on a copy of the newest replica generation, rehearsal of the migrations on that copy (with a local
- * start of the release when content migrations are pending, unless the start for the database check was refused), and the
+ * start of the release when content migrations are pending, unless the start for the database check was refused), a line
+ * for each notice of `reviewContent` about the migrated copy, and the
  * receipt with the version change and the plan hash, written once into the backup location. The plan step refuses running versions that name a release
  * before 6, and warns when they are unknown; it refuses a host that names stored content as instance state ({@link refuseNamedContent}). Journal steps: `preflight`, `plan`, `rehearsal`,
  * `receipt`. A failed rehearsal check writes no receipt and ends with exit 1.

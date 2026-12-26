@@ -712,7 +712,9 @@ deploy job (`node .kestrel-ops/run.mjs update prepare`), which supplies the host
   point at the source, so no key of the app's store changes; the release started on the migrated copy, where each
   problem a module marks as stopping a deploy is the question `database-check` (`--yes` does not answer it, and a
   receipt is written only for an answered question; the answered findings are stored in the receipt), and a release that refuses to start fails the check; the content migrations through a local start of the
-  release when any are pending; an integrity check; and the referenced originals, every one of which must still
+  release when any are pending; a line for each field with stored content the release no longer declares, with the
+  counts of [`data/undeclared-content`](upgrading.md#data-undeclared-content) and a warning for a value that is too large to be
+  looked into, which is no question and needs the command to run from the project; an integrity check; and the referenced originals, every one of which must still
   be there after the migrations unless its row referenced no original already before. A sample of them is read
   back and compared with the checksum of its row; `--full-media` reads every one. The time each step took is
   recorded.

@@ -2,13 +2,14 @@ import { existsSync } from "node:fs";
 import { realpath } from "node:fs/promises";
 import { join, sep } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { effectiveModuleConfig, pipelineSteps, type PipelineDefinition } from "@michaelthielemann/kestrel";
+import { pipelineSteps, type PipelineDefinition } from "@michaelthielemann/kestrel";
 import { loadConfig, loadModule, loadPipelineFile, pipelineFiles } from "@michaelthielemann/kestrel/load";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import type { ConditionSources } from "@michaelthielemann/kestrel-contracts/helpers/empty-text-conditions";
 import type { ModuleStorage } from "@michaelthielemann/kestrel-contracts/helpers/shape-migrations";
 import { isRecord } from "./guards.ts";
 import { importInstalled } from "./installed.ts";
+import { byToken, setupConfig, type Rebase } from "./moduleEntries.ts";
 import type { UpgradePlugin } from "./plugin.ts";
 import { detectPlugin } from "./pluginRules.ts";
 import { createScratchCopy, removeScratchCopy } from "./scratch.ts";
@@ -111,22 +112,6 @@ function bodyLimitsOf(http: unknown): BodyLimits {
 
 function messageOf(thrown: unknown): string {
   return thrown instanceof Error ? thrown.message : String(thrown);
-}
-
-type ModuleEntry = Parameters<typeof effectiveModuleConfig>[0] & { use: string };
-
-type Rebase = (value: unknown) => unknown;
-
-const unchanged: Rebase = (value) => value;
-
-function setupConfig(entry: ModuleEntry, rebase: Rebase = unchanged): unknown {
-  return rebase(effectiveModuleConfig({ config: entry.config ?? {}, defaults: entry.defaults }));
-}
-
-function byToken(modules: readonly ModuleEntry[], rebase: Rebase = unchanged): Map<string, unknown> {
-  const configs = new Map<string, unknown>();
-  for (const entry of modules) if (!configs.has(useToken(entry.use))) configs.set(useToken(entry.use), setupConfig(entry, rebase));
-  return configs;
 }
 
 function isPlainRecord(value: unknown): value is Record<string, unknown> {

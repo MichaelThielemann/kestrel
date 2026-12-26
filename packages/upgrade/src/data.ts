@@ -14,7 +14,7 @@ import { err, failure } from "@michaelthielemann/kestrel-contracts/errors";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import { trackTempDir, untrackTempDir } from "./cleanup.ts";
 import { countColumn, existingColumns } from "./dataColumns.ts";
-import { columnTypeFindings, declaredFieldOf } from "./dataColumnType.ts";
+import { columnTypeFindings, contentDefaultModel } from "./dataColumnType.ts";
 import { deepJsonFindings } from "./dataDeepJson.ts";
 import { emptyTextFindings } from "./dataEmptyTexts.ts";
 import { jsonBodyLimitFindings } from "./dataJsonBodyLimit.ts";
@@ -26,10 +26,11 @@ import { redirectReservedPathFindings } from "./dataRedirects.ts";
 import { reservedFieldCounts, reservedFieldFindings } from "./dataReservedFields.ts";
 import { undeliveredOutputFindings } from "./dataUndeliveredOutputs.ts";
 import { uncleanHtmlFindings } from "./dataUncleanHtml.ts";
+import { undeclaredContentFindings } from "./undeclared.ts";
 import { unstorableCharacterFindings } from "./dataUnstorable.ts";
 import { accountFindings } from "./dataUsernameFold.ts";
 import { errorText, isRecord, spaceHint } from "./guards.ts";
-import type { DataContentField, DataContentModel, DataContentType, DataRoute, UpgradePlugin } from "./plugin.ts";
+import type { DataContentModel, DataRoute, UpgradePlugin } from "./plugin.ts";
 import { detectPlugin } from "./pluginRules.ts";
 import { loadIssuesAsFindings } from "./project.ts";
 import { CONSISTENT_COPY_HINT, copySpaceHint, quickCheck } from "./quickCheck.ts";
@@ -68,23 +69,6 @@ async function loadProjectPersistenceSqlite(root: string): Promise<PersistenceSq
   }
 }
 
-function contentDefaultModel(config: unknown): DataContentModel | undefined {
-  if (!isRecord(config) || !isRecord(config.types)) return undefined;
-  const types: Record<string, DataContentType> = {};
-  for (const [typeName, type] of Object.entries(config.types)) {
-    if (!isRecord(type) || !isRecord(type.fields)) continue;
-    const fields: Record<string, DataContentField> = {};
-    for (const [field, def] of Object.entries(type.fields)) fields[field] = declaredFieldOf(def);
-    types[typeName] = { fields };
-  }
-  const locales = config.locales;
-  return {
-    types,
-    ...(Array.isArray(locales) ? { locales: locales.filter((l): l is string => typeof l === "string") } : {}),
-    ...(typeof config.defaultLocale === "string" ? { defaultLocale: config.defaultLocale } : {}),
-  };
-}
-
 function siteDefaultRoutes(config: unknown): Pick<DataContentModel, "routes" | "mounts"> | undefined {
   if (!isRecord(config) || !isRecord(config.routes)) return undefined;
   const routes: Record<string, DataRoute> = {};
@@ -107,7 +91,7 @@ const CONFIG_CHECKS: ReadonlyArray<{ rule: string; modules: readonly string[] }>
   { rule: "data/site-media-leftovers", modules: ["blobstore-filesystem", "delivery-static"] },
   { rule: "data/blobstore-tmp-suffix", modules: ["blobstore-filesystem"] },
   { rule: "data/undelivered-outputs", modules: ["delivery-static"] },
-  ...["data/unclean-html", "data/deep-html"].map((rule) => ({ rule, modules: ["validate-jsonschema"] })),
+  ...["data/unclean-html", "data/deep-html", "data/undeclared-content"].map((rule) => ({ rule, modules: ["validate-jsonschema"] })),
 ];
 
 const MODEL_CHECKS: ReadonlyArray<{ rule: string; modules: readonly string[] }> = [
@@ -611,7 +595,7 @@ export async function runDataStep(dbFile: string, root: string, plugins: readonl
       dataModelIssues = [...loadIssuesAsFindings(detectIssues), ...(configs.problem === undefined ? [] : [configLoadFailedFinding(configs.problem, plugin)]), ...issues];
       counts = contentModel === undefined ? {} : await underscoreFieldCounts(copy, db, contentModel);
       reservedFields = contentModel === undefined ? {} : await reservedFieldCounts(copy, db, contentModel);
-      columns = [...jsonBodyLimitFindings(copy, contentModel, configs.bodyLimits), ...slugLengthFindings(copy, contentModel), ...deepJsonFindings(copy, contentModel, isComplete), ...notAReferenceFindings(copy, contentModel), ...mediaLengthFindings(copy), ...columnTypeFindings(copy, contentModel), ...unstorableCharacterFindings(copy, contentModel), ...uncleanHtmlFindings(copy, root, configs.configs.get("validate-jsonschema"), contentModel, isComplete), ...emptyTextFindings(copy, contentModel, configs, root), ...accountFindings(copy)];
+      columns = [...jsonBodyLimitFindings(copy, contentModel, configs.bodyLimits), ...slugLengthFindings(copy, contentModel), ...deepJsonFindings(copy, contentModel, isComplete), ...(await undeclaredContentFindings(copy, root, configs.configs.get("validate-jsonschema"), contentModel, isComplete)), ...notAReferenceFindings(copy, contentModel), ...mediaLengthFindings(copy), ...columnTypeFindings(copy, contentModel), ...unstorableCharacterFindings(copy, contentModel), ...uncleanHtmlFindings(copy, root, configs.configs.get("validate-jsonschema"), contentModel, isComplete), ...emptyTextFindings(copy, contentModel, configs, root), ...accountFindings(copy)];
       mediaLayout = await storageFindings(root, copy, db, plugins, configs);
       translationSlugs = await translationSlugFindings(db, contentModel);
       redirectRules = await redirectReservedPathFindings(db, configs.configs.get("redirects-default"));

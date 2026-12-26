@@ -5,7 +5,9 @@ import { hostFacts, type HostFacts } from "../hostFacts.ts";
 import { OPS_PACKAGE, runOpsCommand } from "../ops.ts";
 import { COMMAND_USAGE } from "../usage.ts";
 
-type UpdateRunner = (argv: readonly string[], options: { host: HostFacts }) => Promise<number>;
+type ContentReview = (database: string) => Promise<Array<{ message: string; hint: string }>>;
+
+type UpdateRunner = (argv: readonly string[], options: { host: HostFacts; reviewContent?: ContentReview }) => Promise<number>;
 
 const isRunner = (value: unknown): value is UpdateRunner => typeof value === "function";
 
@@ -30,6 +32,7 @@ const PLANNING = new Set(["prepare", "bundle", "deploy", "verify", "resume"]);
  * runs. `prepare`, `bundle`, `deploy`, `verify` and `resume` hand the facts the project's host plugin contributes (its
  * readiness path, secret variable names, migration switches, export checks, local start variables, the ids of its
  * content migrations, the areas of the blob store) to kestrel-ops, so a run continued on this machine plans with the same facts as the bundle;
+ * `prepare` also gets a count of the stored content the project no longer declares, which it prints.
  * `status`, `accept`, `rollback`, `abort` and `cleanup` load no host plugin, so a broken one never blocks the way
  * back. Exit 2 when kestrel-ops is missing or has no update assistant.
  */
@@ -49,5 +52,9 @@ export async function run(argv: readonly string[]): Promise<number> {
     process.stderr.write(`kestrel update: ${facts.message}\n`);
     return 2;
   }
-  return runUpdate(argv, { host: facts.facts });
+  const reviewContent: ContentReview = async (database) => {
+    const { undeclaredContentIn } = await import("@michaelthielemann/kestrel-upgrade/undeclared");
+    return (await undeclaredContentIn(root, facts.plugin, database)).map(({ severity, message, suggestion }) => ({ message, hint: suggestion, ...(severity === "info" ? { isNote: true } : {}) }));
+  };
+  return runUpdate(argv, { host: facts.facts, ...(sub === "prepare" ? { reviewContent } : {}) });
 }

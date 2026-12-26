@@ -33,7 +33,7 @@ function loadedUrls(file: string): string[] {
 }
 
 describe("the light subpaths a command imports without the source rewriting engine", () => {
-  for (const subpath of ["project", "scratch", "sandbox", "hosts"]) {
+  for (const subpath of ["project", "scratch", "sandbox", "hosts", "undeclared"]) {
     it(`./${subpath} never loads @babel/parser`, () => {
       const urls = loadedUrls(join(SRC, `${subpath}.ts`));
       expect(urls.length).toBeGreaterThan(0);

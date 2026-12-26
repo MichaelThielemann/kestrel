@@ -8,6 +8,7 @@ import type { HostProblem, LoadedProject, LoadIssue } from "@michaelthielemann/k
 import { loadBackendProject, mergeUnsetEnv, startEnvRecording, type UnsetEnvRead } from "@michaelthielemann/kestrel-upgrade/project";
 import { mergeSandboxEntries, sandboxBootInput, type SandboxResult } from "@michaelthielemann/kestrel-upgrade/sandbox";
 import { createScratchCopy, removeScratchCopy } from "@michaelthielemann/kestrel-upgrade/scratch";
+import { undeclaredContentOf, undeclaredReadProblems } from "@michaelthielemann/kestrel-upgrade/undeclared";
 import { copyDatabase, sandboxedDatabaseFile } from "./databaseCopy.ts";
 import { mixedVersionProblems } from "./mixedVersions.ts";
 import { importProjectCore, isProjectLoad, projectCoreUrl, type ProjectCore } from "./projectCore.ts";
@@ -180,23 +181,41 @@ export async function withProject<T>(options: ProjectOptions, body: (prepared: P
   }
 }
 
+/** What the stored content of `--db` holds that is worth knowing and no problem. */
+export interface ContentNote {
+  code: "undeclared-content";
+  message: string;
+  hint: string;
+}
+
 /** A project's boot check in the scratch copy, plus what its host plugin checks beyond `boot()`. */
 export interface Inspection {
   prepared: PreparedProject;
   bootCheck?: BootCheck;
   host: HostProblem[];
+  notes: ContentNote[];
   /** Why `options.db` cannot be used; the boot was not checked then. */
   dbRefusal?: string;
 }
 
-/** Runs `checkBoot()` of the project's own core on the sandboxed input, then the host plugin's `hostChecks`. */
+/**
+ * Runs `checkBoot()` of the project's own core on the sandboxed input, then the host plugin's `hostChecks` and the checks
+ * that would only repeat a log line at each start: mixed versions, and content the site no longer declares.
+ */
 export async function inspectProject(options: ProjectOptions): Promise<{ ok: true; value: Inspection } | PrepareFailure> {
   return withProject(options, async (prepared) => {
-    if (prepared.project === undefined || prepared.box === undefined) return { prepared: { ...prepared, issues: remapPaths(prepared.issues, prepared.scratchDir, prepared.root) }, host: [] };
+    if (prepared.project === undefined || prepared.box === undefined) return { prepared: { ...prepared, issues: remapPaths(prepared.issues, prepared.scratchDir, prepared.root) }, host: [], notes: [] };
+    const { modules } = prepared.box.input.config;
+    const undeclared: HostProblem[] = [];
+    const notes: ContentNote[] = [];
     if (options.db !== undefined) {
       const target = sandboxedDatabaseFile(prepared.box.input);
-      if (!target.ok) return { prepared, host: [], dbRefusal: target.message };
+      if (!target.ok) return { prepared, host: [], notes, dbRefusal: target.message };
       copyDatabase(options.db, target.file);
+      for (const { severity, message, suggestion } of await undeclaredContentOf(modules, prepared.scratchDir, target.file)) {
+        if (severity === "info") notes.push({ code: "undeclared-content", message, hint: suggestion });
+        else undeclared.push({ code: "undeclared-content", severity: "warning", owner: "kestrel", reason: message, hint: suggestion });
+      }
     }
     const bootCheck = await prepared.core.checkBoot({ ...prepared.box.input, root: prepared.scratchDir, logger: prepared.core.silentLogger }, { setup: prepared.box.setup });
     const host: HostProblem[] = [];
@@ -209,8 +228,9 @@ export async function inspectProject(options: ProjectOptions): Promise<{ ok: tru
       }
     }
     host.push(...mixedVersionProblems({ root: prepared.root, ...(prepared.plugin === undefined ? {} : { hostPackage: prepared.plugin.package }), ...(bootCheck.manifest === undefined ? {} : { manifest: bootCheck.manifest }) }));
+    host.push(...(bootCheck.manifest === undefined ? [] : undeclaredReadProblems(modules, bootCheck.manifest)), ...undeclared);
     const { scratchDir, root } = prepared;
     const remapped: PreparedProject = { ...prepared, issues: remapPaths(prepared.issues, scratchDir, root) };
-    return { prepared: remapped, bootCheck: remapPaths(bootCheck, scratchDir, root), host: remapPaths(host, scratchDir, root) };
+    return { prepared: remapped, bootCheck: remapPaths(bootCheck, scratchDir, root), host: remapPaths(host, scratchDir, root), notes: remapPaths(notes, scratchDir, root) };
   });
 }

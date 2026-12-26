@@ -3,7 +3,7 @@ import type { HostProblem, LoadIssue } from "@michaelthielemann/kestrel-upgrade/
 import { describeUnsetEnv, type UnsetEnvRead } from "@michaelthielemann/kestrel-upgrade/project";
 import { parseStrict } from "../args.ts";
 import { isFile } from "../databaseCopy.ts";
-import { inspectProject, type PluginInfo } from "../inspectProject.ts";
+import { type ContentNote, inspectProject, type PluginInfo } from "../inspectProject.ts";
 import { COMMAND_USAGE, cliVersion } from "../usage.ts";
 
 /** The warning for environment variables without a value that the project's files read while it loaded. */
@@ -25,8 +25,8 @@ export interface CheckReport {
   issues: LoadIssue[];
   errors: BootProblem[];
   warnings: (BootWarning | UnsetEnvWarning)[];
-  /** The warnings of a module that are no fault, see `ModuleWarning.note`; `--fail-on warning` does not fail on them. */
-  notes: ModuleWarning[];
+  /** What is worth knowing and no fault: warnings of a module (`ModuleWarning.note`) and stored content the site no longer declares; `--fail-on warning` does not fail on them. */
+  notes: (ModuleWarning | ContentNote)[];
   notChecked: NotChecked[];
   host: HostProblem[];
   sandbox: { rewritten: readonly string[]; consented: readonly string[]; outside: readonly string[] };
@@ -63,7 +63,7 @@ function where(parts: Record<string, string | undefined>): string {
     .join(" · ");
 }
 
-function warningLines(severity: "warning" | "note", warning: BootWarning | UnsetEnvWarning): string[] {
+function warningLines(severity: "warning" | "note", warning: BootWarning | UnsetEnvWarning | ContentNote): string[] {
   const record: Record<string, unknown> = { ...warning };
   const text = (key: string): string | undefined => (typeof record[key] === "string" ? record[key] : undefined);
   const detail = where({ pipeline: text("pipeline"), step: text("step"), event: text("event"), module: text("module"), check: text("check") });
@@ -140,7 +140,7 @@ export async function run(argv: readonly string[]): Promise<number> {
     print(report, json);
     return 1;
   }
-  const { prepared, bootCheck, host, dbRefusal } = result.value;
+  const { prepared, bootCheck, host, notes, dbRefusal } = result.value;
   if (dbRefusal !== undefined) return fail(dbRefusal);
   const box = prepared.box;
   const all = [...(bootCheck?.warnings ?? []), ...unsetEnvWarnings(prepared.unsetEnv)];
@@ -153,7 +153,7 @@ export async function run(argv: readonly string[]): Promise<number> {
     issues: prepared.issues,
     errors: bootCheck?.errors ?? [],
     warnings: rest.filter((warning) => !isNote(warning)),
-    notes: rest.filter(isNote),
+    notes: [...rest.filter(isNote), ...notes],
     notChecked: bootCheck?.notChecked ?? [],
     host,
     sandbox: { rewritten: box?.rewritten ?? [], consented: box?.consented ?? [], outside: box?.outside ?? [] },

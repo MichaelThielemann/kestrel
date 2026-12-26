@@ -28,7 +28,7 @@ import { warnMovedAreas } from "./stored.ts";
 import type { ObjectStore } from "./store.ts";
 import { localTarget, type TargetFactory } from "./target.ts";
 import type { UpdateCommands } from "./update/command.ts";
-import type { DatabaseCheck, HostFacts, UpdateSteps } from "./update/types.ts";
+import type { ContentReview, DatabaseCheck, HostFacts, UpdateSteps } from "./update/types.ts";
 import { createWorkspace, stateDir, type Workspace } from "./workspace.ts";
 
 export { runUpdate, UPDATE_USAGE } from "./update/command.ts";
@@ -63,6 +63,8 @@ export interface RunOptions {
   releaseRoot?: string;
   /** Facts the host project contributes to an update, as `bundle.json` carries them. Default: none. */
   host?: HostFacts;
+  /** What `update prepare` warns about on the migrated copy of the stored content, see {@link ContentReview}. Default: nothing. */
+  reviewContent?: ContentReview;
   /** Replaces the check of a copy of the database, which by default starts the release through `update.localBoot`; for tests. */
   checkDatabase?: DatabaseCheck;
   /** Steps of an update that replace the real ones; for tests of one phase. */

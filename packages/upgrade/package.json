@@ -15,7 +15,8 @@
     "./plugin": "./src/plugin.ts",
     "./project": "./src/project.ts",
     "./sandbox": "./src/sandbox.ts",
-    "./scratch": "./src/scratch.ts"
+    "./scratch": "./src/scratch.ts",
+    "./undeclared": "./src/undeclared.ts"
   },
   "publishConfig": {
     "exports": {
@@ -46,6 +47,10 @@
       "./scratch": {
         "types": "./dist/scratch.d.ts",
         "default": "./dist/scratch.js"
+      },
+      "./undeclared": {
+        "types": "./dist/undeclared.d.ts",
+        "default": "./dist/undeclared.js"
       }
     }
   },

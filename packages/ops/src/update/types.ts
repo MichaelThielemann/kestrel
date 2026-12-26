@@ -281,6 +281,17 @@ export interface StartedWork {
 /** Checks a copy of the database by starting the release on it; supplied by the command line, which can load the project. */
 export type DatabaseCheck = (database: string) => Promise<DatabaseCheckResult>;
 
+/** A condition of the stored content that stops no update, and what to do about it. */
+export interface ContentNotice {
+  message: string;
+  hint?: string;
+  /** Worth knowing and no problem: `update prepare` prints it without the word warning. */
+  isNote?: boolean;
+}
+
+/** Reads a copy of the database for conditions of the stored content worth knowing before the update; supplied by the command line, which can load the project. */
+export type ContentReview = (database: string) => Promise<readonly ContentNotice[]>;
+
 /** Why a rollback runs. `automatic`: a hard failure after the stop. `requested`: `update rollback`. `abort`: `update abort` after the promotion. */
 export type RollbackReason = { kind: "automatic"; failure: string } | { kind: "requested" } | { kind: "abort" };
 
@@ -448,6 +459,8 @@ export interface UpdateContext extends OpsContext {
   host: HostFacts;
   /** Checks a copy of the database by starting the release on it. */
   checkDatabase: DatabaseCheck;
+  /** Reads a copy of the database for what `update prepare` says about the stored content. */
+  reviewContent?: ContentReview;
   run: { id: string };
   steps: UpdateSteps;
 }

@@ -4,9 +4,12 @@ import { DatabaseSync } from "node:sqlite";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import { printable } from "@michaelthielemann/kestrel/logger";
 import { localizedColumn } from "@michaelthielemann/kestrel-contracts/helpers/content-locale";
+import { nestsTooDeep } from "@michaelthielemann/kestrel-contracts/helpers/json-depth";
 import { isSchemaNode, type SchemaNode } from "@michaelthielemann/kestrel-contracts/helpers/json-schema";
 import { MARKUP_DEPTH_LIMIT, MARKUP_FRAME_LIMIT } from "@michaelthielemann/kestrel-contracts/helpers/markup";
-import { uncleanTexts } from "@michaelthielemann/kestrel-validate-jsonschema/impl";
+import { schemaWalk } from "@michaelthielemann/kestrel-contracts/helpers/schema-walk";
+import { uncleanTexts, type UncleanText } from "@michaelthielemann/kestrel-validate-jsonschema/impl";
+import { matchesPattern } from "@michaelthielemann/kestrel-validate-jsonschema/patterns";
 import { IDENTIFIER, existingColumns } from "./dataColumns.ts";
 import { errorText, isRecord } from "./guards.ts";
 import type { DataContentModel } from "./plugin.ts";
@@ -53,11 +56,18 @@ function placeOf(id: unknown, column: string, path: ReadonlyArray<string | numbe
   return `${shortened(String(id))} (${[column, ...path].map((key) => shortened(String(key))).join("/")}`;
 }
 
+function declaredUnclean(schema: SchemaNode, value: unknown): UncleanText[] {
+  const texts = uncleanTexts(schema, value);
+  if (texts.length === 0 || typeof value !== "object" || nestsTooDeep(value)) return texts;
+  const undeclared = schemaWalk(schema, matchesPattern).undeclared(value);
+  return texts.filter(({ path }) => !undeclared.some((place) => place.path.every((key, index) => key === path[index])));
+}
+
 function* uncleanIn(db: DatabaseSync, table: string, column: string, isJson: boolean, schema: SchemaNode): Generator<StoredText> {
   const rows = db.prepare(`SELECT id, "${column}" AS value FROM "${table}" WHERE typeof("${column}") = 'text' ORDER BY id`).iterate();
   for (const row of rows) {
     const { id, value } = boundaryCast<{ id: unknown; value: string }>(row, "host");
-    for (const { path, removed, refused } of uncleanTexts(schema, isJson ? parsed(value) : value)) {
+    for (const { path, removed, refused } of declaredUnclean(schema, isJson ? parsed(value) : value)) {
       const more = removed.length > SHOWN_PARTS ? [`and ${removed.length - SHOWN_PARTS} more parts`] : [];
       const parts = refused !== undefined ? "" : `: ${[...removed.slice(0, SHOWN_PARTS).map(shortened), ...more].join(", ")}`;
       yield { isRefused: refused !== undefined, named: `${placeOf(id, column, path)}${parts})` };
@@ -72,7 +82,7 @@ function* deepInTrash(db: DatabaseSync, type: string, field: string, isLocalized
     const kept = parsed(fields);
     if (!isRecord(kept)) continue;
     const column = isLocalized ? localizedColumn(field, String(locale)) : field;
-    for (const { path, refused } of uncleanTexts(schema, kept[field])) if (refused !== undefined) yield `${placeOf(documentId, column, path)})`;
+    for (const { path, refused } of declaredUnclean(schema, kept[field])) if (refused !== undefined) yield `${placeOf(documentId, column, path)})`;
   }
 }
 
@@ -98,8 +108,9 @@ function htmlSources(config: unknown, model: DataContentModel | undefined): Arra
 /**
  * `data/unclean-html`: stored texts at a place a schema of the `validate-jsonschema` config marks with `format: "html"`,
  * and in a `richtext` field, that lose something when they are cleaned, such as a script. A write cleans them; until then
- * they are read as they are stored. A field the config names in `rawHtml` is left out. One finding per field, naming
- * entry, place and what cleaning takes out: for the first ten texts, or for each one with `isComplete`.
+ * they are read as they are stored. A field the config names in `rawHtml` is left out, and so is a text in a part the
+ * schema no longer declares, which `data/undeclared-content` counts. One finding per field, naming entry, place and what
+ * cleaning takes out: for the first ten texts, or for each one with `isComplete`.
  *
  * `data/deep-html`: those of them that are over `MARKUP_DEPTH_LIMIT` or `MARKUP_FRAME_LIMIT` of
  * `kestrel-contracts/helpers/markup`, which a write refuses, in a finding of their own per field, and another one for the

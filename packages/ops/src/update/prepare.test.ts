@@ -110,6 +110,27 @@ describe("preparing an update", { timeout: 30_000 }, () => {
     }
   });
 
+  it("prints what the review of the stored content finds on the migrated copy, a note without a warning, and writes the receipt also when the review fails", async () => {
+    const { h } = await seeded();
+    const ctx = await h.context({ command: "update prepare" });
+    let read = "";
+    ctx.reviewContent = async (database) => {
+      read = database;
+      return [{ message: "3 parts are no longer declared", hint: "nothing has to be done", isNote: true }, { message: "one value is too large" }];
+    };
+    expect((await prepare(ctx, { fullMedia: false })).outcome.exitCode).toBe(0);
+    expect(read).toBe(ctx.workspace.path("rehearsal.db"));
+    expect(h.output.warn).toContain("one value is too large");
+    expect(h.output.warn).not.toContain("3 parts are no longer declared");
+    expect(h.output.info).toContain("3 parts are no longer declared");
+    expect(h.output.hints).toContain("nothing has to be done");
+
+    const failing = await h.context({ command: "update prepare" });
+    failing.reviewContent = async () => Promise.reject(new Error("the config does not load"));
+    expect((await prepare(failing, { fullMedia: false })).outcome.exitCode).toBe(0);
+    expect(h.output.warn).toContain("the stored content was not searched for parts the release no longer declares: the config does not load");
+  });
+
   it("writes no receipt and ends with exit 2 when the target does not check the readiness of the release", async () => {
     const { h } = await seeded();
     const preflight = h.target.preflight.bind(h.target);

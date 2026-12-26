@@ -355,7 +355,7 @@ A value that only breaks a rule, such as a text that is too long, stays.
 
 - Every read a visitor reaches carries it. The order is the read (`site.resolve`, `content.get`, `content.list`),
   `site.omitHiddenBlocks` where the document has blocks that can be hidden, `content.dropUndeclared`, `site.resolveLinks`; the
-  boot refuses any other. The mark `hidden` of a block can be undeclared itself, so it is read before anything is taken out,
+  boot refuses any other. `kestrel check` warns about a read without the step (`undeclared-content-delivered`). The mark `hidden` of a block can be undeclared itself, so it is read before anything is taken out,
   and `_links` would otherwise name targets that only the part left out links to.
 - A block with `hidden: true` whose schema does not declare `hidden` is left out as a whole, also in a read without
   `site.omitHiddenBlocks`, so that no hidden block comes back as a visible one.

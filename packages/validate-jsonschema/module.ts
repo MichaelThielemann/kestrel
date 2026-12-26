@@ -13,15 +13,15 @@ import { defineModule } from "@michaelthielemann/kestrel/defineModule";
 import type { KestrelError } from "@michaelthielemann/kestrel/errors";
 import { ok } from "@michaelthielemann/kestrel/result";
 import { checkStoredWiring, checkArgument } from "./argument.ts";
-import { createValidator, type Validator } from "./impl.ts";
+import { createValidator, SIZE_LIMITS, type Validator } from "./impl.ts";
 import { checkHtmlWrites } from "./rawHtml.ts";
 import { correctedHtml, type CleanedHtml } from "./sanitize.ts";
 
 export const configSchema = z
   .object({
     schemas: z.record(z.string(), z.union([z.string().min(1), z.record(z.string(), z.unknown())])).meta({ keys: "names" }),
-    maxDepth: z.number().int().positive().default(32),
-    maxNodes: z.number().int().positive().default(20_000),
+    maxDepth: z.number().int().positive().default(SIZE_LIMITS.maxDepth),
+    maxNodes: z.number().int().positive().default(SIZE_LIMITS.maxNodes),
     watch: z.boolean().default(false),
     rawHtml: z.record(z.string(), z.string().regex(/\S/, "needs a reason, such as where the HTML comes from")).default({}).meta({ keys: "names" }).describe("The fields, as <type>.<field>, that may store HTML as it was sent, each with the reason: the boot then starts with a pipeline that does not clean the field, and the output of the HTML is up to the site"),
   })

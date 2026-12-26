@@ -34,6 +34,9 @@ export type { Problem, Validation };
 export type { UncleanText };
 export { fieldText, htmlFields, uncleanedWrites, type HtmlField, type UncleanedWrite, type WritingManifest } from "./writes.ts";
 
+/** The size of a value the module looks into when its config says nothing else. */
+export const SIZE_LIMITS = { maxDepth: 32, maxNodes: 20_000 } as const;
+
 export interface Config {
   schemas: Record<string, string | Record<string, unknown>>;
   maxDepth: number;

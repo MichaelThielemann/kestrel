@@ -66,6 +66,14 @@ kestrel help [<command>] | kestrel --help | kestrel --version
   installed below it counts, since the host brings its backend modules in and loads that copy; otherwise the
   project's own copy does. A package outside the backend
   package list, such as a host package or a renderer, is never compared.
+  An `undeclared-content-delivered` warning (in `--json` under `host`, with `pipeline`) names a pipeline an HTTP trigger
+  reaches that reads a type with `content.get`, `content.list` or `site.resolve` and does not run
+  `content.dropUndeclared:<type>` after it, so that visitors get what the schemas of the type no longer declare. It counts as
+  read by an editor, and is not named, when it requires a permission of the type beyond `<type>.read`, or when each role of
+  `authz-roles` that passes, and `anonymous`, has one; a sign-in, or a permission for something else, does not count.
+  With `--db`, an `undeclared-content` note counts what the stored entries hold of it; a value too large to be looked into, or
+  a schema that cannot be used, is a warning (in `--json` under `host`). See
+  [`data/undeclared-content`](../../docs/upgrading.md#data-undeclared-content).
 - `explain` shows a pipeline's triggers and steps (with atomic groups, the events each step emits
   and the relay), then every pipeline listening to those events with its delivery (direct, or queue
   with lane and whether the request relays it; unknown where the manifest redacts the lane),

@@ -383,6 +383,11 @@ checked.
   version differs from the core's, with both versions in `reason`; the backend packages are released
   together, so update them to the same version. A package outside the backend package list is never
   compared, and `--fail-on warning` fails on it like on any warning.
+  An `undeclared-content-delivered` warning (in `--json` under `host`, with `pipeline`) names a pipeline an HTTP trigger
+  reaches that reads a type with `content.get`, `content.list` or `site.resolve` and does not run
+  `content.dropUndeclared:<type>` after it, so that visitors get what the schemas of the type no longer declare. It counts as
+  read by an editor, and is not named, when it requires a permission of the type beyond `<type>.read`, or when each role of
+  `authz-roles` that passes, and `anonymous`, has one; a sign-in, or a permission for something else, does not count.
   With `--db <file>`, the project starts on a copy of that SQLite database instead of an empty one, so the check also
   compares what is stored with what the project declares. The file must exist and the project's persistence must be
   `@michaelthielemann/kestrel-persistence-sqlite`, else it exits `2`. The file is copied, with its write-ahead
@@ -394,6 +399,9 @@ checked.
   Without `--db` such warnings stay warnings, and the comparison with stored data does not happen:
   the check starts on an empty database, where the first start of every module is silent. Check a copy of the real
   data, such as the newest replica generation, before a release.
+  With `--db`, an `undeclared-content` note (in `--json` under `notes`) counts, per field, the stored parts that its schema no
+  longer declares, and `--fail-on warning` does not fail on it; a value too large to be looked into, or a schema that cannot be
+  used, is a warning with the same code under `host`. See [`data/undeclared-content`](upgrading.md#data-undeclared-content).
 - `explain <pipeline>` prints the pipeline's triggers and steps (owning module, atomic group,
   `reads`/`writes`, the event an `events.emit` step emits, the `events.relay` step), the events its
   modules declare in `emits`, and for each event every listening pipeline with its delivery:

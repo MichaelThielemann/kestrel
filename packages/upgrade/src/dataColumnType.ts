@@ -3,7 +3,7 @@ import type { FieldDefinition, FieldType } from "@michaelthielemann/kestrel-cont
 import { COLUMN_TYPE, incompatibleColumns } from "@michaelthielemann/kestrel-persistence-sqlite/impl";
 import { existingColumnTypes } from "./dataColumns.ts";
 import { isRecord } from "./guards.ts";
-import type { DataContentField, DataContentModel } from "./plugin.ts";
+import type { DataContentField, DataContentModel, DataContentType } from "./plugin.ts";
 import type { Finding } from "./report.ts";
 import { upgradingDocs } from "./ruleHelpers.ts";
 
@@ -27,6 +27,24 @@ export function declaredFieldOf(declared: unknown): DataContentField {
     ...(type === "ref" && { reference: true }),
     ...(type === "richtext" && { richtext: true }),
     ...((type === "text" || type === "richtext") && { text: true }),
+  };
+}
+
+/** The fields and languages of a `content-default` config, or `undefined` for a config without `types`. */
+export function contentDefaultModel(config: unknown): DataContentModel | undefined {
+  if (!isRecord(config) || !isRecord(config.types)) return undefined;
+  const types: Record<string, DataContentType> = {};
+  for (const [typeName, type] of Object.entries(config.types)) {
+    if (!isRecord(type) || !isRecord(type.fields)) continue;
+    const fields: Record<string, DataContentField> = {};
+    for (const [field, def] of Object.entries(type.fields)) fields[field] = declaredFieldOf(def);
+    types[typeName] = { fields };
+  }
+  const locales = config.locales;
+  return {
+    types,
+    ...(Array.isArray(locales) ? { locales: locales.filter((l): l is string => typeof l === "string") } : {}),
+    ...(typeof config.defaultLocale === "string" ? { defaultLocale: config.defaultLocale } : {}),
   };
 }
 

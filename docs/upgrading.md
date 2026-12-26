@@ -1093,7 +1093,8 @@ in the JSON of a public read, in the state of a hydrated page, in the search ind
 
 - Add `content.dropUndeclared:<type>` to every pipeline a visitor reads documents from. It stands after the read
   (`site.resolve`, `content.get` or `content.list`) and after `site.omitHiddenBlocks`, and before `site.resolveLinks`. Leave it
-  out of every read an editor saves from: the save would delete what the read left out.
+  out of every read an editor saves from: the save would delete what the read left out. `kestrel check` names each pipeline
+  that lacks it (`undeclared-content-delivered`).
 - Files written by 6.x keep the old content until the page is rendered again. Publish every page once, as described in the
   next section; the search index, `llms-full.txt` and the data files follow once the pages are done.
 - A page that shows something the schema does not know, because its component reads a member nobody declared, loses it. Declare
@@ -1101,6 +1102,9 @@ in the JSON of a public read, in the state of a hydrated page, in the search ind
   sitemap, the llms files and the search index, but its own robots meta is gone when the schema does not declare `noindex`.
 
 A block that is hidden stays hidden: where the schema does not declare `hidden`, the block is left out as a whole.
+
+`kestrel upgrade data` counts the stored parts by name before the update ([`data/undeclared-content`](#data-undeclared-content)),
+and `kestrel check --db` and `kestrel update prepare` print the same text.
 
 The parts stay stored until somebody saves the field. In 6.x such a save deleted them without a word; now `content.update` and
 `content.set` answer `409` with `details.reason` `undeclared`, the places and the number, and delete them only when the request
@@ -2007,6 +2011,7 @@ old entry's `defaults`, because they belong to the module being removed.
 | [`data/slug-length`](#data-slug-length) | data | none (warning) | a stored value of a `slug` field longer than 255 characters, which 7.0 refuses on every write |
 | [`data/not-a-reference`](#data-not-a-reference) | data | none (warning) | a stored value of a `ref` field that is not an id, with which every export of the entry fails |
 | [`data/deep-json`](#data-deep-json) | data | none (warning) | a stored value of a `json` field with more than 512 lists and objects inside each other, which 7.0 refuses on every write |
+| [`data/undeclared-content`](#data-undeclared-content) | data | none (info / warning) | stored parts of a `json` value that its `validate-jsonschema` schema does not declare, such as blocks of a removed type, which visitors no longer get from 7.0 on, counted by name |
 | [`data/unstorable-characters`](#data-unstorable-characters) | data | manual (warning) / none (info) | a stored text with U+0000, which reads as ended there and loses the rest with its next save (warning, with the full text), or with a surrogate without its partner (info) |
 | [`data/unclean-html`](#data-unclean-html) | data | none (warning) | a stored text at a `format: "html"` place of a `validate-jsonschema` schema or in a `richtext` field that loses markup, such as a script, when it is cleaned |
 | [`data/deep-html`](#data-deep-html) | data | none (warning) | a stored text at such a place, or in a `richtext` field, with more than 512 elements inside each other, which a write refuses |
@@ -2590,6 +2595,32 @@ deleted entry. Such an entry cannot be brought back, and no step changes what th
 correct; the entry goes for good when its time in the trash ends. A `dataModel` of a plugin names the `type` of its fields; one
 without a `type` is read as JSON too. The tool reads the verified copy only.
 
+#### data-undeclared-content
+`data/undeclared-content` reads the `json` fields that have a schema in the `validate-jsonschema` config, one column per
+locale for a localized field, and counts what their stored values hold and the schema does not declare: blocks of a type that
+is gone, and members taken out of a block, a row or a slot. One finding per field gives the number of each name, such as
+`type "quote" (3), "kicker" of "hero" (2)`, for the ten most frequent names, and the first ten values with their entry `id`
+and field (the column); `--all` gives every name and value. A part inside another one is not counted on its own. The files of
+`delivery-static` and every read with `content.dropUndeclared` leave these parts out, see [Content the schemas no longer
+declare is not delivered](#content-the-schemas-no-longer-declare-is-not-delivered), and nothing deletes them until somebody
+saves the entry and agrees. Declare a name again that was taken out by mistake; otherwise nothing has to be done, so the
+finding is an `info`.
+
+The finding says separately how many hidden blocks have only an undeclared `hidden` to hide them. Once the entry of such a
+block is saved without the member, it is an ordinary block and becomes visible. Delete the block or declare `hidden` before
+the entry is saved.
+
+A value above `maxDepth` or `maxNodes` of `validate-jsonschema` cannot be looked into. Its entry is not delivered at all, and
+the warning `data/undeclared-content:<type>.<field>:unread` names it with the cause and the fix. A schema that cannot be used is
+the warning `…:unchecked`. An entry at a fixed place of a list (`prefixItems`) is not counted here, because the entries behind
+it would move to schemas that are not theirs: it is a value that does not fit its schema, and `validate.check` refuses it with
+its place at the next save.
+
+Entries in the trash are counted on their own (`…:trash`, and `…:trash:unread`, an `info` too), named by their document and
+language. Older versions and working copies are not read. The tool reads the verified copy only.
+
+`kestrel check --db` and `kestrel update prepare`, which reads the copy after the migrations, print the same text.
+
 #### data-unstorable-characters
 `data/unstorable-characters` reads the texts of the content model, the `alt`, `title`, `description` and `provenance` of
 the media items, the names of versions, the comments of the workflow and the names of accounts, and reports those with
@@ -2615,7 +2646,8 @@ fields of its content; one without a `type` is read as text and as JSON. The too
 content model, the stored values, one column per locale for a localized field, and cleans each text at a `format: "html"`
 place, and the whole text of a `richtext` field, as 7.0 does. In a value that no longer fits its schema, such as one saved
 before an `enum` was narrowed, it looks in every branch of a union the value may have been saved for. A field in `rawHtml` is
-left out. One finding per field names the number of texts that lose something and the first ten with their entry `id`, place
+left out, and so is a text in a part the schema does not declare, which [`data/undeclared-content`](#data-undeclared-content)
+counts and visitors do not get. One finding per field names the number of texts that lose something and the first ten with their entry `id`, place
 and the first five parts that are taken out, such as `<script>` or `onclick on <p>`; `kestrel upgrade data --all` names every
 text. 50,000 entries with five short texts each take 6 to 20 seconds. 6.x stored HTML at some places of a composed schema as
 it was sent, see [HTML and references in composed schemas](#html-and-references-in-composed-schemas), and so did every pipeline

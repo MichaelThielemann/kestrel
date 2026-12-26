@@ -193,6 +193,7 @@ export async function runUpdate(argv: readonly string[], options: RunOptions = {
         if (ctx === null) throw new Error("the update context is not built yet");
         return ctx;
       }),
+      ...(options.reviewContent === undefined ? {} : { reviewContent: options.reviewContent }),
       run: { id: runId },
       steps: { ...defaultSteps(), ...options.updateSteps },
     };
