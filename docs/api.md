@@ -317,7 +317,10 @@ without Nuxt: [`../examples/h3`](../examples/h3).
 - **Timestamps** are milliseconds since epoch (`createdAt`, `updatedAt`). `date` fields likewise; on
   write, a string is also accepted when it is an ISO-8601 date-time ending in `Z` or `±hh:mm` (`2024-05-01T10:00:00Z`)
   or a date alone (`2024-05-01`), which is read as midnight UTC, with at most 64 characters. Every other string is 400 (`VALIDATION`), since it
-  would depend on the server's time zone.
+  would depend on the server's time zone. The answer always holds milliseconds, also for a date that was sent as a string,
+  and the offset of that string is not kept: `2024-05-01T10:00:00+02:00` is stored as the same instant as
+  `2024-05-01T08:00:00Z`. Inside a `json` field, such as the blocks of a page and their rows, a date is
+  the number of milliseconds: no string is turned into one there.
 - **Health**: `GET /health` → `{ "ok": boolean, "restartRequired": boolean }`, no auth; 503 once a
   module reports `restartRequired`, otherwise 200. While a module works in the background, also
   `"progress": [{ "what": "reference index", "percent": 48 }]`, with `"failed": true` after a failed attempt.
