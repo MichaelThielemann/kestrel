@@ -2532,6 +2532,10 @@ section and later are checked against the rule reference.
   forms.
 - `revisions-default`: `revisions.saveCopy` keeps a `date` written as an ISO string as milliseconds, so a working copy
   answers it as a document does.
+- `validate-jsonschema`: `patternProperties` next to `then`, `else`, `anyOf`, `oneOf` or `dependentSchemas` with `properties` no
+  longer makes a valid value fail. Where the branch did not apply, or took every property, `validate.check` threw, so the save
+  or the restore answered 500 and an import refused the entry. The fault is one of ajv, up to 8.20.0, and concerns 5.8.1 to
+  6.1.0. `unevaluatedProperties` and `unevaluatedItems` judge as before.
 - `validate-jsonschema`: a value refused by `then` or `else` of a condition is reported once, by what it breaks. The problem
   `must match "then" schema` beside it is gone.
 - `validate-jsonschema`: a `oneOf` that more than one alternative matches is reported at the path of its value. It was

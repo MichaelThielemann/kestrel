@@ -17,6 +17,7 @@ import { heldBackChoices, heldBounds, withoutBounds } from "./bounds.ts";
 import { CHOICE_KEYWORD, checkChoiceMarks, isChoice, typesOfChoice, unmarkedChoices } from "./choices.ts";
 import { addDecimalsKeyword } from "./decimals.ts";
 import { nullForEmptyTexts, type PartCheck } from "./emptyTexts.ts";
+import { prepareRecord } from "./evaluated.ts";
 import { compileWithGaps, type CompiledWithGaps } from "./gaps.ts";
 import { compilePattern, matchesPattern, PatternError, schemaPatterns, unfollowedRefs } from "./patterns.ts";
 import { isNode, targetOf, unescapePointer, type Node } from "./pointer.ts";
@@ -286,7 +287,9 @@ function checkPatterns(schema: Record<string, unknown>): void {
 function compileChecked(schema: Record<string, unknown>): CompiledWithGaps {
   try {
     const reading = new HtmlReading();
-    return compileWithGaps(newAjv(reading), boundaryCast<object>(withDiscriminators(schema), "json"), reading);
+    const ajv = newAjv(reading);
+    prepareRecord(ajv, schema);
+    return compileWithGaps(ajv, boundaryCast<object>(withDiscriminators(schema), "json"), reading);
   } catch (err) {
     if (!(err instanceof PatternError)) throw err;
     const refs = unfollowedRefs(schema);

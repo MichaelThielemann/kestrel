@@ -45,17 +45,18 @@ const signIn = defineModule({
 
 const PAGES = {
   kind: "multi" as const,
-  fields: { title: { type: "text" as const, required: true }, score: { type: "number" as const }, gallery: { type: "json" as const } },
+  fields: { title: { type: "text" as const, required: true }, score: { type: "number" as const }, gallery: { type: "json" as const }, meta: { type: "json" as const } },
 };
 
 const SCHEMAS = {
   "pages.title": { type: ["string", "null"], maxLength: 8 },
   "pages.score": { type: ["number", "null"], minimum: 1, maximum: 10, "x-kestrel-decimals": 1 },
   "pages.gallery": { type: ["array", "null"], items: { type: "string" }, maxItems: 2, if: { minItems: 1 }, then: { minItems: 2 } },
+  "pages.meta": { type: ["object", "null"], patternProperties: { "^x-": { type: "string", maxLength: 8 } }, if: { required: ["title"] }, then: { properties: { title: { type: "string" } } } },
 };
 
 const SIGNED = ["authn.requireUser", "authz.requireRole", "authz.require:pages.write"];
-const CHECKS = ["validate.check:pages.title", "validate.check:pages.score", "validate.check:pages.gallery"];
+const CHECKS = ["validate.check:pages.title", "validate.check:pages.score", "validate.check:pages.gallery", "validate.check:pages.meta"];
 
 const SAVE: PipelineDefinition[] = [
   definePipeline({ name: "createPage", steps: [...SIGNED, ...CHECKS, { atomic: ["content.create:pages"] }] }),
@@ -143,14 +144,14 @@ const FINE_SCORE = "1f1f1f1f-0000-4000-8000-00000000001f";
 
 function transferFile(): Uint8Array {
   const pages = [
-    { id: FINE, data: { title: "Fine", score: 5, gallery: ["a", "b"] } },
+    { id: FINE, data: { title: "Fine", score: 5, gallery: ["a", "b"], meta: { "x-code": "a" } } },
     { id: LONG_TITLE, data: { title: "A title past the limit", score: 5, gallery: [] } },
     { id: HIGH_SCORE, data: { title: "High", score: 99, gallery: [] } },
     { id: LONG_GALLERY, data: { title: "Gallery", score: 5, gallery: ["a", "b", "c"] } },
     { id: SHORT_GALLERY, data: { title: "Short", score: 5, gallery: ["a"] } },
     { id: FINE_SCORE, data: { title: "Exact", score: 5.25, gallery: [] } },
   ].map(({ id, data }) => ({ id, locales: { de: data } }));
-  const manifest = { format: "kestrel-transfer", formatVersion: 1, kestrelVersion: "6.1.0", createdAt: "2026-12-01T10:00:00.000Z", areas: { content: { pages: { kind: "multi", locales: ["de"], fields: { title: "text", score: "number", gallery: "json" }, count: pages.length } }, users: { count: 0 } } };
+  const manifest = { format: "kestrel-transfer", formatVersion: 1, kestrelVersion: "6.1.0", createdAt: "2026-12-01T10:00:00.000Z", areas: { content: { pages: { kind: "multi", locales: ["de"], fields: { title: "text", score: "number", gallery: "json", meta: "json" }, count: pages.length } }, users: { count: 0 } } };
   return new TextEncoder().encode(JSON.stringify({ manifest, content: { pages }, media: [], users: [] }));
 }
 
@@ -215,5 +216,6 @@ describe("transfer/default importing content outside a configured field bound", 
     const stored = await kestrel.contracts.get(CONTENT).list("pages", {});
     if (!stored.ok) throw new Error(stored.error.message);
     expect(stored.value.items.map((page) => record(page).id)).toEqual([FINE]);
+    expect(stored.value.items.map((page) => record(page).meta)).toEqual([{ "x-code": "a" }]);
   });
 });
