@@ -1,4 +1,5 @@
 import type { JsonSchema } from "@michaelthielemann/kestrel/defineModule";
+import { GAP_LIMIT } from "@michaelthielemann/kestrel-contracts/helpers/completeness";
 import { CORRECTED_OUTPUT } from "@michaelthielemann/kestrel-contracts/helpers/corrections";
 import { LENGTH_LIMITS, textOfAtMost } from "@michaelthielemann/kestrel-contracts/helpers/length-limits";
 
@@ -80,6 +81,26 @@ const CORRECTED_ENTRY: JsonSchema = {
   required: ["id", "_corrected"],
 };
 
+const gapsEntry = (member: "_incomplete" | "_unoffered", description: string): JsonSchema => ({
+  type: "object",
+  properties: {
+    id: { type: "string" },
+    documentId: { type: "string", description: "The document to lead to" },
+    [member]: {
+      type: "object",
+      description,
+      properties: {
+        gaps: { type: "array", items: { type: "object", properties: { locale: { type: "string", description: "Absent in a collection without languages" }, paths: { type: "array", items: { type: "string" }, description: "JSON Pointers into the document" }, total: { type: "integer" } }, required: ["paths", "total"] } },
+        total: { type: "integer" },
+      },
+      required: ["gaps", "total"],
+    },
+  },
+  required: ["id", "documentId", member],
+});
+
+const gapsList = (member: "_incomplete" | "_unoffered", description: string): JsonSchema => ({ type: "object", description, properties: { items: { type: "array", items: gapsEntry(member, `At most ${GAP_LIMIT} paths in all, in the order they came back; every total counts all`) }, total: { type: "integer" } }, required: ["items", "total"] });
+
 /** A job with a page of its failures, one of the entries without an outcome and one of those with a corrected value, as `bulk.job` answers it. */
 export const JOB_DETAIL: JsonSchema = {
   type: "object",
@@ -88,6 +109,8 @@ export const JOB_DETAIL: JsonSchema = {
     failures: { type: "object", properties: { items: { type: "array", items: FAILURE }, total: { type: "integer" } }, required: ["items", "total"] },
     left: { type: "object", description: "The ids of the entries without an outcome", properties: { items: { type: "array", items: { type: "string" } }, total: { type: "integer" } }, required: ["items", "total"] },
     corrected: { type: "object", description: "The entries of which a value was stored in another form than the action gave it or the trash held it", properties: { items: { type: "array", items: CORRECTED_ENTRY }, total: { type: "integer" } }, required: ["items", "total"] },
+    incomplete: gapsList("_incomplete", "The restored entries that have empty required places; missing while there is none"),
+    unoffered: gapsList("_unoffered", "The restored entries that hold a value its choice does not offer, which the next save of the field refuses; missing while there is none"),
   },
   required: [...JOB_REQUIRED, "failures", "left", "corrected"],
 };

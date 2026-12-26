@@ -9,7 +9,8 @@ import { createFakePersistence } from "@michaelthielemann/kestrel-contracts/test
 import { expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
 import { configSchema } from "./config.ts";
 import { createBulkDefault } from "./impl.ts";
-import { bootSite, ROUTES, server, stopSites, type Site } from "./__fixtures__/site.ts";
+import { gapsWith } from "./corrections.ts";
+import { bootSite, ROUTES, server, stopSites, type Site, type SiteOptions } from "./__fixtures__/site.ts";
 import { ENTRIES, JOBS } from "./store.ts";
 
 afterEach(async () => {
@@ -130,6 +131,45 @@ describe.each(["direct", "queue"] as const)("a bulk job that restores entries fr
     const { id: of, _corrected } = job.corrected.items[1] ?? {};
     expect([of, _corrected?.corrections.length, _corrected?.total]).toEqual([third?.id, CORRECTIONS_LIMIT, 2 * CORRECTIONS_LIMIT]);
     expect(await site.answered("bulkJob", "owner", { params: { id }, query: { limit: "1", offset: "1" } })).toMatchObject({ corrected: { items: [{ id: third?.id }], total: 2 } });
+  });
+
+  it("names per entry the empty required texts and the values no longer offered that came back, with the document, and nothing for a whole one", async () => {
+    const judged: NonNullable<SiteOptions["saved"]> = (pipelines) => pipelines.map((pipeline) => (pipeline.name.startsWith("restoreNote") ? { ...pipeline, steps: pipeline.steps.map((step) => {
+      if (typeof step === "string") return step.startsWith("content.requireRestorable") ? `${step}&initial=draft` : step;
+      return { atomic: step.atomic.flatMap((inner) => (inner.includes("&origin=trash") || inner.includes("?origin=trash") ? ["content.complete:notes?status=published&initial=draft&origin=trash", inner] : [inner])) };
+    }) } : pipeline));
+    const site = await bootSite({ delivery, saved: judged });
+    const [empty, outdated, whole, half] = [await addNote(site, ["en", "de"], { status: "published" }), await addNote(site, ["en"]), await addNote(site, ["en"]), await addNote(site, ["en", "de"], { status: "published" })];
+    const store = async (id: string, patch: Record<string, unknown>): Promise<void> => {
+      expectOk(await site.kestrel.contracts.get(PERSISTENCE).updateOne("notes", id, patch));
+    };
+    await store(empty.id, { [localizedColumn("title", "en")]: "", [localizedColumn("title", "de")]: "" });
+    await store(outdated.id, { status: "gone" });
+    await store(half.id, { [localizedColumn("title", "de")]: "" });
+    const [first, second, third, fourth] = await trashed(site, empty, outdated, whole, half);
+    const started = await site.answered("startRestoreNotes", "owner", { body: { requestKey: "judged", selection: { kind: "entries", entries: [first, second, third, fourth].map((entry) => ({ id: entry?.id ?? "" })) }, query: { confirmed: "true" } } });
+    const id = String(started.id);
+    const job = await site.until("owner", id, "finished");
+    expect(job.failures.items).toEqual([]);
+    expect(job.incomplete).toEqual({
+      items: [{ id: first?.id, documentId: empty.id, _incomplete: { gaps: [{ locale: "en", paths: ["/title"], total: 1 }], total: 1 } }, { id: fourth?.id, documentId: half.id, _incomplete: { gaps: [{ locale: "de", paths: ["/title"], total: 1 }], total: 1 } }],
+      total: 2,
+    });
+    expect(job.unoffered).toEqual({ items: [{ id: second?.id, documentId: outdated.id, _unoffered: { gaps: [{ locale: "en", paths: ["/status"], total: 1 }], total: 1 } }], total: 1 });
+
+    const clean = await addNote(site, ["en"]);
+    const [entry] = await trashed(site, clean);
+    const { id: again } = await site.start("startRestoreNotes", "owner", [{ id: entry?.id ?? "" }]);
+    const restored = await site.until("owner", again, "finished");
+    expect(restored).not.toHaveProperty("incomplete");
+    expect(restored).not.toHaveProperty("unoffered");
+
+    await store(clean.id, { status: "published", [localizedColumn("title", "en")]: "" });
+    const stored = await site.note(clean.id, "en");
+    const deleted = await site.start("startDeleteNotes", "owner", [{ id: clean.id, updatedAt: Number(stored?.updatedAt) }]);
+    await site.until("owner", deleted.id, "finished");
+    const back = await site.answered("startRestoreNotes", "owner", { body: { requestKey: "back", selection: { kind: "job", job: deleted.id }, query: { confirmed: "true" } } });
+    expect((await site.until("owner", String(back.id), "finished")).incomplete).toMatchObject({ items: [{ documentId: clean.id, _incomplete: { total: 1 } }], total: 1 });
   });
 
   it("brings nothing back twice when the process ends, whichever run is under way", async () => {
@@ -599,5 +639,20 @@ describe("taking a bulk delete back", () => {
     const waiting = await resting.start("startDeleteNotes", "owner", [await addNote(resting, ["en"])]);
     expect(await undo(resting, waiting.id)).toMatchObject({ status: 409, details: { reason: "under-way", state: "running" } });
     expect(await site.run("startDeleteNotes", "owner", { body: { requestKey: "wrong way", selection: { kind: "job", job: nothing.id } } })).toMatchObject({ status: 400, details: { reason: "selection-kind", kind: "job" } });
+  });
+});
+
+describe("the places the runs of one entry answered", () => {
+  const answered = (locale: string, count: number) => ({ locale, gaps: [{ locale, paths: Array.from({ length: count }, (_, n) => `/blocks/${n}`), total: count }], total: count });
+
+  it("are kept per language, as many paths as a corrected value has places, and all of them counted", () => {
+    const merged = gapsWith(gapsWith(null, answered("en", CORRECTIONS_LIMIT - 1)), answered("de", 3));
+    expect(merged?.gaps.map(({ locale, paths, total }) => [locale, paths.length, total])).toEqual([["en", CORRECTIONS_LIMIT - 1, CORRECTIONS_LIMIT - 1], ["de", 1, 3]]);
+    expect(merged?.total).toBe(CORRECTIONS_LIMIT + 2);
+  });
+
+  it("stay as they are for a run that answered none", () => {
+    expect(gapsWith(null, undefined)).toBeNull();
+    expect(gapsWith(gapsWith(null, answered("en", 1)), undefined)?.total).toBe(1);
   });
 });

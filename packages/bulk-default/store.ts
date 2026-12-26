@@ -1,3 +1,4 @@
+import type { LocaleGaps } from "@michaelthielemann/kestrel-contracts/helpers/completeness";
 import type { DetachedTranslation } from "@michaelthielemann/kestrel-contracts/detachedTranslations";
 import type { Correction } from "@michaelthielemann/kestrel-contracts/helpers/corrections";
 import type { EntryState } from "@michaelthielemann/kestrel-contracts/helpers/jobs.entries";
@@ -132,6 +133,12 @@ export interface EntryCorrections {
   total: number;
 }
 
+/** The places the runs of an entry answered in `_incomplete` or `_unoffered`, one entry of gaps per language and run. */
+export interface EntryGaps {
+  gaps: LocaleGaps[];
+  total: number;
+}
+
 export interface EntryRow extends EntryState {
   jobId: string;
   state: State;
@@ -155,6 +162,10 @@ export interface EntryRow extends EntryState {
   follow: Follow | null;
   /** Noted in the transaction that brings a document or a translation back; `null` while every text came back as the trash held it. */
   corrected: EntryCorrections | null;
+  /** The empty required places a document or a translation came back with; `null` while none did. */
+  incomplete?: EntryGaps | null;
+  /** The places holding a value its choice does not offer any more; `null` while none came back. */
+  unoffered?: EntryGaps | null;
 }
 
 /** The schema of {@link ENTRIES} this release reads and writes: no title and no time. */
@@ -175,6 +186,8 @@ export const ENTRIES_SCHEMA: Schema = {
   documentId: "string",
   follow: "json",
   corrected: "json",
+  incomplete: "json",
+  unoffered: "json",
 };
 
 /** The secondary indexes of {@link ENTRIES}. */

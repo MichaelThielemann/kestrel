@@ -1,10 +1,12 @@
+import { GAP_LIMIT, type LocaleGaps } from "@michaelthielemann/kestrel-contracts/helpers/completeness";
 import type { Context } from "@michaelthielemann/kestrel/context";
 import { CORRECTIONS_LIMIT, noteCorrections, pointerTo, type Corrections } from "@michaelthielemann/kestrel-contracts/helpers/corrections";
 import { correctTexts } from "@michaelthielemann/kestrel-contracts/helpers/corrections.texts";
 import { correctFolder } from "@michaelthielemann/kestrel-contracts/helpers/identifiers";
 import type { BulkStart } from "./control.ts";
 import type { BulkKind } from "./derive.ts";
-import type { EntryCorrections } from "./store.ts";
+import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
+import type { EntryCorrections, EntryGaps } from "./store.ts";
 
 /** The request of a start with the texts of its body and the folder of a move as they are stored, and the corrections in `noted` for the answer of the start, since the runs of the entries answer nobody. */
 export function correctedStart(ctx: Context, request: BulkStart, kind: BulkKind): { noted: Context; corrected: BulkStart } {
@@ -22,4 +24,17 @@ export function correctedWith(before: EntryCorrections | null, noted: Correction
   if (noted === undefined) return before;
   const corrections = noted.corrections.map(({ path, changes, removed, markup }) => ({ path, changes, ...(removed === undefined ? {} : { removed }), ...(markup === undefined ? {} : { markup }), ...(locale === undefined ? {} : { locale }) }));
   return { corrections: [...(before?.corrections ?? []), ...corrections].slice(0, CORRECTIONS_LIMIT), total: (before?.total ?? 0) + noted.total };
+}
+
+/** `before`, the places the earlier runs of an entry answered, with those in `answered`, the `_incomplete` or `_unoffered` of this run: as many paths as a corrected value has places, all of them counted. */
+export function gapsWith(before: EntryGaps | null | undefined, answered: unknown): EntryGaps | null {
+  if (!isRecord(answered) || !Array.isArray(answered.gaps) || typeof answered.total !== "number") return before ?? null;
+  let left = GAP_LIMIT - (before?.gaps.reduce((listed, { paths }) => listed + paths.length, 0) ?? 0);
+  const added = answered.gaps.flatMap((gap: unknown): LocaleGaps[] => {
+    if (!isRecord(gap) || !Array.isArray(gap.paths) || typeof gap.total !== "number") return [];
+    const paths = gap.paths.filter((path): path is string => typeof path === "string").slice(0, left);
+    left -= paths.length;
+    return [{ ...(typeof gap.locale === "string" ? { locale: gap.locale } : {}), paths, total: gap.total }];
+  });
+  return { gaps: [...(before?.gaps ?? []), ...added], total: (before?.total ?? 0) + answered.total };
 }

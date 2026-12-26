@@ -11,7 +11,7 @@ import { createEntryRuns, isSuperseded } from "@michaelthielemann/kestrel-contra
 import { advanceInSteps, RESTS, WAITS, type JobStep } from "@michaelthielemann/kestrel-contracts/helpers/jobs.steps";
 import type { MediaFiles } from "@michaelthielemann/kestrel-contracts/media";
 import type { BulkConfig } from "./config.ts";
-import { correctedWith } from "./corrections.ts";
+import { correctedWith, gapsWith } from "./corrections.ts";
 import { DOCUMENT_KINDS, RECORD_CORRECTED, RECORD_WRITE, RESTORE_KINDS, scheduledEvent, type BulkRoute, type PipelineFacts } from "./derive.ts";
 import type { Lifecycle, LifecycleDeps } from "./lifecycle.ts";
 import { actionGone, carriedOut, documentGone, failureOf, givenUp, madeAlready, mediumFailure, missesOwn, putBack, referringIds, stopOf, translationExists, versionMissing } from "./outcome.ts";
@@ -350,7 +350,7 @@ export function createRuns(config: BulkConfig, { db, events, logger, now, conten
     },
 
     /** Records that the document `documentId` or a translation of it is back, with the texts that came back corrected, and with the document the translations the next runs of the entry bring back; refused like {@link recordWrite}. Another entry of the job that names the version this run found goes on from the one it left, since that change is the job's own. */
-    async recordRestore(runId: string, { documentId, translations, found, left, corrected, locale }: Restored): Promise<Result<void, KestrelError>> {
+    async recordRestore(runId: string, { documentId, translations, found, left, corrected, locale, incomplete, unoffered }: Restored): Promise<Result<void, KestrelError>> {
       const held = await entries.heldBy(runId);
       if (isErr(held)) return held;
       if (held.value === null) return entryLost("bulk.recordRestore");
@@ -358,7 +358,7 @@ export function createRuns(config: BulkConfig, { db, events, logger, now, conten
       const job = await db.findOne<JobRow>(JOBS, { id: jobId });
       if (isErr(job)) return job;
       const next = routes.get(job.value?.pipeline ?? "")?.translations === undefined ? [] : [...translations];
-      const recorded = await entries.end(held.value, runId, { written: true, documentId, follow: follow ?? { current: null, next, failed: [] }, corrected: correctedWith(held.value.corrected, corrected, locale) });
+      const recorded = await entries.end(held.value, runId, { written: true, documentId, follow: follow ?? { current: null, next, failed: [] }, corrected: correctedWith(held.value.corrected, corrected, locale), incomplete: gapsWith(held.value.incomplete, incomplete), unoffered: gapsWith(held.value.unoffered, unoffered) });
       if (isErr(recorded)) return recorded;
       if (!recorded.value) return entryLost("bulk.recordRestore");
       if (follow === null || found === undefined || left === undefined) return ok(undefined);
@@ -380,6 +380,10 @@ export interface Restored {
   /** What the run corrected, and the language it brought back. */
   corrected?: Corrections | undefined;
   locale?: string | undefined;
+  /** What the answer of the write holds in `_incomplete`. */
+  incomplete?: unknown;
+  /** What the answer of the write holds in `_unoffered`. */
+  unoffered?: unknown;
 }
 
 /** The runs {@link createRuns} builds. */

@@ -278,13 +278,16 @@ export default defineModule({
     recordRestore: async (ctx: Context) => {
       if (!ctx.params.id) return ctx.fail("VALIDATION", "bulk.recordRestore: no step in front of it put the restored document into params.id");
       const compared = first(ctx.query.expectedUpdatedAt);
-      const left = isRecord(ctx.result) ? ctx.result.updatedAt : undefined;
+      const answer: Record<string, unknown> = isRecord(ctx.result) ? ctx.result : {};
+      const left = answer.updatedAt;
       const recorded = await bulk.runs.recordRestore(ctx.runId, {
         documentId: ctx.params.id,
         translations: ctx.detachedTranslations ?? [],
         ...(compared === undefined ? {} : { found: Number(compared) }),
         ...(typeof left === "number" ? { left } : {}),
         corrected: ctx.corrections,
+        incomplete: answer._incomplete,
+        unoffered: answer._unoffered,
         ...(isText(ctx.body.locale) ? { locale: ctx.body.locale } : {}),
       });
       if (isErr(recorded)) return ctx.fail(recorded.error);
@@ -398,7 +401,7 @@ export default defineModule({
     },
     recordRestore: {
       effect: "write",
-      summary: "Note in the transaction of the write that the entry this run holds is back from the trash, with its document params.id and the translations content.dropTrash left, which the next runs of the entry bring back, and the texts the write corrected, which bulk.job answers; refuses a run that lost its entry, which undoes the transaction. deriveBulkPipelines puts it behind content.dropTrash",
+      summary: "Note in the transaction of the write that the entry this run holds is back from the trash, with its document params.id and the translations content.dropTrash left, which the next runs of the entry bring back, the texts the write corrected and the places result._incomplete and result._unoffered name, which bulk.job answers; refuses a run that lost its entry, which undoes the transaction. deriveBulkPipelines puts it behind content.dropTrash",
       reads: ["params.id", "detachedTranslations", "query", "body", "result?", "corrections?"],
       writes: [],
       atomicSafe: true,

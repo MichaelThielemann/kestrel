@@ -997,6 +997,8 @@ section and later are checked against the rule reference.
 
 ### Added
 
+- `bulk-default`: `bulk.job` lists in `incomplete` and `unoffered` the restored entries that came back with empty required
+  places or with values their choices do not offer, each with the places and the `documentId`.
 - `references-default`: the boot and `kestrel check` report a pipeline that saves a type with a `ref` field without
   `references.check` for it before the save (`write-without-reference-check`). Such a save stored any text in the field, for
   example in the logo of the settings.

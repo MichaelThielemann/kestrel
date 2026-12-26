@@ -9,7 +9,7 @@ import type { PipelineFacts } from "./derive.ts";
 import type { Lifecycle } from "./lifecycle.ts";
 import type { BulkRequestReason } from "./reasons.ts";
 import { translationOnly } from "./stages.ts";
-import { ENDED_PHASES, ENTRIES, JOBS, OPEN_PHASES, OPEN_STATES, type BulkStop, type EntryCorrections, type EntryFailure, type EntryRow, type JobRow, type Phase } from "./store.ts";
+import { ENDED_PHASES, ENTRIES, JOBS, OPEN_PHASES, OPEN_STATES, type BulkStop, type EntryCorrections, type EntryGaps, type EntryFailure, type EntryRow, type JobRow, type Phase } from "./store.ts";
 
 /** An entry a request selects. For a restore from the trash `id` is the one of the entry there or, with `updatedAt`, a deleted document in the version it was deleted in; with `translationOf`, `updatedAt` is the version of that document the translation is written onto. */
 export interface SelectedEntry {
@@ -70,11 +70,29 @@ export interface BulkCorrected {
   _corrected: EntryCorrections;
 }
 
+/** A restored entry that came back with empty required places. */
+export interface BulkIncomplete {
+  id: string;
+  documentId: string;
+  _incomplete: EntryGaps;
+}
+
+/** A restored entry that came back with a value its choice does not offer. */
+export interface BulkUnoffered {
+  id: string;
+  documentId: string;
+  _unoffered: EntryGaps;
+}
+
 /** A job with one page of its failed entries, one of the entries without an outcome and one of those with a corrected value. */
 export interface BulkJobDetail extends BulkJob {
   failures: { items: BulkFailure[]; total: number };
   left: { items: string[]; total: number };
   corrected: { items: BulkCorrected[]; total: number };
+  /** Missing while no entry came back with empty required places. */
+  incomplete?: { items: BulkIncomplete[]; total: number };
+  /** Missing while no entry came back with a value that is not offered. */
+  unoffered?: { items: BulkUnoffered[]; total: number };
 }
 
 export interface Page {
@@ -343,8 +361,16 @@ export function createControl(config: BulkConfig, { db, now, lifecycle, facts, n
       if (isErr(left)) return left;
       const corrected = await db.findMany<EntryRow>(ENTRIES, { jobId: id, corrected: { ne: null } }, { ...page, withTotal: true });
       if (isErr(corrected)) return corrected;
+      const incomplete = await db.findMany<EntryRow>(ENTRIES, { jobId: id, incomplete: { ne: null } }, { ...page, withTotal: true });
+      if (isErr(incomplete)) return incomplete;
+      const unoffered = await db.findMany<EntryRow>(ENTRIES, { jobId: id, unoffered: { ne: null } }, { ...page, withTotal: true });
+      if (isErr(unoffered)) return unoffered;
+      const gaps = {
+        ...(incomplete.value.total === 0 ? {} : { incomplete: { items: incomplete.value.items.map(({ targetId, documentId, incomplete: found }) => ({ id: targetId, documentId: documentId ?? targetId, _incomplete: found ?? { gaps: [], total: 0 } })), total: incomplete.value.total } }),
+        ...(unoffered.value.total === 0 ? {} : { unoffered: { items: unoffered.value.items.map(({ targetId, documentId, unoffered: found }) => ({ id: targetId, documentId: documentId ?? targetId, _unoffered: found ?? { gaps: [], total: 0 } })), total: unoffered.value.total } }),
+      };
       const failures = failed.value.items.map(({ targetId, retryable, failure: why }): BulkFailure => ({ id: targetId, retryable, ...(why ?? { code: "INTERNAL", message: "no cause was recorded" }) }));
-      return ok({ ...view.value, failures: { items: failures, total: view.value.failed }, left: { items: left.value.items.map((entry) => entry.targetId), total: view.value.open }, corrected: { items: corrected.value.items.map(({ targetId, corrected: found }) => ({ id: targetId, _corrected: found ?? { corrections: [], total: 0 } })), total: corrected.value.total } });
+      return ok({ ...view.value, ...gaps, failures: { items: failures, total: view.value.failed }, left: { items: left.value.items.map((entry) => entry.targetId), total: view.value.open }, corrected: { items: corrected.value.items.map(({ targetId, corrected: found }) => ({ id: targetId, _corrected: found ?? { corrections: [], total: 0 } })), total: corrected.value.total } });
     },
 
     /** Starts no further entry of the job; what was done stays. */
