@@ -129,8 +129,9 @@ the database:
 
 Keep at least two administrator accounts so that none of this is needed (see "One admin account").
 
-Behind `authz.keepFields:users`, `authn.updateUser` refuses `username` or `roles` with 400 and `details.reason` `kept-field`
-when the field grant of the caller does not name the field.
+Behind `authz.keepFields:users`, `authn.createUser` and `authn.updateUser` refuse `username` or `roles` with 400 and
+`details.reason` `kept-field` when the field grant of the caller does not name the field, and `authn.importUser` and
+`authn.planImport` also `active`. So nobody creates an account with a role it does not see.
 
 **Login names.** `createUser`, `importUser`, `updateUser` and `bootstrap` store a name and the role names without
 control characters, in Unicode NFC and without white space at the edges, so `Anna` typed with a trailing space or

@@ -370,9 +370,11 @@ checked.
 - `check` runs `checkBoot()` of the project's core and lists every load issue, boot problem, warning
   and not-checked item with its module and cause, plus the problems a host package's plugin finds
   (see below). `--json` prints `{ schema: 1, tool, project, plugins, issues, errors, warnings,
-  notChecked, host, sandbox }`. Exit `0` when nothing is at or above `--fail-on` (default `error`;
+  notes, notChecked, host, sandbox }`. Exit `0` when nothing is at or above `--fail-on` (default `error`;
   `warning` also fails on warnings and not-checked items), `1` otherwise, `2` when it could not run.
   It is a ready-made CI gate for the boot check.
+  A condition a module marks `note` (see `ModuleWarning`: worth knowing and no fault) is printed as `note`, listed in `--json`
+  under `notes` instead of `warnings`, and never counted.
   A `config/unset-env` warning names the environment variables that `kestrel.config.ts` or the project's
   other files read while loading and that have no value in the run; the result holds only for that
   assignment of the variables, so set them as the deployed environment does. In `--json` it sits in

@@ -1644,9 +1644,11 @@ steps: ["authn.requireUser", "authz.require:pages.write", "authz.keepFields:page
 - A client must leave out the fields the role does not receive, and must not send them as `null`: the write answers 400 with
   `details.reason` `kept-field` and changes nothing.
 - A role that does not see a required field cannot create an entry of the type. Grant the field, or let another role create.
-- With a grant for media items or accounts, `authz.keepFields:<resource>` stands in front of `media.update`, `images.setFraming` and
-  `authn.updateUser` too, and the write refuses a text, the folder, the provenance, the framing, a name or the roles the
-  grant leaves out. The refusal of `images.setFraming` names `framing`, which holds the focus and the crops.
+- With a grant for media items or accounts, `authz.keepFields:<resource>` stands in front of `media.update`, `media.upload`,
+  `media.uploadWithId`, `media.replace`, `images.setFraming`, `authn.createUser` and `authn.updateUser` too, and the write refuses
+  a text, the folder, the provenance, the framing, a name or the roles the grant leaves out. The refusal of `images.setFraming`
+  names `framing`, which holds the focus and the crops. A client of such a role uploads without `folder` and `provenance`; the
+  file then goes into the top folder. An import by such a role fails for each account and each file that names one of them.
 
 `kestrel check` lists the pipelines of which the boot cannot be sure (`restricted-write`): only several such roles
 together hold the permissions, or the grant names the resource by another word than the type. The pipelines of bulk jobs, of
@@ -1670,6 +1672,8 @@ reaches that lacks the step for what it answers:
 - `authz.keepFields:<type>` behind `authz.require` and in front of `revisions.read`, `revisions.readCopy` and
   `content.listTrash`. Put it in front of `revisions.list`, `revisions.label`, `workflow.status`, `workflow.history`,
   `site.readTree` and `site.previewPath` too; for these `kestrel check` only reports it (`restricted-read`).
+- Nothing for the steps no other one cuts, such as `references.guard`, `links.report` and `delivery.readStatus`. `kestrel check`
+  prints them as `note`, which `--fail-on warning` does not count. The README of `authz-roles` lists what each one shows.
 - `authz.keepFields:media` in front of `media.upload`, `media.uploadWithId` and `media.replace`, next to `authz.fields:media` at
   the end. The boot otherwise refuses the answer to a file that was there already.
 

@@ -149,8 +149,9 @@ such as `provenance.origin`, does not make the field changeable. The steps that 
 | brings an entry back from the trash | the entry comes back whole |
 | runs, plans or takes back a workflow transition | the state field has to be in the grant, otherwise 400 with `kept-field` |
 
-`media.update`, `images.setFraming` and `authn.updateUser` refuse a field the caller does not see in the same way, behind
-`authz.keepFields:<resource>` with the word the pipelines give to `authz.fields` for media items or accounts.
+`media.update`, `media.upload`, `media.uploadWithId`, `media.replace`, `images.setFraming`, `authn.createUser` and
+`authn.updateUser` refuse a field the caller does not see in the same way, behind `authz.keepFields:<resource>` with the word
+the pipelines give to `authz.fields` for media items or accounts.
 
 `authz.fields` ends every pipeline that answers the written entry, behind the steps that write, also where a read such as
 `content.get` stands between the write and the answer. A grant that names only
@@ -186,9 +187,12 @@ The answers of `revisions.read`, `readCopy` and `list`, `content.listTrash`, `wo
 `examples/minimal/keptReads.test.ts` shows each step.
 
 The boot refuses a pipeline that answers an entry, a media item or an account without the step it needs, by the same rule
-as for writing. It warns (`restricted-read`) where that is not certain, where a step shows only a state, a title, an
-address or the crops of a picture (`images.generate`, `images.refresh`), which the grant may name, and where a pipeline such a role reaches has a step that no other one cuts. Give the
-permission of such a pipeline only to roles without a field grant for a content type:
+as for writing. It warns (`restricted-read`) where that is not certain and where a step shows only a state, a title, an
+address or the crops of a picture (`images.generate`, `images.refresh`), which the grant may name.
+
+Some steps show more than a grant allows and no other step cuts them. Where such a role reaches one, the finding is a note
+(`note: true`): `kestrel check` prints it and does not fail on it, also not with `--fail-on warning`. To keep the content of
+the second column from the role, give the permission of the pipeline only to roles without a field grant for a content type:
 
 | Step | What it shows |
 |---|---|

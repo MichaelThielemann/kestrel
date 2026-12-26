@@ -13,7 +13,7 @@ module's `attach()` hook and `insights.readManifest` see it without a separate c
 today's members are `{ code: "unemitted-event", message, hint?, pipeline, event }`, `{ code:
 "unwritten-optional-read", message, hint?, pipeline, step, key }` (an optional read, `"key?"`, whose key
 no step of any booted pipeline writes and no trigger provides — almost always a typo) and `{ code:
-"module-warning", message, hint?, module, check, pipeline?, stopsDeploy? }` (a condition a module reported from its
+"module-warning", message, hint?, module, check, pipeline?, stopsDeploy?, note? }` (a condition a module reported from its
 `attach()` hook; `check` is the module's stable name for the check that found it). `message` says what is
 wrong, why and what follows from it; `hint` is what to do about it, absent when no fix is certain. A
 future minor release may add further codes, so code reading `kestrel.warnings` must handle a
@@ -62,12 +62,14 @@ While a run has been going for at least the top-level config `longRunThresholdMs
 300000), it adds one entry `{ module: "kestrel", ok: true, note }` naming each such run, which
 changes neither. A module reaches all three through its
 `attach(instance, { describe, observe, health, warn })` hook (`AttachContext`), called at the end
-of boot; a returned function runs on `stop()`. `warn({ check, message, hint?, pipeline?, stopsDeploy? })` reports a
+of boot; a returned function runs on `stop()`. `warn({ check, message, hint?, pipeline?, stopsDeploy?, note? })` reports a
 non-fatal condition as a `module-warning`: the core sets `module`, logs it through `logger.warn` (`hint` in the data of the line)
 and adds it to `kestrel.warnings`, to `checkBoot()`'s `warnings` and to the manifest's `warnings`,
 also to a manifest a module already took from `describe()` earlier in the attach phase. A call after
 the attach phase throws. `warn` is optional in the type, so an `Introspection` built by hand still
-serves as `attach`'s argument; a module calls it as `kestrel.warn?.(…)`.
+serves as `attach`'s argument; a module calls it as `kestrel.warn?.(…)`. `note: true` marks a condition that is worth
+knowing and no fault, because a project settles it only by giving something up: it is logged through `logger.info`, and
+`kestrel check` lists it as a note that fails no run.
 
 ## Checking a config without booting
 `checkBoot(input, { setup })` runs every check `boot()` runs and returns every problem in

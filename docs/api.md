@@ -1367,7 +1367,7 @@ an unexpected throw shows only `"<pipeline>/<step>: unexpected <ErrorName>"`, an
 leaves the log. `warnings` carries the non-fatal conditions boot found (`BootWarning`, e.g. an
 event trigger whose event no pipeline emits): `{ code, message, hint?, ...context }`. `message` says what is wrong
 and why, `hint` what to do about it; a warning without a certain fix has none, so a client shows it only when it is
-there. Every context field is a string, except `stopsDeploy: true` of a warning that is safe to start with but not to
+there. Every context field is a string, except `note: true` of a condition that is worth knowing and no fault, and `stopsDeploy: true` of a warning that is safe to start with but not to
 deploy over production data; a client must render a `code` it does not recognize generically. A boot warning never
 influences readiness or `health()`. A `host-warning` is one the host passed to `boot()` as `BootInput.warnings`; it
 names its `check` and, where it concerns one, the `pipeline`. A `module-warning` additionally names the `module` and its `check`;

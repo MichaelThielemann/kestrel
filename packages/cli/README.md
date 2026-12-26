@@ -55,7 +55,7 @@ kestrel help [<command>] | kestrel --help | kestrel --version
   module and cause. Storage modules are rewritten into the copy; a module the sandbox does not know
   runs its `setup()` only when `--run-setup <use>` names it, and otherwise its pipelines are listed
   as not checked. Exit `0` clean, `1` a problem at or above `--fail-on` (default `error`), `2` the
-  check could not run.
+  check could not run. A line that begins with `note` (`--json`: `notes`) is worth knowing and no problem.
   A `config/unset-env` warning names the environment variables that `kestrel.config.ts` or the project's
   other files read while loading and that have no value in the run; the result holds only for that
   assignment of the variables, so set them as the deployed environment does. The `--json` report lists

@@ -262,8 +262,9 @@ Every stored change of an item gives it a later `updatedAt`, also two within one
 provenance, a replaced file and the way into the trash and back.
 
 - Behind `authz.keepFields:media`, `media.update` refuses a text, `filename`, `folder`, `provenance` or `textOrigin` the
-  caller does not see with 400 and `details.reason` `kept-field`, and changes nothing. `media.importTexts` does the same, and
-  `media.replace` for `provenance`.
+  caller does not see with 400 and `details.reason` `kept-field`, and changes nothing. `media.importTexts` does the same for
+  texts, `media.upload` for `folder` and `provenance`, `media.uploadWithId` and `media.planImport` for `filename` as well, and
+  `media.replace` for `provenance`. An empty `folder` counts as sent, so such a caller leaves it out.
 - `media.update` takes `?expectedUpdatedAt=`, the `updatedAt` of the item as the client read it. An item changed since
   answers 409 with `details: { reason: "stale", updatedAt }`, and nothing of the request is stored. The comparison and the
   write are one statement of the database. The value covers the whole item, every language and field, so a client that is

@@ -75,8 +75,8 @@ section and later are checked against the rule reference.
   writes it are concerned. The boot now refuses such a pipeline, and a refusal of a write names no field the role does not
   receive. With one of these releases, end every pipeline that writes such a type with `authz.fields:<type>?shape=item`; what
   the role sends is not limited by that. It could also change the texts, the folder, the provenance and the framing of a media
-  item and the name and the roles of an account where its grant leaves them out. See `docs/upgrading.md` § A field grant holds
-  for writing too.
+  item and the name and the roles of an account where its grant leaves them out, and create an account with any role. See
+  `docs/upgrading.md` § A field grant holds for writing too.
 - `authz-roles`, `revisions-default`, `workflow-default`, `site-default`, `transfer-default`: a role with a field grant could
   read fields its grant leaves out. In 6.0.0 to 6.1.0 nothing said that a pipeline which answers an entry, a list, a media item
   or an account lacks `authz.fields`. `revisions.read` answered a version whole and `revisions.list` the state of each,
@@ -1070,9 +1070,9 @@ section and later are checked against the rule reference.
   a type with a required field it does not see answers 400 with `kept-required`, and so does a save or a transition that
   leaves such a field empty in a live entry. A role that runs or plans transitions of `workflow-default` needs the state
   field in its grant. `persistence.createOne` and `persistence.updateOne` refuse such a field as well, and so do `media.update`,
-  `images.setFraming` and `authn.updateUser`, which need `authz.keepFields:<resource>` in front of them where a role has a grant
-  for media items or accounts. A project without `fields` needs nothing. See `docs/upgrading.md` § A field grant holds for
-  writing too.
+  `media.upload`, `media.uploadWithId`, `media.replace`, `images.setFraming`, `authn.createUser` and `authn.updateUser`, which
+  need `authz.keepFields:<resource>` in front of them where a role has a grant for media items or accounts. A project without
+  `fields` needs nothing. See `docs/upgrading.md` § A field grant holds for writing too.
   Upgrade rule: none, by hand
 - `content-default`, `revisions-default`: a `json` field takes at most 512 lists and objects inside each other
   (`JSON_DEPTH_LIMIT` of `kestrel-contracts/helpers/json-depth`), on every way that writes one: a save, an import, a restore
@@ -1093,8 +1093,8 @@ section and later are checked against the rule reference.
 - `authz-roles`: **a field grant holds for reading in every pipeline.** The boot refuses a pipeline that a role `fields` names
   for a resource reaches when it answers an entry, a list, a media item or an account without `authz.fields` at its end, or runs
   `revisions.read`, `revisions.readCopy` or `content.listTrash` without `authz.keepFields:<type>` in front. `kestrel check` lists
-  the ones it cannot be sure of (`restricted-read`), among them pipelines that show a state, a title or an address, reports
-  over entries of every type and a delete that `references.guard` can refuse. Such a caller finds no `bytes` in a version or a
+  the ones it cannot be sure of (`restricted-read`), among them pipelines that show a state, a title or an address. A report
+  over entries of every type and a delete that `references.guard` can refuse are a note there, which fails no check. Such a caller finds no `bytes` in a version or a
   working copy, and `media.list` with `folder=` or `type=` answers it 400 unless its grant names `folder` or `contentType`. A
   project without `fields` needs nothing. See `docs/upgrading.md` § A field grant holds for reading in every pipeline.
   Upgrade rule: none, by hand
@@ -1122,6 +1122,9 @@ section and later are checked against the rule reference.
 
 ### Added
 
+- `core`, `cli`, `insights`: a module can report a condition from `attach()` that is worth knowing and no fault: `warn({ …, note: true })`.
+  It stands in `kestrel.warnings` and the manifest with `note: true`, and the log carries it as information. `kestrel check`
+  prints it as `note`, has it in `--json` under `notes` instead of `warnings`, and does not fail on it with `--fail-on warning`.
 - `content-default`: the step `content.dropUndeclared:<type>` leaves out of a result, one document or a list, what the schemas of
   its `json` fields do not declare any more. It belongs in every read of a visitor, behind `site.omitHiddenBlocks` and before
   `site.resolveLinks`, and in none an editor saves from. A hidden block whose mark `hidden` is not declared is left out as a

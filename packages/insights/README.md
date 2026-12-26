@@ -3,7 +3,7 @@
 (modules with version, contracts, config schema and variables, steps with their descriptions,
 pipelines with step order, triggers, and boot warnings) — static, computed once. A boot warning is
 `{ code, message, hint?, ...context }`: `message` says what is wrong and why, `hint` what to do about it when that is
-certain, and every context field is a string, except `stopsDeploy: true`; a code this module does not know is
+certain, and every context field is a string, except `stopsDeploy: true` and `note: true`; a code this module does not know is
 passed through unchanged, so a future one needs no change here;
 `stats()` aggregates the core's run observer in this process: count, failed (every non-ok
 outcome), errors (5xx), p50/p95 and the longest duration in ms per pipeline and per step spec, active runs, uptime,
