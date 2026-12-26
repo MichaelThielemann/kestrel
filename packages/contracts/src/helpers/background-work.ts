@@ -1,7 +1,7 @@
 import { AsyncResource } from "node:async_hooks";
 import { errorData, type Logger } from "@michaelthielemann/kestrel/logger";
 import type { Content, ContentDocument, ContentError } from "../content.ts";
-import { err, isErr, ok, type KestrelError, type Result } from "../errors.ts";
+import { err, failure, isErr, ok, type KestrelError, type Result } from "../errors.ts";
 import type { Document, Filter, Persistence, PersistenceError } from "../persistence2.ts";
 import { eachPage } from "./paging.ts";
 
@@ -63,11 +63,11 @@ export function runAtOnce<T>(work: Generator<void, T, void>): T {
 
 async function eachGrowingPage<T extends { id: string }, R, E>(
   read: (filter: Filter, options: { sort: { id: "asc" }; limit: number }) => Promise<Result<{ items: T[] }, R>>,
-  pace: Pace,
+  { pace, adapts = true }: { pace: Pace; adapts?: boolean },
   visit: (items: T[]) => Promise<Result<"stop" | void, E>>,
 ): Promise<Result<void, R | E>> {
   let after: string | undefined;
-  for (let limit = FIRST_PAGE; ; ) {
+  for (let limit = adapts ? FIRST_PAGE : PAGE; ; ) {
     await pace();
     const asked = performance.now();
     const page = await read(after === undefined ? {} : { id: { gt: after } }, { sort: { id: "asc" }, limit });
@@ -77,23 +77,26 @@ async function eachGrowingPage<T extends { id: string }, R, E>(
     if (isErr(visited)) return visited;
     after = page.value.items.at(-1)?.id;
     if (visited.value === "stop" || after === undefined || page.value.items.length < limit) return ok();
-    limit = took > STEP_MS ? Math.max(1, Math.floor(limit / 2)) : Math.min(PAGE, limit * 2);
+    if (adapts) limit = took > STEP_MS ? Math.max(1, Math.floor(limit / 2)) : Math.min(PAGE, limit * 2);
   }
 }
 
 /**
  * Visits the entries of `type` in the order of their ids, in pages that grow and shrink with the time a read takes. The
  * walk goes on behind the last id it read, so an entry that is created or deleted meanwhile moves no other one out of a
- * page. `visit` answers `"stop"` to end it early; an error of the store, or one `visit` answers, ends it and comes back
+ * page. `filter` narrows the entries, a hundred per page then, because `list` counts every match left with each page and a
+ * smaller page takes no less time; one that names `id` is refused with `VALIDATION`, because the walk uses `id` as the
+ * cursor. `visit` answers `"stop"` to end it early; an error of the store, or one `visit` answers, ends it and comes back
  * unchanged.
  */
-export function eachEntryPage<E = never>(
+export async function eachEntryPage<E = never>(
   content: Pick<Content, "list">,
   type: string,
-  { pace, locale }: { pace: Pace; locale?: string | undefined },
+  { pace, locale, filter = {} }: { pace: Pace; locale?: string | undefined; filter?: Filter },
   visit: (entries: ContentDocument[]) => Promise<Result<"stop" | void, E>>,
 ): Promise<Result<void, ContentError | E>> {
-  return eachGrowingPage((filter, options) => content.list(type, filter, { ...(locale === undefined ? {} : { locale }), ...options }), pace, visit);
+  if ("id" in filter) return err(failure("VALIDATION", "eachEntryPage: the filter must not name id, which pages the walk"));
+  return eachGrowingPage((behind, options) => content.list(type, { ...filter, ...behind }, { ...(locale === undefined ? {} : { locale }), ...options }), { pace, adapts: Object.keys(filter).length === 0 }, visit);
 }
 
 /** {@link eachEntryPage} for the stored rows of `collection`. */
@@ -103,7 +106,7 @@ export function eachRowPage<E = never>(
   { pace }: { pace: Pace },
   visit: (rows: Document[]) => Promise<Result<"stop" | void, E>>,
 ): Promise<Result<void, PersistenceError | E>> {
-  return eachGrowingPage<Document, PersistenceError, E>((filter, options) => db.findMany(collection, filter, options), pace, visit);
+  return eachGrowingPage<Document, PersistenceError, E>((filter, options) => db.findMany(collection, filter, options), { pace }, visit);
 }
 
 /** Lets a walk over an index and the saves that write to it take turns entry by entry; see {@link createEntryTurns}. */

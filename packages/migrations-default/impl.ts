@@ -5,11 +5,12 @@ import type { Events } from "@michaelthielemann/kestrel-contracts/events";
 import { contentFieldDefinition } from "@michaelthielemann/kestrel-contracts/helpers/content-schema";
 import { MARKUP_FIXES, MarkupRefused } from "@michaelthielemann/kestrel-contracts/helpers/markup";
 import { migrationFailed } from "@michaelthielemann/kestrel-contracts/helpers/migrations";
+import { eachPage } from "@michaelthielemann/kestrel-contracts/helpers/paging";
 import type { ApplyResult, LedgerEntry, Migration, MigrationContext, Migrations, MigrationsError, PendingMigration } from "@michaelthielemann/kestrel-contracts/migrations";
 import type { Document, Persistence, PersistenceError } from "@michaelthielemann/kestrel-contracts/persistence2";
 import type { Validate } from "@michaelthielemann/kestrel-contracts/validate";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
-import { KestrelBootError } from "@michaelthielemann/kestrel/errors";
+import { KestrelBootError, type KestrelError } from "@michaelthielemann/kestrel/errors";
 import type { Logger } from "@michaelthielemann/kestrel/logger";
 import type { Err } from "@michaelthielemann/kestrel/result";
 import { deepEqual } from "@michaelthielemann/kestrel-contracts/helpers/guards";
@@ -68,8 +69,8 @@ function fromContent(error: ContentError): MigrationsError {
   return boundaryCast<MigrationsError>(error, "host");
 }
 
-function fromPersistence(error: PersistenceError): MigrationsError {
-  if (error.code === "NOT_FOUND") throw new Error(`migrations: unexpected persistence@2 error ${error.code}: ${error.message}`);
+function fromPersistence(error: PersistenceError | KestrelError<"VALIDATION">): MigrationsError {
+  if (error.code === "NOT_FOUND" || error.code === "VALIDATION") throw new Error(`migrations: unexpected persistence@2 error ${error.code}: ${error.message}`);
   return boundaryCast<MigrationsError>(error, "host");
 }
 
@@ -170,13 +171,11 @@ export async function createMigrations(
 
   async function ledgerRows(): Promise<Result<LedgerEntry[], MigrationsError>> {
     const rows: LedgerEntry[] = [];
-    for (let offset = 0; ; offset += 500) {
-      const page = await db.findMany<LedgerRow>(LEDGER, {}, { limit: 500, offset, sort: { id: "asc" } });
-      if (isErr(page)) return err(fromPersistence(page.error));
-      for (const row of page.value.items) rows.push({ id: row.id, appliedAt: row.appliedAt, documents: row.documents, durationMs: row.durationMs });
-      if (page.value.items.length < 500) break;
-    }
-    return ok(rows);
+    const walked = await eachPage<LedgerRow>(db, LEDGER, { pageSize: 500 }, (page) => {
+      for (const row of page) rows.push({ id: row.id, appliedAt: row.appliedAt, documents: row.documents, durationMs: row.durationMs });
+      return ok();
+    });
+    return isErr(walked) ? err(fromPersistence(walked.error)) : ok(rows);
   }
 
   async function applyOne(migration: Migration, dry: boolean, onRichtext: (field: string) => void, changedEarlier?: Set<string>): Promise<Result<{ id: string; documents: number; durationMs: number }, MigrationsError>> {

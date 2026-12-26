@@ -1,6 +1,6 @@
 import type { Content, ContentDocument } from "@michaelthielemann/kestrel-contracts/content";
-import { createPacer, type Building } from "@michaelthielemann/kestrel-contracts/helpers/background-work";
-import { failure, type Result } from "@michaelthielemann/kestrel-contracts/errors";
+import { createPacer, eachEntryPage, type Building } from "@michaelthielemann/kestrel-contracts/helpers/background-work";
+import { failure, ok, type Result } from "@michaelthielemann/kestrel-contracts/errors";
 import type { Events } from "@michaelthielemann/kestrel-contracts/events";
 import { isKept, keptFailure } from "@michaelthielemann/kestrel-contracts/helpers/kept-fields";
 import type { KeptFields } from "@michaelthielemann/kestrel-contracts/keptFields";
@@ -147,7 +147,6 @@ export interface SitePathsDeps {
   shared?: boolean;
 }
 
-const PAGE = 200;
 const ANNOUNCE_GRACE_MS = 5_000;
 
 function label(doc: ContentDocument | null, route: Route, fallback: string): string {
@@ -537,11 +536,11 @@ export async function createSitePaths(config: RoutesConfig, deps: SitePathsDeps)
       guarded(async () => {
         const route = routeOf(type);
         const labels = new Map<string, string>();
-        for (let offset = 0; ; offset += PAGE) {
-          const page = need(await content.list(type, {}, { sort: { id: "asc" }, limit: PAGE, offset }), "content@1");
-          for (const doc of page.items) labels.set(doc.id, label(doc, route, doc.id));
-          if (page.items.length < PAGE) break;
-        }
+        const walked = await eachEntryPage(content, type, { pace: createPacer() }, async (entries) => {
+          for (const doc of entries) labels.set(doc.id, label(doc, route, doc.id));
+          return ok();
+        });
+        need(walked, "content@1");
         return [...labels].map(([id, name]) => {
           const paths: Record<string, string | null> = {};
           const live: Record<string, boolean> = {};

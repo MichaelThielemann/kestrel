@@ -6,8 +6,8 @@ import { canonicalJson } from "./dependencies.ts";
 import { dependencyPrefix, scan, statusIdOf, typePrefix, type OutputRef } from "./keys.ts";
 import { dataState, mediaChange } from "./mediachanges.ts";
 import type { Delivery, DeliveryError, DependencyRow, DependencySet, StatusRow } from "./types.ts";
-import { ALL_OUTPUTS, DEPENDENCIES, DEPENDENCY_SETS, MARKABLE, MARK_CHUNK, MOVED_CHANGE, PAGE, REMARKABLE, STATUS, WITHHELD_CHANGE } from "./constants.ts";
-import { chunks, idExcludes, transientOnly } from "./helpers.ts";
+import { ALL_OUTPUTS, DEPENDENCIES, DEPENDENCY_SETS, MARKABLE, MARK_CHUNK, MOVED_CHANGE, REMARKABLE, STATUS, WITHHELD_CHANGE } from "./constants.ts";
+import { chunks, idExcludes } from "./helpers.ts";
 import { WITHOUT_RENDER } from "./leftfiles.ts";
 import type { Runtime } from "./runtime.ts";
 
@@ -20,7 +20,7 @@ interface LinkGroup {
 
 export function createDependents(rt: Runtime) {
   const { content, site, db, logger, now, model, locales, deliveredTypes, deliveredLocales } = rt.env;
-  const { typeConfig, dbFailure, pagedRows } = rt.base;
+  const { typeConfig, dbFailure, pagedRows, eachEntries } = rt.base;
 
   const linkGroups = (rows: readonly DependencyRow[]): LinkGroup[] => {
     const groups = new Map<string, LinkGroup>();
@@ -179,10 +179,8 @@ export function createDependents(rt: Runtime) {
     const existing = await db.updateMany<StatusRow>(STATUS, { type, state: { in: ALL_OUTPUTS }, locale: { in: deliveredLocales } }, mark);
     if (isErr(existing)) return err(dbFailure(existing.error));
     const targets = locales.length > 0 ? locales : [""];
-    for (let offset = 0; ; offset += PAGE) {
-      const page = await content.list(type, {}, { limit: PAGE, offset });
-      if (isErr(page)) return err(transientOnly(page.error, "content@1"));
-      const docIds = page.value.items.map((d) => d.id);
+    const walked = await eachEntries(type, {}, async (entries) => {
+      const docIds = entries.map((d) => d.id);
       if (docIds.length > 0) {
         const have = new Set<string>();
         const listed = await pagedRows({ type, docId: { in: docIds }, locale: { in: targets } }, (rows) => {
@@ -219,8 +217,9 @@ export function createDependents(rt: Runtime) {
           }
         }
       }
-      if (page.value.items.length < PAGE) break;
-    }
+      return ok();
+    });
+    if (isErr(walked)) return walked;
     const dispatched = await rt.marking.dispatchToken(token);
     if (isErr(dispatched)) return dispatched;
     return ok({ marked: dispatched.value });

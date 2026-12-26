@@ -2469,6 +2469,16 @@ section and later are checked against the rule reference.
 
 ### Fixed
 
+- `delivery-static`, `audit-persistence`, `images-default`, `media-default`, `site-default`, `migrations-default`: a run
+  over many entries leaves none out when others are deleted while it runs. Each deletion moved the entries behind it out of
+  the next page: `delivery.publishAll` neither rendered nor reported them, `delivery.markAll` and `delivery.checkBuild`
+  missed those that had no output yet, and orphaned files could be removed before each of them had one. `audit.anonymize`
+  left the user in them, or ended with `NOT_FOUND`. A renamed or deleted media folder left items behind, and
+  `images.retryFailed`, the exports of media and variants, the media list with a search or with subfolders, the media
+  folders, the page tree and the list of migrations missed them. Affected: 6.0.0 to 6.1.0. Run `delivery.publishAll` again
+  when documents were deleted during the last run. When old audit entries were removed while a user was anonymised, call
+  `POST /admin/users/:id/audit/anonymize` for that user again. The media list with a search or with subfolders orders
+  items with the same value by their `id`.
 - `references-default`, `transfer-default`, `validate-jsonschema`, `contracts`: saving, checking and importing an entry
   with a large `json` field takes less time and memory, with and without a schema for the field; a block body of 1 MiB
   with a schema saves in about half the time. The walk along a schema built lists and copies for every value, the

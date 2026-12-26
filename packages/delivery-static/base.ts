@@ -1,5 +1,7 @@
 import { errorData } from "@michaelthielemann/kestrel/logger";
+import { createPacer, eachEntryPage, type Pace } from "@michaelthielemann/kestrel-contracts/helpers/background-work";
 import { eachPage } from "@michaelthielemann/kestrel-contracts/helpers/paging";
+import type { ContentDocument } from "@michaelthielemann/kestrel-contracts/content";
 import { err, isErr, ok, type KestrelError, type Result } from "@michaelthielemann/kestrel-contracts/errors";
 import type { Filter } from "@michaelthielemann/kestrel-contracts/query";
 import type { SiteRules } from "@michaelthielemann/kestrel-contracts/site";
@@ -17,7 +19,7 @@ const RECORD_TRIES = 20;
 const BARE_HASH = /^[0-9a-f]{64}$/;
 
 export function createBase(rt: Runtime) {
-  const { config, db, logger, now, dependencies } = rt.env;
+  const { config, content, db, logger, now, dependencies } = rt.env;
 
   const typeConfig = (type: string): TypeConfig => {
     const tc = config.types[type];
@@ -85,6 +87,11 @@ export function createBase(rt: Runtime) {
   const pagedRows = async (filter: Filter, visit: (rows: StatusRow[]) => Promise<Result<void, DeliveryError>> | Result<void, DeliveryError>): Promise<Result<void, DeliveryError>> => {
     const walked = await eachPage<StatusRow, DeliveryError>(db, STATUS, { filter, pageSize: ROW_PAGE }, visit);
     return isErr(walked) ? err(dbFailure(walked.error)) : ok();
+  };
+
+  const eachEntries = async (type: string, options: { filter?: Filter; locale?: string; pace?: Pace }, visit: (entries: ContentDocument[]) => Promise<Result<"stop" | void, DeliveryError>>): Promise<Result<void, DeliveryError>> => {
+    const walked = await eachEntryPage<DeliveryError>(content, type, { pace: createPacer(), ...options }, visit);
+    return isErr(walked) ? err(transientOnly(walked.error, "content@1")) : ok();
   };
 
   const logged = (what: string, data: object) => (outcome: Result<void, DeliveryError>): void => {
@@ -173,5 +180,5 @@ export function createBase(rt: Runtime) {
 
   const indexFileRecords = (): OwnedFileRecords => ({ ...indexFileRows(""), lapsed: indexFileRows(LAPSED) });
 
-  return { typeConfig, siteRules, dbFailure, attemptsOf, backoffMs, toPublic, maskEarlierError, readRow, pagedRows, logged, recordingThrow, writeState, fileRecords, indexFileRecords };
+  return { typeConfig, siteRules, dbFailure, attemptsOf, backoffMs, toPublic, maskEarlierError, readRow, pagedRows, eachEntries, logged, recordingThrow, writeState, fileRecords, indexFileRecords };
 }

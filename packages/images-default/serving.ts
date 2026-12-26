@@ -2,6 +2,8 @@ import { stat, utimes, writeFile } from "node:fs/promises";
 import { dirname, extname, relative, resolve as resolvePath, sep } from "node:path";
 import type { ImageView } from "@michaelthielemann/kestrel-contracts/images";
 import { createDirectory } from "@michaelthielemann/kestrel-contracts/helpers/directory";
+import { eachPage } from "@michaelthielemann/kestrel-contracts/helpers/paging";
+import type { KestrelError } from "@michaelthielemann/kestrel/errors";
 import { noteRead, unobserved } from "@michaelthielemann/kestrel/reads";
 import { err, isErr, ok } from "@michaelthielemann/kestrel/result";
 import type { Runtime } from "./runtime.ts";
@@ -35,12 +37,10 @@ export function createServing(rt: Runtime) {
     const base = resolvePath(dir);
     let written = 0;
     let skipped = 0;
-    for (let offset = 0; ; offset += PAGE) {
-      const page = await db.findMany<Variant>(VARIANTS, { state: "done" }, { sort: { id: "asc" }, limit: PAGE, offset });
-      if (isErr(page)) return page;
-      const hidden = await rt.store.hiddenAmong([...new Set(page.value.items.map((variant) => variant.mediaId))]);
+    const walked = await eachPage<Variant, KestrelError>(db, VARIANTS, { filter: { state: "done" }, pageSize: PAGE }, async (variants) => {
+      const hidden = await rt.store.hiddenAmong([...new Set(variants.map((variant) => variant.mediaId))]);
       if (isErr(hidden)) return hidden;
-      for (const variant of page.value.items) {
+      for (const variant of variants) {
         if (hidden.value.has(variant.mediaId)) {
           skipped += 1;
           continue;
@@ -74,9 +74,9 @@ export function createServing(rt: Runtime) {
         await utimes(target, updated, updated);
         written += 1;
       }
-      if (page.value.items.length < PAGE) break;
-    }
-    return ok({ written, skipped });
+      return ok();
+    });
+    return isErr(walked) ? walked : ok({ written, skipped });
   };
 
   const publicPath: Images["publicPath"] = (mediaId, variant) => {

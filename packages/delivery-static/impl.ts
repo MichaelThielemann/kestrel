@@ -3,7 +3,7 @@ import { err, isErr, ok } from "@michaelthielemann/kestrel-contracts/errors";
 import { errorData, logWarn } from "@michaelthielemann/kestrel/logger";
 import { INDEX_FILE_NAMES, isIndexFileName, readIndexFile, readSearchFile } from "./indexes.ts";
 import { searchFileName } from "./search.ts";
-import { ALL_OUTPUTS, BUILD, ORPHANS, PAGE, RESTORE, RESUME_MIN_AGE_MS, START_EXPORT_DELAY_MS, STATE, STATUS, INDEXES_OUTCOME, LLMS_FULL_OUTCOME, MARKABLE, SEARCH_OUTCOME } from "./constants.ts";
+import { ALL_OUTPUTS, BUILD, ORPHANS, RESTORE, RESUME_MIN_AGE_MS, START_EXPORT_DELAY_MS, STATE, STATUS, INDEXES_OUTCOME, LLMS_FULL_OUTCOME, MARKABLE, SEARCH_OUTCOME } from "./constants.ts";
 import { transient, transientOnly } from "./helpers.ts";
 import { isRemovalMark, pendingOf } from "./leftfiles.ts";
 import { Runtime } from "./runtime.ts";
@@ -27,7 +27,7 @@ export async function createDeliveryStatic(config: Config, deps: DeliveryDeps, n
     await rt.foundfiles.record();
     rt.scheduler.start();
   }
-  const { content, blobs, db, logger, dependencies, claimTtlMs, uploadedAssets, deliveredTypes, state } = rt.env;
+  const { blobs, db, logger, dependencies, claimTtlMs, uploadedAssets, deliveredTypes, state } = rt.env;
   const { typeConfig, dbFailure, toPublic, readRow, pagedRows, logged, writeState } = rt.base;
   const optionsChanged = await rt.exportfiles.optionsChanged();
   const leftovers = await rt.datafiles.leftovers();
@@ -93,10 +93,8 @@ export async function createDeliveryStatic(config: Config, deps: DeliveryDeps, n
       let errors = 0;
       let withheld = 0;
       const pace = createPacer();
-      for (let offset = 0; ; offset += PAGE) {
-        const page = await content.list(type, {}, { limit: PAGE, offset });
-        if (isErr(page)) return err(transientOnly(page.error, "content@1"));
-        for (const doc of page.value.items) {
+      const walked = await rt.base.eachEntries(type, { pace }, async (entries) => {
+        for (const doc of entries) {
           await pace();
           documents += 1;
           const statuses = await rt.render.publish(type, doc.id);
@@ -107,9 +105,9 @@ export async function createDeliveryStatic(config: Config, deps: DeliveryDeps, n
             if (s.state === "withheld") withheld += 1;
           }
         }
-        if (page.value.items.length < PAGE) break;
-      }
-      return ok({ documents, live, errors, withheld });
+        return ok();
+      });
+      return isErr(walked) ? walked : ok({ documents, live, errors, withheld });
     },
     exportIndexes: rt.exportfiles.exportIndexesNow,
     exportLlmsFull: rt.exportfiles.exportLlmsFullNow,

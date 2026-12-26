@@ -42,61 +42,49 @@ export function createRows(rt: Runtime) {
   const eachInSubtree = async <T extends Document>(collection: string, field: string, path: string, fn: (item: T) => Promise<Result<void, MediaError>>): Promise<Result<number, MediaError>> => {
     const prefix = `${path}/`;
     let n = 0;
-    for (let offset = 0; ; offset += 500) {
-      const page = await db.findMany<T>(collection, { [field]: { gte: prefix } }, { sort: { [field]: "asc" }, limit: 500, offset });
+    let filter: Filter = { [field]: { gte: prefix } };
+    let sharing: string | undefined;
+    for (;;) {
+      const page = await db.findMany<T>(collection, filter, { sort: { [field]: "asc", id: "asc" }, limit: SCAN_PAGE });
       if (isErr(page)) return page;
+      let last: { value: string; id: string } | undefined;
       for (const item of page.value.items) {
         const value = (item as Record<string, unknown>)[field];
         if (typeof value !== "string" || !value.startsWith(prefix)) return ok(n);
         const applied = await fn(item);
         if (isErr(applied)) return applied;
         n += 1;
+        last = { value, id: item.id };
       }
-      if (page.value.items.length < 500) break;
+      if (last !== undefined && page.value.items.length === SCAN_PAGE) {
+        sharing = last.value;
+        filter = { [field]: sharing, id: { gt: last.id } };
+      } else if (sharing !== undefined) {
+        filter = { [field]: { gt: sharing } };
+        sharing = undefined;
+      } else {
+        return ok(n);
+      }
     }
-    return ok(n);
   };
 
-  const recursiveFolderItems = async (path: string): Promise<Result<MediaItem[], MediaError>> => {
-    const boundary = `${path}0`;
-    const descendant = `${path}/`;
+  const itemsMatching = async (filter: Filter): Promise<Result<MediaItem[], MediaError>> => {
     const out: MediaItem[] = [];
-    for (let offset = 0; ; offset += 500) {
-      const page = await db.findMany<MediaItem>(COLLECTION, { folder: { gte: path }, ...READY }, { sort: { folder: "asc" }, limit: 500, offset });
-      if (isErr(page)) return page;
-      for (const item of page.value.items) {
-        if (item.folder >= boundary) return ok(out);
-        if (item.folder === path || item.folder.startsWith(descendant)) out.push(item);
-      }
-      if (page.value.items.length < 500) break;
-    }
-    return ok(out);
-  };
-
-  const scanAll = async (filter: Record<string, unknown>, sort: Record<string, "asc" | "desc">): Promise<Result<Document[], MediaError>> => {
-    const out: Document[] = [];
-    for (let offset = 0; ; offset += 500) {
-      const page = await db.findMany<Document>(COLLECTION, filter, { sort, limit: 500, offset });
-      if (isErr(page)) return page;
-      out.push(...page.value.items);
-      if (page.value.items.length < 500) break;
-    }
-    return ok(out);
+    const walked = await eachItem(filter, async (item) => {
+      out.push(item);
+      return ok();
+    });
+    return isErr(walked) ? walked : ok(out);
   };
 
   const subtreeItems = async (path: string): Promise<Result<MediaItem[], MediaError>> => {
-    const out: MediaItem[] = [];
-    const direct = await eachItem({ folder: path }, async (i) => {
-      out.push(i);
-      return ok();
-    });
+    const direct = await itemsMatching({ folder: path });
     if (isErr(direct)) return direct;
     const nested = await eachInSubtree<MediaItem>(COLLECTION, "folder", path, async (i) => {
-      out.push(i);
+      direct.value.push(i);
       return ok();
     });
-    if (isErr(nested)) return nested;
-    return ok(out);
+    return isErr(nested) ? nested : direct;
   };
 
   const folderExists = async (path: string): Promise<Result<boolean, MediaError>> => {
@@ -211,5 +199,5 @@ export function createRows(rt: Runtime) {
     });
   };
 
-  return { claimed, updateUnclaimed, claim, eachRow, eachItem, unmarked, countPending, eachInSubtree, recursiveFolderItems, scanAll, subtreeItems, folderExists, localeKey, resolveWith, readyRow, availableRow, withBytes, scanReady };
+  return { claimed, updateUnclaimed, claim, eachRow, eachItem, unmarked, countPending, eachInSubtree, itemsMatching, subtreeItems, folderExists, localeKey, resolveWith, readyRow, availableRow, withBytes, scanReady };
 }

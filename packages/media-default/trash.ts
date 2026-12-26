@@ -131,10 +131,9 @@ export function createTrash(rt: Runtime) {
     const filter: Record<string, unknown> = { status: { in: [TRASHED, REMOVING] } };
     const query = options.q?.trim() || undefined;
     if (query !== undefined && options.texts !== true) filter.filename = { like: `%${query}%` };
-    const sort: Record<string, "asc" | "desc"> = { trashedAt: "desc", id: "asc" };
-    const scanned = await rt.rows.scanAll(filter, sort);
+    const scanned = await rt.rows.itemsMatching(filter);
     if (isErr(scanned)) return scanned;
-    const matched = scanned.value.filter((row) => query === undefined || searchMatches(row, query, options.texts === true));
+    const matched = scanned.value.filter((row) => query === undefined || searchMatches(row, query, options.texts === true)).sort((a, b) => (b.trashedAt ?? 0) - (a.trashedAt ?? 0));
     const offset = options.offset ?? 0;
     const sliced = options.limit === undefined ? matched.slice(offset) : matched.slice(offset, offset + options.limit);
     const items = sliced.map((row): TrashedItem => {

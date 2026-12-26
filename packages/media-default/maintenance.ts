@@ -280,8 +280,15 @@ export function createMaintenance(rt: Runtime) {
     let skipped = 0;
     let missing = 0;
     let conflicts = 0;
-    for (let offset = 0; ; offset += 500) {
-      const page = await db.findMany<MediaItem>(COLLECTION, { ...READY }, { sort: { createdAt: "asc", id: "asc" }, limit: 500, offset });
+    const found: Array<Pick<MediaItem, "id" | "createdAt">> = [];
+    const walked = await rt.rows.eachItem({ ...READY }, async ({ id, createdAt }) => {
+      found.push({ id, createdAt });
+      return ok();
+    });
+    if (isErr(walked)) return walked;
+    const ids = found.sort((a, b) => a.createdAt - b.createdAt).map(({ id }) => id);
+    for (let at = 0; at < ids.length; at += SCAN_PAGE) {
+      const page = await db.findMany<MediaItem>(COLLECTION, { id: { in: ids.slice(at, at + SCAN_PAGE) }, ...READY }, { sort: { createdAt: "asc", id: "asc" } });
       if (isErr(page)) return page;
       for (const item of page.value.items) {
         const { path: target, conflict } = exportTargetPath(base, item.folder, item.filename, used);
@@ -308,7 +315,6 @@ export function createMaintenance(rt: Runtime) {
         await utimes(target, updated, updated);
         written += 1;
       }
-      if (page.value.items.length < 500) break;
     }
     return ok({ written, skipped, missing, conflicts });
   };

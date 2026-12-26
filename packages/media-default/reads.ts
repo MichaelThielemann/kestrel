@@ -39,9 +39,9 @@ export function createReads(rt: Runtime) {
       const prefix = safeFolder(folder);
       if (isErr(prefix)) return prefix;
       if (prefix.value !== "") {
-        const found = await rt.rows.recursiveFolderItems(prefix.value);
+        const found = await rt.rows.subtreeItems(prefix.value);
         if (isErr(found)) return found;
-        const matched = found.value.filter((i) => (query === undefined || searchMatches(i, query, texts === true)) && matchesKind(i.contentType));
+        const matched = found.value.filter((i) => isReady(i) && (query === undefined || searchMatches(i, query, texts === true)) && matchesKind(i.contentType));
         const sorted = sortItems(matched, sortBy, direction);
         const offset = find.offset ?? 0;
         const sliced = find.limit === undefined ? sorted.slice(offset) : sorted.slice(offset, offset + find.limit);
@@ -58,9 +58,10 @@ export function createReads(rt: Runtime) {
     const sort: Record<string, "asc" | "desc"> = { [sortBy ?? "createdAt"]: direction ?? (sortBy === undefined ? "desc" : "asc") };
     if (query !== undefined || mediaKind === "other") {
       if (query !== undefined && texts !== true) filter.filename = { like: `%${query}%` };
-      const scanned = await rt.rows.scanAll(filter, sort);
+      const scanned = await rt.rows.itemsMatching(filter);
       if (isErr(scanned)) return scanned;
-      const candidates = scanned.value.filter((i) => (query === undefined || searchMatches(i, query, texts === true)) && matchesKind(i.contentType));
+      const matched = scanned.value.filter((i) => (query === undefined || searchMatches(i, query, texts === true)) && matchesKind(i.contentType));
+      const candidates = sortItems(matched, sortBy, direction);
       const offset = find.offset ?? 0;
       const sliced = find.limit === undefined ? candidates.slice(offset) : candidates.slice(offset, offset + find.limit);
       return ok({ items: sliced.map((i) => rt.rows.resolveWith(i, key.value)), total: candidates.length });

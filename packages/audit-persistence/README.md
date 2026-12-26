@@ -19,7 +19,9 @@ params stay, so the log keeps telling that something happened without naming the
 an entry stays until `audit.prune` removes it. An entry is never moved to another user: a login belongs to nobody else. Run it from a pipeline on
 `user.deleted`; it is idempotent, so a failed run can simply be repeated from an admin route. That
 route must run `authn.requireAbsentUser` first: the step acts on whatever id it is given, so on an
-existing user it would erase their trail, and it refuses an id that is not a UUID, the form of every `authn-multi` user id, with 400. Emit an event after the step and record it with
+existing user it would erase their trail. It covers the entries recorded while it runs as well; an entry that a request of
+the user records only after it, because that request was still running, keeps the id until the route runs again. The step
+refuses an id that is not a UUID, the form of every `authn-multi` user id, with 400. Emit an event after the step and record it with
 `audit.recordActor`, which keeps the caller, the event and its time but not the params and id that name the
 user, to leave a trace of who ran the repair without undoing the anonymisation. A run from such a route
 works by id only and leaves login names alone: a name in its body would prove nothing about whose it is.

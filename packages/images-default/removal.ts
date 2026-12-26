@@ -104,12 +104,11 @@ export function createRemoval(rt: Runtime) {
       return isErr(removed) ? removed : ok(variant);
     }
     const retiredPaths: Retired[] = [];
-    for (let offset = 0; ; offset += PAGE) {
-      const page = await db.findMany<Retired>(RETIRED, { mediaId }, { sort: { id: "asc" }, limit: PAGE, offset });
-      if (isErr(page)) return page;
-      retiredPaths.push(...page.value.items.filter((row) => sizeNameOf(row.file) === variant.size));
-      if (page.value.items.length < PAGE) break;
-    }
+    const walked = await rt.store.eachRow<Retired>(RETIRED, { mediaId }, async (row) => {
+      if (sizeNameOf(row.file) === variant.size) retiredPaths.push(row);
+      return ok();
+    });
+    if (isErr(walked)) return walked;
     for (const file of [fileOf(variant), ...retiredPaths.map((row) => row.file)]) {
       const remembered = await db.createOne<Pruned>(PRUNED, { mediaId, file, slot: slotOf(mediaId, file), prunedAt: now() });
       if (isErr(remembered) && remembered.error.code !== "CONFLICT") return remembered;

@@ -1,6 +1,7 @@
 import { err, isErr, ok, type Result } from "@michaelthielemann/kestrel-contracts/errors";
 import type { Filter } from "@michaelthielemann/kestrel-contracts/query";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
+import { eachPage } from "@michaelthielemann/kestrel-contracts/helpers/paging";
 import { errorData, logWarn } from "@michaelthielemann/kestrel/logger";
 import { hashOfStored } from "./encoding.ts";
 import type { DeliveryError, PendingRemoval, RenderUpload, StateRow, StatusRow } from "./types.ts";
@@ -325,11 +326,9 @@ export function createRemoval(rt: Runtime) {
   };
 
   const resumeLostRenders = async (at: number): Promise<Result<void, DeliveryError>> => {
-    for (let offset = 0; ; ) {
-      const page = await db.findMany<StateRow>(STATE, { id: { like: `${LOST_RENDER}%` }, updatedAt: { lte: rt.retries.abandonedBefore(at) } }, { sort: { id: "asc" }, limit: ROW_PAGE, offset });
-      if (isErr(page)) return err(dbFailure(page.error));
-      let kept = 0;
-      for (const row of page.value.items) {
+    const walked = await eachPage<StateRow>(db, STATE, { filter: { updatedAt: { lte: rt.retries.abandonedBefore(at) } }, pageSize: ROW_PAGE, from: LOST_RENDER }, async (rows) => {
+      for (const row of rows) {
+        if (!row.id.startsWith(LOST_RENDER)) return ok("stop");
         const entry = parseUpload(row.value);
         const old = row.updatedAt === null || row.updatedAt <= at - claimTtlMs;
         const settled = entry === null ? ok({ complete: true }) : await settleNote(entry);
@@ -339,19 +338,13 @@ export function createRemoval(rt: Runtime) {
         }
         const looked = entry !== null && "output" in entry ? await rt.servedat.lookAgain(entry.output) : ok();
         if (isErr(looked)) logger.error("delivery/static: could not look again for the pages that link to a page, the next recovery pass tries again", { path: entry?.path, ...errorData(looked.error) });
-        if (isErr(settled) || isErr(looked) || (!settled.value.complete && !old)) {
-          kept += 1;
-          continue;
-        }
+        if (isErr(settled) || isErr(looked) || (!settled.value.complete && !old)) continue;
         const cleared = await db.deleteMany(STATE, { id: row.id });
-        if (isErr(cleared)) {
-          logger.error("delivery/static: could not record that the files of a render that lost are removed, the next recovery pass removes them again", { id: row.id, ...errorData(cleared.error) });
-          kept += 1;
-        }
+        if (isErr(cleared)) logger.error("delivery/static: could not record that the files of a render that lost are removed, the next recovery pass removes them again", { id: row.id, ...errorData(cleared.error) });
       }
-      if (page.value.items.length < ROW_PAGE) return ok();
-      offset += kept;
-    }
+      return ok();
+    });
+    return isErr(walked) ? err(dbFailure(walked.error)) : ok();
   };
 
   return { removeKeys, afterRemoval, legacyKeysFor, underPath, pathOwned, keysUnderOwnPath, recordedKeys, ownedKeys, removeStaleKeys, removeFiles, leftBehind, removePending, ownFiles, noteUpload, dropUpload, settleUpload, resumeLostRenders };

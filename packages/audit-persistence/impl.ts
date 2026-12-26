@@ -1,6 +1,8 @@
+import { eachPage } from "@michaelthielemann/kestrel-contracts/helpers/paging";
 import type { Document, Filter, Page, Persistence, PersistenceError } from "@michaelthielemann/kestrel-contracts/persistence2";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import type { RunEndEvent } from "@michaelthielemann/kestrel";
+import type { KestrelError } from "@michaelthielemann/kestrel/errors";
 import { isErr, ok, type Result } from "@michaelthielemann/kestrel/result";
 
 export const COLLECTION = "audit_entries";
@@ -59,7 +61,7 @@ export interface Audit {
    * the user had, a `username` param that holds that name as a sign-in entry keeps it goes as well.
    * Returns how many entries changed; a second call for the same user changes nothing and returns 0.
    */
-  anonymize(identityId: string, username?: string): Promise<Result<number, PersistenceError>>;
+  anonymize(identityId: string, username?: string): Promise<Result<number, PersistenceError | KestrelError<"VALIDATION">>>;
   /** How many entries are older than `days` days, the ones `prune(days)` would remove. */
   countOlderThan(days: number): Promise<Result<number, PersistenceError>>;
   /** Removes every entry older than `retentionDays` days and returns how many were removed. */
@@ -114,13 +116,16 @@ function withoutUser(params: Record<string, string>, identityId: string, usernam
 export async function createAuditPersistence(db: Persistence, now: () => number = Date.now): Promise<Audit> {
   const prepared = await db.ensureCollection(COLLECTION, { eventId: "string", event: "string", at: "number", identityId: "string", ip: "string", params: "json" }, { indexes: [["at"]] });
   if (isErr(prepared)) throw new Error(`audit/persistence: ${prepared.error.message}`);
+  const anonymising = new Set<ReturnType<typeof db.createOne<EntryRow>>[]>();
   async function recordOnce(entry: AuditEntry): Promise<Result<{ created: boolean }, PersistenceError>> {
     if (entry.eventId !== null) {
       const existing = await db.findOne(COLLECTION, { eventId: entry.eventId });
       if (isErr(existing)) return existing;
       if (existing.value !== null) return ok({ created: false });
     }
-    const created = await db.createOne(COLLECTION, { ...entry, ip: entry.ip ?? null });
+    const creating = db.createOne<EntryRow>(COLLECTION, { ...entry, ip: entry.ip ?? null });
+    for (const recorded of anonymising) recorded.push(creating);
+    const created = await creating;
     if (isErr(created)) return created;
     return ok({ created: true });
   }
@@ -136,19 +141,34 @@ export async function createAuditPersistence(db: Persistence, now: () => number 
 
     async anonymize(identityId, username) {
       const name = username === undefined || username === "" ? undefined : loggable(username);
+      const began = now();
       let changed = 0;
-      for (let offset = 0; ; offset += CHUNK) {
-        const page = await db.findMany<EntryRow>(COLLECTION, {}, { sort: { at: "asc" }, limit: CHUNK, offset });
-        if (isErr(page)) return page;
-        for (const row of page.value.items) {
+      const clear = async (rows: EntryRow[]): Promise<Result<void, PersistenceError>> => {
+        for (const row of rows) {
           const params = withoutUser(row.params, identityId, name);
           const clearIdentity = row.identityId === identityId;
           if (!clearIdentity && params === row.params) continue;
-          const updated = await db.updateOne<EntryRow>(COLLECTION, row.id, { ...(clearIdentity ? { identityId: null } : {}), ...(params === row.params ? {} : { params }) });
+          const updated = await db.updateMany<EntryRow>(COLLECTION, { id: row.id }, { ...(clearIdentity ? { identityId: null } : {}), ...(params === row.params ? {} : { params }) });
           if (isErr(updated)) return updated;
-          changed += 1;
+          changed += updated.value;
         }
-        if (page.value.items.length < CHUNK) return ok(changed);
+        return ok();
+      };
+      const recorded: ReturnType<typeof db.createOne<EntryRow>>[] = [];
+      anonymising.add(recorded);
+      try {
+        for (const filter of [{}, { at: { gte: began } }]) {
+          const walked = await eachPage<EntryRow>(db, COLLECTION, { filter, pageSize: CHUNK }, clear);
+          if (isErr(walked)) return walked;
+        }
+        for (let creating = recorded.shift(); creating !== undefined; creating = recorded.shift()) {
+          const created = await creating;
+          const cleared = isErr(created) ? ok() : await clear([created.value]);
+          if (isErr(cleared)) return cleared;
+        }
+        return ok(changed);
+      } finally {
+        anonymising.delete(recorded);
       }
     },
 

@@ -3,6 +3,7 @@ import { err, failure, isErr, ok, type Result } from "@michaelthielemann/kestrel
 import type { DetachedTranslation } from "@michaelthielemann/kestrel-contracts/detachedTranslations";
 import { localizedColumn } from "@michaelthielemann/kestrel-contracts/helpers/content-locale";
 import { contentFieldDefinition } from "@michaelthielemann/kestrel-contracts/helpers/content-schema";
+import { eachPage } from "@michaelthielemann/kestrel-contracts/helpers/paging";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import type { Document, Persistence, Schema } from "@michaelthielemann/kestrel-contracts/persistence2";
 import { BASED_ON, CHANGED, numberOrNull, stampColumn } from "./state.ts";
@@ -251,13 +252,13 @@ export async function createContentTrash(model: ContentModel, db: Persistence, n
   };
 
   const selection = async (filter: Record<string, unknown>): Promise<Result<TrashRef[], ContentError>> => {
-    const refs: TrashRef[] = [];
-    for (let offset = 0; ; offset += PAGE) {
-      const page = await db.findMany<Row>(TRASH_COLLECTION, filter, { sort: { deletedAt: "desc", id: "asc" }, limit: PAGE, offset, withTotal: false });
-      if (isErr(page)) return page;
-      refs.push(...page.value.items.map(refOf));
-      if (page.value.items.length < PAGE) return ok(refs);
-    }
+    const found: { ref: TrashRef; deletedAt: number }[] = [];
+    const walked = await eachPage<Row>(db, TRASH_COLLECTION, { filter, pageSize: PAGE }, (rows) => {
+      for (const row of rows) found.push({ ref: refOf(row), deletedAt: row.deletedAt });
+      return ok();
+    });
+    if (isErr(walked)) return walked;
+    return ok(found.sort((a, b) => b.deletedAt - a.deletedAt).map(({ ref }) => ref));
   };
 
   const entryWith = async (filter: Record<string, unknown>): Promise<Result<TrashEntry | null, ContentError>> => {

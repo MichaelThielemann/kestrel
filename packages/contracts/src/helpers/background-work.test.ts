@@ -35,6 +35,41 @@ describe("eachEntryPage", () => {
     expect(new Set(seen).size).toBe(seen.length);
   });
 
+  it("visits only the entries its filter names, on every page, and refuses a filter that names the id", async () => {
+    const { list } = entries(300);
+    const filters: unknown[] = [];
+    const watched: typeof list = async (type, { status, ...cursor } = {}, options) => {
+      filters.push(status);
+      return list(type, cursor, options);
+    };
+    expectOk(await eachEntryPage({ list: watched }, "pages", { pace: createPacer(), filter: { status: "published" } }, async () => ok()));
+    expect(filters.length).toBeGreaterThan(1);
+    expect(new Set(filters)).toEqual(new Set(["published"]));
+    let visited = 0;
+    const refused = await eachEntryPage({ list }, "pages", { pace: createPacer(), filter: { id: { gt: "a" } } }, async () => ok(void visited++));
+    expect(expectErr(refused, "VALIDATION").message).toBe("eachEntryPage: the filter must not name id, which pages the walk");
+    expect(visited).toBe(0);
+  });
+
+  it("reads a hundred entries at a time with a filter, however long the count of the rest takes", async () => {
+    vi.useFakeTimers({ toFake: ["performance"] });
+    try {
+      const { list } = entries(1000);
+      const reads: unknown[] = [];
+      const counting: typeof list = async (type, { status, ...cursor } = {}, options) => {
+        reads.push([status, options?.limit]);
+        vi.advanceTimersByTime(50);
+        return list(type, cursor, options);
+      };
+      let visited = 0;
+      expectOk(await eachEntryPage({ list: counting }, "pages", { pace: async () => undefined, filter: { status: "published" } }, async (page) => ok(void (visited += page.length))));
+      expect(visited).toBe(1000);
+      expect(reads).toEqual(Array.from({ length: 11 }, () => ["published", 100]));
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("ends early with \"stop\", and with an error of the store or of the visitor", async () => {
     const { list } = entries(300);
     let pages = 0;

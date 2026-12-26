@@ -3,29 +3,28 @@ import type { Filter } from "@michaelthielemann/kestrel-contracts/query";
 import { errorData, logWarn } from "@michaelthielemann/kestrel/logger";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 import type { DeliveryError, StateRow } from "./types.ts";
-import { ORPHANS, ORPHAN_CANDIDATES, ORPHAN_SCAN, ORPHAN_SCAN_PATHS, PAGE, SITE_FILES, STATE, STATUS } from "./constants.ts";
+import { ORPHANS, ORPHAN_CANDIDATES, ORPHAN_SCAN, ORPHAN_SCAN_PATHS, SITE_FILES, STATE, STATUS } from "./constants.ts";
 import { pageFileOf, reservedMatch, transientOnly, withheldWithoutFiles } from "./helpers.ts";
 import { pendingOf } from "./leftfiles.ts";
 import type { Runtime } from "./runtime.ts";
 
 export function createOrphans(rt: Runtime) {
-  const { config, content, blobs, db, logger, now, dependencies, claimTtlMs, deliveredTypes, deliveredLocales, uploadedAssets, state } = rt.env;
-  const { dbFailure, pagedRows, writeState } = rt.base;
+  const { config, blobs, db, logger, now, dependencies, claimTtlMs, deliveredTypes, deliveredLocales, uploadedAssets, state } = rt.env;
+  const { dbFailure, pagedRows, eachEntries, writeState } = rt.base;
 
   const publishedWithoutRow = async (state: Filter[string]): Promise<Result<boolean, DeliveryError>> => {
     for (const type of deliveredTypes) {
       for (const locale of deliveredLocales) {
-        for (let offset = 0; ; offset += PAGE) {
-          const page = await content.list(type, rt.exportfiles.filterFor(type), { ...(locale === "" ? {} : { locale }), limit: PAGE, offset });
-          if (isErr(page)) return err(transientOnly(page.error, "content@1"));
-          const ids = page.value.items.map((d) => d.id);
-          if (ids.length > 0) {
-            const live = await db.count(STATUS, { type, locale, docId: { in: ids }, state });
-            if (isErr(live)) return err(dbFailure(live.error));
-            if (live.value < ids.length) return ok(true);
-          }
-          if (page.value.items.length < PAGE) break;
-        }
+        let missing = false;
+        const walked = await eachEntries(type, { filter: rt.exportfiles.filterFor(type), ...(locale === "" ? {} : { locale }) }, async (entries) => {
+          if (entries.length === 0) return ok();
+          const live = await db.count(STATUS, { type, locale, docId: { in: entries.map((d) => d.id) }, state });
+          if (isErr(live)) return err(dbFailure(live.error));
+          missing = live.value < entries.length;
+          return ok(missing ? "stop" : undefined);
+        });
+        if (isErr(walked)) return walked;
+        if (missing) return ok(true);
       }
     }
     return ok(false);

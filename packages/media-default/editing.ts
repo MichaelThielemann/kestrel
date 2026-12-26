@@ -1,6 +1,6 @@
 import { err, failure, isErr, ok } from "@michaelthielemann/kestrel-contracts/errors";
 import type { Runtime } from "./runtime.ts";
-import type { Media, MediaItem } from "./types.ts";
+import type { Media } from "./types.ts";
 import { COLLECTION, FOLDERS, LIVE, TRASHED } from "./constants.ts";
 import { isLive, keyFor, parentsOf, safeFolder } from "./helpers.ts";
 import { checkInnerFolders, namedFolder } from "./limits.ts";
@@ -10,18 +10,16 @@ export function createEditing(rt: Runtime) {
 
   const folders: Media["folders"] = async () => {
     const counts = new Map<string, number>();
-    for (let offset = 0; ; offset += 500) {
-      const page = await db.findMany<MediaItem>(COLLECTION, {}, { sort: { folder: "asc" }, limit: 500, offset });
-      if (isErr(page)) return page;
-      for (const item of page.value.items) if (isLive(item)) counts.set(item.folder, (counts.get(item.folder) ?? 0) + 1);
-      if (page.value.items.length < 500) break;
-    }
-    for (let offset = 0; ; offset += 500) {
-      const page = await db.findMany<{ id: string; path: string }>(FOLDERS, {}, { sort: { path: "asc" }, limit: 500, offset });
-      if (isErr(page)) return page;
-      for (const row of page.value.items) if (!counts.has(row.path)) counts.set(row.path, 0);
-      if (page.value.items.length < 500) break;
-    }
+    const items = await rt.rows.eachItem({}, async (item) => {
+      if (isLive(item)) counts.set(item.folder, (counts.get(item.folder) ?? 0) + 1);
+      return ok();
+    });
+    if (isErr(items)) return items;
+    const named = await rt.rows.eachRow<{ id: string; path: string }>(FOLDERS, {}, async ({ path }) => {
+      if (!counts.has(path)) counts.set(path, 0);
+      return ok();
+    });
+    if (isErr(named)) return named;
     for (const folder of [...counts.keys()]) {
       for (const parent of parentsOf(folder)) if (!counts.has(parent)) counts.set(parent, 0);
     }

@@ -61,16 +61,13 @@ export function createAdmin(rt: Runtime) {
     const filter: Filter = mediaId === undefined ? { state: "failed" } : { mediaId, state: "failed" };
     const affected = new Set<string>();
     const retryable: string[] = [];
-    for (let offset = 0; ; offset += PAGE) {
-      const page = await db.findMany<Variant>(VARIANTS, filter, { sort: { id: "asc" }, limit: PAGE, offset });
-      if (isErr(page)) return page;
-      for (const row of page.value.items) {
-        if (row.error === UNDECODABLE) continue;
-        affected.add(row.mediaId);
-        retryable.push(row.id);
-      }
-      if (page.value.items.length < PAGE) break;
-    }
+    const walked = await rt.store.eachRow<Variant>(VARIANTS, filter, async (row) => {
+      if (row.error === UNDECODABLE) return ok();
+      affected.add(row.mediaId);
+      retryable.push(row.id);
+      return ok();
+    });
+    if (isErr(walked)) return walked;
     if (affected.size === 0) return ok({ variants: 0, media: 0, job: null });
     let resetCount = 0;
     for (let i = 0; i < retryable.length; i += PAGE) {
