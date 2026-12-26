@@ -1,7 +1,8 @@
-import type { Completeness } from "@michaelthielemann/kestrel-contracts/completeness";
+import type { Completeness, Gaps } from "@michaelthielemann/kestrel-contracts/completeness";
 import type { Content, ContentDocument, ContentError, ContentModel } from "@michaelthielemann/kestrel-contracts/content";
 import { isErr, ok, type Result } from "@michaelthielemann/kestrel-contracts/errors";
 import { documentGaps, type GapRules } from "@michaelthielemann/kestrel-contracts/helpers/completeness";
+import { MarkupRefused } from "@michaelthielemann/kestrel-contracts/helpers/markup";
 import { contentFieldDefinition } from "@michaelthielemann/kestrel-contracts/helpers/content-schema";
 import type { Migration, MigrationContext } from "@michaelthielemann/kestrel-contracts/migrations";
 
@@ -46,11 +47,20 @@ function problemsAt(paths: readonly string[]): FieldProblem[] {
   return paths.map((path) => ({ field: path.split("/")[1] ?? "", path, message: "required" }));
 }
 
+function storedGaps(rules: GapRules, stored: ContentDocument): Gaps {
+  try {
+    return documentGaps(rules, stored);
+  } catch (thrown) {
+    if (!(thrown instanceof MarkupRefused)) throw thrown;
+    return { paths: [], total: 0 };
+  }
+}
+
 function moreGaps(model: ContentModel, completeness: Completeness | undefined, collection: string, current: ContentDocument, patch: Record<string, unknown>): FieldProblem[] {
   const next = { ...current, ...patch };
   return Object.keys(patch).flatMap((field) => {
     const rules = gapRules(model, completeness, collection, field);
-    const before = documentGaps(rules, current);
+    const before = storedGaps(rules, current);
     const after = documentGaps(rules, next);
     if (after.total <= before.total) return [];
     const added = after.paths.filter((path) => !before.paths.includes(path));
@@ -90,7 +100,8 @@ function after(migration: Migration, context: MigrationContext): Readonly<Record
  * The gaps a migration would put into live content with one write, or `null`. What is live is what the document holds
  * once the migration has been through it. A language the write takes live is judged in all its required places, with a
  * state the languages share every language in use; one that was live already only in the places that are newly empty, a
- * field the languages share counting for each live one.
+ * field the languages share counting for each live one. Throws `MarkupRefused` where the rule of a field cannot read a
+ * text in HTML that would be live then.
  */
 export async function openedGaps(content: Content, completeness: Completeness | undefined, write: Write): Promise<Result<OpenedGaps | null, ContentError>> {
   const { migration, rule, documentId, locale, current, carried } = write;

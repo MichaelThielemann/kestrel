@@ -4,7 +4,9 @@ import { failure } from "@michaelthielemann/kestrel-contracts/errors";
 import { incompleteIn, isEmptyMember, isEmptyValue, type Incomplete, type JudgedDocument } from "@michaelthielemann/kestrel-contracts/helpers/completeness";
 import { contentFieldDefinition } from "@michaelthielemann/kestrel-contracts/helpers/content-schema";
 import { deepEqual } from "@michaelthielemann/kestrel-contracts/helpers/guards";
+import { MARKUP_FIXES, MarkupRefused, unjudgedFailure } from "@michaelthielemann/kestrel-contracts/helpers/markup";
 import { parseStepArgument } from "@michaelthielemann/kestrel-contracts/helpers/step-argument";
+import type { Context, Step } from "@michaelthielemann/kestrel/context";
 import { KestrelBootError } from "@michaelthielemann/kestrel/errors";
 import { err, ok, type Result } from "@michaelthielemann/kestrel/result";
 import type { ContentDefault, StoredDocument } from "./impl.ts";
@@ -101,7 +103,23 @@ export interface Judge {
   /** The language a write in `locale` is in, or a refusal of one the model does not have. */
   savedLocale: (locale: string | undefined) => Result<string | undefined, ContentError>;
   isLive: (document: Readonly<Record<string, unknown>> | null) => boolean;
+  /** Throws as `incompleteIn` does; {@link judging} answers it. */
   judge: (save: Save) => Judgement;
+}
+
+/**
+ * `step`, which judges with a {@link Judge}, with a refusal where the rule of a field cannot read a text in HTML. `keeps`
+ * names the entry that cannot stand live for it; without it the entry stays in the trash, where nobody can change the text.
+ */
+export function judging(step: Step, keeps?: (ctx: Context) => string): Step {
+  return async (ctx) => {
+    try {
+      return await step(ctx);
+    } catch (thrown) {
+      if (!(thrown instanceof MarkupRefused)) throw thrown;
+      return ctx.fail(keeps === undefined ? unjudgedFailure("content/default", thrown, "keeps the entry in the trash") : unjudgedFailure("content/default", thrown, `keeps ${keeps(ctx)} from standing live`, MARKUP_FIXES[thrown.reason]));
+    }
+  };
 }
 
 function joined(one: Incomplete | null, other: Incomplete | null): Incomplete | null {

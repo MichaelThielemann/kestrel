@@ -18,7 +18,8 @@ import { silentLogger } from "@michaelthielemann/kestrel/logger";
 import { ok } from "@michaelthielemann/kestrel/result";
 import type { RunResult } from "@michaelthielemann/kestrel/runner";
 import { runPipeline } from "@michaelthielemann/kestrel/testing/runPipeline";
-import validateModule from "@michaelthielemann/kestrel-validate-jsonschema";
+import validateModule, { configSchema as validateSchema } from "@michaelthielemann/kestrel-validate-jsonschema";
+import { createValidator } from "@michaelthielemann/kestrel-validate-jsonschema/impl";
 import type { ContentDefault } from "./impl.ts";
 import module, { configSchema } from "./module.ts";
 
@@ -145,6 +146,23 @@ describe("content.complete: a save of a document", () => {
     const body = [{ text: "a" }, { text: "", rows: [{ label: "x" }, {}] }];
     expect((await save(content, "pages", id, { title: null, body })).details).toEqual({ reason: "incomplete", locale: "de", gaps: [{ locale: "de", paths: ["/title", "/body/1/text", "/body/1/rows/1/label"], total: 3 }], total: 3 });
     expect((await save(content, "pages", id, { body: body.slice(0, 1) })).status).toBe(200);
+  });
+
+  it("refuses a stored text that a rule cannot read with its reason, whichever step judges it", async () => {
+    const text = { type: "string", format: "html", "x-kestrel-rules": ["noEmptyContent"] };
+    const schema = { type: "array", items: { type: "object", properties: { text }, "x-kestrel-filled": ["text"] } };
+    const validator = await createValidator(validateSchema.parse({ schemas: { "pages.body": schema } }), process.cwd(), silentLogger);
+    const persistence = createFakePersistence();
+    const content = await boot({ completeness: validator, persistence });
+    const deep = [{ text: "a" }, { text: "<x>".repeat(600) }];
+    const id = await seed(content, "pages", { ...PAGE, status: "draft" }, { en: { title: "Hours", status: "draft", body: deep } });
+    const details = { reason: "markup-too-deep", field: "body", path: "/body/1/text", locale: "en", depth: 513, limit: 512 };
+    const cause = "because it has more than 512 elements inside each other, and reading it could keep the server busy";
+    const refused = await save(content, "pages", id, { status: "published" }, "en");
+    expect(refused).toMatchObject({ status: 400, code: "VALIDATION", details, error: `content/default: the HTML at /body/1/text (en) keeps pages/${id} from standing live, ${cause}` });
+    expect((await stored(content, "pages", id, "en")).status).toBe("draft");
+    expect((await save(content, "pages", id, { summary: "new" }, "en")).status).toBe(200);
+    expect((await save(content, "pages", id, { status: "published", body: [{ text: "a" }] }, "en")).status).toBe(200);
   });
 
   it("judges the fields alone without a provider", async () => {

@@ -171,8 +171,9 @@ provider finds inside the others, as `{ paths, total }` with JSON Pointers from 
 given: read it without a fallback to another language. `incompleteIn(rules, documents, limit?)` judges a document in
 several languages, `{ locale?, document, only? }` each, where `only` names the fields to judge, and answers `null` or
 the `details` of the refusal: `{ locale?, gaps: [{ locale?, paths, total }], total }` with one entry per language that
-has gaps and the limit over all of them. `incompleteCause` says that in words for the message of a failure, `incompleteHint` what to do. The file has
-no runtime imports.
+has gaps and the limit over all of them. `incompleteCause` says that in words for the message of a failure, `incompleteHint` what to do. A provider
+throws `MarkupRefused` for a text in HTML that the rule of a field cannot read; both pass it on with the place in the document, and
+`incompleteIn` with the language, for `unjudgedFailure` of `helpers/markup`. The file has no runtime imports.
 `helpers/value-rules` holds the built-in rules on a string value, for a server and a browser alike: `VALUE_RULES`
 (`noEmptyContent`, `email`, `url`), `brokenValueRules(value, rules, kind, matches?)` with `kind` `"text"` or `"html"`, which
 names the broken rules in the order of `rules`, none for an empty value. A rule is a name or `{ pattern }`; a pattern rule
@@ -337,7 +338,7 @@ values it corrected, and the pipelines that do not say it),
 alone, in a value of any depth or in the body of a request, without the two characters no text column holds),
 `helpers/markup` (`tallyMarkup`, `cutOffElement`, `markupLoss`, `mergedMarkupLoss`, `MARKUP_LIMIT`, `MARKUP_NAME_LENGTH` — what a
 sanitizer took out of a text, by the names of the elements and attributes and their number; `nestingGuard`, `cleaningGuard`,
-`MARKUP_DEPTH_LIMIT`, `MARKUP_FRAME_LIMIT`, `MarkupRefused`, `markupFailure`, `MARKUP_REASONS` — how deep elements may nest, and how much may stand in `<iframe>` elements, before reading a text is stopped),
+`MARKUP_DEPTH_LIMIT`, `MARKUP_FRAME_LIMIT`, `MarkupRefused`, `markupFailure`, `MARKUP_REASONS`, `MARKUP_FIXES`, `unjudgedFailure` — how deep elements may nest, and how much may stand in `<iframe>` elements, before reading a text is stopped),
 `helpers/text-characters` (`controlCharactersIn`, `withoutControlCharacters`, `unstorableCharactersIn`,
 `withoutUnstorableCharacters`, `maskUnstorableCharacters`, `removedCharacters`, `REMOVED_LIMIT` — the control characters of a
 text and the two among them no text column holds, with their positions),

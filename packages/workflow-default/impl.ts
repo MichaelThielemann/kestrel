@@ -3,6 +3,7 @@ import type { Completeness } from "@michaelthielemann/kestrel-contracts/complete
 import type { Content, ContentDocument } from "@michaelthielemann/kestrel-contracts/content";
 import { err, failure, isErr, ok, type KestrelError, type Result } from "@michaelthielemann/kestrel-contracts/errors";
 import { incompleteCause, incompleteHint, incompleteIn } from "@michaelthielemann/kestrel-contracts/helpers/completeness";
+import { MARKUP_FIXES, MarkupRefused, unjudgedFailure } from "@michaelthielemann/kestrel-contracts/helpers/markup";
 import { storableTexts } from "@michaelthielemann/kestrel-contracts/helpers/corrections.texts";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 import type { Document, Persistence } from "@michaelthielemann/kestrel-contracts/persistence2";
@@ -148,6 +149,12 @@ interface Refusal {
 
 type Reader = (locale?: string) => Promise<Result<ContentDocument | null, WorkflowError>>;
 
+function unreadable(refused: MarkupRefused): Refusal {
+  const { reason: code, path, locale, message } = refused;
+  const details = Object.entries(unjudgedFailure("workflow/default", refused, "keeps the document from standing live").details ?? {});
+  return { block: { code, details: Object.fromEntries(details.filter(([name]) => name !== "reason")) }, cause: `the HTML at ${path}${locale === undefined ? "" : ` (${locale})`} ${message}`, hint: MARKUP_FIXES[code] };
+}
+
 const blocked = ({ block, cause, hint }: Refusal): WorkflowError =>
   failure("CONFLICT", `workflow/default: transition blocked: ${cause}`, { details: { reason: "blocked" satisfies WorkflowReason, ...block }, ...(hint === undefined ? {} : { hint }) });
 
@@ -281,8 +288,13 @@ export async function createWorkflowDefault(config: WorkflowConfig, workflows: R
       if (translation.value !== null) documents.push({ locale, document: translation.value });
     }
     const fields = model.types[target.collection]?.fields ?? {};
-    const found = incompleteIn({ type: target.collection, fields, ...(completeness === undefined ? {} : { completeness }) }, documents);
-    return ok(found === null ? null : { block: { code: "incomplete", details: { ...found } }, cause: incompleteCause(found), hint: incompleteHint(found, [target.locale, defaultLocale]) });
+    try {
+      const found = incompleteIn({ type: target.collection, fields, ...(completeness === undefined ? {} : { completeness }) }, documents);
+      return ok(found === null ? null : { block: { code: "incomplete", details: { ...found } }, cause: incompleteCause(found), hint: incompleteHint(found, [target.locale, defaultLocale]) });
+    } catch (thrown) {
+      if (!(thrown instanceof MarkupRefused)) throw thrown;
+      return ok(unreadable(thrown));
+    }
   };
 
   const refusalOf = async (located: Located, document: ContentDocument, readIn: Reader, from: string, name: string, judged: WorkflowActor): Promise<Result<Refusal | null, WorkflowError>> => {

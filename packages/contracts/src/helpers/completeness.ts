@@ -1,5 +1,6 @@
 import type { Completeness, Gaps } from "../completeness.ts";
 import type { FieldDefinition, FieldType } from "../content.ts";
+import type { MarkupRefused } from "./markup.ts";
 
 declare global {
   namespace Kestrel {
@@ -39,11 +40,22 @@ export function isEmptyMember(holder: Readonly<Record<string, unknown>>, name: s
   return !Object.hasOwn(holder, name) || isEmptyValue(holder[name]);
 }
 
+const isMarkupRefused = (thrown: unknown): thrown is MarkupRefused => thrown instanceof Error && thrown.name === "MarkupRefused";
+
+function gapsInside(completeness: Completeness, target: string, value: unknown, limit: number, pointer: string): Gaps {
+  try {
+    return completeness.gaps(target, value, limit);
+  } catch (thrown) {
+    throw isMarkupRefused(thrown) ? thrown.within(pointer) : thrown;
+  }
+}
+
 /**
  * The empty required places of a document as it stands in one language: the required fields that hold nothing and the
  * empty places inside the others, as JSON Pointers from the document down (`/title`, `/body/2/props/title`), in the
  * order of `fields`. The answer names the first `limit` places and counts all of them. The document is judged as it is
- * given; one read with a fallback to another language hides what its own language lacks.
+ * given; one read with a fallback to another language hides what its own language lacks. Throws `MarkupRefused` of
+ * `kestrel-contracts/helpers/markup`, with the path in the document, where the rule of a field cannot read a text in HTML.
  */
 export function documentGaps(rules: GapRules, document: Readonly<Record<string, unknown>>, limit: number = GAP_LIMIT): Gaps {
   const { type, fields, completeness } = rules;
@@ -60,7 +72,7 @@ export function documentGaps(rules: GapRules, document: Readonly<Record<string, 
     }
     const target = `${type}.${field}`;
     if (completeness === undefined || !known.has(target)) continue;
-    const inside = completeness.gaps(target, document[field], limit - paths.length);
+    const inside = gapsInside(completeness, target, document[field], limit - paths.length, pointer);
     total += inside.total;
     for (const path of inside.paths) paths.push(`${pointer}${path}`);
   }
@@ -102,14 +114,22 @@ export interface JudgedDocument {
   only?: readonly string[];
 }
 
-/** Judges a document in every given language with {@link documentGaps}, or answers `null` when none of them has a gap. */
+function gapsIn(locale: string | undefined, rules: GapRules, document: Readonly<Record<string, unknown>>, limit: number): Gaps {
+  try {
+    return documentGaps(rules, document, limit);
+  } catch (thrown) {
+    throw isMarkupRefused(thrown) ? thrown.within("", locale) : thrown;
+  }
+}
+
+/** Judges a document in every given language with {@link documentGaps}, or answers `null` when none of them has a gap. Throws as that does, with the language. */
 export function incompleteIn(rules: GapRules, documents: readonly JudgedDocument[], limit: number = GAP_LIMIT): Incomplete | null {
   const gaps: LocaleGaps[] = [];
   let total = 0;
   let left = limit;
   for (const { locale, document, only } of documents) {
     const fields = only === undefined ? rules.fields : Object.fromEntries(Object.entries(rules.fields).filter(([field]) => only.includes(field)));
-    const found = documentGaps({ ...rules, fields }, document, left);
+    const found = gapsIn(locale, { ...rules, fields }, document, left);
     if (found.total === 0) continue;
     gaps.push({ ...(locale === undefined ? {} : { locale }), ...found });
     total += found.total;

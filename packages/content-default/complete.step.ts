@@ -8,7 +8,7 @@ import { stepFactory, type Context } from "@michaelthielemann/kestrel/context";
 import type { JsonSchema } from "@michaelthielemann/kestrel/defineModule";
 import { isErr, ok } from "@michaelthielemann/kestrel/result";
 import { NEVER_STORED } from "./impl.ts";
-import { addressOf, completeArgument, createJudge, refuseArgument, restoredAs, type Judge, type Judgement, type JudgingInstance, type Save, type Status } from "./complete.judge.ts";
+import { addressOf, completeArgument, createJudge, judging, refuseArgument, restoredAs, type Judge, type Judgement, type JudgingInstance, type Save, type Status } from "./complete.judge.ts";
 import type { ContentReason } from "./reasons.ts";
 import { expectedOf, localeOf, payloadOf } from "./request.ts";
 
@@ -59,8 +59,14 @@ export function completeStep(content: JudgingInstance) {
     const address = extra.address === undefined ? undefined : addressOf(model, type, extra.address, (cause) => refuseArgument(STEP, arg, cause));
     const judge = createJudge(content, { type, ...(status === undefined ? {} : { status }), address });
 
-    return async (ctx: Context) => {
-      const id = judge.single || origin === "new" ? undefined : ctx.params.id;
+    const idOf = (ctx: Context): string | undefined => (judge.single || origin === "new" ? undefined : ctx.params.id);
+    const nameOf = (ctx: Context): string => {
+      const id = idOf(ctx);
+      return judge.single ? type : id === undefined ? `a new ${type} entry` : `${type}/${id}`;
+    };
+
+    return judging(async (ctx) => {
+      const id = idOf(ctx);
       const saved = judge.savedLocale(localeOf(ctx).locale);
       if (isErr(saved)) return ctx.fail(saved.error);
       const found = judge.single || id !== undefined ? await content.stored(type, id) : ok(null);
@@ -88,15 +94,14 @@ export function completeStep(content: JudgingInstance) {
         const state = restoredAs(status, stored);
         return ok({ ...ctx, ...(status === undefined || state === undefined ? {} : { payload: { ...ctx.payload, [status.field]: state } }), incompleteRestore: incomplete });
       }
-      const name = judge.single ? type : id === undefined ? `a new ${type} entry` : `${type}/${id}`;
       const outcome = origin === "import" ? "; the entry was not imported" : origin === "revision" && ctx.revisionParent !== undefined ? `; nothing was restored, revision ${ctx.revisionParent} stays in the history` : "";
       return ctx.fail(
-        failure("VALIDATION", `content/default: ${name} cannot stand live: ${incompleteCause(incomplete)}${outcome}`, {
+        failure("VALIDATION", `content/default: ${nameOf(ctx)} cannot stand live: ${incompleteCause(incomplete)}${outcome}`, {
           details: { reason: "incomplete" satisfies ContentReason, ...incomplete },
           hint: incompleteHint(incomplete, kept),
         }),
       );
-    };
+    }, origin === "trash" ? undefined : nameOf);
   });
 }
 
@@ -115,6 +120,8 @@ export const INCOMPLETE_OUTPUT: JsonSchema = {
   required: [],
 };
 
+const UNREAD = "a text in HTML that a rule of its field cannot read (`details.reason` `markup-too-deep`, `frames-too-complex`)";
+
 /** What `content.complete` does for one argument, and why it answers 400, for its description. */
 export function completeTexts(arg: string): { origin: string | undefined; summary: string; refusal: string } {
   const { target, raw } = parseStepArgument(arg);
@@ -122,19 +129,19 @@ export function completeTexts(arg: string): { origin: string | undefined; summar
     return {
       origin: raw.origin,
       summary: `Judge a ${target} entry of a transfer file: one that would go live with an empty required field is written in the state ${raw.initial ?? "it had"}, which the report names, and one that would put such a gap into live content is refused`,
-      refusal: "the entry would leave a required field of a live document empty (`details.reason` `incomplete`, the places in `details.gaps`), or an unknown locale",
+      refusal: `the entry would leave a required field of a live document empty (\`details.reason\` \`incomplete\`, the places in \`details.gaps\`), ${UNREAD}, or an unknown locale`,
     };
   }
   if (raw.origin !== "trash") {
     return {
       origin: raw.origin,
       summary: `Refuse a write of ${target} after which a document stands live with an empty required field, its own or one inside a field; a draft and a document taken offline pass`,
-      refusal: "a required field of a live document is empty (`details.reason` `incomplete`, the places in `details.gaps`), or an unknown locale",
+      refusal: `a required field of a live document is empty (\`details.reason\` \`incomplete\`, the places in \`details.gaps\`), ${UNREAD}, or an unknown locale`,
     };
   }
   return {
     origin: raw.origin,
     summary: `Judge a ${target} entry that comes back from the trash and refuse nothing: one that would stand live with an empty required field comes back in the state ${raw.initial ?? "it had"}, and content.dropTrash names the empty fields in the answer`,
-    refusal: "unknown locale",
+    refusal: `unknown locale, or ${UNREAD}`,
   };
 }

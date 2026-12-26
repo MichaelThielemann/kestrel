@@ -10,6 +10,7 @@ import { isKestrelBootError } from "@michaelthielemann/kestrel/errors";
 import { expectErr, expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
 import type { Validate, Validation } from "@michaelthielemann/kestrel-contracts/validate";
 import type { Completeness } from "@michaelthielemann/kestrel-contracts/completeness";
+import { MarkupRefused } from "@michaelthielemann/kestrel-contracts/helpers/markup";
 import type { Events } from "@michaelthielemann/kestrel-contracts/events";
 import type { Logger } from "@michaelthielemann/kestrel/logger";
 import { defineMigration, mapBlocks, omit, renameBlock, type Block } from "./helpers.ts";
@@ -530,6 +531,7 @@ describe("migrations/default liveWhen", () => {
   const completeness: Completeness = {
     targets: () => ["news.body"],
     gaps: (_target, value) => {
+      if (JSON.stringify(value).includes("deep")) throw new MarkupRefused("markup-too-deep", "/1/name");
       const paths = Array.isArray(value) ? value.flatMap((row, i) => (boundaryCast<{ name?: string }>(row, "host").name ? [] : [`/${i}/name`])) : [];
       return { paths, total: paths.length };
     },
@@ -582,6 +584,16 @@ describe("migrations/default liveWhen", () => {
     expect(real.hint).toBe("return a value for these places from up, or take the document offline in it");
     expect(real.details).toMatchObject({ migration: "m1", document: id, locale: "de" });
     expect((await stored())?.tags).toEqual(["a"]);
+  });
+
+  it("names a text that a rule cannot read, and lets a migration correct one", async () => {
+    const deep = { body: [{ name: "x" }, { name: "deep" }] };
+    const kept = await setup("news", (ctx) => ({ ...ctx.document, status: "published" }), { status: "draft", before: deep });
+    const refused = expectErr(await kept.migrations.apply(), "MIGRATION_FAILED");
+    expect(refused).toMatchObject({ message: `migrations: "m1" failed on news/${kept.id} locale de: the HTML at /body/1/name has more than 512 elements inside each other`, details: { problems: [{ field: "body", path: "/body/1/name", message: "has more than 512 elements inside each other" }] } });
+
+    const corrected = await setup("news", (ctx) => ({ ...ctx.document, body: [{ name: "x" }] }), { before: deep });
+    expect(applied(expectOk(await corrected.migrations.apply()))[0]?.documents).toBe(1);
   });
 
   it("lets a migration that takes the document offline pass", async () => {

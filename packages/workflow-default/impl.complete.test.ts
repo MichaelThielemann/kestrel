@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { createContentDefault } from "@michaelthielemann/kestrel-content-default/impl";
 import type { ContentModel, FieldDefinition, FieldType } from "@michaelthielemann/kestrel-contracts/content";
 import type { Completeness } from "@michaelthielemann/kestrel-contracts/completeness";
+import { MarkupRefused } from "@michaelthielemann/kestrel-contracts/helpers/markup";
 import { createFakeCompleteness } from "@michaelthielemann/kestrel-contracts/testing/fakeCompleteness";
 import { createFakePersistence } from "@michaelthielemann/kestrel-contracts/testing/fakePersistence";
 import { expectErr, expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
@@ -75,6 +76,16 @@ describe("workflow/default: a transition into the live state", () => {
     expect(await deep.blockOf(await article(deep.content, fields), "publish")).toEqual({ code: "incomplete", details: { locale: "de", gaps: [{ locale: "de", paths: ["/body/1/text"], total: 1 }], total: 1 } });
     const flat = await harness({ articles: "default" });
     expect(await flat.blockOf(await article(flat.content, fields), "publish")).toBeNull();
+  });
+
+  it("names a stored text that a rule cannot read, in the status as in the refusal", async () => {
+    const completeness: Completeness = { ...DEPTH, gaps: () => { throw new MarkupRefused("markup-too-deep", "/1/text"); } };
+    const { content, workflow, blockOf } = await harness({ articles: "default" }, { completeness });
+    const target = await article(content, { status: "draft" });
+    const block = { code: "markup-too-deep", details: { field: "body", path: "/body/1/text", locale: "de", depth: 513, limit: 512 } };
+    expect(await blockOf(target, "publish")).toEqual(block);
+    const refused = expectErr(await workflow.run({ target, transition: "publish", actor: ALICE }), "CONFLICT");
+    expect(refused).toMatchObject({ message: "workflow/default: transition blocked: the HTML at /body/1/text (de) has more than 512 elements inside each other", details: { reason: "blocked", ...block }, hint: "paste the text without its formatting, or take out elements that only wrap others" });
   });
 
   it("answers another condition first, since the empty fields are the last thing left to do", async () => {

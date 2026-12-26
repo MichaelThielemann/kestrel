@@ -71,8 +71,9 @@ the latest of these transitions on the document and locale. When no such transit
 document got its state before the module ran, or by a migration or an import — nobody can show a second
 person and the condition blocks with `unknownActor`; the transitions back stay available. A blocked
 transition answers `409` with `details: { reason: "blocked", code }`; `status` lists it with the same
-code. Codes: `incomplete`, `defaultLocale`, `sameActor`, `unknownActor`, and for schedules `state`,
-`gone`, `late`.
+code. Codes: `incomplete`, `defaultLocale`, `sameActor`, `unknownActor`, `markup-too-deep` and `frames-too-complex` for a
+text in HTML that a rule of its field cannot read (see [Nesting limit](../../docs/api.md#nesting-limit)), and for schedules
+`state`, `gone`, `late`.
 
 **Required fields.** Every transition into the live state is refused with `incomplete` while a required place is empty,
 whether its `when` names `"complete"` or not. Naming it asks for the same on the way to another state, as `submit` of

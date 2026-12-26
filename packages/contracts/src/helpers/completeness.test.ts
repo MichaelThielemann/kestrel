@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { createFakeCompleteness } from "@michaelthielemann/kestrel-contracts/testing/fakeCompleteness";
 import { documentGaps, GAP_LIMIT, incompleteCause, incompleteHint, incompleteIn, isEmptyValue, type GapRules } from "./completeness.ts";
+import { MarkupRefused, unjudgedFailure } from "./markup.ts";
 
 const RULES: GapRules = {
   type: "notes",
@@ -23,6 +24,24 @@ describe("documentGaps", () => {
 
   it("names an empty required field and an empty place inside a field, in the order of the fields", () => {
     expect(documentGaps(RULES, { body: [{ text: "a" }, { text: "" }], tags: [], title: null })).toEqual({ paths: ["/title", "/tags", "/body/1/text", "/a~1b"], total: 4 });
+  });
+
+  it("names the place in the document, and the language, of a text that a rule cannot read", () => {
+    const completeness = { targets: () => ["notes.a/b"], gaps: () => { throw new MarkupRefused("markup-too-deep", "/0/text"); } };
+    const rules: GapRules = { type: "notes", fields: { "a/b": "json" }, completeness };
+    expect(() => documentGaps(rules, { "a/b": [{}] })).toThrow(new MarkupRefused("markup-too-deep", "/a~1b/0/text"));
+    let thrown: unknown;
+    try {
+      incompleteIn(rules, [{ locale: "de", document: {} }, { locale: "en", document: { "a/b": [{}] } }]);
+    } catch (error) {
+      thrown = error;
+    }
+    if (!(thrown instanceof MarkupRefused)) throw new Error("the text was read");
+    expect(unjudgedFailure("notes", thrown, "keeps notes/a from standing live", "shorten it")).toMatchObject({
+      message: "notes: the HTML at /a~1b/0/text (en) keeps notes/a from standing live, because it has more than 512 elements inside each other, and reading it could keep the server busy",
+      details: { reason: "markup-too-deep", field: "a/b", path: "/a~1b/0/text", locale: "en", depth: 513, limit: 512 },
+      hint: "shorten it",
+    });
   });
 
   it("takes a field the document does not hold for empty, also one named like an inherited member", () => {

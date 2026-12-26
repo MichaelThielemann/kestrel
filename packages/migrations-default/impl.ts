@@ -3,6 +3,7 @@ import type { Content, ContentDocument, ContentError } from "@michaelthielemann/
 import { customFailure, err, failure, isErr, ok, type Result } from "@michaelthielemann/kestrel-contracts/errors";
 import type { Events } from "@michaelthielemann/kestrel-contracts/events";
 import { contentFieldDefinition } from "@michaelthielemann/kestrel-contracts/helpers/content-schema";
+import { MARKUP_FIXES, MarkupRefused } from "@michaelthielemann/kestrel-contracts/helpers/markup";
 import { migrationFailed } from "@michaelthielemann/kestrel-contracts/helpers/migrations";
 import type { ApplyResult, LedgerEntry, Migration, MigrationContext, Migrations, MigrationsError, PendingMigration } from "@michaelthielemann/kestrel-contracts/migrations";
 import type { Document, Persistence, PersistenceError } from "@michaelthielemann/kestrel-contracts/persistence2";
@@ -220,7 +221,14 @@ export async function createMigrations(
               const checked = content.validate(migration.collection, patch, "update", locale === undefined ? {} : { locale });
               if (dry && !checked.ok) return failedOn(migration, doc.id, locale, `${migration.collection}: ${checked.errors.map((e) => `${e.field} ${e.message}`).join("; ")}`);
               if (checked.ok && rule !== undefined) {
-                const opened = await openedGaps(content, completeness, { migration, rule, documentId: doc.id, locale, current, patch, carried });
+                let opened: Awaited<ReturnType<typeof openedGaps>>;
+                try {
+                  opened = await openedGaps(content, completeness, { migration, rule, documentId: doc.id, locale, current, patch, carried });
+                } catch (thrown) {
+                  if (!(thrown instanceof MarkupRefused)) throw thrown;
+                  const { path, message } = thrown;
+                  return failedOn(migration, doc.id, locale, `the HTML at ${path} ${message}`, [{ field: path.split("/")[1] ?? "", path, message }], MARKUP_FIXES[thrown.reason]);
+                }
                 if (isErr(opened)) return err(fromContent(opened.error));
                 if (opened.value !== null) {
                   const places = opened.value.problems.map((problem) => problem.path.slice(1)).join(", ");
