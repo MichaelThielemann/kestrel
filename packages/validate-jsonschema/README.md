@@ -90,7 +90,7 @@ A schema of your own, such as the one of a navigation, is corrected only where i
 
 `validate.sanitize:<type>.<field>` rewrites strings at schema positions marked `format: "html"`
 through an allowlist (`HTML_ALLOWLIST` in `sanitize.ts`: text/list/table tags, `a[href|title|target|rel]`,
-`img[src|alt|…]`, `ol[start|type]` with a whole number and one of `1`, `a`, `A`, `i`, `I`, `id`/`class`/`lang`/`dir` on every element, schemes http/https/mailto/tel/kestrel,
+`img[src|alt|…]`, `ol[start|type]` with a whole number of at most nine digits and one of `1`, `a`, `A`, `i`, `I`, `id`/`class`/`lang`/`dir` on every element, schemes http/https/mailto/tel/kestrel,
 `data-kestrel-broken` on links; everything else is dropped; the lists and the rules below live in
 `@michaelthielemann/kestrel-contracts/helpers/html-allowlist`, which a renderer in a browser can use as well).
 The `href` of each `a` is corrected as the `url` part of a link field is: control characters and white space at its

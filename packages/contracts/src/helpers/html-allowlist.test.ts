@@ -92,9 +92,9 @@ describe("normalizeHtmlAttributes", () => {
     expect(normalizeHtmlAttributes("p", { id: "ok-1", class: "c" })).toEqual({ id: "ok-1", class: "c" });
   });
 
-  it("keeps the start of a numbered list as it was sent while it is a whole number, and drops any other", () => {
-    for (const start of ["3", "1", "0", "-2", "007", "4000000000"]) expect(normalizeHtmlAttributes("ol", { start, class: "c" }), start).toEqual({ start, class: "c" });
-    for (const start of ["", "NaN", "3.5", "1e3", "+3", " 3", "3 ", "3\n", "--3", "-", "3a", "a", "\u0663"]) expect(normalizeHtmlAttributes("ol", { start, class: "c" }), JSON.stringify(start)).toEqual({ class: "c" });
+  it("keeps the start of a numbered list as it was sent while it is a whole number of at most nine digits, and drops any other", () => {
+    for (const start of ["3", "1", "0", "-2", "007", "999999999", "-999999999"]) expect(normalizeHtmlAttributes("ol", { start, class: "c" }), start).toEqual({ start, class: "c" });
+    for (const start of ["", "NaN", "3.5", "1e3", "+3", " 3", "3 ", "3\n", "--3", "-", "3a", "a", "\u0663", "4000000000", "-1000000000", "0000000001", "1".repeat(23)]) expect(normalizeHtmlAttributes("ol", { start, class: "c" }), JSON.stringify(start)).toEqual({ class: "c" });
     expect(normalizeHtmlAttributes("OL", { START: "x" })).toEqual({});
   });
 

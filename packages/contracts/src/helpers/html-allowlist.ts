@@ -23,7 +23,7 @@ export const HTML_IMG_SCHEMES: readonly string[] = ["http", "https", "data"];
 /** The ids kept: an ASCII letter, then up to 63 ASCII letters, digits, `-` or `_`. Any other `id` is dropped, so stored content cannot take an id that starts like a framework's own (`__…`). */
 export const HTML_ID_PATTERN = /^[A-Za-z][A-Za-z0-9_-]{0,63}$/;
 
-const LIST_VALUES: ReadonlyMap<string, RegExp> = new Map([["start", /^-?\d+$/], ["type", /^[1aAiI]$/]]);
+const LIST_VALUES: ReadonlyMap<string, RegExp> = new Map([["start", /^-?\d{1,9}$/], ["type", /^[1aAiI]$/]]);
 
 const URL_ATTRIBUTES: ReadonlySet<string> = new Set(["href", "src"]);
 
@@ -64,7 +64,7 @@ function opensInOtherContext(target: string): boolean {
 /**
  * The attributes of one element after the rules every sanitizer path applies on top of the tag and attribute
  * lists: an `id` that does not match {@link HTML_ID_PATTERN} is dropped, an `href` or `src` that
- * {@link isAllowedHtmlUrl} refuses is dropped, the `start` of an `ol` is dropped unless it is a whole number and its `type`
+ * {@link isAllowedHtmlUrl} refuses is dropped, the `start` of an `ol` is dropped unless it is a whole number of at most nine digits and its `type`
  * unless it is `1`, `a`, `A`, `i` or `I`, and a link whose `target` is not `_self` gets `rel="noopener
  * noreferrer"` (`opener` removed, other tokens kept). Names are compared without regard to case and, as in an HTML parser, only the first of two names that differ in case only is kept; the order of the
  * attributes is kept and a new `rel` comes last.

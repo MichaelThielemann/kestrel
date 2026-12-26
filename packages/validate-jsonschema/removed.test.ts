@@ -25,6 +25,7 @@ describe("what cleaning took out of a text", () => {
     expect(cleanHtml('<ol start="3"><li>a</li></ol><OL START=-1><li>b</li></OL>').html).toBe('<ol start="3"><li>a</li></ol><ol start="-1"><li>b</li></ol>');
     expect(removedFrom('<ol start="3"><li>a</li></ol><OL START=-1><li>b</li></OL><ol start="">c</ol>')).toEqual([]);
     expect(removedFrom('<ol start="NaN" reversed><li value="4">a</li></ol><ul start="2"></ul>')).toEqual(["1 start on <ol>", "1 reversed on <ol>", "1 value on <li>", "1 start on <ul>"]);
+    expect(removedFrom(`<ol start="${"9".repeat(9)}">a</ol><ol start="${"9".repeat(10)}">b</ol>`)).toEqual(["1 start on <ol>"]);
   });
 
   it("counts the type of a numbered list that is none of the five, and tells small letters from capital ones", () => {
