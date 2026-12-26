@@ -315,6 +315,7 @@ const CORRECTING_STEPS = [
   "redirects-default/validate",
   "revisions-default/label",
   "revisions-default/saveCopy",
+  "validate-jsonschema/check",
   "workflow-default/apply",
 ];
 
