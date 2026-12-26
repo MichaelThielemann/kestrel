@@ -1,4 +1,4 @@
-import { choiceNodes, conditionOnChoices, typesOfChoice } from "./choices.ts";
+import { choiceNodes, conditionOnChoices, mixedUnions, typesOfChoice } from "./choices.ts";
 import { isNode, targetOf, type Node } from "./pointer.ts";
 
 /** Each keyword kestrel defines itself: a `bound`, which an entry of the trash may break, or `structure`, which it may not. */
@@ -53,6 +53,13 @@ export function heldBackChoices(root: Node): string | undefined {
   return conditionOnChoices(root, asksNothing);
 }
 
+const holdsBound = (node: Node): boolean => Object.keys(node).some((key) => BOUNDS.has(key));
+
+/** The place of the first union of `root` whose bounds a restore judges because nothing else tells its branches apart. */
+export function heldBounds(root: Node): string | undefined {
+  return mixedUnions(root, holdsBound)[0]?.place;
+}
+
 function partsOf(root: Node): Parts {
   const judging = new Set<unknown>();
   const deciding = new Set<unknown>();
@@ -70,6 +77,7 @@ function partsOf(root: Node): Parts {
     for (const key of SCHEMAS) judge(schema[key]);
     for (const key of [...LISTS, ...NAMED]) if (isNode(schema[key])) Object.values(schema[key]).forEach(judge);
   };
+  for (const { branches } of mixedUnions(root, holdsBound)) branches.forEach(decide);
   judge(root);
   return { judging, deciding };
 }

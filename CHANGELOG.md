@@ -1585,13 +1585,14 @@ section and later are checked against the rule reference.
 - `validate-jsonschema`: `validate.check:<type>.<field>?origin=trash` checks an entry the trash brings back. A value outside a
   bound of its schema passes, such as `maxLength`, `maximum` or `maxItems`, and so does one that breaks a rule of
   `x-kestrel-rules`, also inside a block, and `integer` accepts any number; type, structure, allowed values, the keyword
-  `pattern` and `format` are checked as in a save. A choice that is not offered now passes too: an `enum` that carries the
+  `pattern` and `format` are checked as in a save. Boot refuses it in a pipeline
+  without `content.loadTrash:<type>` before it. A restore pipeline a project wrote itself needs the argument, see
+  `docs/upgrading.md` § Restoring published documents from the trash. A choice that is not offered now passes too: an `enum` that carries the
   new keyword `x-kestrel-choice: true`, or that is the whole field, and `content.dropTrash` names each such value as
   `_unoffered`. An `enum` field of the content model is taken in the same way. Boot refuses the mark where it tells the
   branches of a union apart, and where a condition of the schema asks for more than filled places and bounds, every
-  option is judged and `kestrel check` says so. Boot refuses it in a pipeline
-  without `content.loadTrash:<type>` before it. A restore pipeline a project wrote itself needs the argument, see
-  `docs/upgrading.md` § Restoring published documents from the trash.
+  option is judged and `kestrel check` says so. A bound in a union whose
+  branches nothing else tells apart stays judged, and `kestrel check` names it.
 - `core`, `openapi`: a step description may list in `requiredQuery` the parameters of its `query` a run must carry.
   The runner answers a run without one with `VALIDATION` before the step, with
   `details.problems: [{ path: "$.<name>", message: "is required" }]`, and the OpenAPI output marks the parameter

@@ -49,13 +49,14 @@ is not offered stands, and `content.dropTrash` names it in the answer as `_unoff
 branch, `null` aside, is not kept apart from by the type or by a `const` or unmarked `enum` of a member both require.
 
 A condition can depend on the options, so the marks of a schema count only where every condition in it asks for nothing a
-restore judges: each `then`, `else` and `dependentSchemas` holds only filled places and bounds, and there is no `not`
-outside an `if`. Otherwise every option is judged, and `kestrel check` names the place (`choice-mark`).
+restore judges: each `then`, `else` and `dependentSchemas` holds only filled places and bounds, there is no `not` outside
+an `if`, no union a `pattern` helps to tell apart, and every `$ref` is a JSON pointer. Otherwise every option is judged, and `kestrel check` names the place (`choice-mark`).
 
 Everything else refuses as in a save: another type, a missing or unknown property, an unknown block, every other `enum`,
 `const`, `pattern`, `format`, `uniqueItems`, `x-kestrel-ascending`, `maxDepth` and `maxNodes`. A bound inside `if`, `not`,
 `contains` or `propertyNames` decides which rule applies and counts as before, and so does one in a `$defs` entry such a
-keyword refers to. A `oneOf` whose branches only a bound tells apart matches more than once without it and is refused. The
+keyword refers to. So do the bounds in a union of `anyOf` or `oneOf` whose branches neither a type nor a `const` or `enum`
+of a member they require tells apart, `null` aside, and `kestrel check` names it (`bound-in-union`). The
 restored value is stored content like any other: the next save that carries the field is judged by its bounds and options.
 Boot refuses `origin=trash` in a pipeline without `content.loadTrash:<type>` before it, and any other argument.
 A schema that wraps its type in `anyOf` with a `null` branch reports the problem of the null branch (`must be null`) next to the real one; write

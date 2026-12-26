@@ -1,3 +1,4 @@
+import { typeTag } from "@michaelthielemann/kestrel-contracts/helpers/json-schema";
 import { isNode, targetOf, type Node } from "./pointer.ts";
 
 export const CHOICE_KEYWORD = "x-kestrel-choice";
@@ -48,6 +49,57 @@ export function unmarkedChoices(root: Node): Node[] {
   return onlyHas(root, ["anyOf", "oneOf"]) && !(root.anyOf !== undefined && root.oneOf !== undefined) && filled.length === 1 ? whole(filled[0]) : [];
 }
 
+const LIST_KEYWORDS = ["allOf", "anyOf", "oneOf", "prefixItems"];
+const NAME_KEYWORDS = ["properties", "patternProperties", "dependentSchemas", "dependencies", "$defs", "definitions"];
+const ONE_SCHEMA = ["items", "additionalProperties", "unevaluatedItems", "unevaluatedProperties", "if", "then", "else", "not", "contains", "propertyNames", "contentSchema", "x-kestrel-filled-unless"];
+
+const referred = (root: Node, node: Node): unknown => (typeof node.$ref !== "string" ? undefined : node.$ref === "#" ? root : targetOf(root, node.$ref));
+
+function schemasIn(root: Node, node: Node, place: string): Array<[string, unknown, string]> {
+  const found: Array<[string, unknown, string]> = [];
+  for (const [key, part] of Object.entries(node)) {
+    if (LIST_KEYWORDS.includes(key)) list(part).forEach((schema, index) => found.push([key, schema, `${place}/${key}/${index}`]));
+    else if (NAME_KEYWORDS.includes(key) && isNode(part)) for (const [name, schema] of Object.entries(part)) found.push([key, schema, `${place}/${key}/${name}`]);
+    else if (ONE_SCHEMA.includes(key)) found.push([key, part, `${place}/${key}`]);
+  }
+  const target = referred(root, node);
+  if (target !== undefined) found.push(["$ref", target, String(node.$ref)]);
+  return found;
+}
+
+function holdsAnywhere(root: Node, schema: unknown, holds: (node: Node) => boolean, seen = new Set<unknown>()): boolean {
+  if (!isNode(schema) || seen.has(schema)) return false;
+  seen.add(schema);
+  return holds(schema) || schemasIn(root, schema, "").some(([, inner]) => holdsAnywhere(root, inner, holds, seen));
+}
+
+function mixedBranches(root: Node, node: Node, union: "anyOf" | "oneOf", holds: (node: Node) => boolean): Node[] {
+  if (union === "anyOf" && list(node[union]).some((branch) => branch === true || (isNode(branch) && Object.keys(branch).length === 0))) return [];
+  const filled = list(node[union]).filter((branch): branch is Node => isNode(branch) && branch.type !== "null");
+  if (filled.length < 2) return [];
+  const tags = filled.map((branch) => together(root, branch).map(typeTag).find((tag) => tag !== undefined));
+  if (union === "oneOf" && !tags.includes(undefined) && new Set(tags).size === tags.length) return [];
+  const isApart = filled.every((one) => filled.every((other) => one === other || areApart(root, one, other)));
+  return isApart || !filled.some((branch) => holdsAnywhere(root, branch, holds)) ? [] : filled;
+}
+
+/** The unions of `root`, outside of conditions, whose branches nothing else tells apart and one of which `holds`. */
+export function mixedUnions(root: Node, holds: (node: Node) => boolean): Array<{ place: string; branches: Node[] }> {
+  const found: Array<{ place: string; branches: Node[] }> = [];
+  const visited = new Set<unknown>();
+  const visit = (node: unknown, place: string): void => {
+    if (!isNode(node) || visited.has(node)) return;
+    visited.add(node);
+    for (const union of ["anyOf", "oneOf"] as const) {
+      const branches = mixedBranches(root, node, union, holds);
+      if (branches.length > 0) found.push({ place: `${place}/${union}`, branches });
+    }
+    for (const [key, schema, at] of schemasIn(root, node, place)) if (key !== "if" && !NEGATING.includes(key)) visit(schema, at);
+  };
+  visit(root, "#");
+  return found;
+}
+
 function fixedMembers(root: Node, branch: Node): Map<string, unknown[]> {
   const fixed = new Map<string, unknown[]>();
   const parts = together(root, branch);
@@ -66,24 +118,31 @@ function fixedMembers(root: Node, branch: Node): Map<string, unknown[]> {
   return fixed;
 }
 
+interface Traits {
+  kinds: string[] | undefined;
+  fixed: Map<string, unknown[]>;
+}
+
+const known = new WeakMap<Node, Traits>();
+
+function traitsOf(root: Node, branch: Node): Traits {
+  const found = known.get(branch) ?? { kinds: together(root, branch).map(typesOf).find((types) => types !== undefined), fixed: fixedMembers(root, branch) };
+  known.set(branch, found);
+  return found;
+}
+
 function areApart(root: Node, one: Node, other: Node): boolean {
-  const kinds = (branch: Node) => together(root, branch).map(typesOf).find((types) => types !== undefined);
-  const [first, second] = [kinds(one), kinds(other)];
-  if (first !== undefined && second !== undefined && !first.some((type) => second.includes(type))) return true;
-  const fixed = fixedMembers(root, other);
-  return [...fixedMembers(root, one)].some(([name, values]) => fixed.has(name) && !values.some((value) => fixed.get(name)?.includes(value)));
+  const [first, second] = [traitsOf(root, one), traitsOf(root, other)];
+  if (first.kinds !== undefined && second.kinds !== undefined && !first.kinds.some((type) => second.kinds?.includes(type))) return true;
+  return [...first.fixed].some(([name, values]) => second.fixed.has(name) && !values.some((value) => second.fixed.get(name)?.includes(value)));
 }
 
 function markInside(root: Node, node: unknown, place: string, seen = new Set<unknown>()): string | undefined {
   if (!isNode(node) || seen.has(node)) return undefined;
   seen.add(node);
-  if (!Array.isArray(node) && node[CHOICE_KEYWORD] !== undefined) return place;
-  if (typeof node.$ref === "string") {
-    const found = markInside(root, targetOf(root, node.$ref), node.$ref, seen);
-    if (found !== undefined) return found;
-  }
-  for (const [key, part] of Object.entries(node)) {
-    const found = markInside(root, part, `${place}/${key}`, seen);
+  if (node[CHOICE_KEYWORD] !== undefined) return place;
+  for (const [, schema, at] of schemasIn(root, node, place)) {
+    const found = markInside(root, schema, at, seen);
     if (found !== undefined) return found;
   }
   return undefined;
@@ -99,10 +158,6 @@ export function checkChoiceMarks(root: Node): void {
   const visit = (node: unknown, place: string, decides: boolean): void => {
     if (!isNode(node) || visited.has(`${decides}${place}`)) return;
     visited.add(`${decides}${place}`);
-    if (Array.isArray(node)) {
-      node.forEach((part, index) => visit(part, `${place}/${index}`, decides));
-      return;
-    }
     const mark = node[CHOICE_KEYWORD];
     if (mark !== undefined) {
       if (mark !== true || !isChoice(node.enum)) throw new Error(`${CHOICE_KEYWORD} at ${place} must be true and stand beside an enum of single values; write it that way or remove it`);
@@ -118,22 +173,16 @@ export function checkChoiceMarks(root: Node): void {
         }
       }
     }
-    for (const [key, part] of Object.entries(node)) {
-      if (key === "const" || key === "enum" || key === "default" || key === "examples") continue;
-      visit(part, `${place}/${key}`, decides || key === "if" || NEGATING.includes(key));
-    }
-    if (typeof node.$ref === "string" && decides) visit(targetOf(root, node.$ref), node.$ref, decides);
+    for (const [key, schema, at] of schemasIn(root, node, place)) visit(schema, at, decides || key === "if" || NEGATING.includes(key));
   };
   visit(root, "#", false);
 }
 
-const DATA = new Set(["const", "enum", "default", "examples"]);
-const NAMES = new Set(["properties", "patternProperties", "$defs", "definitions"]);
-
 /**
- * The place of the first condition of `root` that is not proven to leave the choices free: an `if` whose `then` or
- * `else`, or a `dependentSchemas` or `dependencies` whose schema, asks more than `asksNothing` allows, and a `not` outside
- * an `if`. `undefined` where there is none, or `root` marks no choice.
+ * The place of the first part of `root` that is not proven to leave the choices free: an `if` whose `then` or `else`, or a
+ * `dependentSchemas` or `dependencies` whose schema, asks more than `asksNothing` allows, a `not` outside an `if`, a
+ * union a `pattern` helps to tell apart, and a `$ref` that cannot be followed. `undefined` where there is none, or `root`
+ * marks no choice.
  */
 export function conditionOnChoices(root: Node, asksNothing: (schema: unknown) => boolean): string | undefined {
   let isMarked = false;
@@ -142,22 +191,20 @@ export function conditionOnChoices(root: Node, asksNothing: (schema: unknown) =>
   const visit = (node: unknown, place: string): void => {
     if (!isNode(node) || visited.has(node)) return;
     visited.add(node);
-    if (Array.isArray(node)) {
-      node.forEach((part, index) => visit(part, `${place}/${index}`));
-      return;
-    }
     isMarked ||= node[CHOICE_KEYWORD] !== undefined;
     const dependent = ["dependentSchemas", "dependencies"].filter((key) => {
       const named = node[key];
       return isNode(named) && !Object.values(named).every((schema) => Array.isArray(schema) || asksNothing(schema));
     });
-    const [unproven] = [...(node.if !== undefined && !(asksNothing(node.then) && asksNothing(node.else)) ? ["if"] : []), ...(node.not !== undefined ? ["not"] : []), ...dependent];
+    const [unproven] = [
+      ...(node.if !== undefined && !(asksNothing(node.then) && asksNothing(node.else)) ? ["if"] : []),
+      ...(node.not !== undefined ? ["not"] : []),
+      ...dependent,
+      ...(["anyOf", "oneOf"] as const).filter((union) => mixedBranches(root, node, union, (part) => part.pattern !== undefined).length > 0),
+      ...[node.$ref !== undefined && referred(root, node) === undefined ? "$ref" : "", node.$dynamicRef !== undefined ? "$dynamicRef" : ""].filter((key) => key !== ""),
+    ];
     if (unproven !== undefined) found ??= `${place}/${unproven}`;
-    for (const [key, part] of Object.entries(node)) {
-      if (DATA.has(key) || key === "if" || key === "x-kestrel-filled-unless") continue;
-      if (NAMES.has(key) && isNode(part)) for (const [name, schema] of Object.entries(part)) visit(schema, `${place}/${key}/${name}`);
-      else visit(part, `${place}/${key}`);
-    }
+    for (const [key, schema, at] of schemasIn(root, node, place)) if (key !== "if" && key !== "x-kestrel-filled-unless") visit(schema, at);
   };
   visit(root, "#");
   return isMarked ? found : undefined;
@@ -171,7 +218,7 @@ export function choiceNodes(root: Node, honoursMarks: boolean): ReadonlySet<unkn
     if (!isNode(node) || seen.has(node)) return;
     seen.add(node);
     if (node[CHOICE_KEYWORD] === true) found.add(node);
-    Object.values(node).forEach(visit);
+    for (const [, schema] of schemasIn(root, node, "")) visit(schema);
   };
   if (honoursMarks) visit(root);
   return found;

@@ -131,9 +131,14 @@ describe("a stored value under the bounds of its schema", () => {
     expect((await judged(schema, { type: "quote", text: "long" })).stored).toEqual({ ok: true, problems: [], unknownProperties: [] });
   });
 
-  it("names nothing where another alternative takes the value once the bounds are left out", async () => {
+  it("refuses a value over a bound in a union a value can match two branches of", async () => {
     const schema = { anyOf: [{ type: "string", enum: ["a"] }, { type: "string", maxLength: 2 }] };
-    expect((await judged(schema, "long")).stored).toEqual({ ok: true, problems: [], unknownProperties: [] });
+    expect((await judged(schema, "long")).stored.ok).toBe(false);
+  });
+
+  it("leaves the bounds out in a union with a branch that takes everything", async () => {
+    const schema = { anyOf: [{ type: "object", properties: { text: { type: "string", maxLength: 2 } } }, {}] };
+    expect(await warningsOf(schema)).toEqual([]);
   });
 
   const link = (more: Schema): Schema => ({ type: "object", properties: { type: chosen(["external", "mail"], { type: "string" }), url: { type: "string" } }, ...more });
@@ -151,6 +156,10 @@ describe("a stored value under the bounds of its schema", () => {
     ["patternProperties", link({ if: { patternProperties: { "^ty": { const: "external" } } }, then: safe })],
     ["a rule written with not", link({ anyOf: [{ not: external }, safe] })],
     ["a then that asks for a member", link({ if: external, then: { required: ["url"] } })],
+    ["a condition under names taken for keywords", link({ allOf: [{ $ref: "#/shared/default" }], shared: { default: { if: external, then: safe } } })],
+    ["a condition under the name if", link({ allOf: [{ $ref: "#/shared/if" }], shared: { if: { if: external, then: safe } } })],
+    ["a $ref that cannot be followed", link({ allOf: [{ $ref: "#rule" }], $defs: { rule: { $anchor: "rule", title: "rule" } } })],
+    ["a union told apart by a pattern", link({ anyOf: [{ properties: { type: { pattern: "^[^e]" } } }, safe] })],
   ])("keeps a marked enum judged where the schema holds %s", async (_name, schema) => {
     const value = { type: "ftp", url: "javascript:x" };
     const { stored } = await judged(schema, value);
@@ -165,6 +174,17 @@ describe("a stored value under the bounds of its schema", () => {
   ])("leaves a marked enum unjudged beside a condition that %s", async (_name, more) => {
     expect((await judged(link(more), { type: "ftp" })).stored).toMatchObject({ ok: true, unoffered: ["/type"] });
     expect(await warningsOf(link(more))).toEqual([]);
+  });
+
+  const text = (more: Schema): Schema => ({ type: "object", properties: { type: { type: "string" }, url: { type: "string" } }, ...more });
+
+  it.each<[string, Schema]>([
+    ["anyOf a maxLength tells apart", text({ anyOf: [{ properties: { type: { maxLength: 0 } } }, safe] })],
+    ["oneOf a maxProperties tells apart", { oneOf: [{ type: "object", maxProperties: 1 }, { type: "object", properties: { url }, required: ["url"] }] }],
+    ["a union behind $ref", { anyOf: [{ $ref: "#/$defs/short" }, safe], $defs: { short: { type: "object", properties: { type: { maxLength: 0 } } } } }],
+  ])("judges the bounds of %s and names the place", async (_name, schema) => {
+    expect((await judged(schema, { type: "ftp", url: "javascript:x" })).stored.ok).toBe(false);
+    expect((await warningsOf(schema)).map(({ check }) => check)).toContain("bound-in-union");
   });
 
   it.each<[string, Schema, RegExp]>([

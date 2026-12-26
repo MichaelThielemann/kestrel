@@ -12,7 +12,7 @@ import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import type { ModuleWarningInput } from "@michaelthielemann/kestrel/defineModule";
 import type { Logger } from "@michaelthielemann/kestrel/logger";
 import { checkAddressParts, correctAddresses, marksAddresses } from "./addresses.ts";
-import { heldBackChoices, withoutBounds } from "./bounds.ts";
+import { heldBackChoices, heldBounds, withoutBounds } from "./bounds.ts";
 import { CHOICE_KEYWORD, checkChoiceMarks, isChoice, typesOfChoice, unmarkedChoices } from "./choices.ts";
 import { addDecimalsKeyword } from "./decimals.ts";
 import { compileWithGaps, type CompiledWithGaps } from "./gaps.ts";
@@ -365,6 +365,18 @@ function choiceWarnings(target: string, schema: Record<string, unknown>): Module
   ];
 }
 
+function boundWarnings(target: string, schema: Record<string, unknown>): ModuleWarningInput[] {
+  const place = heldBounds(schema);
+  if (place === undefined) return [];
+  return [
+    {
+      check: "bound-in-union",
+      message: `${target}: a restore from the trash judges the bounds in the union at ${place}, so a value over one is refused there, because nothing else tells its branches apart`,
+      hint: APART,
+    },
+  ];
+}
+
 function checkRawHtml(rawHtml: Readonly<Record<string, string>>, schemas: Config["schemas"], fields: readonly HtmlField[]): void {
   for (const target of Object.keys(rawHtml)) {
     if (!Object.hasOwn(schemas, target)) throw new SchemaLoadError(`validate/jsonschema: rawHtml names "${target}", for which schemas has no entry; correct the name or remove it`);
@@ -490,7 +502,7 @@ export async function createValidator(config: Config, root: string, logger: Logg
       if (depth > config.maxDepth || nodes > config.maxNodes) return { value, corrected: [] };
       return correctAddresses(compiledFor(target).schema, target.slice(target.indexOf(".") + 1), value);
     },
-    warnings: () => [...compiled].flatMap(([target, { schema }]) => [...mixedTextWarnings(target, schema), ...choiceWarnings(target, schema)]),
+    warnings: () => [...compiled].flatMap(([target, { schema }]) => [...mixedTextWarnings(target, schema), ...choiceWarnings(target, schema), ...boundWarnings(target, schema)]),
     htmlFields: fields,
     rawHtml,
     inspect: (target, value) => inspect(target, value),

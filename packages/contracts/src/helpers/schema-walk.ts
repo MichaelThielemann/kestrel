@@ -108,7 +108,7 @@ const FOLLOWED: ReadonlySet<string> = new Set(["allOf", "anyOf", "oneOf", "prope
  * The keywords that decide which schemas `mapStrings` hands over for a string. A change to one of them, or to the place
  * of a schema, can change what a reader of marks finds in the same value.
  */
-export const WALK_KEYWORDS: readonly string[] = [...FOLLOWED, "$ref", "$id", "$anchor", "$dynamicAnchor", "$defs", "definitions", "type", "const", "enum"];
+export const WALK_KEYWORDS: readonly string[] = [...FOLLOWED, "$ref", "$id", "$anchor", "$dynamicAnchor", "$defs", "definitions", "type", "const", "enum", "x-kestrel-choice"];
 
 const JUDGED: ReadonlySet<string> = new Set([...FOLLOWED, "if", "then", "else", "contains", "dependentSchemas", "dependencies", "unevaluatedItems", "unevaluatedProperties", "x-kestrel-filled-unless"]);
 const KNOWN: ReadonlySet<string> = new Set([...JUDGED, "not", "propertyNames", "contentSchema"]);

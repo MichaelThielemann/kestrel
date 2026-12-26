@@ -1,3 +1,4 @@
+import { walkedProjection } from "./schema-refs.ts";
 import { randomUUID } from "node:crypto";
 import { rmSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -394,5 +395,13 @@ describe("references/default module: the index follows its extraction config at 
     const content = fakeContent();
     const failing: Content = { ...content, list: async () => err(failure("TRANSIENT", "store is down")) };
     await expect(boot(failing, createFakePersistence())).rejects.toThrow("references/default: the reference index could not be rebuilt: store is down");
+  });
+});
+
+describe("the projection the index is rebuilt for", () => {
+  it("changes when a schema only gains x-kestrel-choice", () => {
+    const tone = { type: "string", enum: ["a"] };
+    const schema = (member: Record<string, unknown>) => ({ type: "object", properties: { tone: member, id: { type: "string", "x-kestrel-ref": "media" } } });
+    expect(walkedProjection(schema({ ...tone, "x-kestrel-choice": true }))).not.toEqual(walkedProjection(schema(tone)));
   });
 });
