@@ -1303,7 +1303,8 @@ influences readiness or `health()`. A `host-warning` is one the host passed to `
 names its `check` and, where it concerns one, the `pipeline`. A `module-warning` additionally names the `module` and its `check`;
 `revisions/default`, `references/default` and `links/default` report `write-without-revision`,
 `write-without-reference-index` and `write-without-link-index` with the `pipeline` that changes documents of a type
-they keep without their step for it (see [Companions of a Content Write](pipelines.md#companions-of-a-content-write)).
+they keep without their step for it, and `references/default` `write-without-reference-check` with one that saves a type
+with a `ref` field without checking it (see [Companions of a Content Write](pipelines.md#companions-of-a-content-write)).
 
 `groups` lists the atomic groups of the pipelines: `group` is the ordinal inside the pipeline, `rollbacks` counts the
 groups a failed step rolled back, `failed` those the store failed, by what it failed at, `hold…Ms` is how long a group

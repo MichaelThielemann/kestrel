@@ -15,6 +15,18 @@ const SHA256 = /^[0-9a-f]{64}$/;
 const FILE_MEMBER = /^files\/(0|[1-9][0-9]{0,8})$/;
 
 const uuid = z.string().refine(isGeneratedId, { message: "must be a lower-case UUID" });
+/** The `params.reason` of what the schema of a document says about a value of a `ref` field that is not an id. */
+export const NOT_A_REFERENCE = "not-a-reference";
+
+const SHOWN_VALUE = 60;
+
+function shownValue(value: unknown): string {
+  const text = String(value);
+  const start = Array.from(text.slice(0, 2 * SHOWN_VALUE + 2));
+  return JSON.stringify(start.length > SHOWN_VALUE ? `${start.slice(0, SHOWN_VALUE).join("")}\u2026` : text);
+}
+
+const reference = z.string().refine(isGeneratedId, { params: { reason: NOT_A_REFERENCE }, error: (issue) => `${shownValue(issue.input)} is not an id (a lower-case UUID)` });
 const name = z.string().regex(NAME, "must be a name of letters, digits, _ and -, starting with a letter or _");
 const locale = z.string().regex(LOCALE, "must be a language tag such as en or de-CH");
 const count = z.number().int().min(0);
@@ -144,7 +156,7 @@ export interface ContentEntry {
 /** The schema of one document of `collection` as the manifest describes it: only its locales and fields, a `ref` field holding a UUID or `null`. */
 export function contentEntrySchema(collection: CollectionManifest): z.ZodType<ContentEntry> {
   const fields: Record<string, z.ZodType> = {};
-  for (const [field, type] of Object.entries(collection.fields)) fields[field] = (type === "ref" ? uuid.nullable() : z.unknown()).optional();
+  for (const [field, type] of Object.entries(collection.fields)) fields[field] = (type === "ref" ? reference.nullable() : z.unknown()).optional();
   const values = z.object(fields).strict();
   const locales = z.partialRecord(z.enum(collection.locales), values);
   return collection.kind === "multi" ? z.object({ id: uuid, locales }).strict() : z.object({ locales }).strict();

@@ -275,7 +275,7 @@ async function migrate(kestrel: Kestrel, headers: Record<string, string>, file: 
   return boundaryCast<{ items: ReportEntry[] }>(await run(kestrel, "readReport", { headers, params: { id }, query: { limit: "500" }, payload: { limit: "500" } }), "json").items;
 }
 
-const SEED_INDEX_WARNINGS = ["seedPage", "seedPageUpdate"].map((pipeline): unknown => expect.objectContaining({ code: "module-warning", module: "references/default", check: "write-without-reference-index", pipeline }));
+const SEED_WARNINGS = ["write-without-reference-index", "write-without-reference-check"].flatMap((check) => ["seedPage", "seedPageUpdate"].map((pipeline): unknown => expect.objectContaining({ code: "module-warning", module: "references/default", check, pipeline })));
 
 describe("transfer/default export", () => {
   it("exports through the read pipelines in chunks and parts, and a migration of the file restores the content, references, media with framing and users", async () => {
@@ -351,7 +351,7 @@ describe("transfer/default export", () => {
       expect(report.items.find((entry) => entry.sourceId === sourceId)).toMatchObject({ outcome: "failed", reason: null, failure: { code: "VALIDATION", reason: "invalid-entry", message: text(fields), fields } });
     }
     expect(warned.filter((line) => line.message.includes("has no file"))).toEqual([
-      { message: `transfer/default: the export failed and has no file: ${message}`, data: { jobId: id, reason: "invalid-entry", hint: "change what is named for each entry: shorten a value that is too long, let the read pipeline show a member that is missing; then export again" } },
+      { message: `transfer/default: the export failed and has no file: ${message}`, data: { jobId: id, reason: "invalid-entry", hint: "change what is named for each entry: shorten a value that is too long, choose the entry again or empty the field where a value is not an id, let the read pipeline show a member that is missing; then export again" } },
     ]);
 
     expectOk(await db.updateOne("media_items", site.image, { folder: "photos", provenance: null }));
@@ -362,6 +362,48 @@ describe("transfer/default export", () => {
     expectOk(await db.updateOne(JOBS, id, { expiresAt: 1 }));
     await source.run("sweepTransfers", { trigger: { kind: "cron", name: "test" } });
     expect(expectOk(await db.count("transfer_entries", { jobId: id }))).toBe(0);
+  });
+
+  it("fails when a ref field holds a value that is not an id, names every entry and field with the value and the fix, and leaves no file", async () => {
+    const warned: Array<{ message: string; data: unknown }> = [];
+    const source = await boot({ logger: { ...silentLogger, warn: (message: string, data?: unknown) => void warned.push({ message, data }) } });
+    const admin = await user(source, "admin", ["admin"]);
+    const { pages, clara } = await seed(source, admin);
+    const db = source.contracts.get(PERSISTENCE);
+    expectOk(await db.updateOne("pages", pages.home, { related: "no id" }));
+    expectOk(await db.updateOne("pages", pages.contact, { related: "x".repeat(300) }));
+    const headers = { "x-user-id": admin };
+    const { id, job } = await exported(source, headers, { content: ["pages", "site"], users: true });
+    const wrong = (locale: string, value: string) => ({ field: `locales.${locale}.related`, message: `${value} is not an id (a lower-case UUID)` });
+    const found = [
+      { id: pages.home, fields: [wrong("de", '"no id"'), wrong("en", '"no id"')] },
+      { id: pages.contact, fields: [wrong("de", `"${"x".repeat(60)}\u2026"`)] },
+    ].sort((a, b) => (a.id < b.id ? -1 : 1));
+    const text = (fields: Array<{ field: string; message: string }>): string => fields.map(({ field, message }) => `${field}: ${message}`).join("; ");
+    const fix = "choose the entry again in each of these fields or empty it, then export again";
+    const message = `2 entries hold a value in a ref field that is not an id: ${found.map((entry) => `content/pages.jsonl ${entry.id}: ${text(entry.fields)}`).join("; ")}; ${fix}`;
+    expect(job).toMatchObject({ phase: "failed", failure: { reason: "not-a-reference", message, member: "content/pages.jsonl" }, parts: 0, size: 0 });
+    expect(expectOk(await source.contracts.get(BLOBSTORE).list("")).filter(({ key }) => key.includes(id))).toEqual([]);
+
+    const report = boundaryCast<{ items: ReportEntry[]; total: number }>(await run(source, "readReport", { headers, params: { id } }), "json");
+    expect(report.total).toBe(2);
+    for (const { id: sourceId, fields } of found) {
+      expect(report.items.find((entry) => entry.sourceId === sourceId)).toMatchObject({ outcome: "failed", failure: { code: "VALIDATION", reason: "not-a-reference", message: text(fields), fields } });
+    }
+    expect(warned.filter((line) => line.message.includes("has no file"))).toEqual([{ message: `transfer/default: the export failed and has no file: ${message}`, data: { jobId: id, reason: "not-a-reference", hint: fix } }]);
+
+    expectOk(await db.updateOne("pages", pages.contact, { related: null }));
+    const one = await exported(source, headers, { content: ["pages"] });
+    expect(record(one.job.failure).message).toBe(`content/pages.jsonl: the entry ${pages.home} holds a value in a ref field that is not an id: ${text([wrong("de", '"no id"'), wrong("en", '"no id"')])}; ${fix}`);
+
+    expectOk(await db.updateOne("authn_users", clara, { username: "c".repeat(320) }));
+    const mixed = await exported(source, headers, { content: ["pages"], users: true });
+    expect(mixed.job).toMatchObject({ failure: { reason: "invalid-entry", member: "content/pages.jsonl" } });
+    expect(record(mixed.job.failure).message).toMatch(/^2 entries would not be read back: content\/pages\.jsonl .* is not an id .*; users\.jsonl .* characters, more than the 200 allowed$/);
+
+    expectOk(await db.updateOne("authn_users", clara, { username: "clara" }));
+    expectOk(await db.updateOne("pages", pages.home, { related: pages.team }));
+    expect((await exported(source, headers, { content: ["pages", "site"], users: true })).job).toMatchObject({ phase: "finished", counts: { content: { pages: 3, site: 1 } } });
   });
 
   it("names the first 20 entries it could not write in the failure and every one in the report", async () => {
@@ -471,11 +513,11 @@ describe("transfer/default export", () => {
   });
 
   it("warns at boot about an export whose read leaves hidden blocks out, since an import that overwrites with its file removes them", async () => {
-    expect((await boot()).warnings.filter((warning) => warning.code === "module-warning")).toEqual(SEED_INDEX_WARNINGS);
+    expect((await boot()).warnings.filter((warning) => warning.code === "module-warning")).toEqual(SEED_WARNINGS);
     const read = [definePipeline({ name: "listPublicPages", steps: [...signedIn, "authz.require:pages.manage", "content.list:pages", "site.omitHiddenBlocks:pages?field=body", "authz.fields:pages?shape=list"] })];
     const exports = EXPORTS.map((route) => (route.pipeline === "exportPages" ? { ...route, read: "listPublicPages" } : route));
     const kestrel = await boot({ read, exports });
-    expect(kestrel.warnings).toEqual([...SEED_INDEX_WARNINGS, expect.objectContaining({ code: "module-warning", module: "transfer/default", check: "export-omits-hidden-blocks", pipeline: "exportPages" })]);
+    expect(kestrel.warnings).toEqual([...SEED_WARNINGS, expect.objectContaining({ code: "module-warning", module: "transfer/default", check: "export-omits-hidden-blocks", pipeline: "exportPages" })]);
     expect(kestrel.describe().warnings).toEqual(kestrel.warnings);
   });
 

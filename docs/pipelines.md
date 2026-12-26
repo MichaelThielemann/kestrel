@@ -178,16 +178,17 @@ pipeline that leaves its step out:
 
 | Change of type `<t>` | `revisions/default` | `references/default` | `links/default` |
 |---|---|---|---|
-| a save (`content.create`, `content.update`, `content.set`, …) | `revisions.record:<t>` after it | `references.index:<t>` after it | `links.extract:<t>` after it |
+| a save (`content.create`, `content.update`, `content.set`, …) | `revisions.record:<t>` after it | `references.check:<t>` before it, `references.index:<t>` after it | `links.extract:<t>` after it |
 | `content.remove:<t>` | `revisions.remove:<t>` | `references.unindex:<t>` | `links.unextract:<t>` |
 | `content.removeTranslation:<t>` | `revisions.removeTranslation:<t>` | `references.index:<t>` after it | `links.extract:<t>` after it |
 
-A step "after it" may stand anywhere later in the pipeline, also outside the atomic group of the save;
-the others may stand anywhere in it. A save is a step of a module providing `content@1` that writes
+A step "after it" may stand anywhere later in the pipeline, also outside the atomic group of the save, and one
+"before it" anywhere earlier; the others may stand anywhere in it. A save is a step of a module providing `content@1` that writes
 `result` and declares an `input` schema or a `409` error. Only types some pipeline names in one of the
-module's steps are checked, so a type the module is not used for never warns. The warning names the
-pipeline and the missing step; its `check` is `write-without-revision`, `write-without-reference-index`
-or `write-without-link-index`.
+module's steps are checked, so a type the module is not used for never warns. `references.check` is the exception: it is
+asked for every type with a `ref` field, since without it such a field stores any text, and nothing else judges it. The
+warning names the pipeline and the missing step; its `check` is `write-without-revision`, `write-without-reference-index`,
+`write-without-reference-check` or `write-without-link-index`.
 
 ### Correcting a Value and Saying So
 

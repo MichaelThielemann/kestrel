@@ -265,7 +265,7 @@ describe("kestrel transfer", () => {
       dirs.push(dir);
       const file = join(dir, "site.zip");
       const args = ["transfer", "export", "--url", source.url, "--user", "ada", "--users", "--out", file, "--openapi", source.description, "--poll", "20"];
-      const hint = "hint: change what is named for each entry: shorten a value that is too long, let the read pipeline show a member that is missing; then export again\n";
+      const hint = "hint: change what is named for each entry: shorten a value that is too long, choose the entry again or empty the field where a value is not an id, let the read pipeline show a member that is missing; then export again\n";
       const named = await runWithInput(args, `${PASSWORD}\n`, dir);
       expect(named.code, named.stderr).toBe(1);
       expect(named.stdout).toBe("");
@@ -279,6 +279,20 @@ describe("kestrel transfer", () => {
       expect(unread.stderr).toMatch(/ended failed – invalid-entry in users\.jsonl: 21 entries would not be read back: users\.jsonl .*; and 1 more, which the report names\n/);
       expect(unread.stderr.endsWith(hint)).toBe(true);
     }
+  });
+
+  it("names every ref field whose value is not an id with the entry and the fix, writes no file and ends with 1", async () => {
+    const source = await server();
+    const db = source.kestrel.contracts.get(PERSISTENCE);
+    const { id } = boundaryCast<{ id: string }>((await source.kestrel.run("seedPage", { trigger: { kind: "http", name: "test" }, payload: { title: "Start" } })).result, "json");
+    expectOk(await db.updateOne("pages", id, { related: "no id" }));
+    const dir = tempDir("transfer-not-a-reference");
+    dirs.push(dir);
+    const file = join(dir, "site.zip");
+    const refused = await runWithInput(["transfer", "export", "--url", source.url, "--user", "ada", "--content", "pages", "--locale", "de", "--out", file, "--openapi", source.description, "--poll", "20"], `${PASSWORD}\n`, dir);
+    expect(refused.code, refused.stderr).toBe(1);
+    expect(existsSync(file)).toBe(false);
+    expect(refused.stderr).toContain(`the export failed and nothing was written, because 1 entry holds a value in a ref field that is not an id:\n  content ${id}: locales.de.related: "no id" is not an id (a lower-case UUID)\nhint: choose the entry again in each of these fields or empty it, then export again\n`);
   });
 
   it("writes an export over an existing file only with --force and leaves no partial file behind", async () => {

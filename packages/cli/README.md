@@ -136,7 +136,7 @@ kestrel help [<command>] | kestrel --help | kestrel --version
   well. An export waits until the server has packed the
   archive, downloads it in parts into a temporary file next to `--out`, checks it against the size and sha256 the
   job names and only then renames it; an existing file is replaced only with `--force`, or after asking on a
-  terminal. When the server cannot write an entry into the file, such as an account whose name is too long, the command
+  terminal. When the server cannot write an entry into the file, such as an account whose name is too long or a `ref` field whose value is not an id, the command
   writes no file, prints every such entry with its cause and the fix on standard error and ends with exit code `1`.
   `--omit-hidden-blocks` sends `omitHiddenBlocks`: the server leaves the hidden blocks out of the block
   fields its export routes name (`blockFields`) and marks those collections in the manifest; when no chosen

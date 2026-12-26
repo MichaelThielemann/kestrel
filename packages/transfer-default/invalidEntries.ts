@@ -3,6 +3,8 @@ import { isErr, ok, type Result } from "@michaelthielemann/kestrel/result";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 import type { Persistence } from "@michaelthielemann/kestrel-contracts/persistence2";
 import type { z } from "zod";
+import { NOT_A_REFERENCE } from "./format.ts";
+import { NOT_A_REFERENCE_HINT } from "./hints.ts";
 import { ENTRIES, type EntryRow, type Refusal } from "./store.ts";
 
 const NAMED_ENTRIES = 20;
@@ -22,6 +24,11 @@ function refusedFields(error: z.ZodError): RefusedField[] {
     const limit = issue.code === "custom" && isRecord(issue.params) ? issue.params.limit : undefined;
     return { field: issue.path.map(String).join("."), message: issue.message, ...(typeof limit === "number" ? { limit } : {}) };
   });
+}
+
+function reasonOf(error: z.ZodError): "invalid-entry" | typeof NOT_A_REFERENCE {
+  const isReference = error.issues.every((issue) => issue.code === "custom" && isRecord(issue.params) && issue.params.reason === NOT_A_REFERENCE);
+  return isReference ? NOT_A_REFERENCE : "invalid-entry";
 }
 
 function textOf(fields: readonly RefusedField[], most: number): string {
@@ -50,24 +57,31 @@ export function createInvalidEntries(db: Persistence): InvalidEntries {
   const first: Array<{ member: string; id: string; text: string }> = [];
   let length = 0;
   let total = 0;
+  let references = 0;
   return {
     found: () => total > 0,
     async add(row, member, error) {
       const fields = refusedFields(error);
       const message = textOf(fields, NAMED_FIELDS);
       const entry = { member, id: row.sourceId ?? "", text: inMessage(fields) };
+      const reason = reasonOf(error);
       total += 1;
+      if (reason === NOT_A_REFERENCE) references += 1;
       length += entry.text.length + entry.id.length + entry.member.length;
       if (first.length < NAMED_ENTRIES && length <= MESSAGE_LENGTH) first.push(entry);
-      const noted = await db.updateOne<EntryRow>(ENTRIES, row.id, { outcome: "failed", failure: { code: "VALIDATION", reason: "invalid-entry", message, fields: fields.slice(0, NAMED_FIELDS) } });
+      const noted = await db.updateOne<EntryRow>(ENTRIES, row.id, { outcome: "failed", failure: { code: "VALIDATION", reason, message, fields: fields.slice(0, NAMED_FIELDS) } });
       return isErr(noted) ? noted : ok();
     },
     refusal() {
       const [one] = first;
       const member = one === undefined ? {} : { member: one.member };
-      if (one !== undefined && total === 1) return { reason: "invalid-entry", message: `${one.member}: the entry ${one.id} would not be read back: ${one.text}`, ...member };
+      const onlyReferences = references === total;
+      const reason = onlyReferences ? NOT_A_REFERENCE : "invalid-entry";
+      const fix = onlyReferences ? `; ${NOT_A_REFERENCE_HINT}` : "";
+      if (one !== undefined && total === 1) return { reason, message: `${one.member}: the entry ${one.id} ${onlyReferences ? "holds a value in a ref field that is not an id" : "would not be read back"}: ${one.text}${fix}`, ...member };
       const more = total > first.length ? [`and ${total - first.length} more, which the report names`] : [];
-      return { reason: "invalid-entry", message: `${total} entries would not be read back: ${[...first.map((entry) => `${entry.member} ${entry.id}: ${entry.text}`), ...more].join("; ")}`, ...member };
+      const cause = onlyReferences ? "hold a value in a ref field that is not an id" : "would not be read back";
+      return { reason, message: `${total} entries ${cause}: ${[...first.map((entry) => `${entry.member} ${entry.id}: ${entry.text}`), ...more].join("; ")}${fix}`, ...member };
     },
   };
 }

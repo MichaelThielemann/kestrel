@@ -21,12 +21,16 @@ export function isContentWrite(description: Pick<StepDescription, "writes" | "in
 /** How a pipeline step changes the documents of a type: it stores one, removes one, or removes one translation of one. */
 export type ContentChange = "write" | "remove" | "removeTranslation";
 
-/** The step a module expects beside every content change of one kind, and whether it must follow the change. */
+/** The step a module expects beside every content change of one kind, and whether it must follow the change or run ahead of it. */
 export interface WriteCompanion {
   /** The companion's step name, such as `revisions.record`; its argument names the type. */
   step: string;
-  /** True when the companion reads what the change stored and must follow it; false when anywhere in the pipeline will do. */
+  /** True when the companion reads what the change stored and must follow it; false when anywhere in the pipeline will do, unless `before` says otherwise. */
   after: boolean;
+  /** True when the companion judges what the change is about to store and must run ahead of it. */
+  before?: boolean;
+  /** The types that need the companion whether or not a pipeline names them in a companion step; without it, every type some pipeline names in one. */
+  types?: readonly string[];
   /** What goes wrong in a pipeline that leaves the companion out, for the warning. */
   consequence: string;
   /** What the companion does to stored content, such as `to delete them with the document`, when it deletes some; the fix of the warning starts with it. */
@@ -74,8 +78,8 @@ export function contentChangeOf(step: ManifestStep, contentModules: ReadonlySet<
 
 /**
  * Every content change in `manifest` that lacks its companion step for the same type in the same pipeline, following
- * the change where the companion asks for that. Only types that some pipeline names in one of the companion steps are checked,
- * so a type the module is not used for never warns. The companion does not have to share the change's atomic group.
+ * the change or running ahead of it where the companion asks for that. Only types that some pipeline names in one of the
+ * companion steps are checked, or those the companion lists in `types`, so a type the module is not used for never warns. The companion does not have to share the change's atomic group.
  */
 export function missingWriteCompanions(manifest: WritePipelines, check: string, companions: Readonly<Partial<Record<ContentChange, WriteCompanion>>>): MissingWriteCompanion[] {
   const contentModules = new Set(manifest.modules.filter((module) => module.provides.includes("content@1")).map((module) => module.name));
@@ -87,11 +91,11 @@ export function missingWriteCompanions(manifest: WritePipelines, check: string, 
       const change = contentChangeOf(step, contentModules);
       const companion = change === undefined ? undefined : companions[change];
       const type = targetOf(step.spec);
-      if (companion === undefined || !kept.has(type)) return;
-      const candidates = companion.after ? pipeline.steps.slice(index + 1) : pipeline.steps;
+      if (companion === undefined || !(companion.types?.includes(type) ?? kept.has(type))) return;
+      const candidates = companion.after ? pipeline.steps.slice(index + 1) : companion.before === true ? pipeline.steps.slice(0, index) : pipeline.steps;
       if (candidates.some((other) => other.name === companion.step && targetOf(other.spec) === type)) return;
       if (pipeline.steps.some((other) => (companion.instead ?? []).includes(other.name) && targetOf(other.spec) === type)) return;
-      const [where, place] = companion.after ? [" after it", ` after ${step.spec}`] : ["", ""];
+      const [where, place] = companion.after ? [" after it", ` after ${step.spec}`] : companion.before === true ? [" before it", ` before ${step.spec}`] : ["", ""];
       const message = `pipeline "${pipeline.name}" runs ${step.spec} without ${companion.step}:${type}${where}; ${companion.consequence}`;
       out.push({ check, pipeline: pipeline.name, message, hint: `${companion.purpose === undefined ? "" : `${companion.purpose}, `}add ${companion.step}:${type}${place}` });
     });

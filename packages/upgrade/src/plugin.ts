@@ -73,6 +73,8 @@ export interface DataContentField {
   type?: FieldType;
   /** Whether the field is a `slug` field, whose stored length `data/slug-length` judges. */
   slug?: boolean;
+  /** Whether the field is a `ref` field, whose stored values `data/not-a-reference` judges. */
+  reference?: boolean;
   /** Whether the field is a `richtext` field, whose stored HTML `data/unclean-html` reads whether or not a schema marks it. */
   richtext?: boolean;
 }

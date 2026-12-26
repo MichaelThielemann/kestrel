@@ -71,7 +71,10 @@ same way for a media item or an account with a longer folder, AI tool, name or r
 [Length limits](../../docs/api.md#length-limits). An export is complete or it has no file: `failure.message` of the job names
 at most the first 20 such entries, each with its first three fields and their causes, and gives the number of the others, and until the job expires its report
 holds every one of them, as `failed` with `failure.fields`. Change them, such as an account's name with `authn.updateUser`, and
-export again; `kestrel upgrade data` lists the ones that are too long beforehand. A
+export again; `kestrel upgrade data` lists the ones that are too long beforehand. A stored value of a `ref` field that is not
+an id, such as a text a script wrote there, fails the export as well, and with the reason `not-a-reference` when nothing else
+is in the way: the message names each entry and field with the value, its first 60 characters. Choose the entry again or empty
+the field; `kestrel upgrade data` lists these too (`data/not-a-reference`). A
 read pipeline that answers pages must declare the most it answers at once (`query.limit` maximum), or boot fails.
 **Hidden blocks in an export.** A content route of `exports` may name `blockFields`, the `json` fields of its collection
 that hold a block tree (`{ pipeline: "exportPages", read: "listAllPages", area: "content", collection: "pages",

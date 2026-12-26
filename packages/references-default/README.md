@@ -10,7 +10,9 @@ before `via` existed read as `"field"`.
 and `references.remap` then see them too. The switch is part of the extraction config, so the first boot
 after turning it on or off rebuilds the index. The default becomes `true` in the next major.
 Only `ref` fields are checked for existence when a document is saved: `references.check` answers `DANGLING_REF` (400) for a
-`ref` field whose target does not exist. References inside a `json` field are soft: a media id in a block, a
+`ref` field whose target does not exist. A pipeline that saves a type with a `ref` field, a single such as the settings
+included, and does not run it before the save stores any text there; the boot and `kestrel check` name it
+(`write-without-reference-check`). References inside a `json` field are soft: a media id in a block, a
 `kestrel:<type>:<id>` link in rich text and an internal link object are indexed, but an unknown id is stored
 without an error. The rich-text link is later served as `href="#" data-kestrel-broken="<type>:<id>"`, a link
 object as `broken: true`, and a missing media id shows as a missing file. Deleting is guarded either way: the
@@ -128,7 +130,7 @@ wiring bugs throw (unknown type, unknown target).
 | `references.report` | `identity?` (with `reportVerb`) | `result` | VALIDATION (unknown `?target=`), TRANSIENT (`details.reason` `reference-index-building` until the index is complete, `reference-index-migration-pending` while a migration is not applied) |
 | `references.rebuild` | – | `result` | TRANSIENT |
 
-`references.check:<type>` runs before `content.create/update` (DANGLING_REF when a referenced id
+`references.check:<type>` runs before `content.create/update/set` (DANGLING_REF when a referenced id
 does not exist, MEDIA_TYPE_NOT_ACCEPTED when a referenced media file has a type its field does not accept); `references.index:<type>` after `content.create/update` and
 `references.unindex:<type>` after `content.remove` keep the index current; `references.guard:<target>`
 before a delete (CONFLICT when the index still holds referrers); `references.scan` (cron) re-checks

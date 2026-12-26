@@ -38,6 +38,8 @@ A dry run checks every write with `content.validate(collection, patch, "update")
 fails as the real run would, but each migration sees the stored documents, not the result of an earlier pending one,
 so it skips that check for a document an earlier pending migration of the same run changes. Unique conflicts,
 `completeWhen` and such chains of migrations are found only by a real `apply`.
+A write does not check that the id in a `ref` field leads to a document, as `references.check` does in a save: write only
+the id of a stored one, or `null`.
 Schema evolution: changing a stored field or block shape is a migration, not a one-off script — see
 `helpers` (`@michaelthielemann/kestrel-migrations-default/helpers`, pure, no core import):
 `defineMigration`, `mapBlocks(document, type, fn, blocksField = "body")` (depth-first, slots before

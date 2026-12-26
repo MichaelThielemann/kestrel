@@ -11,11 +11,15 @@ export const LIMIT_HINTS: Readonly<Partial<Record<TransferLimit, string>>> = {
   maxJsonBytes: "send the file as a ZIP archive, or raise maxJsonBytes",
 } satisfies Record<Exclude<TransferLimit, "maxOpenUploads">, string>;
 
+/** The fix for an export that failed because `ref` fields hold values that are not ids. */
+export const NOT_A_REFERENCE_HINT = "choose the entry again in each of these fields or empty it, then export again";
+
 /** The fix for an export that failed, by the reason of its job. */
 export const EXPORT_HINTS: Partial<Readonly<Record<TransferJobReason, string>>> = {
   attempts: "look in the log for a restart of the server; when one read takes longer than stuckAfterSeconds, raise it",
   expired: "run transfer.advance every minute; when the export kept moving, export less at once or raise jobRetentionDays",
-  "invalid-entry": "change what is named for each entry: shorten a value that is too long, let the read pipeline show a member that is missing; then export again",
+  "invalid-entry": "change what is named for each entry: shorten a value that is too long, choose the entry again or empty the field where a value is not an id, let the read pipeline show a member that is missing; then export again",
+  "not-a-reference": NOT_A_REFERENCE_HINT,
 };
 
 export const BLOCK_FIELDS_HINT = "name the json fields that hold blocks as blockFields on the export route of the collection";

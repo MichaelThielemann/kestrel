@@ -54,6 +54,21 @@ describe("missingWriteCompanions", () => {
     expect(found.map((one) => one.pipeline)).toEqual(["updatePage"]);
   });
 
+  it("reports a companion that has to run ahead of the save and stands after it or nowhere, for each type it is asked for", () => {
+    const check = { write: { step: "references.check", after: false, before: true, consequence: "stored unread", types: ["pages", "settings"] } };
+    const pipelines = manifest({
+      createPage: [{ atomic: ["references.check:pages", "content.create:pages"] }],
+      updatePage: ["content.update:pages", "references.check:pages"],
+      setSettings: [{ atomic: ["content.set:settings"] }],
+      createNote: ["content.create:notes"],
+      deletePage: ["content.remove:pages"],
+    });
+    expect(missingWriteCompanions(pipelines, "write-without-reference-check", check)).toEqual([
+      { check: "write-without-reference-check", pipeline: "updatePage", message: 'pipeline "updatePage" runs content.update:pages without references.check:pages before it; stored unread', hint: "add references.check:pages before content.update:pages" },
+      { check: "write-without-reference-check", pipeline: "setSettings", message: 'pipeline "setSettings" runs content.set:settings without references.check:settings before it; stored unread', hint: "add references.check:settings before content.set:settings" },
+    ]);
+  });
+
   it("accepts a removal companion anywhere in the pipeline and reports one that is missing", () => {
     const found = missingWriteCompanions(
       manifest({ createPage: ["content.create:pages", "revisions.record:pages"], deletePage: ["revisions.remove:pages", "content.remove:pages"], deleteNote: ["content.remove:pages?force=true"] }),

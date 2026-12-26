@@ -436,9 +436,9 @@ function writeManifest(pipelines: Record<string, Array<[string, number?]>>): Man
   );
 }
 
-function attachWarnings(manifest: Manifest): ModuleWarningInput[] {
+function attachWarnings(manifest: Manifest, refTypes: readonly string[] = []): ModuleWarningInput[] {
   const warnings: ModuleWarningInput[] = [];
-  module.attach?.(boundaryCast<Parameters<NonNullable<typeof module.attach>>[0]>({}, "host"), { describe: () => manifest, observe: () => () => {}, health: () => ({ ok: true, restartRequired: false, modules: [] }), warn: (warning) => warnings.push(warning) });
+  module.attach?.(boundaryCast<Parameters<NonNullable<typeof module.attach>>[0]>({ refTypes }, "host"), { describe: () => manifest, observe: () => () => {}, health: () => ({ ok: true, restartRequired: false, modules: [] }), warn: (warning) => warnings.push(warning) });
   return warnings;
 }
 
@@ -449,6 +449,17 @@ describe("references/default: content writes without an index step", () => {
       { check: "write-without-reference-index", pipeline: "updatePage", message: 'pipeline "updatePage" runs content.update:pages without references.index:pages after it; the reference index keeps the references from before the save until it is rebuilt', hint: "add references.index:pages after content.update:pages" },
       { check: "write-without-reference-index", pipeline: "deletePage", message: 'pipeline "deletePage" runs content.remove:pages without references.unindex:pages; the reference index keeps the references of a deleted document until it is rebuilt', hint: "add references.unindex:pages" },
     ]);
+  });
+
+  it("warns for a save of a type with ref fields that runs no references.check before it, also where no pipeline checks the type", () => {
+    const steps: Record<string, Array<[string, number?]>> = { createPage: [["references.check:pages", 1], ["content.create:pages", 1]], setSettings: [["content.set:settings"], ["references.index:settings"]], createNote: [["content.create:notes"]] };
+    expect(attachWarnings(writeManifest(steps), ["pages", "settings"]).filter((warning) => warning.check !== "write-without-reference-index")).toEqual([
+      { check: "write-without-reference-check", pipeline: "setSettings", message: 'pipeline "setSettings" runs content.set:settings without references.check:settings before it; a ref field stores any text, also one that is the id of no document', hint: "add references.check:settings before content.set:settings" },
+    ]);
+  });
+
+  it("names the types of the content model that have a ref field", async () => {
+    expect((await boot()).instance).toMatchObject({ refTypes: ["pages"] });
   });
 
   it("stays silent for settings indexed after the atomic group that stores them", () => {

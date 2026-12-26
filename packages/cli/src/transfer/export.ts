@@ -22,14 +22,19 @@ export interface ExportResult {
   job: Record<string, unknown>;
 }
 
-const INVALID_HINT = "change what is named for each entry: shorten a value that is too long, let the read pipeline show a member that is missing; then export again";
+const REFUSED: Readonly<Record<string, { one: string; many: string; hint: string }>> = {
+  "invalid-entry": { one: "would not be read back", many: "would not be read back", hint: "change what is named for each entry: shorten a value that is too long, choose the entry again or empty the field where a value is not an id, let the read pipeline show a member that is missing; then export again" },
+  "not-a-reference": { one: "holds a value in a ref field that is not an id", many: "hold a value in a ref field that is not an id", hint: "choose the entry again in each of these fields or empty it, then export again" },
+};
 
 async function withEntries(client: TransferClient, id: string, error: unknown): Promise<unknown> {
-  if (!(error instanceof JobEnded) || !isRecord(error.job.failure) || error.job.failure.reason !== "invalid-entry") return error;
+  const reason = error instanceof JobEnded && isRecord(error.job.failure) ? String(error.job.failure.reason) : "";
+  const refused = Object.hasOwn(REFUSED, reason) ? REFUSED[reason] : undefined;
+  if (refused === undefined || !(error instanceof JobEnded)) return error;
   const report: unknown[] = await readReport(client, id).catch(() => []);
   const entries = report.filter(isRecord).flatMap((line) => (isRecord(line.failure) ? [`  ${String(line.area)} ${String(line.sourceId)}: ${String(line.failure.message)}`] : []));
-  const message = `the export failed and nothing was written, because ${entries.length === 1 ? "1 entry" : `${entries.length} entries`} would not be read back:`;
-  return new TransferError(entries.length === 0 ? error.message : message, { cause: error, hint: INVALID_HINT, entries });
+  const message = `the export failed and nothing was written, because ${entries.length === 1 ? `1 entry ${refused.one}` : `${entries.length} entries ${refused.many}`}:`;
+  return new TransferError(entries.length === 0 ? error.message : message, { cause: error, hint: refused.hint, entries });
 }
 
 /**

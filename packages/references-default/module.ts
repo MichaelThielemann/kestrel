@@ -46,7 +46,7 @@ function refusalReason(refused: Refused): string {
   return `${refused.path.length === 0 ? "" : `${refused.path.join(".")} `}accepts only ${refused.accept.join(", ")}; the chosen file is ${refused.contentType}`;
 }
 
-type Instance = References & { upkeep: Upkeep; reportAccess?: (identity: Identity, type: string) => Promise<Result<boolean, AuthzError>>; reportTypes?: () => string[]; deletePipelineRuns?: DeletePipelineRuns };
+type Instance = References & { upkeep: Upkeep; refTypes: readonly string[]; reportAccess?: (identity: Identity, type: string) => Promise<Result<boolean, AuthzError>>; reportTypes?: () => string[]; deletePipelineRuns?: DeletePipelineRuns };
 
 const BUILDING = { 503: `the reference index is being built after an update, a change of its configuration or a call of \`references.rebuild\` (\`details.reason\` \`${INDEX_BUILDING}\`, with \`done\` and \`total\`), or a migration is not applied (\`${INDEX_MIGRATION_PENDING}\`, with the ids in \`migrations\`)` };
 
@@ -126,7 +126,9 @@ export default defineModule({
       (message, data) => logWarn(deps.logger, message, data),
       deps.find(MIGRATIONS),
     );
-    const instance = Object.assign(refs, { upkeep: await keepBuilt(refs, deps.logger) });
+    const types = Object.entries(content.model().types);
+    const refTypes = types.filter(([, type]) => Object.values(type.fields).some((field) => (typeof field === "string" ? field : field.type) === "ref")).map(([name]) => name);
+    const instance = Object.assign(refs, { upkeep: await keepBuilt(refs, deps.logger), refTypes });
     if (verb === undefined || authz === undefined) return instance;
     return Object.assign(instance, { reportAccess: (identity: Identity, type: string) => authz.can(identity, `${type}.${verb}`), reportTypes: () => Object.keys(content.model().types) });
   },
@@ -139,7 +141,10 @@ export default defineModule({
       remove: { step: "references.unindex", after: false, consequence: "the reference index keeps the references of a deleted document until it is rebuilt" },
       removeTranslation: { step: "references.index", after: true, consequence: "the reference index keeps the references of the removed translation until it is rebuilt" },
     });
-    for (const warning of missing) kestrel.warn?.(warning);
+    const unchecked = missingWriteCompanions(manifest, "write-without-reference-check", {
+      write: { step: "references.check", after: false, before: true, consequence: "a ref field stores any text, also one that is the id of no document", types: refs.refTypes },
+    });
+    for (const warning of [...missing, ...unchecked]) kestrel.warn?.(warning);
   },
 
   health(refs) {

@@ -9,6 +9,7 @@ const FILE = {
   unsupported: "the file is neither a ZIP archive nor a JSON object",
 } as const;
 
+const NOT_A_REFERENCE = "a ref field holds a value that is not an id, which no import would take";
 const ATTEMPTS = "the work was started `maxAttempts` times without success, and no cause was recorded";
 const FILE_MISSING = "the staged file of a media item is gone from the blobstore, as after a restore of a backup, which leaves such files out";
 const UNKNOWN = "the failure names no reason of this list";
@@ -38,6 +39,7 @@ export const TRANSFER_JOB_REASONS = {
   model: "a collection of the export is not in the content model",
   route: "the export pipeline of an area is not configured any more",
   plan: "the stored export does not say what it reads",
+  "not-a-reference": NOT_A_REFERENCE,
   read: "an area of the export could not be read; `cause` holds the reason a failed run gave",
   forbidden: "the user who started the export has no right to read an area",
   unauthenticated: "the user who started the export could not be identified when an area was read",
@@ -69,6 +71,7 @@ export const TRANSFER_ENTRY_REASONS = {
   "parent-not-imported": "the document or media item the entry belongs to is not stored",
   "own-account": "the entry is the account that runs the import, which an import never changes",
   "invalid-entry": FILE["invalid-entry"],
+  "not-a-reference": NOT_A_REFERENCE,
   stopped: "an import with conflictMode stop ended at an earlier failed entry",
   "relink-not-run": "the job was cancelled before the references cut from the entry were filled in",
   "target-not-imported": "the entry is written without a reference, because the import did not write the entry it refers to",

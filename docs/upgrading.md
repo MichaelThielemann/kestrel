@@ -1772,6 +1772,7 @@ old entry's `defaults`, because they belong to the module being removed.
 | [`data/reserved-field-stored`](#data-reserved-field-stored) | data | none (warning) | the `data` command counted a stored value under a field named `sortable` or `filter` |
 | [`data/json-body-limit`](#data-json-body-limit) | data | none (warning) | a stored document of a content collection whose columns add up to more than the JSON body limit (`http.maxJsonBodyBytes`, 1 MiB by default, or `http.maxBodyBytes` if smaller), which no editor can save from 7.0 on |
 | [`data/slug-length`](#data-slug-length) | data | none (warning) | a stored value of a `slug` field longer than 255 characters, which 7.0 refuses on every write |
+| [`data/not-a-reference`](#data-not-a-reference) | data | none (warning) | a stored value of a `ref` field that is not an id, with which every export of the entry fails |
 | [`data/unstorable-characters`](#data-unstorable-characters) | data | manual (warning) / none (info) | a stored text with U+0000, which reads as ended there and loses the rest with its next save (warning, with the full text), or with a surrogate without its partner (info) |
 | [`data/unclean-html`](#data-unclean-html) | data | none (warning) | a stored text at a `format: "html"` place of a `validate-jsonschema` schema or in a `richtext` field that loses markup, such as a script, when it is cleaned |
 | [`data/column-type`](#data-column-type) | data | none (error) | a field of the content model whose `persistence-sqlite` column is stored as the other kind of type, text against number, which 7.0 refuses to open |
@@ -2330,6 +2331,17 @@ longest ten with their entry `id`, field (the column), length and the bound. The
 update, and add a redirect if the long path is public. A plugin's `dataModel` marks such a field with `slug: true`. The
 tool reads the verified copy only.
 
+#### data-not-a-reference
+`data/not-a-reference` reads, for every `ref` field of the content model, the stored values that do not have the form of
+an id, one column per locale for a localized field. Such a value got there through a save that does not run
+`references.check` for the type, which the boot reports as `write-without-reference-check`. One finding per collection
+gives the number of values and names the first ten with their entry `id`, field (the column) and value. There is no fix:
+choose the entry again in the admin or empty the field. An export with the entry fails until then and names every such field
+(`not-a-reference`). An id whose document was deleted is not counted. The id of a document somebody wrote into the database
+under a name of its own, such as `ada`, is counted, since a transfer file takes only lower-case UUIDs, for the document itself
+too: store it under a new id. A plugin's `dataModel` marks such a field with `reference: true`. The tool reads
+the verified copy only.
+
 #### data-unstorable-characters
 `data/unstorable-characters` reads the texts of the content model, the `alt`, `title`, `description` and `provenance` of
 the media items, the names of versions, the comments of the workflow and the names of accounts, and reports those with
@@ -2784,9 +2796,9 @@ classification never imports a plugin.
   the exact built-in search runs for that target instead — a plugin's locator only needs to answer for
   the layouts it actually recognizes.
 - `dataModel?(root): Promise<DataContentModel | undefined>` — supplies the content model the `data`
-  command's underscore-field counter needs (`types`, each with a `fields` map of `{ localized?, type?, slug? }`,
+  command's underscore-field counter needs (`types`, each with a `fields` map of `{ localized?, type?, slug?, reference? }`,
   plus optional `locales`, `defaultLocale`, `routes`, `mounts`, `use` and `file`; `routes` names the
-  types whose paths come from a slug per locale (a field marked `slug: true` is measured by `data/slug-length`), with `slugField`, `liveWhen`, `parentField` and
+  types whose paths come from a slug per locale (a field marked `slug: true` is measured by `data/slug-length`, one marked `reference: true` judged by `data/not-a-reference`), with `slugField`, `liveWhen`, `parentField` and
   `mount`, and `mounts` where the pages of mounted types are assigned, for `data/translation-slug`), for
   a project layout where it cannot be read from a
   `content-default` module's config on `kestrel.config.ts`. Consulted through the same `detect()` used

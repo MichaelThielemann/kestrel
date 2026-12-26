@@ -950,6 +950,13 @@ section and later are checked against the rule reference.
 
 ### Added
 
+- `references-default`: the boot and `kestrel check` report a pipeline that saves a type with a `ref` field without
+  `references.check` for it before the save (`write-without-reference-check`). Such a save stored any text in the field, for
+  example in the logo of the settings.
+- `upgrade`: `kestrel upgrade data` lists the stored values of `ref` fields that are not an id and keep an export from being
+  written (`data/not-a-reference`). `DataContentField.reference` marks such a field in a plugin's `dataModel`.
+- `contracts`: `WriteCompanion` of `./helpers/content-writes` takes `before`, for a step that has to run ahead of the save,
+  and `types`, the types that need it whether or not a pipeline names them.
 - `validate-jsonschema`: the boot and `kestrel check` report a union in which one branch takes a string as HTML and
   another as plain text (`html-or-plain-text`), because such a string is cleaned. A `const` or an `enum` under one property
   that the branches require, such as `type` or `kind`, tells them apart, also for `validate.sanitize`.
@@ -2214,6 +2221,9 @@ section and later are checked against the rule reference.
 
 ### Fixed
 
+- `transfer-default`, `cli`: an export that a stored value of a `ref` field keeps from being written, such as a text a script
+  wrote into the logo of the settings, fails with the reason `not-a-reference` and names every such entry and field with the
+  value and the fix. In 6.1.0 it named the first one and said only that it would not be read back (`invalid-entry`).
 - `site-default`, `delivery-static`: with `allowConcurrentProcesses: true`, the process that had not saved an entry
   answered with its old path, and when it published the entry, it removed the files of the page. No restart and no
   `delivery.resumeStale` brought them back. Each process now reads the stored paths before `site.resolve` and
