@@ -140,12 +140,28 @@ describe("content.update and content.set over parts the site no longer declares"
     expect(await save({ body: { body: NEW }, query: { dropUndeclared: "1" } })).toMatchObject({ status: 200, result: { _droppedUndeclared: 1 } });
   });
 
-  it("names no field the caller does not see, but counts it", async () => {
+  it("refuses a write that deletes such parts in a field the caller does not see, and tells nothing of them, also when it is sent a number", async () => {
     const context = { keptFields: { except: ["title", "aside"], whole: true as const } };
-    const refused = await save({ body: { body: NEW, aside: [] }, context });
-    expect(refused).toMatchObject({ status: 409, details: { places: [{ path: "/aside/0" }], total: 4 }, error: expect.stringContaining('the block "hero" at /aside/0 and 3 more') as unknown });
-    expect(JSON.stringify(refused)).not.toContain("/body");
-    expect((await save({ body: { body: NEW }, context })).error).toContain("deletes 3 stored parts the site no longer declares; a hidden block");
+    for (const query of [{}, { dropUndeclared: "1" }, { dropUndeclared: "3" }, { dropUndeclared: "4" }]) {
+      const refused = await save({ body: { body: NEW, aside: [] }, query, context });
+      expect(refused).toMatchObject({ status: 400, code: "VALIDATION", error: `content/default: pages/${id} was not written, because it would delete content the site no longer declares in a field this account must not change` });
+      expect(refused.details).toEqual({ reason: "kept-undeclared" });
+    }
+    expect(await stored()).toMatchObject({ body: OLD, aside: [GONE] });
+  });
+
+  it("counts for such a caller only the parts in the fields it sees", async () => {
+    const context = { keptFields: { except: ["title", "aside"], whole: true as const } };
+    const body = { body: OLD, aside: [] };
+    expect(await save({ body, context })).toMatchObject({ status: 409, details: { reason: "undeclared", places: [{ path: "/aside/0" }], total: 1, unhidden: 0 } });
+    expect(await save({ body, query: { dropUndeclared: "1" }, context })).toMatchObject({ status: 200, result: { _droppedUndeclared: 1 } });
+  });
+
+  it("refuses a field the caller must not change before it compares anything, and leaves one alone that is not sent", async () => {
+    const context = { keptFields: { except: ["title", "name"] } };
+    for (const query of [{}, { dropUndeclared: "3" }]) expect((await save({ body: { body: NEW }, query, context })).details).toMatchObject({ reason: "kept-field", fields: [{ field: "body" }] });
+    await content.set("settings", { name: "N", footer: OLD });
+    expect(await run("content.set:settings", { body: { name: "Neu" }, context })).toMatchObject({ status: 200, result: { name: "Neu", footer: OLD } });
   });
 
   it("is asked before by a stale version, which the caller has to read first", async () => {

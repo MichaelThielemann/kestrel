@@ -21,7 +21,7 @@ import { check, FIELD_STORAGE } from "./check.ts";
 import { emptyTextsOf, type EmptyTexts } from "./emptyTexts.ts";
 import { fieldFailure, NOTHING_HELD, refusedFields, tooDeepRefusal, type Held, type KeepingOptions } from "./keeping.ts";
 import { createRows } from "./rows.ts";
-import { DROPPED_UNDECLARED, refusedLoss, type DropConsent } from "./undeclared.guard.ts";
+import { deletedParts, DROPPED_UNDECLARED, type DropConsent } from "./undeclared.guard.ts";
 import { loadModelPlan, refuseStoredValues, settleRenames, writeModel, type Acknowledgements, type ModelFinding } from "./model.ts";
 import { SYSTEM_FIELDS, validateModel, refusesEmpty, type Presence } from "./modelRules.ts";
 import { createContentTrash, type ContentTrash, type TrashEntry, type TrashOptions } from "./trash.ts";
@@ -261,10 +261,11 @@ export async function createContentDefault(model: ContentModel, db: Persistence,
   };
 
   const deletes = (typeName: string, row: Document, written: Record<string, unknown>, locale: string | undefined, guard: Guard | undefined): Result<Pick<WrittenDocument, typeof DROPPED_UNDECLARED>, ContentError> => {
-    const loss = guard === undefined ? null : undeclaredLoss(completeness, typeName, fromRow(typeName, row, locale), written);
-    if (loss === null) return ok({});
-    const refusal = refusedLoss(typeOf(typeName).kind === "single" ? typeName : `${typeName}/${row.id}`, loss, guard?.dropUndeclared, guard?.keptFields);
-    return refusal === undefined ? ok({ [DROPPED_UNDECLARED]: loss.total }) : err(refusal);
+    if (guard === undefined) return ok({});
+    const entry = typeOf(typeName).kind === "single" ? typeName : `${typeName}/${row.id}`;
+    const deleted = deletedParts(completeness, { type: typeName, entry, stored: fromRow(typeName, row, locale), written }, guard);
+    if (isErr(deleted)) return deleted;
+    return ok(deleted.value === 0 ? {} : { [DROPPED_UNDECLARED]: deleted.value });
   };
   const replacedBy = (typeName: string, held: Held, fields: Record<string, unknown>): Record<string, unknown> => ({ ...Object.fromEntries(Object.keys(typeOf(typeName).fields).flatMap((field) => (Object.hasOwn(held, field) ? [] : [[field, null]]))), ...fields });
 

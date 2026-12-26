@@ -135,6 +135,7 @@ function checked<S>(content: ContentInstance, verb: string, build: (arg: string)
 }
 
 const UNDECLARED = "; or the write would delete parts of the stored document that the site no longer declares, which `dropUndeclared` with that number allows (`details.reason` `undeclared`, with `places`, `total` and, for the blocks that visitors then see, `unhidden`)";
+const LOSES_KEPT = ", or the write would delete content in one that the site no longer declares (`kept-undeclared`)";
 const MAX_STATE_IDS = 200;
 const WRITES = ["result", "payload?", NOTES_CORRECTIONS];
 const KEPT = "keptFields";
@@ -244,7 +245,7 @@ function describeContent(content: ContentInstance) {
       errors: { 400: `validation failed, an unknown locale, or params.id is not a lower-case UUID${SENDS_KEPT}` },
       atomicSafe: true,
     }),
-    set: (arg: string) => ({ effect: "write" as const, summary: `Replace the ${typeOf(arg)} document`, reads: writeArgument("set", arg).imports ? ["removeUndeclared?"] : [], writes: WRITES, input: writeSchema(typeOf(arg), writeArgument("set", arg).imports ? "update" : "create"), requiredUnless: KEPT, query: saveQuery(", or 0 for a single that was never stored"), requiredQuery: requiredQuery("set", arg), output: savedSchema(typeOf(arg)), errors: { 400: `validation failed${missing("set", arg)}${SENDS_KEPT}`, 409: `${STALE}${UNDECLARED}` }, atomicSafe: true }),
+    set: (arg: string) => ({ effect: "write" as const, summary: `Replace the ${typeOf(arg)} document`, reads: writeArgument("set", arg).imports ? ["removeUndeclared?"] : [], writes: WRITES, input: writeSchema(typeOf(arg), writeArgument("set", arg).imports ? "update" : "create"), requiredUnless: KEPT, query: saveQuery(", or 0 for a single that was never stored"), requiredQuery: requiredQuery("set", arg), output: savedSchema(typeOf(arg)), errors: { 400: `validation failed${missing("set", arg)}${SENDS_KEPT}${LOSES_KEPT}`, 409: `${STALE}${UNDECLARED}` }, atomicSafe: true }),
     get: (arg: string) => ({
       effect: "read" as const,
       summary: `One ${typeOf(arg)} document`,
@@ -265,7 +266,7 @@ function describeContent(content: ContentInstance) {
       errors: { 400: listFilterSpec(model, arg) === undefined ? "invalid limit, offset, sort or locale" : "invalid limit, offset, sort, locale or filter value (details.reason invalid-filter-value, unsupported-filter-operator or conflicting-filter-operators)" },
       atomicSafe: true,
     }),
-    update: (arg: string) => ({ effect: "write" as const, summary: writeArgument("update", arg).restores ? `Put the translation of the trash entry params.entry back into the stored ${typeOf(arg)}; neither an empty required field nor completeWhen refuses it` : `Update a ${typeOf(arg)}`, reads: writeArgument("update", arg).restores ? ["params.entry"] : writeArgument("update", arg).imports ? ["params.id", "removeUndeclared?"] : ["params.id"], writes: WRITES, input: writeSchema(typeOf(arg), writeArgument("update", arg).restores ? "restore" : "update"), query: saveQuery(), requiredQuery: requiredQuery("update", arg), output: writeArgument("update", arg).restores ? withDropped(restoredSchema(typeOf(arg))) : savedSchema(typeOf(arg)), errors: { 400: `validation failed${missing("update", arg)}${SENDS_KEPT}`, 404: "not found", 409: `${STALE}${UNDECLARED}` }, atomicSafe: true }),
+    update: (arg: string) => ({ effect: "write" as const, summary: writeArgument("update", arg).restores ? `Put the translation of the trash entry params.entry back into the stored ${typeOf(arg)}; neither an empty required field nor completeWhen refuses it` : `Update a ${typeOf(arg)}`, reads: writeArgument("update", arg).restores ? ["params.entry"] : writeArgument("update", arg).imports ? ["params.id", "removeUndeclared?"] : ["params.id"], writes: WRITES, input: writeSchema(typeOf(arg), writeArgument("update", arg).restores ? "restore" : "update"), query: saveQuery(), requiredQuery: requiredQuery("update", arg), output: writeArgument("update", arg).restores ? withDropped(restoredSchema(typeOf(arg))) : savedSchema(typeOf(arg)), errors: { 400: `validation failed${missing("update", arg)}${SENDS_KEPT}${LOSES_KEPT}`, 404: "not found", 409: `${STALE}${UNDECLARED}` }, atomicSafe: true }),
     remove: (arg: string) => ({ effect: "write" as const, summary: `Delete a ${typeOf(arg)}`, reads: ["params.id"], writes: ["result"], output: { type: "object", properties: { ok: { type: "boolean" } }, required: ["ok"] }, errors: { 400: "missing id" }, atomicSafe: true }),
     removeTranslation: (arg: string) => ({
       effect: "write" as const,

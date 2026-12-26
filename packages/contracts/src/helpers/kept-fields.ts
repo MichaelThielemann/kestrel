@@ -10,6 +10,7 @@ export const KEPT_REASONS = {
   "kept-field": "the request sends a field it must not change",
   "kept-required": "a required field the request must not change is empty",
   "kept-invalid": "a stored value of a field the request must not change is refused",
+  "kept-undeclared": "the write would delete content the site no longer declares in a field the request must not change",
 } as const;
 
 export type KeptReason = keyof typeof KEPT_REASONS;
@@ -53,6 +54,7 @@ const FAILED = {
   "kept-field": { cause: "it changes a field this account must not change", hint: "have it done by an account that may change the field", logged: "kept fields" },
   "kept-required": { cause: "a required field is empty that this account must not change", hint: "have the field filled by an account that may change every field", logged: "empty required fields" },
   "kept-invalid": { cause: "a stored value is refused in a field this account must not change", hint: "have the field corrected by an account that may change every field", logged: "refused fields" },
+  "kept-undeclared": { cause: "it would delete content the site no longer declares in a field this account must not change", hint: "have it done by an account that may change every field", logged: "fields that would lose content" },
 } as const satisfies Partial<Record<KeptReason, { cause: string; hint: string; logged: string }>>;
 
 /** What an answer about an entry carries as `notice` when a run with `keptFields` read it: always the same words, so that they say nothing about what is stored. */
