@@ -44,7 +44,7 @@ interface Site {
   events?: Record<string, string>;
   rawHtml?: Record<string, string>;
   schema?: Record<string, unknown>;
-  body?: "json" | "richtext";
+  body?: "json" | "richtext" | "text";
 }
 
 const html = { type: ["string", "null"], format: "html" };
@@ -208,6 +208,18 @@ describe("a pipeline that stores a field marked as HTML without validate.sanitiz
     }
   });
 
+  it("starts for a plain text whose schema marks HTML only inside an object, stores the text as it was sent and refuses the object", async () => {
+    const schema = { anyOf: [{ type: "object", properties: { text: html } }, { type: "string" }] };
+    for (const cleaning of [[], ["validate.check:notes.body", "validate.sanitize:notes.body", "validate.check:notes.body"]]) {
+      const site: Site = { steps: { createNote: [...cleaning, "content.create:notes"] }, schema, body: "text" };
+      expect(await findings(site)).toEqual([]);
+      const kestrel = await bootWith(site);
+      expect(await storedBody(kestrel, "a < b")).toBe("a < b");
+      expect((await kestrel.run("createNote", { trigger: { kind: "http", name: "test" }, body: { body: { text: EVIL } } })).status).toBe(400);
+      await kestrel.stop();
+    }
+  });
+
   it("does not count validate.sanitizeHtml for HTML inside a value", async () => {
     expect(await refusal({ steps: { createNote: ["validate.check:notes.body", "validate.sanitizeHtml:body", "content.create:notes"] }, schema: { type: "object", properties: { text: html } } })).toContain('pipeline "createNote" runs content.create:notes');
   });
@@ -245,6 +257,24 @@ describe("a pipeline whose declarations do not say whether the field is cleaned"
     const schema = { anyOf: [{ type: "object", properties: { text: html } }, html] };
     const whole = await findings({ steps: { saveNote: ["validate.sanitizeHtml:body", "revisions.saveCopy:notes"] }, schema, body: "richtext" });
     expect(whole.map(({ check, pipeline }) => [check, pipeline])).toEqual([["html-not-cleaned", "saveNote"]]);
+  });
+
+  it("starts, says that a working copy keeps a text the schema does not mark, and keeps it clean with the steps it names", async () => {
+    const schema = { anyOf: [{ type: "object", properties: { text: html } }, { type: "string" }] };
+    const saveNote: Entry[] = ["validate.check:notes.body", "validate.sanitize:notes.body", "validate.check:notes.body", "revisions.saveCopy:notes"];
+    const site = (list: Entry[]): Site => ({ steps: { importNote: ["validate.sanitizeHtml:body", "content.createWithId:notes"], saveNote: list }, schema, body: "richtext" });
+    const found = await findings(site(saveNote));
+    expect(found.map(({ check, pipeline }) => [check, pipeline])).toEqual([["html-not-cleaned", "saveNote"]]);
+    expect(found[0]?.message).toContain("validate.sanitize:notes.body, which leaves a text as it was sent");
+    const way = site(advised(saveNote, found[0]?.hint ?? ""));
+    expect(await findings(way)).toEqual([]);
+    const kestrel = await bootWith(way);
+    const run = { trigger: { kind: "http" as const, name: "test" }, params: { id: "0a0a0a0a-0000-4000-8000-00000000000a" }, identity: { id: "editor", claims: {} } };
+    const { result } = await kestrel.run("importNote", { ...run, body: { body: "a" } });
+    const expectedUpdatedAt = String(boundaryCast<{ updatedAt: number }>(result, "json").updatedAt);
+    const save = async (body: unknown): Promise<unknown> => (await kestrel.run("saveNote", { ...run, query: { expectedUpdatedAt }, body: { body } })).result;
+    expect(await save(EVIL)).toMatchObject({ snapshot: { body: CLEAN } });
+    await kestrel.stop();
   });
 });
 

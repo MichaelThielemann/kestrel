@@ -439,6 +439,10 @@ Not every file under `packages/contracts/src/` is a contract plus its test. The 
   translation removal, and `missingWriteCompanions` lists the pipelines that change a type without a module's
   companion step for it, shaped for `kestrel.warn`, with the step to add in `hint`. `revisions-default`, `references-default` and `links-default`
   warn from `attach` with it; a pure helper, not a contract.
+- **Texts with HTML in a booted manifest**: a `content@1` provider declares a field that holds HTML with `format: "html"` in
+  the `input` and `output` of its steps, as `content-default` does for `richtext` (`FIELD_SCHEMA` in `helpers/content-schema.ts`).
+  `validate-jsonschema` asks for the cleaning of such a text, and takes every text of a provider that does not come with
+  Kestrel for HTML.
 
 ## Reads a render can see
 

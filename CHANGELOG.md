@@ -1909,6 +1909,8 @@ section and later are checked against the rule reference.
 
 ### Changed
 
+- `content-default`, `site-default`, `contracts`: the steps declare a `richtext` field with `format: "html"`, so `describe()`
+  and the OpenAPI document tell it from a `text` field.
 - `core`: a value other than `null` in a nullable place (`anyOf` with one branch that is not `null`) answers that
   branch's problems, such as `longer than maxLength 255`, instead of `matches none of the 2 anyOf schemas`.
 - `kestrel-ops`: the gate of a deploy records the places of the files in the journal, and `update rollback`, `abort`, `accept`,

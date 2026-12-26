@@ -31,7 +31,7 @@ const CONTENT = { name: "content/default", use: "@michaelthielemann/kestrel-cont
 const SITE = { name: "site/default", use: "@michaelthielemann/kestrel-site-default", provides: ["site@1"], emits: [] };
 const OWN = { name: "own/notes", use: "./modules/own.ts", provides: [], emits: [] };
 
-function context(pipelines: Record<string, PipelineStepManifest[]>, config: Record<string, unknown>, files: Record<string, string> = {}, version = "6.1.0"): RuleContext {
+function context(pipelines: Record<string, PipelineStepManifest[]>, config: Record<string, unknown>, files: Record<string, string> = {}, version = "6.1.0", types: Record<string, unknown> = {}): RuleContext {
   const names = Object.keys(pipelines);
   const manifest = boundaryCast<Manifest>({
     core: { version },
@@ -40,7 +40,7 @@ function context(pipelines: Record<string, PipelineStepManifest[]>, config: Reco
     triggers: { http: names.map((pipeline) => ({ method: "POST", path: `/${pipeline}`, pipeline })), events: [], crons: [] },
   }, "host");
   const pipelineFiles = Object.entries(files).map(([name, file]) => ({ file, pipelines: [name] }));
-  return boundaryCast<RuleContext>({ root: dir, scratch: dir, readFile: readFileOrUndefined, answers: new Map(), bootCheck: { errors: [], warnings: [], notChecked: [], manifest }, project: { input: { config: { modules: [{ use: VALIDATE, config }], triggers: [] }, modules: {}, pipelines: [] }, configFile: join(dir, "kestrel.config.ts"), pipelineFiles } }, "host");
+  return boundaryCast<RuleContext>({ root: dir, scratch: dir, readFile: readFileOrUndefined, answers: new Map(), bootCheck: { errors: [], warnings: [], notChecked: [], manifest }, project: { input: { config: { modules: [{ use: CONTENT.use, config: { types } }, { use: VALIDATE, config }], triggers: [] }, modules: {}, pipelines: [] }, configFile: join(dir, "kestrel.config.ts"), pipelineFiles } }, "host");
 }
 
 describe("validate/raw-html", () => {
@@ -89,6 +89,15 @@ describe("validate/raw-html", () => {
     const found = async (version: string) => (await rawHtmlRule.check(context(pipelines, { schemas: { "notes.body": html } }, {}, version))).map(({ where }) => where.pipeline);
     expect(await found("6.1.0")).toEqual(["ownNote"]);
     expect(await found("7.0.0")).toEqual(["previewPath", "ownNote"]);
+  });
+
+  it("reads from the model which text of a 6.x project holds HTML, since that version does not declare it", async () => {
+    const takesText = { ...create, description: { ...create.description, input: { type: "object", properties: { body: { anyOf: [{ type: "string" }, { type: "null" }] } }, additionalProperties: false } } };
+    const schemas = { "notes.body": { anyOf: [{ type: "object", properties: { text: html } }, { type: "string" }] } };
+    const found = async (body: unknown, version = "6.1.0") => (await rawHtmlRule.check(context({ createNote: [check, sanitize, check, takesText] }, { schemas }, {}, version, { notes: { kind: "multi", fields: { body } } }))).map(({ severity, message }) => [severity, message.includes("add validate.sanitizeHtml:body")]);
+    for (const richtext of ["richtext", { type: "richtext", required: true }]) expect(await found(richtext)).toEqual([["error", true]]);
+    expect(await found("text")).toEqual([]);
+    expect(await found("richtext", "7.0.0")).toEqual([]);
   });
 
   it("stays silent for a stated field, a schema without the mark, a file that cannot be read and a project without the module", async () => {

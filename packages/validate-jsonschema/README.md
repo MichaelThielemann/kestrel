@@ -120,7 +120,8 @@ refuses a pipeline that stores a field with `format: "html"` in its schema unles
   shows as an object or a text, `anyOf: [{ type: "object", … }, { type: "string", format: "html" }]`, needs one of the two and no
   check. Without the mark on the text, `validate.sanitize` leaves a text as it was sent, `validate.check` lets it through, and
   only `validate.sanitizeHtml` counts. A working copy stores the field as it was sent, an object included: `revisions.saveCopy` needs
-  `validate.sanitize` and the check, and `validate.sanitizeHtml` as well when the text has no mark, which the start does not report.
+  `validate.sanitize` and the check, and `validate.sanitizeHtml` as well for a `richtext` field without that mark. A `text` field
+  with such a schema needs no step: its text is plain and stored as it was sent, and no object reaches it.
 
 The message names the collection, the field, the pipeline, the steps to add and their place:
 

@@ -84,7 +84,7 @@ describe("uncleanedWrites", () => {
       expect(of({ type: ["string", "array"] }, cleaning)).toEqual([["content.create:notes", true]]);
       expect(of({}, check, cleaning)).toEqual([]);
     }
-    const inside = store({ type: "object", properties: { body: { type: "string" } }, additionalProperties: false });
+    const inside = store({ type: "object", properties: { body: html }, additionalProperties: false });
     expect(certainty(found([clean, inside]))).toEqual([["content.create:notes", true]]);
   });
 
@@ -94,7 +94,7 @@ describe("uncleanedWrites", () => {
     const plain = htmlFields([["notes.body", { anyOf: [block, { type: "string" }] }]]);
     const whole = step("validate.sanitizeHtml:body", "validate/jsonschema", { writes: ["payload.body?"], input: anything });
     const of = (list: typeof fields, body: Record<string, unknown>, ...steps: PipelineStepManifest[]) => uncleanedWrites(list, { modules, pipelines: [{ name: "write", steps: [...steps, store({ type: "object", properties: { body }, additionalProperties: false })] }], triggers: { http: [], events: [], crons: [] } });
-    const text = { type: ["string", "null"] };
+    const text = { type: ["string", "null"], format: "html" };
     for (const list of [either, plain]) {
       expect(of(list, text, whole)).toEqual([]);
       expect(of(list, text, whole, clean)).toEqual([]);
@@ -112,6 +112,13 @@ describe("uncleanedWrites", () => {
       expect(of(plain, text, whole, ...steps)).toEqual([]);
     }
     expect(of(plain, {}, check, clean, check)).toEqual([]);
+    const plainText = { anyOf: [{ type: "string", maxLength: 80 }, { type: "null" }] };
+    for (const steps of [[], [check], [check, clean, check], [load]]) expect(of(plain, plainText, ...steps)).toEqual([]);
+    expect(certainty(of(either, plainText, check))).toEqual([["content.create:notes", true]]);
+    const foreign = { ...store({ type: "object", properties: { body: plainText }, additionalProperties: false }), module: "own/content" };
+    const ofForeign = uncleanedWrites(plain, { modules: [...modules, module("own/content", "./modules/content.ts", { provides: ["content@1"] })], pipelines: [{ name: "write", steps: [check, foreign] }], triggers: { http: [], events: [], crons: [] } });
+    expect(ofForeign.map(({ certain, hint }) => [certain, hint.split(", or, ")[0]])).toEqual([[true, "add validate.sanitizeHtml:body and validate.check:notes.body behind validate.check:notes.body"]]);
+    expect(of(plain, { anyOf: [text, { type: "null" }] }, check, clean, check)).toHaveLength(1);
     expect(of(plain, text, check, clean, check)).toEqual([
       expect.objectContaining({
         message: 'pipeline "write" cleans the field "body" of "notes" with validate.sanitize:notes.body, which leaves a text as it was sent, since the schema marks HTML with format: "html" only inside an object or a list, and runs content.create:notes, which takes a text only, without validate.sanitizeHtml:body before it, so a script would be stored as it was sent',
@@ -122,6 +129,31 @@ describe("uncleanedWrites", () => {
     expect(advice(either, text)).toBe("add validate.sanitize:notes.body in front of content.create:notes");
     expect(advice(plain, text)).toBe("add validate.sanitizeHtml:body in front of content.create:notes");
     expect(advice(plain, {})).toBe("add validate.check:notes.body, validate.sanitize:notes.body and validate.check:notes.body in front of content.create:notes");
+  });
+
+  it("asks for both cleanings where a step stores a text field as it comes and the schema marks no text", () => {
+    const block = { type: "object", properties: { text: html } };
+    const either = htmlFields([["notes.body", { anyOf: [block, html] }]]);
+    const plain = htmlFields([["notes.body", { anyOf: [block, { type: "string" }] }]]);
+    const whole = step("validate.sanitizeHtml:body", "validate/jsonschema", { writes: ["payload.body?"], input: anything });
+    const copy = step("revisions.saveCopy:notes", "revisions/default", { writes: ["result"], input: anything, storesDocument: true });
+    const of = (list: typeof fields, body: Record<string, unknown>, ...steps: PipelineStepManifest[]) =>
+      uncleanedWrites(list, { modules, pipelines: [{ name: "save", steps: [...steps, copy] }, { name: "write", steps: [whole, check, clean, store({ type: "object", properties: { body }, additionalProperties: false })] }], triggers: { http: [], events: [], crons: [] } }).filter(({ pipeline }) => pipeline === "save");
+    const text = { type: ["string", "null"], format: "html" };
+    expect(of(plain, { type: "string" }, check, clean, check)).toEqual([]);
+    expect(certainty(of(plain, { type: "string" }, check))).toEqual([["revisions.saveCopy:notes", false]]);
+    for (const steps of [[check, clean, whole, check], [check, whole, clean], [clean, whole, check]]) expect(of(plain, text, ...steps)).toEqual([]);
+    expect(of(either, text, check, clean, check)).toEqual([]);
+    expect(of(plain, {}, check, clean, check)).toEqual([]);
+    const [open] = of(plain, text, check, clean, check);
+    expect(open?.certain).toBe(false);
+    expect(open?.message).toContain('cleans the field "body" of "notes" with validate.sanitize:notes.body, which leaves a text as it was sent, since the schema marks HTML with format: "html" only inside an object or a list, and runs revisions.saveCopy:notes without validate.sanitizeHtml:body before it; the step does not declare which fields it takes');
+    expect(open?.hint).toBe('add validate.sanitizeHtml:body and validate.check:notes.body behind validate.check:notes.body, or mark the text in the schema with format: "html" as well');
+    const hints = (...steps: PipelineStepManifest[]) => of(plain, text, ...steps).map(({ certain, hint }) => [certain, hint]);
+    expect(hints()).toEqual([[false, "add validate.check:notes.body, validate.sanitize:notes.body, validate.sanitizeHtml:body and validate.check:notes.body in front of revisions.saveCopy:notes"]]);
+    expect(hints(check, whole, check)).toEqual([[false, "add validate.sanitize:notes.body and validate.check:notes.body behind validate.check:notes.body"]]);
+    expect(hints(clean, whole)).toEqual([[false, "add validate.check:notes.body in front of validate.sanitizeHtml:body and behind it"]]);
+    expect(hints(whole, load, clean, check)).toEqual([[false, "add validate.sanitizeHtml:body and validate.check:notes.body behind validate.check:notes.body"]]);
   });
 
   it("does not take a validate.check that corrects the field for one that cleans it, nor for one that writes HTML behind the cleaning", () => {

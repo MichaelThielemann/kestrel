@@ -6,7 +6,7 @@ export const SLUG_MAX_LENGTH = 255;
 
 export const FIELD_SCHEMA: Record<FieldType, JsonSchema> = {
   text: { type: "string" },
-  richtext: { type: "string" },
+  richtext: { type: "string", format: "html" },
   slug: { type: "string", pattern: "^[a-z0-9]+(?:-[a-z0-9]+)*$", maxLength: SLUG_MAX_LENGTH },
   number: { type: "number" },
   boolean: { type: "boolean" },
