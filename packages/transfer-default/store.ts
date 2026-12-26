@@ -117,11 +117,33 @@ export interface ReadFailure {
   cause?: string;
 }
 
+/** One read of all tasks of a member, from its first chunk to its last. */
+export interface ExportRound {
+  /** Counts from 1. */
+  number: number;
+  /** When its first chunk was read. */
+  since: number;
+  /** Stands for the entries the store held then; `null` when the store of the area cannot be asked. */
+  held: string | null;
+  /** The chunks read so far. */
+  reads: number;
+  /** The total the last chunk answered. */
+  total: number | null;
+  /** Whether the total changed between two chunks of a task. */
+  moved: boolean;
+  /** Stands for what each chunk so far answered. */
+  trace: string;
+  /** The trace of the whole round before it; `null` in the first one. */
+  before: string | null;
+}
+
 /** What an export reads and how far it got: its tasks, the current one and the offset of its next chunk. */
 export interface ExportPlan {
   tasks: ExportTask[];
   task: number;
   offset: number;
+  /** The round of the current member; absent or `null` before its first chunk. */
+  round?: ExportRound | null;
   /** The event of the current chunk was raised at this time and no run has claimed it yet. */
   scheduledAt: number | null;
   /** The number the next entry row of the export gets. */

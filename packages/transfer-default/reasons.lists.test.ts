@@ -9,7 +9,7 @@ const dir = dirname(fileURLToPath(import.meta.url));
 const SOURCES = readdirSync(dir)
   .filter((file) => file.endsWith(".ts") && !file.endsWith(".test.ts") && file !== "reasons.ts")
   .map((file) => ({ file, source: readFileSync(join(dir, file), "utf8") }));
-const EXPORT_FILES: readonly string[] = ["exports.ts", "failedExport.ts", "invalidEntries.ts", "pack.ts"];
+const EXPORT_FILES: readonly string[] = ["exports.ts", "failedExport.ts", "invalidEntries.ts", "pack.ts", "rounds.ts"];
 
 const SETS = { TRANSFER_REQUEST_REASONS, TRANSFER_JOB_REASONS, TRANSFER_ENTRY_REASONS };
 type SetName = keyof typeof SETS;

@@ -60,6 +60,13 @@ account export that sees every field, or leave the area out. `transfer.startExpo
 locales; `transfer.advance` raises one chunk at a time, as large as the `limit` maximum the read steps declare, retries
 a chunk that fails transiently and fails the export, naming the member, when a read is refused. Media files come from
 `media@1`, framing from the media list (with `images.attach` in it); trashed media are not listed and not exported.
+The read pipelines page by `offset`, so an entry that is created, moved or deleted between two chunks can move another one
+past the reader. When a collection or the media took more than one read and something changed meanwhile, the export reads them
+again from the start. It goes on once nothing changed during a round, or two rounds in a row answered the same; after five
+rounds without that it fails with the reason `kept-changing`, and the fix is to export again when less is being changed. Users
+carry no time of their last change, so more than one chunk of them is always read at least twice. The file therefore holds
+every entry the read pipelines show that was there from the start of the export to its end, in every chosen language; one that
+is created or deleted meanwhile may be in it or not.
 A document is in the file with every language that holds a text or a state of its own, complete or not, and with the
 default language when no language is complete, so a draft with cleared required fields is not lost.
 When every read is done the rows are packed into a ZIP archive in the transfer format, every entry checked against the
@@ -518,6 +525,7 @@ a failure is the `details.reason` of the run that could not read an area, for ex
 | `read` | an area of the export could not be read; `cause` holds the reason a failed run gave |
 | `forbidden` | the user who started the export has no right to read an area |
 | `unauthenticated` | the user who started the export could not be identified when an area was read |
+| `kept-changing` | entries of an area were created, changed or deleted during every read of it, so the file could lack some |
 | `attempts` | the work was started `maxAttempts` times without success, and no cause was recorded |
 | `expired` | the export was still running when its time was over |
 | `unknown` | the failure names no reason of this list |

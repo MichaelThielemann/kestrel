@@ -25,6 +25,7 @@ import { whileHeld } from "./hold.ts";
 import { packExport, type Packed } from "./pack.ts";
 import type { TransferJobReason } from "./reasons.ts";
 import { brokenPart } from "./source.ts";
+import { createRounds, keptChanging, MAX_ROUNDS } from "./rounds.ts";
 import { stagedPrefix } from "./staging.ts";
 import { stepOf } from "./steps.ts";
 import { ENTRIES, JOBS, UNCHECKED, UNSCHEDULED, type EntryRow, type ExportPlan, type ExportTask, type JobRow, type Refusal } from "./store.ts";
@@ -132,6 +133,7 @@ export function createExporter(config: TransferConfig, deps: ExporterDeps, info:
   const advancing = createAdvancing(deps.logger, "exports", () => advanceAll());
   const { nudge, track } = advancing;
   const hold = { now, stuckMs, staysHeld: advancing.staysHeld };
+  const rounds = createRounds({ content: deps.content, media: deps.media, now });
   const archivePrefix = (jobId: string): string => `${config.prefix}uploads/${jobId}/`;
 
   const keysOf = async (prefix: string, except?: string): Promise<Result<string[], KestrelError>> => {
@@ -184,6 +186,7 @@ export function createExporter(config: TransferConfig, deps: ExporterDeps, info:
 
   const raise = async (job: JobRow, plan: ExportPlan, task: ExportTask): Promise<KestrelError | null> => {
     if (!routes.has(task.pipeline)) return fail(job, { reason: "route", message: `the export pipeline ${task.pipeline} is not configured any more`, member: memberOf(task) });
+    if ((plan.round?.number ?? 1) > MAX_ROUNDS) return fail(job, keptChanging(memberOf(task)));
     if (job.attempts >= config.maxAttempts) return fail(job, spentRead(job.attempts, plan, memberOf(task)));
     const generation = job.generation + 1;
     const claimed = await db.updateMany<JobRow>(JOBS, { id: job.id, phase: "exporting", generation: job.generation, runId: null }, { generation, plan: { ...plan, scheduledAt: now() }, updatedAt: now() });
@@ -443,6 +446,12 @@ export function createExporter(config: TransferConfig, deps: ExporterDeps, info:
       if (isErr(claimed)) return claimed;
       if (claimed.value !== 1) return ok({ skipped: "claimed by another run" });
       const chunk = info.chunkOf(pipeline);
+      const round = await rounds.begin(plan, chunk);
+      if (isErr(round)) return round;
+      if (round.value !== null) {
+        const noted = await db.updateMany<JobRow>(JOBS, { id: job.value.id, runId }, { plan: { ...plan, round: round.value } });
+        if (isErr(noted)) return noted;
+      }
       const query: Record<string, string> = { ...(chunk === null ? {} : { limit: String(chunk), offset: String(plan.offset) }), ...(task.locale === null ? {} : { locale: task.locale }) };
       return ok({ actor: { userId: job.value.userId }, query, payload: { ...query } });
     },
@@ -460,9 +469,9 @@ export function createExporter(config: TransferConfig, deps: ExporterDeps, info:
       const { items, total } = itemsOf(result);
       const rows = await appendItems(job, plan, task, items);
       if (isErr(rows)) return rows;
-      const step = info.chunkOf(task.pipeline) ?? items.length;
-      const more = total !== null && items.length > 0 && plan.offset + step < total;
-      const next: ExportPlan = { ...plan, task: more ? plan.task : plan.task + 1, offset: more ? plan.offset + step : 0, scheduledAt: null, rows: rows.value, progressAt: now(), failed: null };
+      const position = await rounds.next(plan, { ids: items.map(({ id }) => id), total, size: info.chunkOf(task.pipeline) });
+      if (isErr(position)) return position;
+      const next: ExportPlan = { ...plan, ...position.value, scheduledAt: null, rows: rows.value, progressAt: now(), failed: null };
       const moved = await db.updateMany<JobRow>(JOBS, { id: job.id, runId, phase: "exporting" }, { plan: next, generation: job.generation + 1, runId: null, claimedAt: null, attempts: 0, updatedAt: now() });
       if (isErr(moved)) return moved;
       if (moved.value === 1) return ok({ items: items.length });

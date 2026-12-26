@@ -20,6 +20,7 @@ export const EXPORT_HINTS = {
   "withheld-fields": "export with an account that sees every field, or leave the area out of the export",
   expired: "run transfer.advance every minute; when the export kept moving, export less at once or raise jobRetentionDays",
   "invalid-entry": "change what is named for each entry: shorten a value that is too long, choose the entry again or empty the field where a value is not an id, let the read pipeline show a member that is missing; then export again",
+  "kept-changing": "export again when fewer entries are being created, changed or deleted",
   "not-a-reference": NOT_A_REFERENCE_HINT,
 } as const satisfies Partial<Record<TransferJobReason, string>>;
 
