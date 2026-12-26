@@ -494,6 +494,7 @@ export async function createValidator(config: Config, root: string, logger: Logg
       ok = fn(value);
     } catch (thrown) {
       if (!(thrown instanceof MarkupTooDeep)) throw thrown;
+      fn.errors = null;
       return { ok: false, problems: [{ path: thrown.path === "" ? "/" : thrown.path, message: thrown.message }], unknownProperties: [], tooDeep: thrown };
     }
     return ok ? { ok: true, problems: [], unknownProperties: [] } : { ok: false, problems: format(fn.errors), unknownProperties: unknownPropertiesOf(fn.errors, fn.schema) };
