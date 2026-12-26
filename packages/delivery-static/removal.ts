@@ -6,7 +6,7 @@ import { hashOfStored } from "./encoding.ts";
 import type { DeliveryError, PendingRemoval, RenderUpload, StateRow, StatusRow } from "./types.ts";
 import { COPY_SUFFIX, LOST_RENDER, MARKABLE, PATH_CHANGE, ROW_PAGE, STATE, STATUS } from "./constants.ts";
 import { filesKept, hashesOf, keyFor, transient, withheldWithoutFiles } from "./helpers.ts";
-import { adoption, storeFailure } from "./leftfiles.ts";
+import { adoption, dueOf, pendingOf, storeFailure } from "./leftfiles.ts";
 import type { Runtime } from "./runtime.ts";
 
 /** Files the store did not remove, and why. */
@@ -24,7 +24,7 @@ interface OwnFiles {
 
 export function createRemoval(rt: Runtime) {
   const { config, blobs, db, logger, now, claimTtlMs } = rt.env;
-  const { dbFailure, maskEarlierError } = rt.base;
+  const { dbFailure, maskEarlierError, pagedRows } = rt.base;
 
   const isMissing = async (key: string): Promise<boolean> => {
     try {
@@ -263,6 +263,16 @@ export function createRemoval(rt: Runtime) {
     return isErr(settled) ? settled : ok({ complete: held.value.length === Object.keys(noted).length });
   };
 
+  const staysAt = async (path: string): Promise<Result<(key: string, hash?: string) => boolean, DeliveryError>> => {
+    const entries: PendingRemoval[] = [];
+    const walked = await pagedRows({ removeAt: { ne: null } }, (rows) => {
+      for (const row of rows) entries.push(...dueOf(pendingOf(row) ?? [], now()).waiting.filter((entry) => entry.path === path));
+      return ok();
+    });
+    if (isErr(walked)) return walked;
+    return ok((key, hash) => entries.some(({ keys, expected }) => keys.includes(key) && (hash === undefined || expected === undefined || expected[key] === hash)));
+  };
+
   const settleHeld = async ({ path, output, hashes }: RenderUpload, held: readonly string[]): Promise<Result<void, DeliveryError>> => {
     const isOwn = (row: StatusRow): boolean => row.type === output.type && row.docId === output.docId && row.locale === output.locale;
     const holdsOwn = (row: StatusRow, key: string): boolean => hashesOf(row)?.[key]?.includes(hashes[key] ?? "") === true;
@@ -282,7 +292,9 @@ export function createRemoval(rt: Runtime) {
       if (others.length > 0) warn("that page is rendered again, because the late render replaced its file");
       return afterRemoval(path);
     }
-    const foreign = held.filter((key) => !keeping.some((row) => holdsOwn(row, key)));
+    const stays = await staysAt(path);
+    if (isErr(stays)) return stays;
+    const foreign = held.filter((key) => !keeping.some((row) => holdsOwn(row, key)) && !stays.value(key, hashes[key]));
     if (foreign.length === 0) return ok();
     const claims = await dropClaims(keeping, foreign);
     if (isErr(claims)) return claims;
@@ -306,7 +318,9 @@ export function createRemoval(rt: Runtime) {
 
   const settleNote = async (note: RenderUpload | { path: string; keys: string[] }): Promise<Result<{ complete: boolean }, DeliveryError>> => {
     if ("output" in note) return settleUpload(note);
-    const removed = await removeStaleKeys(note.path, note.keys);
+    const stays = await staysAt(note.path);
+    if (isErr(stays)) return stays;
+    const removed = await removeStaleKeys(note.path, note.keys.filter((key) => !stays.value(key)));
     return isErr(removed) ? removed : ok({ complete: true });
   };
 

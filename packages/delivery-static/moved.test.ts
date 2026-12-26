@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { afterEach, describe, expect, it } from "vitest";
 import type { Blobstore } from "@michaelthielemann/kestrel-contracts/blobstore";
 import type { ContentModel } from "@michaelthielemann/kestrel-contracts/content";
@@ -501,6 +501,46 @@ describe("delivery/static: re-rendering moved outputs", () => {
     expectOk(await next.resumeStale());
     expect(await h.marked()).not.toContain(`${linker}/de`);
     expect(h.html("/linker")).toContain('href="/a"');
+  });
+
+  const noteOf = (content: string, hashed: boolean) => {
+    const key = keyFor("site/", "/a", "html");
+    return { path: "/a", keys: [key], ...(hashed ? { hashes: { [key]: createHash("sha256").update(content).digest("hex") } } : {}) };
+  };
+
+  it.each([
+    ["this release", true],
+    ["an earlier release", false],
+  ])("the recovery pass keeps the file of a moved page until its time, although a note of %s about the render that wrote it is left", async (_release, hashed) => {
+    const h = await routedDelivery(new Set(), { movedFilesSeconds: 120 });
+    const a = await h.create({ slug: "a", title: "A", status: "published" });
+    expectOk(await h.delivery.publish("pages", a));
+    const written = h.html("/a") ?? "";
+    const note = { ...noteOf(written, hashed), ...(hashed ? { output: { type: "pages", docId: a, locale: "de" } } : {}) };
+    expectOk(await h.db.createOne(STATE, { id: "lost-render:left", value: JSON.stringify(note), seq: null, updatedAt: 0 }));
+    await h.update(a, { slug: "a-neu" });
+    expectOk(await h.delivery.publish("pages", a));
+    expect(h.html("/a")).toBe(written);
+
+    expectOk(await (await h.restart()).resumeStale());
+    expect(h.html("/a")).toBe(written);
+    expect(h.html("/a-neu")).not.toBeNull();
+    expect(expectOk(await h.db.count(STATE, { id: "lost-render:left" }))).toBe(0);
+  });
+
+  it("the recovery pass removes what a late render wrote over the file of a moved page", async () => {
+    const h = await routedDelivery(new Set(), { movedFilesSeconds: 120 });
+    const a = await h.create({ slug: "a", title: "A", status: "published" });
+    expectOk(await h.delivery.publish("pages", a));
+    await h.update(a, { slug: "a-neu" });
+    expectOk(await h.delivery.publish("pages", a));
+    h.blobs.files.set(keyFor("site/", "/a", "html"), "<h1>Late</h1>");
+    const note = { ...noteOf("<h1>Late</h1>", true), output: { type: "pages", docId: a, locale: "de" } };
+    expectOk(await h.db.createOne(STATE, { id: "lost-render:late", value: JSON.stringify(note), seq: null, updatedAt: 0 }));
+
+    expectOk(await (await h.restart()).resumeStale());
+    expect(h.html("/a")).toBeNull();
+    expect(h.html("/a-neu")).not.toBeNull();
   });
 
   it("renaming a parent re-renders its subpages at their new paths", async () => {
