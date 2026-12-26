@@ -37,6 +37,8 @@ export interface LoadedEntry {
   payload: Record<string, unknown>;
   files: UploadedFile[];
   remap: Remap;
+  /** The creator of the job agreed that its writes delete undeclared parts of stored entries. */
+  removeUndeclared?: true;
   /** For an entry of a content collection: what the file holds of its document. */
   importedDocument?: ImportedDocument;
 }

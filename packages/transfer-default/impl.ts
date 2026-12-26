@@ -9,7 +9,7 @@ import type { ExportRoute, NotChecked } from "./derive.ts";
 import { createControl, stopBlocking, type Control } from "./control.ts";
 import { createExporter, type Exporter } from "./exports.ts";
 import { createScheduler, type Scheduler, type SchedulerDeps } from "./jobs.ts";
-import type { BrokenSummary, IncompleteSummary, OverwriteSummary } from "./plan.ts";
+import type { BrokenSummary, IncompleteSummary, OverwriteSummary, UndeclaredSummary } from "./plan.ts";
 import { chosenBlockFields } from "./hidden-blocks.ts";
 import type { Manifest } from "./format.ts";
 import { LIMIT_HINTS, OPEN_UPLOADS_HINT, UPLOAD_AGAIN_HINT } from "./hints.ts";
@@ -39,6 +39,8 @@ export interface JobView {
   includeBroken: boolean;
   /** Whether the creator agreed that an overwrite removes the hidden blocks of stored documents that the file lacks. */
   removeHiddenBlocks: boolean;
+  /** Whether the creator agreed that an overwrite deletes what the stored documents hold and the site no longer declares. */
+  removeUndeclared: boolean;
   /** After the check pass of a file that marks collections as lacking hidden blocks: per such collection, how many entries would overwrite a stored document that has hidden blocks in a marked field. */
   hiddenBlocks: Record<string, number> | null;
   /** Whether the job leaves hidden blocks out of the block fields its routes name: an export started with `omitHiddenBlocks`, or an import whose check pass was started with it. */
@@ -61,6 +63,8 @@ export interface JobView {
   broken: BrokenSummary | null;
   /** After the check pass of an import: how many entries it leaves out or writes offline because a required field is empty, per choice of `includeBroken` and `removeHiddenBlocks` and per `conflictMode`, in total and per area; `null` before it and for an export. */
   incomplete: IncompleteSummary | null;
+  /** After the check pass of an import: what an import with `conflictMode` `overwrite` deletes of stored documents because the site no longer declares it, and the numbers of `overwrite` and `incomplete` with `removeUndeclared`, without which it leaves these entries as they are; `null` before it, for an export and when it deletes none. */
+  undeclared: UndeclaredSummary | null;
   /** In phase `checked`: how many entries the check pass found conflicting, changed or invalid; `null` in every other phase and for an export. */
   blocking: number | null;
   /** In phase `checked`: whether `transfer.confirm` with `conflictMode` `stop` refuses to start (`blocking` above 0); `null` in every other phase and for an export. */
@@ -115,8 +119,8 @@ export interface TransferDefault {
   sweep(): Promise<Result<{ removed: number }, KestrelError>>;
   /** Starts the check pass of the caller's staged or checked job in `mode`; `omitHiddenBlocks` drops the hidden blocks of the incoming documents from the block fields their export routes name. */
   check(jobId: string, userId: string, mode: Mode, omitHiddenBlocks?: boolean): Promise<Result<JobView, KestrelError>>;
-  /** Confirms the caller's checked job and starts its import; `removeHiddenBlocks` lets an overwrite remove stored hidden blocks the file lacks. */
-  confirm(jobId: string, userId: string, conflictMode: ConflictMode, includeBroken: boolean, removeHiddenBlocks?: boolean): Promise<Result<JobView, KestrelError>>;
+  /** Confirms the caller's checked job and starts its import; `removeHiddenBlocks` lets an overwrite remove stored hidden blocks the file lacks, `removeUndeclared` what the stored documents hold and the site no longer declares. */
+  confirm(jobId: string, userId: string, conflictMode: ConflictMode, includeBroken: boolean, removeHiddenBlocks?: boolean, removeUndeclared?: boolean): Promise<Result<JobView, KestrelError>>;
   /** Cancels a job; entries already written stay, and an open upload loses its parts. With `kind`, a job of the other kind is not found, exactly like an unknown id. */
   cancel(jobId: string, kind?: JobKind): Promise<Result<JobView, KestrelError>>;
   /** Schedules the failed entries of the caller's finished job again. */
@@ -176,6 +180,7 @@ function viewOf(row: JobRow, exports: readonly ExportRoute[], notChecked: NotChe
     conflictMode: row.conflictMode,
     includeBroken: row.includeBroken,
     removeHiddenBlocks: row.removeHiddenBlocks === true,
+    removeUndeclared: row.removeUndeclared === true,
     hiddenBlocks: row.hiddenBlocks ?? null,
     omitHiddenBlocks: (row.omitHiddenBlockFields ?? null) !== null || row.plan?.omitHiddenBlocks === true,
     omittableBlockFields: omittableOf(row, exports),
@@ -185,6 +190,7 @@ function viewOf(row: JobRow, exports: readonly ExportRoute[], notChecked: NotChe
     overwrite: row.overwrite ?? null,
     broken: row.broken ?? null,
     incomplete: row.incomplete ?? null,
+    undeclared: row.undeclared ?? null,
     blocking: isCheckedImport(row) ? stopBlocking(row.summary) : null,
     stopBlocked: isCheckedImport(row) ? stopBlocking(row.summary) > 0 : null,
     finishedAt: row.finishedAt,
@@ -340,7 +346,7 @@ export async function createTransferDefault(config: TransferConfig, deps: Omit<S
     exporter,
     attached,
     check: async (jobId, userId, mode, omitHiddenBlocks = false) => started(await control.check(jobId, userId, mode, omitHiddenBlocks)),
-    confirm: async (jobId, userId, conflictMode, includeBroken, removeHiddenBlocks = false) => started(await control.confirm(jobId, userId, conflictMode, includeBroken, removeHiddenBlocks)),
+    confirm: async (jobId, userId, conflictMode, includeBroken, removeHiddenBlocks = false, removeUndeclared = false) => started(await control.confirm(jobId, userId, conflictMode, includeBroken, removeHiddenBlocks, removeUndeclared)),
     cancel: async (jobId, kind) => started(await control.cancel(jobId, kind)),
     retry: async (jobId, userId) => started(await control.retry(jobId, userId)),
 

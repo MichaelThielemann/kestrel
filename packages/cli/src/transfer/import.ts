@@ -13,6 +13,8 @@ export interface ImportChoice {
   includeBroken: boolean;
   /** Let an overwrite remove the hidden blocks of stored documents that the file lacks; without it such entries are skipped. */
   removeHiddenBlocks: boolean;
+  /** Let an overwrite delete what stored documents hold and the site no longer declares; without it such entries are skipped. */
+  removeUndeclared: boolean;
   /** Drop the hidden blocks of the file's documents from the block fields the server's export routes name, as if the file were marked; the server refuses it when no collection of the file names any. */
   omitHiddenBlocks: boolean;
   partBytes: number;
@@ -27,6 +29,7 @@ export interface ImportResult {
 /** Asks whether to go on although stored content will be replaced; `lines` say what is at risk. */
 export type ConfirmLoss = (lines: readonly string[]) => Promise<boolean>;
 
+const PLACES_TOLD = 5;
 
 function count(summary: unknown, statuses: readonly string[]): number {
   if (!isRecord(summary)) return 0;
@@ -69,18 +72,43 @@ function isWritten(line: Record<string, unknown>, choice: ImportChoice): boolean
   if (!isRecord(plan)) return line.check === "new" || (overwriting && (line.check === "changed" || line.check === "conflict"));
   if (plan.action !== "write" && !(overwriting && plan.action === "replace")) return false;
   const requires: unknown[] = Array.isArray(plan.requires) ? plan.requires : [];
-  return requires.every((option) => (option === "includeBroken" && choice.includeBroken) || (option === "removeHiddenBlocks" && choice.removeHiddenBlocks));
+  return requires.every((option) => (option === "includeBroken" && choice.includeBroken) || (option === "removeHiddenBlocks" && choice.removeHiddenBlocks) || (option === "removeUndeclared" && choice.removeUndeclared));
+}
+
+function entryName(line: Record<string, unknown>): string {
+  const area = line.area === "content" && typeof line.collection === "string" ? `content.${line.collection}` : String(line.area);
+  const name = typeof line.label === "string" && line.label !== "" ? line.label : String(line.sourceId);
+  return `${area} ${name}${typeof line.locale === "string" ? ` (${line.locale})` : ""}`;
 }
 
 function brokenLines(report: readonly unknown[], choice: ImportChoice): string[] {
   return report.filter(isRecord).flatMap((line) => {
     const broken = isRecord(line.problems) && Array.isArray(line.problems.broken) ? line.problems.broken.filter(isRecord) : [];
     if (broken.length === 0 || !isWritten(line, choice)) return [];
-    const area = line.area === "content" && typeof line.collection === "string" ? `content.${line.collection}` : String(line.area);
-    const name = typeof line.label === "string" && line.label !== "" ? line.label : String(line.sourceId);
-    const locale = typeof line.locale === "string" ? ` (${line.locale})` : "";
-    return [`  ${area} ${name}${locale}: ${broken.map((ref) => `${String(ref.field)} → ${String(ref.target)} ${String(ref.id)}`).join(", ")}`];
+    return [`  ${entryName(line)}: ${broken.map((ref) => `${String(ref.field)} → ${String(ref.target)} ${String(ref.id)}`).join(", ")}`];
   });
+}
+
+const numberOf = (value: unknown): number => (typeof value === "number" ? value : 0);
+
+interface Undeclared {
+  lines: string[];
+  unhidden: number;
+}
+
+function undeclaredEntries(report: readonly unknown[], choice: ImportChoice): Undeclared {
+  const found: Undeclared = { lines: [], unhidden: 0 };
+  for (const line of report.filter(isRecord)) {
+    const loss = isRecord(line.problems) ? line.problems.undeclared : undefined;
+    if (!isRecord(loss) || !isRecord(line.overwrite) || line.overwrite.action !== "replace" || !isWritten(line, { ...choice, removeUndeclared: true })) continue;
+    const places = Array.isArray(loss.places) ? loss.places.filter(isRecord) : [];
+    const told = places.slice(0, PLACES_TOLD).map((place) => `${String(place.path)}${place.kind === "type" ? ` (block ${String(place.name)})` : place.kind === "value" ? " (all of it)" : ""}`);
+    const more = numberOf(loss.total) - told.length;
+    const unhidden = numberOf(loss.unhidden);
+    found.lines.push(`  ${entryName(line)}: ${told.join(", ")}${more > 0 ? ` and ${more} more` : ""}${unhidden === 0 ? "" : `; ${counted(unhidden, "hidden block becomes visible to visitors", "hidden blocks become visible to visitors")}`}`);
+    found.unhidden += unhidden;
+  }
+  return found;
 }
 
 function totalOf(counts: unknown): Record<string, unknown> {
@@ -122,6 +150,10 @@ function brokenCounts(job: Record<string, unknown>, choice: ImportChoice): { ski
   return { ...leftOut(totalOf(job.broken), choice), hidden };
 }
 
+function onlyWith(n: number, all: number, option: string): string {
+  return n <= 0 ? "" : `, ${n === all ? "" : `${n} of them `}only together with ${option}`;
+}
+
 function counted(n: number, one: string, many: string): string {
   return n === 1 ? `1 ${one}` : `${n} ${many}`;
 }
@@ -141,14 +173,19 @@ export async function runImport(client: TransferClient, file: string, choice: Im
   const id = await upload(client, file, choice.partBytes, reporter);
   await client.call("transfer.stage", { params: { id } });
   await client.call("transfer.check", { params: { id }, json: { mode: choice.mode, ...(choice.omitHiddenBlocks ? { omitHiddenBlocks: true } : {}) } });
-  const checked = await waitFor(client, id, ["checked"], reporter);
+  const found = await waitFor(client, id, ["checked"], reporter);
+  const deletes = choice.conflictMode === "overwrite" && isRecord(found.undeclared) ? found.undeclared : undefined;
+  const checked = deletes !== undefined && choice.removeUndeclared ? { ...found, overwrite: deletes.overwrite, incomplete: deletes.incomplete } : found;
+  const report = deletes === undefined ? [] : await readReport(client, id);
+  const undeclared = undeclaredEntries(report, choice);
+  const kept = choice.removeUndeclared ? { lines: [], unhidden: 0 } : undeclaredEntries(report, { ...choice, removeHiddenBlocks: true });
   const out = reporter.progress;
   writeLines(out, ["check:", ...overview(checked.summary)]);
   const { replaced, hidden } = overwriteCounts(checked, choice);
   const incomplete = incompleteCounts(checked, choice);
   const broken = brokenCounts(checked, choice);
   const refused = choice.conflictMode === "stop" && checked.stopBlocked === true;
-  const left = count(checked.summary, ["changed", "conflict"]) - replaced - (choice.removeHiddenBlocks ? 0 : hidden) - incomplete.stored - broken.stored;
+  const left = count(checked.summary, ["changed", "conflict"]) - replaced - (choice.removeHiddenBlocks ? 0 : hidden) - incomplete.stored - broken.stored - kept.lines.length;
   const notices = ["The import is not undone automatically. Cancelling keeps what was imported so far."];
   if (choice.mode === "migration") {
     notices.push("Creation, change and upload dates are set to the time of the import. Version history and the audit log are not transferred.");
@@ -157,8 +194,13 @@ export async function runImport(client: TransferClient, file: string, choice: Im
   if (left > 0 && choice.conflictMode !== "stop") notices.push(counted(left, "changed or conflicting entry is left as it is.", "changed or conflicting entries are left as they are."));
   const lacking = choice.omitHiddenBlocks ? "the import leaves out the hidden blocks" : "the file lacks the hidden blocks";
   if (hidden > 0 && !choice.removeHiddenBlocks) notices.push(counted(hidden, `entry is left as it is because ${lacking} its stored document has; --remove-hidden-blocks replaces it as well.`, `entries are left as they are because ${lacking} their stored documents have; --remove-hidden-blocks replaces them as well.`));
+  if (kept.lines.length > 0) {
+    const also = onlyWith(kept.lines.length - undeclared.lines.length, kept.lines.length, "--remove-hidden-blocks");
+    notices.push(counted(kept.lines.length, `entry is left as it is because replacing it deletes parts of its stored document that the site no longer declares; --remove-undeclared replaces it as well${also}:`, `entries are left as they are because replacing them deletes parts of their stored documents that the site no longer declares; --remove-undeclared replaces them as well${also}:`), ...kept.lines);
+  }
   if (!refused) {
-    const also = broken.hidden > 0 ? `, ${broken.hidden === broken.skipped ? "" : `${broken.hidden} of them `}only together with --remove-hidden-blocks` : "";
+    const undeclaredToo = choice.includeBroken || choice.removeUndeclared ? 0 : undeclaredEntries(report, { ...choice, includeBroken: true, removeHiddenBlocks: true }).lines.length - kept.lines.length;
+    const also = `${onlyWith(broken.hidden, broken.skipped, "--remove-hidden-blocks")}${onlyWith(undeclaredToo, broken.skipped, "--remove-undeclared")}`;
     if (broken.skipped > 0) notices.push(counted(broken.skipped, `entry is left out because a link or media id in it points at nothing; --include-broken imports it${also}.`, `entries are left out because a link or media id in them points at nothing; --include-broken imports them${also}.`));
     if (incomplete.skipped > 0) notices.push(counted(incomplete.skipped, "entry is left out because it would put an empty required field into live content.", "entries are left out because they would put an empty required field into live content."));
     if (incomplete.offline > 0) notices.push(`${counted(incomplete.offline, "entry is", "entries are")} imported offline because of an empty required field.`);
@@ -175,9 +217,13 @@ export async function runImport(client: TransferClient, file: string, choice: Im
     ];
     const absent = choice.omitHiddenBlocks ? "the import leaves out" : "the file does not carry";
     if (hidden > 0 && choice.removeHiddenBlocks) risk.push(counted(hidden, `entry loses the hidden blocks of its stored document, which ${absent}.`, `of them lose the hidden blocks of their stored documents, which ${absent}.`));
+    if (choice.removeUndeclared && undeclared.lines.length > 0) {
+      risk.push(counted(undeclared.lines.length, "entry loses parts of its stored document that the site no longer declares:", "of them lose parts of their stored documents that the site no longer declares:"), ...undeclared.lines);
+      if (undeclared.unhidden > 0) risk.push(counted(undeclared.unhidden, "block that is hidden in the stored content becomes visible to visitors, because the mark that hides it is among these parts.", "blocks that are hidden in the stored content become visible to visitors, because the marks that hide them are among these parts."));
+    }
     if (!(await confirmLoss(risk))) throw new TransferError(`nothing was imported; the checked job ${id} stays until the server removes it`);
   }
-  await client.call("transfer.confirm", { params: { id }, json: { conflictMode: choice.conflictMode, ...(choice.includeBroken ? { includeBroken: true } : {}), ...(choice.removeHiddenBlocks ? { removeHiddenBlocks: true } : {}) } }).catch(adding((error) => (error.uncertain ? `it is not known whether the import ${id} began` : `the import ${id} did not begin, and nothing was imported`)));
+  await client.call("transfer.confirm", { params: { id }, json: { conflictMode: choice.conflictMode, ...(choice.includeBroken ? { includeBroken: true } : {}), ...(choice.removeHiddenBlocks ? { removeHiddenBlocks: true } : {}), ...(choice.removeUndeclared ? { removeUndeclared: true } : {}) } }).catch(adding((error) => (error.uncertain ? `it is not known whether the import ${id} began` : `the import ${id} did not begin, and nothing was imported`)));
   const job = await waitFor(client, id, ["finished"], reporter).catch(adding((error) => (error instanceof JobEnded ? "what it imported until then stays" : `the import ${id} had begun, and the end of this command does not stop it; whether it still runs is not known, and what it imported stays`)));
   writeLines(out, ["import:", ...overview(job.summary)]);
   return { job, report: await readReport(client, id).catch(adding(() => `the import ${id} is finished, only its report is missing`)) };

@@ -130,7 +130,7 @@ describe("content/default: fields a run must leave as they are", () => {
   });
 
   it("names none whose text the rule of its places cannot read", async () => {
-    const unreadable: Completeness = { targets: () => ["pages.proof"], gaps: () => { throw new MarkupRefused("markup-too-deep", "/1/text"); }, withoutEmptyTexts: (_target, value) => value, withoutUndeclared: (_target, value) => ({ value }) };
+    const unreadable: Completeness = { targets: () => ["pages.proof"], gaps: () => { throw new MarkupRefused("markup-too-deep", "/1/text"); }, withoutEmptyTexts: (_target, value) => value, withoutUndeclared: (_target, value) => ({ value }), undeclared: () => ({ places: [], total: 0, unhidden: 0 }) };
     const content = await boot(undefined, undefined, unreadable);
     const id = await page(content);
     const save = (shown?: readonly string[]) => run(content, [COMPLETE, "content.update:pages"], { params: { id }, body: { title: "Neu" } }, undefined, shown);
@@ -148,7 +148,7 @@ describe("content/default: fields a run must leave as they are", () => {
     };
     const content = await boot();
     const [whole, gap] = [await page(content), await page(content, { proof: "", code: "b" })];
-    const unreadable = (field: string): Completeness => ({ targets: () => [`pages.${field}`], gaps: () => { throw new MarkupRefused("markup-too-deep", "/1/text"); }, withoutEmptyTexts: (_target, value) => value, withoutUndeclared: (_target, value) => ({ value }) });
+    const unreadable = (field: string): Completeness => ({ targets: () => [`pages.${field}`], gaps: () => { throw new MarkupRefused("markup-too-deep", "/1/text"); }, withoutEmptyTexts: (_target, value) => value, withoutUndeclared: (_target, value) => ({ value }), undeclared: () => ({ places: [], total: 0, unhidden: 0 }) });
     const texts = [await save(content, whole, ["title"]), await save(content, gap, ["title"], "Neu")];
     for (const field of ["title", "proof"]) {
       const strict = await boot(undefined, undefined, unreadable(field));

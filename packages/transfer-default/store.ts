@@ -1,7 +1,8 @@
 import type { Document, Schema } from "@michaelthielemann/kestrel-contracts/persistence2";
+import type { UndeclaredLoss } from "@michaelthielemann/kestrel-contracts/completeness";
 import type { FoundRef, ImportCheckStatus, ImportPathCheck, TransferReportLine } from "@michaelthielemann/kestrel-contracts/transferContext";
 import type { ImportGaps } from "@michaelthielemann/kestrel-contracts/importGaps";
-import type { BrokenSummary, IncompleteSummary, OverwritePlan, OverwriteSummary } from "./plan.ts";
+import type { BrokenSummary, IncompleteSummary, OverwritePlan, OverwriteSummary, UndeclaredSummary } from "./plan.ts";
 import type { Part } from "./source.ts";
 import type { TransferLimit } from "./reasons.ts";
 
@@ -29,8 +30,10 @@ export const JOBS_SCHEMA: Schema = {
   conflictMode: "string",
   includeBroken: "boolean",
   removeHiddenBlocks: "boolean",
+  removeUndeclared: "boolean",
   omitHiddenBlockFields: "json",
   hiddenBlocks: "json",
+  undeclared: "json",
   nonce: "string",
   generation: "number",
   wave: "number",
@@ -186,6 +189,8 @@ export interface EntryCheck {
   defer?: string[];
   /** For an entry of a collection the file marks as lacking hidden blocks: the marked fields of the stored document that hold hidden blocks, with how many, or `null` for each marked field when the document could not be read. */
   hiddenBlocks?: Array<{ field: string; count: number | null }>;
+  /** What writing the entry over the stored document deletes there because the site no longer declares it. */
+  undeclared?: UndeclaredLoss;
   /** The empty required places the entry would bring into live content, and what the import does with the entry instead. */
   incomplete?: ImportGaps;
 }
@@ -232,6 +237,8 @@ export interface JobRow extends Document {
   includeBroken: boolean;
   /** Whether an overwrite may remove stored hidden blocks the file lacks. */
   removeHiddenBlocks: boolean;
+  /** Whether an overwrite may delete what the stored documents hold and the site no longer declares; `null` in a job of an older release. */
+  removeUndeclared?: boolean | null;
   /** Per collection, the fields the import drops the hidden blocks of the incoming documents from, resolved when the check pass started with `omitHiddenBlocks`; `null` without the option. */
   omitHiddenBlockFields: Record<string, string[]> | null;
   /** Per marked collection, how many entries the check found overwriting stored hidden blocks; `null` before the check pass. */
@@ -256,6 +263,8 @@ export interface JobRow extends Document {
   broken?: BrokenSummary | null;
   /** After the check pass of an import: how many entries it leaves out or writes offline because a required field is empty, per choice of `includeBroken` and `removeHiddenBlocks` and per `conflictMode`; `null` before it. */
   incomplete?: IncompleteSummary | null;
+  /** After the check pass of an import: what an overwrite deletes of stored documents because the site no longer declares it; `null` before it and when it deletes none. */
+  undeclared?: UndeclaredSummary | null;
   finishedAt: number | null;
   kind: JobKind;
   plan: ExportPlan | null;
@@ -340,4 +349,4 @@ export const UNSCHEDULED = { ...UNJUDGED, generation: 0 } as const satisfies Par
 export const NOTHING_STORED = 0;
 
 /** The members of a new job that only the check pass and the import set. */
-export const UNCHECKED = { mode: null, conflictMode: null, includeBroken: false, removeHiddenBlocks: false, omitHiddenBlockFields: null, hiddenBlocks: null, overwrite: null, broken: null, incomplete: null, nonce: null, generation: 0, wave: null, waves: null, planned: false, busyAt: 0, summary: null, finishedAt: null, kind: "import", plan: null, runId: null, claimedAt: null, attempts: 0, exportLock: null } as const satisfies Partial<JobRow>;
+export const UNCHECKED = { mode: null, conflictMode: null, includeBroken: false, removeHiddenBlocks: false, removeUndeclared: false, omitHiddenBlockFields: null, hiddenBlocks: null, undeclared: null, overwrite: null, broken: null, incomplete: null, nonce: null, generation: 0, wave: null, waves: null, planned: false, busyAt: 0, summary: null, finishedAt: null, kind: "import", plan: null, runId: null, claimedAt: null, attempts: 0, exportLock: null } as const satisfies Partial<JobRow>;

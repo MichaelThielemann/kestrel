@@ -59,7 +59,7 @@ describe("deriveTransferPipelines", () => {
 
   it("checks with the steps known to write nothing, the owning module's plan steps and transfer.recordCheck, and names the steps it leaves out", () => {
     const derived = deriveTransferPipelines(SAVE, ROUTES, { moduleOf });
-    expect(steps("checkCreatePage")).toEqual(["transfer.loadEntry:importCreatePage", "authn.identifyActor", "references.remap:pages", "authz.requireRole", "authz.require:pages.write", "validate.check:pages.body", "content.planImport:pages?origin=new", "site.planImport:pages", "transfer.recordCheck:importCheck,foundRefs"]);
+    expect(steps("checkCreatePage")).toEqual(["transfer.loadEntry:importCreatePage", "authn.identifyActor", "references.remap:pages", "authz.requireRole", "authz.require:pages.write", "validate.check:pages.body", "content.planImport:pages?origin=new", "site.planImport:pages", "transfer.recordCheck:importCheck,foundRefs,importLoss"]);
     expect(steps("checkMedia")).toEqual(["transfer.loadEntry:importMedia", "authn.identifyActor", "authz.require:media.write", "sanitize.svg", "media.planImport", "transfer.recordCheck:importCheck"]);
     expect(steps("checkUser")).toEqual(["transfer.loadEntry:importUser", "authn.identifyActor", "authz.require:users.manage", "authz.validateRoles:roles", "authn.planImport", "transfer.recordCheck:importCheck"]);
     expect(derived.notChecked).toContainEqual({ pipeline: "checkCreatePage", step: "project.audit" });
@@ -75,7 +75,7 @@ describe("deriveTransferPipelines", () => {
       expect(notChecked).toEqual([{ pipeline: "checkSetRedirects", step: "redirects.validate" }]);
       return pipelines.find(({ name }) => name === "checkSetRedirects")?.steps;
     };
-    const plan = ["content.planImport:redirects?completeWhen=true", "transfer.recordCheck:importCheck"];
+    const plan = ["content.planImport:redirects?completeWhen=true", "transfer.recordCheck:importCheck,importLoss"];
     expect(check([{ name: "redirects/default", steps: ["redirects.correct", "redirects.validate"] }])).toEqual(["transfer.loadEntry:importSetRedirects", "authn.identifyActor", "redirects.correct", ...plan]);
     expect(check([{ name: "redirects/default", steps: ["redirects.validate"] }])).toEqual(["transfer.loadEntry:importSetRedirects", "authn.identifyActor", ...plan]);
     expect(check([{ name: "project/redirects", steps: ["redirects.correct", "redirects.validate"] }])).toEqual(["transfer.loadEntry:importSetRedirects", "authn.identifyActor", ...plan]);
@@ -99,7 +99,7 @@ describe("deriveTransferPipelines", () => {
     expect(of("importUpdatePage")).toContain(`${judge}&origin=import`);
     expect(of("importSetSettings")).toContain("content.complete:settings?origin=import");
     const plan = "content.planComplete:pages?status=published&initial=draft";
-    expect(of("checkCreatePage")?.slice(-4)).toEqual(["content.planImport:pages?origin=new", `${plan}&guarded=true`, "site.planImport:pages", "transfer.recordCheck:importCheck,importGaps"]);
+    expect(of("checkCreatePage")?.slice(-4)).toEqual(["content.planImport:pages?origin=new", `${plan}&guarded=true`, "site.planImport:pages", "transfer.recordCheck:importCheck,importLoss,importGaps"]);
     expect(of("checkUpdatePage")).toContain(plan);
     expect(of("checkSetSettings")).toContain("content.planComplete:settings");
     expect(derived.notChecked.filter(({ step }) => step.startsWith("content."))).toEqual([]);
@@ -116,7 +116,7 @@ describe("deriveTransferPipelines", () => {
     ];
     const derived = deriveTransferPipelines(save, routes, { moduleOf }).pipelines;
     const of = (name: string) => derived.find((pipeline) => pipeline.name === name)?.steps;
-    expect(of("importUpdatePage")).toEqual(["transfer.loadEntry:importUpdatePage", "authn.identifyActor", { atomic: ["workflow.guard:pages?origin=import", "content.update:pages", "transfer.recordWrite", "site.indexPath:pages"] }]);
+    expect(of("importUpdatePage")).toEqual(["transfer.loadEntry:importUpdatePage", "authn.identifyActor", { atomic: ["workflow.guard:pages?origin=import", "content.update:pages?origin=import", "transfer.recordWrite", "site.indexPath:pages"] }]);
     expect(of("importSetSettings")).toEqual(["transfer.loadEntry:importSetSettings", "authn.identifyActor", "content.set:settings?origin=import", "transfer.recordWrite"]);
     expect(of("checkUpdatePage")).toContain("content.planImport:pages");
     expect(of("checkSetSettings")).toContain("content.planImport:settings?completeWhen=true");
@@ -132,7 +132,7 @@ describe("deriveTransferPipelines", () => {
   const importUpdate = () => deriveTransferPipelines(UPDATE_WITH_COPIES, [{ pipeline: "importUpdatePage", save: "updatePage", kind: "update", collection: "pages" }], { moduleOf }).pipelines.find((pipeline) => pipeline.name === "importUpdatePage")?.steps;
 
   it("runs revisions.keepLive of an import with origin=import and leaves revisions.dropCopy out, so an import never deletes a working copy", () => {
-    expect(importUpdate()).toEqual(["transfer.loadEntry:importUpdatePage", "authn.identifyActor", { atomic: ["workflow.guard:pages?origin=import", "revisions.keepLive:pages?origin=import", "content.update:pages", "transfer.recordWrite"] }]);
+    expect(importUpdate()).toEqual(["transfer.loadEntry:importUpdatePage", "authn.identifyActor", { atomic: ["workflow.guard:pages?origin=import", "revisions.keepLive:pages?origin=import", "content.update:pages?origin=import", "transfer.recordWrite"] }]);
   });
 
   it.each(["published", "draft"])("writes over a %s page and keeps its working copy", async (status) => {
@@ -164,7 +164,7 @@ describe("deriveTransferPipelines", () => {
   it("checks a step by the module that registers it, not by its name", () => {
     const foreign = moduleOfSteps([{ name: "acme/authz", steps: ["authz.requireRole", "authz.require"] }, { name: "validate/jsonschema", steps: ["validate.check"] }]);
     const derived = deriveTransferPipelines(SAVE, ROUTES, { moduleOf: foreign });
-    expect(derived.pipelines.find((pipeline) => pipeline.name === "checkCreatePage")?.steps).toEqual(["transfer.loadEntry:importCreatePage", "authn.identifyActor", "references.remap:pages", "validate.check:pages.body", "content.planImport:pages?origin=new", "site.planImport:pages", "transfer.recordCheck:importCheck,foundRefs"]);
+    expect(derived.pipelines.find((pipeline) => pipeline.name === "checkCreatePage")?.steps).toEqual(["transfer.loadEntry:importCreatePage", "authn.identifyActor", "references.remap:pages", "validate.check:pages.body", "content.planImport:pages?origin=new", "site.planImport:pages", "transfer.recordCheck:importCheck,foundRefs,importLoss"]);
     expect(derived.notChecked).toContainEqual({ pipeline: "checkCreatePage", step: "authz.require:pages.write" });
   });
 

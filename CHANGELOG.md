@@ -1073,6 +1073,22 @@ section and later are checked against the rule reference.
   `value-too-large`, and the log names the entry, the field, the cause and the fix. Files written before keep the old content
   until the page is rendered again. See `docs/upgrading.md` § Content the schemas no longer declare is not delivered.
   Upgrade rule: none, by hand
+- `content-default`: `content.update` and `content.set` no longer delete without a word what a stored `json` field holds and
+  its schema no longer declares, such as a block of a removed type. They answer 409 with `details.reason` `undeclared`, the
+  `places`, their `total` and in `unhidden` how many hidden blocks visitors would see afterwards, and write nothing; the
+  same request with `?dropUndeclared=<total>` deletes the parts and answers their number in `_droppedUndeclared`. This holds
+  in every pipeline: a save, a restore of an older version or of a translation in the trash, a working copy that is applied
+  and a bulk action, which lists the entry as failed and takes no `dropUndeclared` for all of them. Once such an entry is
+  saved that way, the parts are gone. A client has to show the refusal and ask; a script has to send the number. Affected
+  are sites with `validate-jsonschema` that took a type or a member out of a schema. See `docs/upgrading.md` § Content the
+  schemas no longer declare is not delivered.
+  Upgrade rule: none, by hand
+- `transfer-default`, `cli`: an import with `conflictMode` `overwrite` skips an entry whose stored document would lose such
+  parts, with the reason `undeclared-content`. The check names the entries and places in `problems.undeclared` and their numbers in
+  `undeclared` of the job; `transfer.confirm` with `removeUndeclared: true` and `kestrel transfer import --remove-undeclared`
+  replace them for the whole run. The derived import of a document runs `content.update:<type>?origin=import`, and its
+  check hands `importLoss` to `transfer.recordCheck`; a list of import pipelines written by hand has to match, or the boot stops.
+  Upgrade rule: none, by hand
 
 ### Added
 
@@ -1080,6 +1096,12 @@ section and later are checked against the rule reference.
   its `json` fields do not declare any more. It belongs in every read of a visitor, behind `site.omitHiddenBlocks` and before
   `site.resolveLinks`, and in none an editor saves from. A hidden block whose mark `hidden` is not declared is left out as a
   whole. A document with a value too large to look into answers 404 with `details.reason` `value-too-large`.
+- `contracts`: `undeclared(target, value, limit)` of `completeness@1` names the parts of a value its schema no longer declares,
+  how many there are and how many hidden blocks lose their mark with them. `helpers/undeclared-loss` compares a stored entry with
+  what is written over it, and `importGaps` declares the context keys `importLoss`, which carries the finding of an import, and
+  `removeUndeclared`.
+- `validate-jsonschema`: the refusal of `validate.check` for a value with undeclared parts says to leave them out and that the save
+  takes `dropUndeclared`.
 - `contracts`: `helpers/declared` has `declaredCut`, which cuts a document down to what the site declares, and
   `unreadSentence` and `unreadReport` for an entry that cannot be given out.
 - `bulk-default`: `bulk.job` lists in `incomplete` and `unoffered` the restored entries that came back with empty required

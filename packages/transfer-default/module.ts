@@ -1,5 +1,6 @@
 import "@michaelthielemann/kestrel-contracts/authn";
 import { BLOBSTORE } from "@michaelthielemann/kestrel-contracts/blobstore";
+import { COMPLETENESS } from "@michaelthielemann/kestrel-contracts/completeness";
 import { CONTENT } from "@michaelthielemann/kestrel-contracts/content";
 import { EVENTS } from "@michaelthielemann/kestrel-contracts/events";
 import { MEDIA } from "@michaelthielemann/kestrel-contracts/media";
@@ -39,9 +40,9 @@ export function blobAreas(input: unknown): BlobArea[] {
 
 const COUNT = /^(0|[1-9][0-9]{0,6})$/;
 
-const RECORDED: readonly string[] = ["importCheck", "foundRefs", "importGaps"];
+const RECORDED: readonly string[] = ["importCheck", "foundRefs", "importLoss", "importGaps"];
 const NO_CHECKED_ENTRY = { 409: "the run holds no entry of a check pass" };
-const recordSummary = (found: string): string => `Record on the entry this check run holds what the check steps before it wrote, ${found}: importCheck (the verdict), foundRefs after references.remap, importGaps after content.planComplete, separated by commas; deriveTransferPipelines fills them in`;
+const recordSummary = (found: string): string => `Record on the entry this check run holds what the check steps before it wrote, ${found}: importCheck (the verdict), foundRefs after references.remap, importLoss after content.planImport, importGaps after content.planComplete, separated by commas; deriveTransferPipelines fills them in`;
 const PART = /^(0|[1-9][0-9]{0,8})$/;
 
 function kindOf(step: string, kind: string): JobKind {
@@ -135,13 +136,13 @@ function unlimitedPages(manifest: Manifest, pipelines: readonly string[], chunks
     .map((pipeline) => pipeline.name);
 }
 
-const ROUTE_WRITES = ["actor", "transferJob", "params", "body", "payload", "query", "files", "remap", "importedDocument?", "result?"];
+const ROUTE_WRITES = ["actor", "transferJob", "params", "body", "payload", "query", "files", "remap", "importedDocument?", "removeUndeclared?", "result?"];
 
 export default defineModule({
   name: "transfer/default",
   provides: [],
   requires: [PERSISTENCE, BLOBSTORE, EVENTS],
-  optional: [CONTENT, MEDIA],
+  optional: [CONTENT, MEDIA, COMPLETENESS],
   configSchema,
   emits: ["transfer.finished", "transfer.failed"],
   emitsFromConfig: (config) => [...config.routes.flatMap((route) => [scheduledEvent(route.pipeline), scheduledEvent(checkPipelineOf(route.pipeline))]), ...config.exports.map((route) => scheduledEvent(route.pipeline))],
@@ -149,6 +150,7 @@ export default defineModule({
   async setup(config, deps): Promise<TransferDefault> {
     const content = deps.find(CONTENT);
     const media = deps.find(MEDIA);
+    const completeness = deps.find(COMPLETENESS);
     for (const route of config.exports) {
       if (route.area === "content" && (content === undefined || route.collection === undefined || !Object.hasOwn(content.model().types, route.collection))) throw new Error(`transfer/default: the export pipeline ${route.pipeline} reads the collection "${route.collection ?? ""}", which no content@1 provider defines`);
       for (const field of route.blockFields ?? []) {
@@ -157,7 +159,7 @@ export default defineModule({
       }
       if (route.area === "media" && media === undefined) throw new Error(`transfer/default: the export pipeline ${route.pipeline} reads media, and no media@1 provider loads their files`);
     }
-    return createTransferDefault(config, { db: maskedPersistence(deps.get(PERSISTENCE)), blobs: deps.get(BLOBSTORE), events: deps.get(EVENTS), logger: deps.logger, ...(content === undefined ? {} : { content }), ...(media === undefined ? {} : { media }) });
+    return createTransferDefault(config, { db: maskedPersistence(deps.get(PERSISTENCE)), blobs: deps.get(BLOBSTORE), events: deps.get(EVENTS), logger: deps.logger, ...(content === undefined ? {} : { content }), ...(media === undefined ? {} : { media }), ...(completeness === undefined ? {} : { completeness }) });
   },
 
   attach(transfer, kestrel) {
@@ -251,9 +253,9 @@ export default defineModule({
       if (!ctx.params.id) return ctx.fail("VALIDATION", "missing id");
       const conflictMode = ctx.body.conflictMode ?? "skip";
       const includeBroken = ctx.body.includeBroken ?? false;
-      const removeHiddenBlocks = ctx.body.removeHiddenBlocks ?? false;
-      if ((conflictMode !== "skip" && conflictMode !== "overwrite" && conflictMode !== "stop") || typeof includeBroken !== "boolean" || typeof removeHiddenBlocks !== "boolean") return ctx.fail("VALIDATION", "transfer.confirm: conflictMode must be skip, overwrite or stop, and includeBroken and removeHiddenBlocks booleans");
-      const confirmed = await transfer.confirm(ctx.params.id, userOf(ctx, "confirm"), conflictMode, includeBroken, removeHiddenBlocks);
+      const { removeHiddenBlocks = false, removeUndeclared = false } = ctx.body;
+      if ((conflictMode !== "skip" && conflictMode !== "overwrite" && conflictMode !== "stop") || typeof includeBroken !== "boolean" || typeof removeHiddenBlocks !== "boolean" || typeof removeUndeclared !== "boolean") return ctx.fail("VALIDATION", "transfer.confirm: conflictMode must be skip, overwrite or stop, and includeBroken, removeHiddenBlocks and removeUndeclared booleans");
+      const confirmed = await transfer.confirm(ctx.params.id, userOf(ctx, "confirm"), conflictMode, includeBroken, removeHiddenBlocks, removeUndeclared);
       if (isErr(confirmed)) return ctx.fail(confirmed.error);
       return ok({ ...ctx, result: confirmed.value });
     },
@@ -354,9 +356,9 @@ export default defineModule({
     recordCheck: stepFactory((arg: string) => {
       const keys = arg.split(",");
       const unknown = keys.some((key) => !RECORDED.includes(key)) || !keys.includes("importCheck");
-      if (unknown) throw new KestrelBootError("transfer/default", `transfer.recordCheck:${arg}: the argument lists what the check steps before it write, importCheck and any of foundRefs and importGaps, separated by commas; deriveTransferPipelines writes it`, "step-argument");
+      if (unknown) throw new KestrelBootError("transfer/default", `transfer.recordCheck:${arg}: the argument lists what the check steps before it write, importCheck and any of foundRefs, importLoss and importGaps, separated by commas; deriveTransferPipelines writes it`, "step-argument");
       return async (ctx: Context) => {
-        const recorded = await transfer.scheduler.recordCheck(ctx.runId, { check: ctx.importCheck, refs: keys.includes("foundRefs") ? ctx.foundRefs : undefined, gaps: keys.includes("importGaps") ? ctx.importGaps : undefined });
+        const recorded = await transfer.scheduler.recordCheck(ctx.runId, { check: ctx.importCheck, loss: keys.includes("importLoss") ? ctx.importLoss : undefined, refs: keys.includes("foundRefs") ? ctx.foundRefs : undefined, gaps: keys.includes("importGaps") ? ctx.importGaps : undefined });
         if (isErr(recorded)) return ctx.fail(recorded.error);
         return ok(ctx);
       };
@@ -424,12 +426,12 @@ export default defineModule({
     },
     confirm: {
       effect: "write",
-      summary: "Start the import of the checked job params.id, which is planned and run in the background once the step has answered; only the user who created the job may. conflictMode skip (default) leaves changed and conflicting entries alone, overwrite writes over them, stop refuses to start while the check found any; includeBroken imports entries whose links or media ids point at nothing; removeHiddenBlocks, only with overwrite, lets it write over stored documents whose hidden blocks the file lacks, which it otherwise skips (reason hidden-blocks)",
+      summary: "Start the import of the checked job params.id, which is planned and run in the background once the step has answered; only the user who created the job may. conflictMode skip (default) leaves changed and conflicting entries alone, overwrite writes over them, stop refuses to start while the check found any; includeBroken imports entries whose links or media ids point at nothing; removeHiddenBlocks, only with overwrite, lets it write over stored documents whose hidden blocks the file lacks, which it otherwise skips (reason hidden-blocks); removeUndeclared, only with overwrite, lets it delete what the stored documents hold and the site no longer declares, whose entries it otherwise skips (reason undeclared-content)",
       reads: ["params.id", "identity", "body"],
       writes: ["result"],
-      input: { type: "object", properties: { conflictMode: { type: "string", enum: CONFLICT_MODES }, includeBroken: { type: "boolean" }, removeHiddenBlocks: { type: "boolean" } }, additionalProperties: false },
+      input: { type: "object", properties: { conflictMode: { type: "string", enum: CONFLICT_MODES }, includeBroken: { type: "boolean" }, removeHiddenBlocks: { type: "boolean" }, removeUndeclared: { type: "boolean" } }, additionalProperties: false },
       output: JOB,
-      errors: { 400: "missing id, an invalid conflictMode, includeBroken or removeHiddenBlocks, or removeHiddenBlocks with a conflictMode other than overwrite", 403: "the caller did not create the job (`details.reason` `creator`)", 404: "no such job", 409: "the job is not checked (`details.reason` `phase`, with `details.phase`), or stop mode and the check found conflicting, changed or invalid entries (`details.reason` `stop`)" },
+      errors: { 400: "missing id, an invalid conflictMode, includeBroken, removeHiddenBlocks or removeUndeclared, or one of the last two with a conflictMode other than overwrite (`details.reason` `remove-hidden-blocks`, `remove-undeclared`)", 403: "the caller did not create the job (`details.reason` `creator`)", 404: "no such job", 409: "the job is not checked (`details.reason` `phase`, with `details.phase`), or stop mode and the check found conflicting, changed or invalid entries (`details.reason` `stop`)" },
     },
     cancel: {
       effect: "write",
@@ -556,9 +558,6 @@ export default defineModule({
       storesDocument: false,
       errors: { 409: "the run no longer holds its entry" },
     },
-    recordCheck: (arg: string) =>
-      arg.includes("foundRefs")
-        ? { effect: "write" as const, summary: recordSummary(arg), reads: arg.includes("importGaps") ? ["importCheck?", "foundRefs?", "importGaps?"] : ["importCheck?", "foundRefs?"], writes: [], errors: NO_CHECKED_ENTRY }
-        : { effect: "write" as const, summary: recordSummary(arg), reads: arg.includes("importGaps") ? ["importCheck?", "importGaps?"] : ["importCheck?"], writes: [], errors: NO_CHECKED_ENTRY },
+    recordCheck: (arg: string) => ({ effect: "write" as const, summary: recordSummary(arg), reads: arg.split(",").map((key) => `${key}?`), writes: [], errors: NO_CHECKED_ENTRY }),
   }),
 });

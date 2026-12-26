@@ -113,7 +113,7 @@ function withoutPrecondition(spec: string): string {
 
 function substitute(spec: string): string | null {
   const name = stepNameOf(spec);
-  if (GUARDED_WRITES.has(name)) return name === "content.set" ? withOriginImport(withoutPrecondition(spec)) : withoutPrecondition(spec);
+  if (GUARDED_WRITES.has(name)) return name === "content.removeTranslation" ? withoutPrecondition(spec) : withOriginImport(withoutPrecondition(spec));
   if (IDENTIFYING_STEPS.has(name)) return "authn.identifyActor";
   if (name === "authn.requireRecentAuth" || name === "revisions.dropCopy" || name === "media.expectTexts" || name === "images.expectFraming") return null;
   if (name === "content.create") return withOriginImport(`content.createWithId${spec.slice(name.length)}`);
@@ -168,7 +168,7 @@ function correctingStep(name: string, moduleOf: DeriveLookup["moduleOf"]): strin
 
 function recordStep(judged: readonly string[]): string {
   const runs = (name: string) => judged.some((spec) => stepNameOf(spec) === name);
-  return `transfer.recordCheck:${["importCheck", ...(runs("references.remap") ? ["foundRefs"] : []), ...(runs("content.planComplete") ? ["importGaps"] : [])].join(",")}`;
+  return `transfer.recordCheck:${["importCheck", ...(runs("references.remap") ? ["foundRefs"] : []), ...(runs("content.planImport") ? ["importLoss"] : []), ...(runs("content.planComplete") ? ["importGaps"] : [])].join(",")}`;
 }
 
 function afterIdentify(entries: PipelineEntry[], spec: string | null): PipelineEntry[] {
@@ -190,7 +190,7 @@ function refuseRequestBound(derived: DerivedTransfer, source: string, steps: rea
  * and `authn.identifyUser`, drops `authn.requireRecentAuth` and `revisions.dropCopy`, so that an import never deletes a working copy, writes under the fixed id with `content.createWithId` and `origin=import`,
  * `media.uploadWithId` and `authn.importUser`, writes the texts of a medium with `media.importTexts` in place of `media.update`,
  * which leaves a text alone that the medium holds otherwise, and drops the `media.expectTexts` before it, writes the framing with `images.importFraming` in place of `images.setFraming`,
- * which leaves a framing alone that is stored otherwise, and drops the `images.expectFraming` before it, runs `content.set`, `workflow.guard`, `revisions.keepLive` and `content.complete` with `origin=import`, so that a single keeps what its entry leaves out, drops the argument
+ * which leaves a framing alone that is stored otherwise, and drops the `images.expectFraming` before it, runs `content.set`, `content.update`, `workflow.guard`, `revisions.keepLive` and `content.complete` with `origin=import`, so that a single keeps what its entry leaves out and a write deletes undeclared parts only when the creator of the job agreed, drops the argument
  * `expectedUpdatedAt=required` of `content.update`, `content.set` and `content.removeTranslation`, since `transfer.loadEntry`
  * names the version the entry was checked against, notes with `transfer.recordWrite` after each write of a document the
  * version it left, and, for content whose save pipeline checks references, rewrites ids with `references.remap`. A check pipeline runs the same prefix, the steps

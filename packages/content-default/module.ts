@@ -22,6 +22,8 @@ import "@michaelthielemann/kestrel-contracts/searchedFields";
 import "@michaelthielemann/kestrel-contracts/keptFields";
 import { createContentDefault, LOCALE_CODE, SYSTEM_FIELDS, type ContentDefault } from "./impl.ts";
 import { expectStep } from "./expect.step.ts";
+import { DROP_UNDECLARED } from "@michaelthielemann/kestrel-contracts/helpers/declared";
+import { withDropped } from "./undeclared.guard.ts";
 import { dropUndeclaredStep, dropUndeclaredTexts } from "./undeclared.step.ts";
 import { planCompleteStep } from "./complete.plan.ts";
 import { completeStep, completeTexts, INCOMPLETE_OUTPUT } from "./complete.step.ts";
@@ -131,6 +133,7 @@ function checked<S>(content: ContentInstance, verb: string, build: (arg: string)
   };
 }
 
+const UNDECLARED = "; or the write would delete parts of the stored document that the site no longer declares, which `dropUndeclared` with that number allows (`details.reason` `undeclared`, with `places`, `total` and, for the blocks that visitors then see, `unhidden`)";
 const MAX_STATE_IDS = 200;
 const WRITES = ["result", "payload?", NOTES_CORRECTIONS];
 const KEPT = "keptFields";
@@ -166,6 +169,8 @@ function describeContent(content: ContentInstance) {
   };
   const localeQuery = (): Record<string, JsonSchema> => (model.locales ? { locale: { type: "string", enum: model.locales } } : {});
   const writeQuery = (never = ""): Record<string, JsonSchema> => ({ ...localeQuery(), expectedUpdatedAt: { type: "integer", minimum: 0, description: `updatedAt of the document as last read${never}; a different stored value answers 409` } });
+  const saveQuery = (never = ""): Record<string, JsonSchema> => ({ ...writeQuery(never), [DROP_UNDECLARED]: { type: "integer", minimum: 0, description: "how many parts of the stored document that the site no longer declares the write may delete, as details.total of the refusal named it; another number answers 409 again" } });
+  const savedSchema = (type: string): JsonSchema => withDropped(answerSchema(type));
   const requiredQuery = (verb: string, arg: string): string[] | undefined => (writeArgument(verb, arg).required ? [EXPECTED] : undefined);
   const missing = (verb: string, arg: string): string => (writeArgument(verb, arg).required ? `, missing ${EXPECTED}` : "");
   const STALE = "expectedUpdatedAt is stale (details.reason \"stale\", details.updatedAt)";
@@ -230,15 +235,15 @@ function describeContent(content: ContentInstance) {
     }),
     planImport: (arg: string) => ({
       effect: "read" as const,
-      summary: `Compare a ${typeOf(arg)} to import with the stored document of params.id, else with the one holding the same value in a unique field, and write the verdict to importCheck${planArgument(arg).creates ? "; when none is stored, refuse what content.createWithId with origin=import refuses" : ""}${planArgument(arg).completes ? "; refuse what completeWhen keeps from being written" : ""}; writes nothing else`,
+      summary: `Compare a ${typeOf(arg)} to import with the stored document of params.id, else with the one holding the same value in a unique field, and write the verdict to importCheck, and to importLoss what the write would delete of the stored one that the site no longer declares${planArgument(arg).creates ? "; when none is stored, refuse what content.createWithId with origin=import refuses" : ""}${planArgument(arg).completes ? "; refuse what completeWhen keeps from being written" : ""}; writes nothing else`,
       reads: model.types[typeOf(arg)]?.kind === "single" ? ["importedDocument?", "unofferedRestore?"] : ["params.id", "unofferedRestore?"],
-      writes: ["importCheck"],
+      writes: ["importCheck", "importLoss?"],
       input: writeSchema(typeOf(arg), "update", true),
       query: localeQuery(),
       errors: { 400: `validation failed, an unknown locale, or params.id is not a lower-case UUID${SENDS_KEPT}` },
       atomicSafe: true,
     }),
-    set: (arg: string) => ({ effect: "write" as const, summary: `Replace the ${typeOf(arg)} document`, reads: [], writes: WRITES, input: writeSchema(typeOf(arg), writeArgument("set", arg).imports ? "update" : "create"), requiredUnless: KEPT, query: writeQuery(", or 0 for a single that was never stored"), requiredQuery: requiredQuery("set", arg), output: answerSchema(typeOf(arg)), errors: { 400: `validation failed${missing("set", arg)}${SENDS_KEPT}`, 409: STALE }, atomicSafe: true }),
+    set: (arg: string) => ({ effect: "write" as const, summary: `Replace the ${typeOf(arg)} document`, reads: writeArgument("set", arg).imports ? ["removeUndeclared?"] : [], writes: WRITES, input: writeSchema(typeOf(arg), writeArgument("set", arg).imports ? "update" : "create"), requiredUnless: KEPT, query: saveQuery(", or 0 for a single that was never stored"), requiredQuery: requiredQuery("set", arg), output: savedSchema(typeOf(arg)), errors: { 400: `validation failed${missing("set", arg)}${SENDS_KEPT}`, 409: `${STALE}${UNDECLARED}` }, atomicSafe: true }),
     get: (arg: string) => ({
       effect: "read" as const,
       summary: `One ${typeOf(arg)} document`,
@@ -259,7 +264,7 @@ function describeContent(content: ContentInstance) {
       errors: { 400: listFilterSpec(model, arg) === undefined ? "invalid limit, offset, sort or locale" : "invalid limit, offset, sort, locale or filter value (details.reason invalid-filter-value, unsupported-filter-operator or conflicting-filter-operators)" },
       atomicSafe: true,
     }),
-    update: (arg: string) => ({ effect: "write" as const, summary: writeArgument("update", arg).restores ? `Put the translation of the trash entry params.entry back into the stored ${typeOf(arg)}; neither an empty required field nor completeWhen refuses it` : `Update a ${typeOf(arg)}`, reads: writeArgument("update", arg).restores ? ["params.entry"] : ["params.id"], writes: WRITES, input: writeSchema(typeOf(arg), writeArgument("update", arg).restores ? "restore" : "update"), query: writeQuery(), requiredQuery: requiredQuery("update", arg), output: writeArgument("update", arg).restores ? restoredSchema(typeOf(arg)) : answerSchema(typeOf(arg)), errors: { 400: `validation failed${missing("update", arg)}${SENDS_KEPT}`, 404: "not found", 409: STALE }, atomicSafe: true }),
+    update: (arg: string) => ({ effect: "write" as const, summary: writeArgument("update", arg).restores ? `Put the translation of the trash entry params.entry back into the stored ${typeOf(arg)}; neither an empty required field nor completeWhen refuses it` : `Update a ${typeOf(arg)}`, reads: writeArgument("update", arg).restores ? ["params.entry"] : writeArgument("update", arg).imports ? ["params.id", "removeUndeclared?"] : ["params.id"], writes: WRITES, input: writeSchema(typeOf(arg), writeArgument("update", arg).restores ? "restore" : "update"), query: saveQuery(), requiredQuery: requiredQuery("update", arg), output: writeArgument("update", arg).restores ? withDropped(restoredSchema(typeOf(arg))) : savedSchema(typeOf(arg)), errors: { 400: `validation failed${missing("update", arg)}${SENDS_KEPT}`, 404: "not found", 409: `${STALE}${UNDECLARED}` }, atomicSafe: true }),
     remove: (arg: string) => ({ effect: "write" as const, summary: `Delete a ${typeOf(arg)}`, reads: ["params.id"], writes: ["result"], output: { type: "object", properties: { ok: { type: "boolean" } }, required: ["ok"] }, errors: { 400: "missing id" }, atomicSafe: true }),
     removeTranslation: (arg: string) => ({
       effect: "write" as const,
@@ -387,7 +392,7 @@ export default defineModule({
     const db = deps.get(PERSISTENCE);
     const completeness = deps.find(COMPLETENESS);
     const emptyTexts = emptyTextsOf(model, completeness, true);
-    const created = await createContentDefault(model, db, Date.now, { emptyTexts, rejectNullRequired: config.rejectNullRequired, indexes: config.indexes, acknowledged: { renames: config.renames, dropped: config.dropped, droppedLocales: config.droppedLocales }, ...(config.trashRetentionDays === undefined ? {} : { trashRetentionDays: config.trashRetentionDays, trashRecordsActor: config.trashRecordsActor }) });
+    const created = await createContentDefault(model, db, Date.now, { ...(completeness === undefined ? {} : { completeness }), emptyTexts, rejectNullRequired: config.rejectNullRequired, indexes: config.indexes, acknowledged: { renames: config.renames, dropped: config.dropped, droppedLocales: config.droppedLocales }, ...(config.trashRetentionDays === undefined ? {} : { trashRetentionDays: config.trashRetentionDays, trashRecordsActor: config.trashRecordsActor }) });
     const settling = await createSettling({ model, db, completeness, emptyTexts, logger: deps.logger });
     return { ...created, logger: deps.logger, settling, ...(completeness === undefined ? {} : { completeness }), maxLimit: config.maxLimit, defaultLimit: config.defaultLimit ?? config.maxLimit, rejectNullRequired: config.rejectNullRequired, liveWhen: { liveWhen: config.liveWhen, unfilteredPipelines: config.unfilteredPipelines } };
   },

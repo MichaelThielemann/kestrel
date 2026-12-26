@@ -30,6 +30,7 @@ const FLAGS = {
   conflict: "string",
   "include-broken": "boolean",
   "remove-hidden-blocks": "boolean",
+  "remove-undeclared": "boolean",
   "omit-hidden-blocks": "boolean",
   "part-bytes": "string",
   report: "string",
@@ -160,10 +161,12 @@ async function importCommand(args: StrictArgs, file: string | undefined, reporte
     conflictMode: oneOf(args, "conflict", ["skip", "overwrite", "stop"], "skip"),
     includeBroken: args.booleans.has("include-broken"),
     removeHiddenBlocks: args.booleans.has("remove-hidden-blocks"),
+    removeUndeclared: args.booleans.has("remove-undeclared"),
     omitHiddenBlocks: args.booleans.has("omit-hidden-blocks"),
     partBytes: positiveInt(args, "part-bytes", DEFAULT_PART_BYTES),
   };
   if (choice.removeHiddenBlocks && choice.conflictMode !== "overwrite") throw new UsageError("--remove-hidden-blocks takes effect only with --conflict overwrite");
+  if (choice.removeUndeclared && choice.conflictMode !== "overwrite") throw new UsageError("--remove-undeclared takes effect only with --conflict overwrite");
   const path = resolve(file);
   if (!existsSync(path)) throw new UsageError(`${file} does not exist`);
   const result = await signedIn(args, "import", IMPORT_STEPS, (client) => runImport(client, path, choice, confirmer(args), reporter));

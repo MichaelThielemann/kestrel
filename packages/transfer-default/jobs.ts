@@ -12,6 +12,7 @@ import type { MediaFiles } from "@michaelthielemann/kestrel-contracts/media";
 import { failureLine } from "@michaelthielemann/kestrel-contracts/helpers/jobs.advancing";
 import { createEntryRuns } from "@michaelthielemann/kestrel-contracts/helpers/jobs.entries";
 import type { Persistence } from "@michaelthielemann/kestrel-contracts/persistence2";
+import type { Completeness } from "@michaelthielemann/kestrel-contracts/completeness";
 import type { FoundRef, TransferReportLine } from "@michaelthielemann/kestrel-contracts/transferContext";
 import { cancelledImports, closeCancelled, isClaimed, resumeClaim, stopEntries, UNLINKED_YET } from "./claims.ts";
 import type { TransferConfig } from "./config.ts";
@@ -36,6 +37,7 @@ export interface SchedulerDeps {
   blobs: Blobstore;
   events: Events;
   content?: Content;
+  completeness?: Completeness;
   media?: MediaFiles;
   logger?: Logger;
   now: () => number;
@@ -172,7 +174,7 @@ export function createScheduler(config: TransferConfig, deps: SchedulerDeps, inf
   const isHeld = (job: JobRow): boolean => job.busyAt >= now() - stuckMs;
 
   const judge = async (job: JobRow, held: Persistence): Promise<Result<Partial<JobRow>, KestrelError>> => {
-    const rows = await judgedRows(held, deps.content, job, now, pace);
+    const rows = await judgedRows(held, deps, job, now, pace);
     if (isErr(rows)) return rows;
     const stored = await storedKeys(deps, outsideRefs(rows.value), pace);
     if (isErr(stored)) return stored;
@@ -215,7 +217,7 @@ export function createScheduler(config: TransferConfig, deps: SchedulerDeps, inf
       }
     }
     const summary = summarize(rows.value.map((row) => ({ area: row.area, collection: row.collection, value: (changed.get(row.n) ?? row.check)?.status ?? "invalid" })));
-    return ok({ phase: "checked", summary, hiddenBlocks, overwrite: overwrite.summary, broken: overwrite.broken, incomplete: overwrite.incomplete });
+    return ok({ phase: "checked", summary, hiddenBlocks, overwrite: overwrite.summary, broken: overwrite.broken, incomplete: overwrite.incomplete, undeclared: overwrite.undeclared });
   };
 
   const apply = async (held: Persistence, rows: ReadonlyArray<{ id: string; n: number }>, decisions: ReadonlyMap<number, Decision>, parents: ReadonlyMap<number, number>): Promise<KestrelError | null> => {
@@ -247,7 +249,7 @@ export function createScheduler(config: TransferConfig, deps: SchedulerDeps, inf
     if (isErr(removed)) return removed;
     const rows = await compactRows(db, job, true, pace);
     if (isErr(rows)) return rows;
-    const { decisions, added } = await runPaced(planImportParts(rows.value, config.routes, { conflictMode: job.conflictMode ?? "skip", includeBroken: job.includeBroken, removeHiddenBlocks: job.removeHiddenBlocks }), pace);
+    const { decisions, added } = await runPaced(planImportParts(rows.value, config.routes, { conflictMode: job.conflictMode ?? "skip", includeBroken: job.includeBroken, removeHiddenBlocks: job.removeHiddenBlocks, removeUndeclared: job.removeUndeclared === true }), pace);
     const parents = new Map<number, number>();
     const firsts = new Map<string, number>();
     for (const row of rows.value) {
@@ -553,7 +555,7 @@ export function createScheduler(config: TransferConfig, deps: SchedulerDeps, inf
       const report = (line: TransferReportLine) => {
         reported.set(runId, [...(reported.get(runId) ?? []), line]);
       };
-      return ok({ actor: { userId: job.value.userId }, transferJob: { mode: job.value.mode ?? "import", report }, ...request.value, remap: { ids: ids.value, ...defer }, ...(row.area === "content" ? { importedDocument: documentOf(row, entries.value) } : {}) });
+      return ok({ actor: { userId: job.value.userId }, transferJob: { mode: job.value.mode ?? "import", report }, ...(job.value.removeUndeclared === true ? { removeUndeclared: true } : {}), ...request.value, remap: { ids: ids.value, ...defer }, ...(row.area === "content" ? { importedDocument: documentOf(row, entries.value) } : {}) });
     },
   };
 }

@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
+import { COMPLETENESS, type Completeness } from "@michaelthielemann/kestrel-contracts/completeness";
 import { PERSISTENCE, type Persistence } from "@michaelthielemann/kestrel-contracts/persistence2";
+import { createFakeCompleteness } from "@michaelthielemann/kestrel-contracts/testing/fakeCompleteness";
 import { createFakePersistence } from "@michaelthielemann/kestrel-contracts/testing/fakePersistence";
 import { expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
@@ -19,13 +21,13 @@ const EARLIER = { notes: { kind: "multi", fields: { title: { ...title, required:
 const NOTES = { notes: { kind: "multi", fields: { title, owner, slug, status } } };
 const GATED = { notes: { kind: "multi", fields: { title, slug, status }, completeWhen: { field: "status", equals: "published" } } };
 
-async function boot(db: Persistence, types: Record<string, unknown> = NOTES, extra: Record<string, unknown> = {}): Promise<ContentDefault> {
+async function boot(db: Persistence, types: Record<string, unknown> = NOTES, extra: Record<string, unknown> = {}, completeness?: Completeness): Promise<ContentDefault> {
   const deps: Deps = {
     get: <T>(contract: Contract<T>): T => {
       if (contract.name !== PERSISTENCE.name) throw new Error(`no provider for "${contract.name}"`);
       return boundaryCast<T>(db, "host");
     },
-    find: <T>(contract: Contract<T>): T | undefined => (contract.name === PERSISTENCE.name ? boundaryCast<T>(db, "host") : undefined),
+    find: <T>(contract: Contract<T>): T | undefined => (contract.name === PERSISTENCE.name ? boundaryCast<T>(db, "host") : contract.name === COMPLETENESS.name && completeness !== undefined ? boundaryCast<T>(completeness, "host") : undefined),
     logger: silentLogger,
     root: process.cwd(),
     eventTriggers: [],
@@ -46,10 +48,10 @@ async function remove(content: ContentDefault, id: string): Promise<void> {
 
 const entries = async (content: ContentDefault) => expectOk(await content.trash!.selectAll("notes")).entries;
 
-async function restore(content: ContentDefault, kind: "document" | "translation", judge: string[] = []) {
+async function restore(content: ContentDefault, kind: "document" | "translation", judge: string[] = [], query: Record<string, string> = {}) {
   const entry = (await entries(content)).find((ref) => ref.kind === kind)?.id ?? "";
   const write = kind === "document" ? "content.createWithId:notes?origin=trash" : "content.update:notes?origin=trash";
-  return run(content, [`content.loadTrash:notes?kind=${kind}`, "content.planImport:notes", "content.requireRestorable:notes", ...judge, write, "content.dropTrash:notes"], { params: { entry } });
+  return run(content, [`content.loadTrash:notes?kind=${kind}`, "content.planImport:notes", "content.requireRestorable:notes", ...judge, write, "content.dropTrash:notes"], { params: { entry }, query });
 }
 
 const JUDGE = ["content.complete:notes?status=published&initial=draft&origin=trash"];
@@ -85,6 +87,28 @@ describe("restoring from the trash a json field with many lists and objects insi
     expect(await rowOf(db, idOf(512))).toMatchObject({ body: lists(512) });
     expect(await rowOf(db, idOf(513))).toBeNull();
     expect(await entries(content)).toHaveLength(1);
+  });
+});
+
+describe("restoring a translation over one that holds parts the site no longer declares", () => {
+  it("asks like a save, leaves the entry in the trash until somebody agrees, and says how many parts went", async () => {
+    const db = createFakePersistence();
+    const completeness = createFakeCompleteness({ "notes.body": { entries: { kinds: { text: { known: ["type", "text"] } } } } });
+    const content = await boot(db, { notes: { kind: "multi", fields: { title, status, body: { type: "json", localized: true } } } }, {}, completeness);
+    const { id } = expectOk(await content.create("notes", { title: "Erste", status: "draft" }, { locale: "de" }));
+    const english = (body: unknown[]) => content.update("notes", id, { title: "First", status: "draft", body }, { locale: "en" });
+    expectOk(await english([{ type: "text", text: "Old" }]));
+    expect((await run(content, ["content.trashTranslation:notes", "content.removeTranslation:notes"], { params: { id, locale: "en" } })).status).toBe(200);
+    expectOk(await english([{ type: "teaser" }, { type: "text", text: "New", hidden: true }]));
+    const before = await rowOf(db, id);
+    const refused = await restore(content, "translation");
+    expect(refused).toMatchObject({ status: 409, details: { reason: "undeclared", places: [{ path: "/body/0" }, { path: "/body/1/hidden" }], total: 2, unhidden: 1 } });
+    expect(await rowOf(db, id)).toEqual(before);
+    expect(await entries(content)).toHaveLength(1);
+    const agreed = await restore(content, "translation", [], { dropUndeclared: "2" });
+    expect([agreed.status, agreed.error]).toEqual([200, undefined]);
+    expect(await rowOf(db, id)).toMatchObject({ body__en: [{ type: "text", text: "Old" }] });
+    expect(await entries(content)).toEqual([]);
   });
 });
 
@@ -211,7 +235,7 @@ describe("restoring from the trash what lacks a required value", () => {
     const attempt = (step: string) => async () => run(content, [step], { params: { entry: "e" }, body: {} });
     await expect(attempt("content.createWithId:notes?origin=trash")).rejects.toThrow(/the module has no trash/);
     await expect(attempt("content.update:notes?origin=trash")).rejects.toThrow(/the module has no trash/);
-    await expect(attempt("content.update:notes?origin=import")).rejects.toThrow(/after the type it takes expectedUpdatedAt=required/);
+    await expect(attempt("content.update:notes?origin=new")).rejects.toThrow(/after the type it takes expectedUpdatedAt=required/);
     await expect(attempt("content.set:notes?origin=trash")).rejects.toThrow(/after the type it takes expectedUpdatedAt=required/);
   });
 });

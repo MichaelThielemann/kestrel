@@ -537,6 +537,7 @@ describe("migrations/default liveWhen", () => {
     },
     withoutEmptyTexts: (_target, value) => value,
     withoutUndeclared: (_target, value) => ({ value }),
+    undeclared: () => ({ places: [], total: 0, unhidden: 0 }),
   };
   const fields = { title: { type: "text", required: true, localized: true }, seats: { type: "number", required: true }, tags: { type: "json", required: true }, body: { type: "json" } } as const;
   const MODEL: ContentModel = {

@@ -172,6 +172,9 @@ export function firstInBody<T>(body: Readonly<Record<string, unknown>>, list: re
   return [...list].sort((a, b) => placeOf(a) - placeOf(b)).slice(0, CORRECTIONS_LIMIT);
 }
 
+/** The value inside `value` at the place `pointer` names; `undefined` when there is none. */
+export const valueAtPointer = (value: unknown, pointer: string): unknown => valueAt(value, keysOf(pointer));
+
 function valueAt(value: unknown, keys: readonly string[]): unknown {
   return keys.reduce((inside: unknown, key) => (isRecord(inside) && Object.hasOwn(inside, key) ? inside[key] : Array.isArray(inside) ? inside[Number(key)] : undefined), value);
 }

@@ -1,17 +1,19 @@
 import type { KestrelError } from "@michaelthielemann/kestrel/errors";
 import { isErr, ok, type Result } from "@michaelthielemann/kestrel/result";
 import { createPacer, type Pace } from "@michaelthielemann/kestrel-contracts/helpers/background-work";
+import type { Completeness } from "@michaelthielemann/kestrel-contracts/completeness";
 import type { Content, ContentDocument } from "@michaelthielemann/kestrel-contracts/content";
 import { isEmptyValue } from "@michaelthielemann/kestrel-contracts/helpers/completeness";
 import { contentFieldDefinition } from "@michaelthielemann/kestrel-contracts/helpers/content-schema";
 import { causedOutsideEntry } from "@michaelthielemann/kestrel-contracts/helpers/entry-failure";
 import { deepEqual } from "@michaelthielemann/kestrel-contracts/helpers/guards";
+import { undeclaredLoss } from "@michaelthielemann/kestrel-contracts/helpers/undeclared-loss";
 import type { Persistence } from "@michaelthielemann/kestrel-contracts/persistence2";
 import { primaries, targetKey } from "./plan.ts";
 import { compactRows, incomingData, type CompactRow } from "./rows.ts";
 import { ENTRIES, type EntryCheck, type EntryRow, type JobRow } from "./store.ts";
 
-type Verdict = Pick<EntryCheck, "status" | "existingId" | "matches" | "reason">;
+type Verdict = Pick<EntryCheck, "status" | "existingId" | "matches" | "reason" | "undeclared">;
 
 /**
  * What importing `data` into the stored `document`, read in `locale`, means for its texts: `unchanged` when it holds the
@@ -30,7 +32,7 @@ export function comparedWith(content: Pick<Content, "model" | "validate">, colle
 function rejudged({ path, refs, incomplete }: EntryCheck, verdict: Verdict, existingId?: string): EntryCheck {
   const free = existingId !== undefined && path?.conflict?.id === existingId ? { ...path, conflict: null } : path;
   return {
-    ...(existingId !== undefined && free !== undefined && free.conflict !== null ? { status: "conflict", existingId, reason: "path" } : verdict),
+    ...(existingId !== undefined && free !== undefined && free.conflict !== null ? { status: "conflict", existingId, reason: "path", ...(verdict.undeclared === undefined ? {} : { undeclared: verdict.undeclared }) } : verdict),
     ...(free === undefined ? {} : { path: free }),
     ...(refs === undefined ? {} : { refs }),
     ...(incomplete === undefined || verdict.status === "unchanged" || verdict.matches !== undefined ? {} : { incomplete }),
@@ -45,7 +47,7 @@ function rejudged({ path, refs, incomplete }: EntryCheck, verdict: Verdict, exis
  * unique value or the path belongs to yet another document, else `changed`. Where the first entry matches several
  * documents, the other languages are a `conflict` with the same ones. The new verdicts are stored with the entries.
  */
-export async function judgedRows(db: Persistence, content: Content | undefined, job: JobRow, now: () => number, pace: Pace = createPacer()): Promise<Result<CompactRow[], KestrelError>> {
+export async function judgedRows(db: Persistence, { content, completeness }: { content?: Content; completeness?: Completeness }, job: JobRow, now: () => number, pace: Pace = createPacer()): Promise<Result<CompactRow[], KestrelError>> {
   const read = await compactRows(db, job, false, pace);
   if (isErr(read) || content === undefined) return read;
   const firsts = primaries(read.value);
@@ -64,8 +66,10 @@ export async function judgedRows(db: Persistence, content: Content | undefined, 
     const entry = await db.findOne<EntryRow>(ENTRIES, { id: row.id });
     if (isErr(entry)) return entry;
     if (entry.value === null) return ok(null);
-    const status = comparedWith(content, collection, locale, incomingData(job, entry.value), stored.value);
-    const verdict: Verdict = status === "changed" ? { status, existingId, reason: "differs" } : status === "unchanged" ? { status, existingId } : { status };
+    const data = incomingData(job, entry.value);
+    const status = comparedWith(content, collection, locale, data, stored.value);
+    const loss = status === "changed" ? undeclaredLoss(completeness, collection, stored.value, data) : null;
+    const verdict: Verdict = status === "changed" ? { status, existingId, reason: "differs", ...(loss === null ? {} : { undeclared: loss }) } : status === "unchanged" ? { status, existingId } : { status };
     return ok({ check: rejudged(check, verdict, existingId), storedAt });
   };
   const rows: CompactRow[] = [];

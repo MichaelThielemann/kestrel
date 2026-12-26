@@ -1,5 +1,6 @@
 import type { RunEndEvent } from "@michaelthielemann/kestrel";
 import { failure, type KestrelError } from "@michaelthielemann/kestrel/errors";
+import { UNDECLARED } from "@michaelthielemann/kestrel-contracts/helpers/declared";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 import { EXPECT_UNTRANSLATED, type BulkRoute, type MediumSteps, type PipelineFacts } from "./derive.ts";
 import type { BulkEntryReason } from "./reasons.ts";
@@ -28,6 +29,13 @@ export function stopOf(event: RunEndEvent, facts: PipelineFacts | undefined): Bu
 
 const KEEP_OR_REPLACE = "leave the translation in the trash, or remove the one the document holds and restore it then";
 
+const SAVE_ALONE = "open the entry and save it there, where dropUndeclared agrees to the parts it deletes, or declare them again to keep them";
+
+function fixOf({ status, step, details }: RunEndEvent): string | undefined {
+  if (step === EXPECT_UNTRANSLATED && status === 409) return KEEP_OR_REPLACE;
+  return status === 409 && details?.reason === UNDECLARED ? SAVE_ALONE : undefined;
+}
+
 /** The refusal of a translation whose document holds content in `locale` that somebody wrote since it went to the trash. */
 export function translationExists(documentId: string, locale: string): KestrelError {
   const reason: BulkEntryReason = "translation-exists";
@@ -36,7 +44,8 @@ export function translationExists(documentId: string, locale: string): KestrelEr
 
 /** The failure of an entry as the run answered it. */
 export function failureOf(event: RunEndEvent): EntryFailure {
-  return { code: event.code ?? String(event.status), message: event.message ?? `the run ended with status ${event.status} and named no cause`, ...(event.step === undefined ? {} : { step: event.step }), ...(event.details === undefined ? {} : { details: event.details }), ...(event.step === EXPECT_UNTRANSLATED && event.status === 409 ? { fix: KEEP_OR_REPLACE } : {}), ...(event.status >= 500 ? { runId: event.runId } : {}) };
+  const fix = fixOf(event);
+  return { code: event.code ?? String(event.status), message: event.message ?? `the run ended with status ${event.status} and named no cause`, ...(event.step === undefined ? {} : { step: event.step }), ...(event.details === undefined ? {} : { details: event.details }), ...(fix === undefined ? {} : { fix }), ...(event.status >= 500 ? { runId: event.runId } : {}) };
 }
 
 /** The failure of an entry whose change was made before a later step failed, so that it is not made again; `left` names what that run did not carry out. */

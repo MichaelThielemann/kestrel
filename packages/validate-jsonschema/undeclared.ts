@@ -1,4 +1,5 @@
-import type { Declared } from "@michaelthielemann/kestrel-contracts/completeness";
+import type { Declared, Undeclared } from "@michaelthielemann/kestrel-contracts/completeness";
+import { pointerTo } from "@michaelthielemann/kestrel-contracts/helpers/corrections";
 import { JSON_DEPTH_LIMIT } from "@michaelthielemann/kestrel-contracts/helpers/json-depth";
 import { schemaWalk } from "@michaelthielemann/kestrel-contracts/helpers/schema-walk";
 import { matchesPattern } from "./patterns.ts";
@@ -26,13 +27,24 @@ function unreadOf(size: Size, limits: SizeLimits): { cause: string; fix: string 
   return undefined;
 }
 
+type Accepts = (value: unknown) => boolean;
+
 /**
  * `value` without the parts `schema` does not declare, as `withoutUndeclared` of `completeness@1` answers it. A value
  * that passes `accepts` has none and is not walked.
  */
-export function declaredPart(schema: Readonly<Record<string, unknown>>, value: unknown, size: Size, limits: SizeLimits, accepts: (value: unknown) => boolean): Declared {
+export function declaredPart(schema: Readonly<Record<string, unknown>>, value: unknown, size: Size, limits: SizeLimits, accepts: Accepts): Declared {
   if (typeof value !== "object" || value === null) return { value };
   const unread = unreadOf(size, limits);
   if (unread !== undefined) return { unread };
   return { value: accepts(value) ? value : schemaWalk(schema, matchesPattern).withoutUndeclared(value) };
+}
+
+/** The parts of `value` that `schema` does not declare, as `undeclared` of `completeness@1` answers them. */
+export function undeclaredParts(schema: Readonly<Record<string, unknown>>, value: unknown, limit: number, size: Size, limits: SizeLimits, accepts: Accepts): Undeclared {
+  if (!Number.isInteger(limit) || limit < 0) throw new Error(`validate/jsonschema: the limit of places must be a whole number from 0, not ${limit}`);
+  const unread = typeof value !== "object" || value === null ? undefined : unreadOf(size, limits);
+  if (unread !== undefined) return { unread };
+  const found = typeof value !== "object" || value === null || accepts(value) ? [] : schemaWalk(schema, matchesPattern).undeclared(value);
+  return { places: found.slice(0, limit).map(({ path, kind, name }) => ({ path: pointerTo(...path), kind, name })), total: found.length, unhidden: found.filter(({ hides }) => hides === true).length };
 }

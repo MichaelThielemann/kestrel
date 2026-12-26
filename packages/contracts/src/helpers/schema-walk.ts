@@ -16,6 +16,8 @@ export interface UndeclaredPlace {
   kind: "type" | "member";
   /** The value of that `type`, or the name of the member. */
   name: string;
+  /** The member is what hides the block around it. */
+  hides?: true;
 }
 
 /**
@@ -180,9 +182,10 @@ function without(value: unknown, beyond: Beyond): unknown {
 function placesOf(value: unknown, beyond: Beyond, path: ValuePath): UndeclaredPlace[] {
   if (isWhole(beyond)) return [{ path, kind: beyond, name: beyond === "type" && isSchemaNode(value) ? String(value.type) : String(path.at(-1)) }];
   if (beyond.size === 0 || typeof value !== "object" || value === null) return [];
+  const isUnhidden = losesItsHiddenMark(value, beyond);
   return Object.entries(value).flatMap(([name, part]: [string, unknown]) => {
     const key = Array.isArray(value) ? Number(name) : name;
-    return placesOf(part, beyond.get(key) ?? DECLARED, [...path, key]);
+    return placesOf(part, beyond.get(key) ?? DECLARED, [...path, key]).map((place) => (isUnhidden && key === HIDDEN_BLOCK_KEY ? { ...place, hides: true } : place));
   });
 }
 

@@ -1102,6 +1102,18 @@ in the JSON of a public read, in the state of a hydrated page, in the search ind
 
 A block that is hidden stays hidden: where the schema does not declare `hidden`, the block is left out as a whole.
 
+The parts stay stored until somebody saves the field. In 6.x such a save deleted them without a word; now `content.update` and
+`content.set` answer `409` with `details.reason` `undeclared`, the places and the number, and delete them only when the request
+carries `?dropUndeclared=<total>`. After that they are gone from the entry, and only the version history still has them. Three
+things follow:
+
+- A client that saves entries has to show this refusal and send the request again with the number once somebody agreed. A script
+  that writes such a field needs the parameter too, or it is refused at the first entry that holds such a part. When `unhidden` is above 0, say
+  that this many hidden blocks become visible to visitors.
+- A client that confirms imports sends `removeUndeclared: true` when somebody agreed to delete such parts for the whole import;
+  `kestrel transfer import` takes `--remove-undeclared`. Without it the import skips these entries.
+- To keep the parts, declare them in the schema again before anybody saves.
+
 An entry with a value above `maxDepth` or `maxNodes` of `validate-jsonschema` can no longer be delivered, because nothing can say
 what in it is undeclared. Writes refuse such a value in 6.x already, so it is only there when the limit was lowered or the
 value was stored before the field had a schema. Its page goes offline, and the log and the state of the page name the field,

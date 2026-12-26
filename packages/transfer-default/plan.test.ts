@@ -71,8 +71,12 @@ function countsWhatTheImportDoes(rows: readonly PlanRow[], routes: readonly Tran
       const knownDocument = (row: PlanRow): boolean => rows.find((other) => other.sourceId === row.sourceId && other.collection === row.collection)?.check?.existingId !== undefined;
       if (rows.some((row) => row.check?.existingId !== undefined && !knownDocument(row))) continue;
       const including = planImport(rows, routes, { conflictMode, ...UNDER.includeBroken }).decisions;
+      const needsHidden = (row: PlanRow): boolean => {
+        const decision = including.get(row.n);
+        return groupOf(row) === "broken" && decision?.run === false && decision.reason !== "undeclared-content";
+      };
       const { neither, includeBroken, removeHiddenBlocks, both } = summary.total;
-      expect(both - includeBroken - removeHiddenBlocks + neither, of).toBe(rows.filter((row) => groupOf(row) === "broken" && including.get(row.n)?.run === false).length);
+      expect(both - includeBroken - removeHiddenBlocks + neither, of).toBe(rows.filter(needsHidden).length);
     }
   }
 }
@@ -283,6 +287,37 @@ describe("planOverwrite", () => {
       }
     }
   }
+
+  it("skips an entry whose write deletes undeclared parts, names the option and counts with and without it", () => {
+    const loss = (total: number, unhidden = 0) => ({ undeclared: { places: [], total, unhidden } });
+    const rows: PlanRow[] = [
+      page(0, 1, [], { status: "changed", existingId: id(1) }),
+      page(1, 2, [], { status: "changed", existingId: id(2), ...loss(3, 1) }),
+      page(2, 2, [], {}, "en"),
+      page(3, 3, [], { status: "changed", existingId: id(3), hiddenBlocks: hidden, ...loss(2) }),
+      page(4, 4, [], { status: "changed", existingId: id(4), broken, ...loss(1) }),
+      page(5, 5, [], { status: "conflict", reason: "locked", ...loss(9) }),
+    ];
+    const { entries, summary, undeclared } = planOverwrite(rows, ROUTES);
+    expect([0, 1, 2, 3, 4, 5].map((n) => entries.get(n))).toEqual([
+      { action: "replace", reason: null, requires: [] },
+      { action: "replace", reason: null, requires: ["removeUndeclared"] },
+      { action: "write", reason: null, requires: [] },
+      { action: "replace", reason: null, requires: ["removeHiddenBlocks", "removeUndeclared"] },
+      { action: "replace", reason: null, requires: ["includeBroken", "removeUndeclared"] },
+      { action: "skip", reason: "locked", requires: [] },
+    ]);
+    expect(summary.total).toEqual({ neither: 1, includeBroken: 1, removeHiddenBlocks: 1, both: 1 });
+    expect(undeclared).toMatchObject({ entries: 3, parts: 6, unhidden: 1, overwrite: { total: { neither: 2, includeBroken: 3, removeHiddenBlocks: 3, both: 4 } } });
+    const reasons = (removeUndeclared: boolean) => [...planImport(rows, ROUTES, { conflictMode: "overwrite", includeBroken: true, removeHiddenBlocks: true, removeUndeclared }).decisions.values()].map((decision) => (decision.run ? "written" : decision.reason));
+    expect(reasons(false)).toEqual(["written", "undeclared-content", "written", "undeclared-content", "undeclared-content", "locked"]);
+    expect(reasons(true)).toEqual(["written", "written", "written", "written", "written", "locked"]);
+    agreesWithPlanImport(rows, ROUTES);
+  });
+
+  it("says nothing of undeclared parts where none are deleted", () => {
+    expect(planOverwrite([page(0, 1, [], { status: "changed", existingId: id(1) }), page(1, 2, [], { status: "unchanged", existingId: id(2) })], ROUTES).undeclared).toBeNull();
+  });
 
   it("does not replace a medium that conflicts with a stored one, which the import never writes over", () => {
     const rows: PlanRow[] = [

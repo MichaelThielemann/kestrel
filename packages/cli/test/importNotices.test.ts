@@ -33,7 +33,7 @@ async function imported(checked: Record<string, unknown>, items: unknown[], choi
     },
   });
   const risk: string[] = [];
-  await runImport(new Scripted("http://127.0.0.1:1", new Map()), file, { mode: "import", conflictMode: "skip", includeBroken: false, removeHiddenBlocks: false, omitHiddenBlocks: false, partBytes: 1024, ...choice }, async (lines) => (risk.push(...lines), true), { progress: written, pollMs: 1 });
+  await runImport(new Scripted("http://127.0.0.1:1", new Map()), file, { mode: "import", conflictMode: "skip", includeBroken: false, removeHiddenBlocks: false, removeUndeclared: false, omitHiddenBlocks: false, partBytes: 1024, ...choice }, async (lines) => (risk.push(...lines), true), { progress: written, pollMs: 1 });
   return { progress, risk };
 }
 
@@ -145,6 +145,51 @@ describe("what an import announces before it starts", () => {
     expect(await lines(false, { conflictMode: "stop" })).toBe(3);
     expect(await lines(true, { conflictMode: "skip" })).toBe(3);
     expect(await lines(true, { conflictMode: "skip", includeBroken: true })).toBe(3);
+  });
+
+  describe("about entries that hold parts the site no longer declares", () => {
+    const total = (neither: number, includeBroken: number, removeHiddenBlocks: number, both: number) => ({ total: { neither, includeBroken, removeHiddenBlocks, both }, areas: {} });
+    const none = { skipped: 0, skippedOverwrite: 0, offline: 0, offlineOverwrite: 0 };
+    const noGaps = { total: { neither: none, includeBroken: none, removeHiddenBlocks: none, both: none }, areas: {} };
+    const entry = (label: string, loss: unknown, requires: string[]) => ({ area: "content", collection: "pages", locale: "de", sourceId: label, label, check: "changed", problems: { undeclared: loss }, overwrite: { action: "replace", reason: null, requires } });
+    const place = (path: string, kind = "member", name = "old") => ({ path, kind, name });
+    const items = [
+      entry("Start", { places: [place("/body/0", "type", "teaser"), place("/body/1/hidden", "member", "hidden")], total: 9, unhidden: 1 }, ["removeUndeclared"]),
+      entry("Both", { places: [place("/seo/old")], total: 1, unhidden: 0 }, ["removeHiddenBlocks", "removeUndeclared"]),
+      entry("Broken", { places: [place("/body", "value", "body")], total: 1, unhidden: 0 }, ["includeBroken", "removeUndeclared"]),
+    ];
+    const found = { summary: { "content.pages": { changed: 5 } }, hiddenBlocks: { pages: 1 }, overwrite: total(2, 2, 2, 2), broken: { total: { skipped: 0, skippedOverwrite: 1 }, areas: {} }, incomplete: noGaps, undeclared: { entries: 3, parts: 11, unhidden: 1, overwrite: total(3, 4, 4, 5), incomplete: noGaps } };
+    const start = "  content.pages Start (de): /body/0 (block teaser), /body/1/hidden and 7 more; 1 hidden block becomes visible to visitors";
+    const both = "  content.pages Both (de): /seo/old";
+    const lines = (progress: string): string[] => progress.split("\n").filter((line) => /undeclared|declares|content\.pages |left (as|out)/.test(line) && !line.startsWith("  content.pages:"));
+
+    it("leaves them alone with their places and the option that replaces them, and counts each entry once", async () => {
+      const { progress, risk } = await imported(found, items, { conflictMode: "overwrite" });
+      expect(lines(progress)).toEqual([
+        "2 entries are left as they are because replacing them deletes parts of their stored documents that the site no longer declares; --remove-undeclared replaces them as well, 1 of them only together with --remove-hidden-blocks:",
+        start,
+        both,
+        "1 entry is left out because a link or media id in it points at nothing; --include-broken imports it, only together with --remove-undeclared.",
+      ]);
+      expect(risk).toHaveLength(2);
+    });
+
+    it("lists with --remove-undeclared what is lost before it asks, and says that hidden blocks become visible", async () => {
+      const { progress, risk } = await imported(found, items, { conflictMode: "overwrite", removeUndeclared: true });
+      expect(risk).toEqual([
+        "3 existing entries will be replaced. Their current content is lost unless the site's version history keeps it.",
+        "Saves by editors to the same entries while the import runs can be replaced as well.",
+        "1 entry loses parts of its stored document that the site no longer declares:",
+        start,
+        "1 block that is hidden in the stored content becomes visible to visitors, because the mark that hides it is among these parts.",
+      ]);
+      expect(lines(progress)).toEqual([hidden(1), "1 entry is left out because a link or media id in it points at nothing; --include-broken imports it."]);
+      expect((await imported(found, items, { conflictMode: "overwrite", removeUndeclared: true, includeBroken: true, removeHiddenBlocks: true })).risk.filter((line) => line.startsWith("  "))).toEqual([start, both, "  content.pages Broken (de): /body (all of it)"]);
+    });
+
+    it("says nothing of them where no stored entry is replaced", async () => {
+      for (const conflictMode of ["skip", "stop"] as const) expect((await imported(found, items, { conflictMode })).progress).not.toContain("declares");
+    });
   });
 
   it("lists an entry with a link to nothing only where the chosen options write it", async () => {

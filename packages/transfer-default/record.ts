@@ -3,6 +3,7 @@ import { err, isErr, ok, type Result } from "@michaelthielemann/kestrel/result";
 import type { Content } from "@michaelthielemann/kestrel-contracts/content";
 import { causedOutsideEntry } from "@michaelthielemann/kestrel-contracts/helpers/entry-failure";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
+import type { UndeclaredLoss } from "@michaelthielemann/kestrel-contracts/completeness";
 import type { ImportGaps } from "@michaelthielemann/kestrel-contracts/importGaps";
 import type { Persistence } from "@michaelthielemann/kestrel-contracts/persistence2";
 import type { FoundRef, ImportCheck } from "@michaelthielemann/kestrel-contracts/transferContext";
@@ -38,14 +39,14 @@ export function createRecorder({ db, content, now }: { db: Persistence; content?
      * there is none or it changed while the run went on, and a `changed` one is `new` where the document holds nothing in
      * the entry's language and no field all languages share would change.
      */
-    async recordCheck(runId: string, found: { check?: ImportCheck | undefined; refs?: FoundRef[] | undefined; gaps?: ImportGaps | undefined }): Promise<Result<void, KestrelError>> {
+    async recordCheck(runId: string, found: { check?: ImportCheck | undefined; refs?: FoundRef[] | undefined; loss?: UndeclaredLoss | undefined; gaps?: ImportGaps | undefined }): Promise<Result<void, KestrelError>> {
       const given: ImportCheck = found.check ?? { status: "new" };
       const row = await db.findOne<EntryRow>(ENTRIES, { runId, state: "running", pass: "check" });
       if (isErr(row)) return row;
       const judged = row.value === null ? ok({ storedAt: null, check: given }) : await judgedAgainst(row.value, given);
       if (isErr(judged)) return judged;
       const { storedAt, check } = judged.value;
-      const verdict: EntryCheck = { ...check, refs: found.refs ?? [], ...(found.gaps === undefined || "matches" in check ? {} : { incomplete: found.gaps }) };
+      const verdict: EntryCheck = { ...check, refs: found.refs ?? [], ...(found.loss === undefined || check.status === "new" ? {} : { undeclared: found.loss }), ...(found.gaps === undefined || "matches" in check ? {} : { incomplete: found.gaps }) };
       const updated = await db.updateMany<EntryRow>(ENTRIES, { runId, state: "running", pass: "check" }, { check: verdict, storedAt, updatedAt: now() });
       if (isErr(updated)) return updated;
       return updated.value === 1 ? ok(undefined) : err(failure("CONFLICT", "transfer/default: the run holds no entry of a check pass"));

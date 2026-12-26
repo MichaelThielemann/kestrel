@@ -4,6 +4,7 @@ import "@michaelthielemann/kestrel-contracts/helpers/completeness";
 import { COMPLETENESS } from "@michaelthielemann/kestrel-contracts/completeness";
 import { MARKUP_FIXES, markupFailure, MarkupRefused } from "@michaelthielemann/kestrel-contracts/helpers/markup";
 import { NOTES_CORRECTIONS, noteCorrections, pointerTo, unmergedCorrections, type CorrectedAt } from "@michaelthielemann/kestrel-contracts/helpers/corrections";
+import { DROP_UNDECLARED } from "@michaelthielemann/kestrel-contracts/helpers/declared";
 import { refusedKept } from "@michaelthielemann/kestrel-contracts/helpers/kept-fields";
 import "@michaelthielemann/kestrel-contracts/keptFields";
 import { VALIDATE } from "@michaelthielemann/kestrel-contracts/validate";
@@ -43,6 +44,13 @@ function refusedMarkup(ctx: Context, field: string, stored: boolean, thrown: unk
     ? markupFailure(`validate/jsonschema: the HTML at ${path} keeps the entry in the trash`, thrown.reason, { field, path })
     : markupFailure(`validate/jsonschema: the HTML at ${path} was not stored`, thrown.reason, { field, path }, MARKUP_FIXES[thrown.reason]);
   return refusedKept(ctx, "validate/jsonschema", [field], refusal.message) ?? refusal;
+}
+
+function leftOver(v: Validator, target: string, value: unknown): string {
+  const found = v.undeclared(target, value, 0);
+  if ("unread" in found || found.total === 0) return "";
+  const [parts, them] = found.total === 1 ? ["1 part of it is", "it"] : [`${found.total} parts of it are`, "them"];
+  return `; ${parts} not declared: leave ${them} out, and where the stored entry holds ${them}, send ${DROP_UNDECLARED} with the number the save then names`;
 }
 
 export default defineModule({
@@ -109,7 +117,7 @@ export default defineModule({
         const result = inspect(ctx.payload[field]);
         if (result.ok) return ok(result.unoffered === undefined ? ctx : { ...ctx, unofferedRestore: [...new Set([...(ctx.unofferedRestore ?? []), ...result.unoffered.map((path) => `${pointerTo(field)}${path}`)])] });
         if (result.refused !== undefined) return ctx.fail(refusedMarkup(ctx, field, stored, result.refused));
-        const message = `${target}: ${result.problems.map((p) => `${p.path} ${p.message}`).join("; ")}`;
+        const message = `${target}: ${result.problems.map((p) => `${p.path} ${p.message}`).join("; ")}${stored ? "" : leftOver(v, target, ctx.payload[field])}`;
         const kept = refusedKept(ctx, type, [field], message);
         if (kept !== undefined) return ctx.fail(kept);
         const details: Record<string, unknown> = { problems: result.problems };

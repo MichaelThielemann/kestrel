@@ -17881,13 +17881,14 @@
       "factory": true,
       "description": {
         "effect": "read",
-        "summary": "Compare a <arg> to import with the stored document of params.id, else with the one holding the same value in a unique field, and write the verdict to importCheck; writes nothing else",
+        "summary": "Compare a <arg> to import with the stored document of params.id, else with the one holding the same value in a unique field, and write the verdict to importCheck, and to importLoss what the write would delete of the stored one that the site no longer declares; writes nothing else",
         "reads": [
           "params.id",
           "unofferedRestore?"
         ],
         "writes": [
-          "importCheck"
+          "importCheck",
+          "importLoss?"
         ],
         "input": {
           "type": "object",
@@ -17956,6 +17957,11 @@
             "type": "integer",
             "minimum": 0,
             "description": "updatedAt of the document as last read, or 0 for a single that was never stored; a different stored value answers 409"
+          },
+          "dropUndeclared": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "how many parts of the stored document that the site no longer declares the write may delete, as details.total of the refusal named it; another number answers 409 again"
           }
         },
         "output": {
@@ -18082,6 +18088,10 @@
                 "corrections",
                 "total"
               ]
+            },
+            "_droppedUndeclared": {
+              "type": "integer",
+              "description": "how many parts of the stored document that the site no longer declares the write deleted; absent when it deleted none"
             }
           },
           "required": [
@@ -18092,7 +18102,7 @@
         },
         "errors": {
           "400": "validation failed; or, by `details.reason`, the request sends a field its caller must not change (`kept-field`, named in `details.fields`), a required one of these is empty (`kept-required`) or refused (`kept-invalid`)",
-          "409": "expectedUpdatedAt is stale (details.reason \"stale\", details.updatedAt)"
+          "409": "expectedUpdatedAt is stale (details.reason \"stale\", details.updatedAt); or the write would delete parts of the stored document that the site no longer declares, which `dropUndeclared` with that number allows (`details.reason` `undeclared`, with `places`, `total` and, for the blocks that visitors then see, `unhidden`)"
         },
         "atomicSafe": true
       }
@@ -18286,6 +18296,11 @@
             "type": "integer",
             "minimum": 0,
             "description": "updatedAt of the document as last read; a different stored value answers 409"
+          },
+          "dropUndeclared": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "how many parts of the stored document that the site no longer declares the write may delete, as details.total of the refusal named it; another number answers 409 again"
           }
         },
         "output": {
@@ -18412,6 +18427,10 @@
                 "corrections",
                 "total"
               ]
+            },
+            "_droppedUndeclared": {
+              "type": "integer",
+              "description": "how many parts of the stored document that the site no longer declares the write deleted; absent when it deleted none"
             }
           },
           "required": [
@@ -18423,7 +18442,7 @@
         "errors": {
           "400": "validation failed; or, by `details.reason`, the request sends a field its caller must not change (`kept-field`, named in `details.fields`), a required one of these is empty (`kept-required`) or refused (`kept-invalid`)",
           "404": "not found",
-          "409": "expectedUpdatedAt is stale (details.reason \"stale\", details.updatedAt)"
+          "409": "expectedUpdatedAt is stale (details.reason \"stale\", details.updatedAt); or the write would delete parts of the stored document that the site no longer declares, which `dropUndeclared` with that number allows (`details.reason` `undeclared`, with `places`, `total` and, for the blocks that visitors then see, `unhidden`)"
         },
         "atomicSafe": true
       }
@@ -50768,6 +50787,11 @@
                 "type": "integer",
                 "minimum": 0,
                 "description": "updatedAt of the document as last read; a different stored value answers 409"
+              },
+              "dropUndeclared": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "how many parts of the stored document that the site no longer declares the write may delete, as details.total of the refusal named it; another number answers 409 again"
               }
             },
             "output": {
@@ -50969,6 +50993,10 @@
                     "corrections",
                     "total"
                   ]
+                },
+                "_droppedUndeclared": {
+                  "type": "integer",
+                  "description": "how many parts of the stored document that the site no longer declares the write deleted; absent when it deleted none"
                 }
               },
               "required": [
@@ -50980,7 +51008,7 @@
             "errors": {
               "400": "validation failed; or, by `details.reason`, the request sends a field its caller must not change (`kept-field`, named in `details.fields`), a required one of these is empty (`kept-required`) or refused (`kept-invalid`)",
               "404": "not found",
-              "409": "expectedUpdatedAt is stale (details.reason \"stale\", details.updatedAt)"
+              "409": "expectedUpdatedAt is stale (details.reason \"stale\", details.updatedAt); or the write would delete parts of the stored document that the site no longer declares, which `dropUndeclared` with that number allows (`details.reason` `undeclared`, with `places`, `total` and, for the blocks that visitors then see, `unhidden`)"
             },
             "atomicSafe": true
           },
@@ -54717,6 +54745,11 @@
                 "type": "integer",
                 "minimum": 0,
                 "description": "updatedAt of the document as last read, or 0 for a single that was never stored; a different stored value answers 409"
+              },
+              "dropUndeclared": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "how many parts of the stored document that the site no longer declares the write may delete, as details.total of the refusal named it; another number answers 409 again"
               }
             },
             "output": {
@@ -54851,6 +54884,10 @@
                     "corrections",
                     "total"
                   ]
+                },
+                "_droppedUndeclared": {
+                  "type": "integer",
+                  "description": "how many parts of the stored document that the site no longer declares the write deleted; absent when it deleted none"
                 }
               },
               "required": [
@@ -54861,7 +54898,7 @@
             },
             "errors": {
               "400": "validation failed; or, by `details.reason`, the request sends a field its caller must not change (`kept-field`, named in `details.fields`), a required one of these is empty (`kept-required`) or refused (`kept-invalid`)",
-              "409": "expectedUpdatedAt is stale (details.reason \"stale\", details.updatedAt)"
+              "409": "expectedUpdatedAt is stale (details.reason \"stale\", details.updatedAt); or the write would delete parts of the stored document that the site no longer declares, which `dropUndeclared` with that number allows (`details.reason` `undeclared`, with `places`, `total` and, for the blocks that visitors then see, `unhidden`)"
             },
             "atomicSafe": true
           }
@@ -55163,6 +55200,11 @@
                 "type": "integer",
                 "minimum": 0,
                 "description": "updatedAt of the document as last read, or 0 for a single that was never stored; a different stored value answers 409"
+              },
+              "dropUndeclared": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "how many parts of the stored document that the site no longer declares the write may delete, as details.total of the refusal named it; another number answers 409 again"
               }
             },
             "output": {
@@ -55317,6 +55359,10 @@
                     "corrections",
                     "total"
                   ]
+                },
+                "_droppedUndeclared": {
+                  "type": "integer",
+                  "description": "how many parts of the stored document that the site no longer declares the write deleted; absent when it deleted none"
                 }
               },
               "required": [
@@ -55327,7 +55373,7 @@
             },
             "errors": {
               "400": "validation failed; or, by `details.reason`, the request sends a field its caller must not change (`kept-field`, named in `details.fields`), a required one of these is empty (`kept-required`) or refused (`kept-invalid`)",
-              "409": "expectedUpdatedAt is stale (details.reason \"stale\", details.updatedAt)"
+              "409": "expectedUpdatedAt is stale (details.reason \"stale\", details.updatedAt); or the write would delete parts of the stored document that the site no longer declares, which `dropUndeclared` with that number allows (`details.reason` `undeclared`, with `places`, `total` and, for the blocks that visitors then see, `unhidden`)"
             },
             "atomicSafe": true
           },
@@ -58697,6 +58743,11 @@
                 "type": "integer",
                 "minimum": 0,
                 "description": "updatedAt of the document as last read; a different stored value answers 409"
+              },
+              "dropUndeclared": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "how many parts of the stored document that the site no longer declares the write may delete, as details.total of the refusal named it; another number answers 409 again"
               }
             },
             "output": {
@@ -58857,6 +58908,10 @@
                     "corrections",
                     "total"
                   ]
+                },
+                "_droppedUndeclared": {
+                  "type": "integer",
+                  "description": "how many parts of the stored document that the site no longer declares the write deleted; absent when it deleted none"
                 }
               },
               "required": [
@@ -58868,7 +58923,7 @@
             "errors": {
               "400": "validation failed; or, by `details.reason`, the request sends a field its caller must not change (`kept-field`, named in `details.fields`), a required one of these is empty (`kept-required`) or refused (`kept-invalid`)",
               "404": "not found",
-              "409": "expectedUpdatedAt is stale (details.reason \"stale\", details.updatedAt)"
+              "409": "expectedUpdatedAt is stale (details.reason \"stale\", details.updatedAt); or the write would delete parts of the stored document that the site no longer declares, which `dropUndeclared` with that number allows (`details.reason` `undeclared`, with `places`, `total` and, for the blocks that visitors then see, `unhidden`)"
             },
             "atomicSafe": true
           },
@@ -59290,6 +59345,11 @@
                 "type": "integer",
                 "minimum": 0,
                 "description": "updatedAt of the document as last read; a different stored value answers 409"
+              },
+              "dropUndeclared": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "how many parts of the stored document that the site no longer declares the write may delete, as details.total of the refusal named it; another number answers 409 again"
               }
             },
             "output": {
@@ -59491,6 +59551,10 @@
                     "corrections",
                     "total"
                   ]
+                },
+                "_droppedUndeclared": {
+                  "type": "integer",
+                  "description": "how many parts of the stored document that the site no longer declares the write deleted; absent when it deleted none"
                 }
               },
               "required": [
@@ -59502,7 +59566,7 @@
             "errors": {
               "400": "validation failed; or, by `details.reason`, the request sends a field its caller must not change (`kept-field`, named in `details.fields`), a required one of these is empty (`kept-required`) or refused (`kept-invalid`)",
               "404": "not found",
-              "409": "expectedUpdatedAt is stale (details.reason \"stale\", details.updatedAt)"
+              "409": "expectedUpdatedAt is stale (details.reason \"stale\", details.updatedAt); or the write would delete parts of the stored document that the site no longer declares, which `dropUndeclared` with that number allows (`details.reason` `undeclared`, with `places`, `total` and, for the blocks that visitors then see, `unhidden`)"
             },
             "atomicSafe": true
           },

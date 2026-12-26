@@ -161,6 +161,14 @@ describe("starting a bulk job", () => {
       expect(await site.jobRows()).toEqual([]);
     });
 
+    it("takes no consent for all entries to the parts the site no longer declares, which each entry holds another number of", async () => {
+      const site = await bootSite({ starts });
+      const [page] = await site.addPages(["One"]);
+      const refused = await site.run("startRename", "owner", { body: { requestKey: "key", selection: { kind: "entries", entries: [page] }, body: {}, query: { dropUndeclared: "1" } } });
+      expect(refused).toMatchObject({ status: 400, details: { reason: "undeclared-consent" }, error: expect.stringContaining("the query names dropUndeclared") as unknown });
+      expect(await site.jobRows()).toEqual([]);
+    });
+
     it("tells two starts apart that set another value", async () => {
       const site = await bootSite({ starts });
       const pages = await site.addPages(["One"]);

@@ -234,6 +234,8 @@ export interface PlanChoices {
   includeBroken: boolean;
   /** Whether an overwrite may remove the hidden blocks of a stored document that the file lacks; without it such an entry is skipped (`hidden-blocks`). */
   removeHiddenBlocks?: boolean;
+  /** Whether an overwrite may delete what a stored document holds and the site no longer declares; without it such an entry is skipped (`undeclared-content`). */
+  removeUndeclared?: boolean;
 }
 
 function routeFor(routes: readonly TransferRoute[], kind: TransferRoute["kind"], collection?: string): string | null {
@@ -241,7 +243,7 @@ function routeFor(routes: readonly TransferRoute[], kind: TransferRoute["kind"],
 }
 
 /** A choice of `transfer.confirm` besides `conflictMode` that decides whether an overwrite import writes an entry. */
-export type OverwriteOption = "includeBroken" | "removeHiddenBlocks";
+export type OverwriteOption = "includeBroken" | "removeHiddenBlocks" | "removeUndeclared";
 
 /** What an import with `conflictMode` `overwrite` does with one entry of a checked job. */
 export interface OverwritePlan {
@@ -252,7 +254,7 @@ export interface OverwritePlan {
   action: "replace" | "write" | "unchanged" | "skip";
   /** Why it is skipped, as the report of the import names it; `null` for every other action. */
   reason: string | null;
-  /** The options without which the import skips the entry instead (`broken-reference`, `hidden-blocks`, or `parent-not-imported` for a translation); empty when it acts on it either way. */
+  /** The options without which the import skips the entry instead (`broken-reference`, `hidden-blocks`, `undeclared-content`, or `parent-not-imported` for a translation); empty when it acts on it either way. */
   requires: OverwriteOption[];
 }
 
@@ -317,46 +319,46 @@ function addCounts<K extends string>(found: Record<K, number>, total: Record<K, 
   for (const counts of [total, ofArea()]) for (const name in found) counts[name] += found[name];
 }
 
-/**
- * What an import with `conflictMode` `overwrite` does with every entry, decided by {@link planImportParts} itself under
- * each choice of `includeBroken` and `removeHiddenBlocks`, so the plan of a confirmed import and this answer cannot
- * differ. `broken` counts the entries skipped with reason `broken-reference` without `includeBroken` the same way, per
- * conflict mode, and `incomplete` the entries with empty required fields, per choice and conflict mode. Under one choice
- * an entry is skipped for its references, left out for its gaps or written offline, never two of them. Where the languages
- * of a type share the state, an entry is not counted when its gap is filled only by a language this choice leaves out: the
- * import writes it offline and its report names it.
- */
-export function* planOverwriteParts(rows: readonly PlanRow[], routes: readonly TransferRoute[]): Generator<void, { entries: Map<number, OverwritePlan>; summary: OverwriteSummary; broken: BrokenSummary; incomplete: IncompleteSummary }, void> {
-  function* under(includeBroken: boolean, removeHiddenBlocks: boolean): Generator<void, ReadonlyMap<number, Decision>, void> {
-    return (yield* planImportParts(rows, routes, { conflictMode: "overwrite", includeBroken, removeHiddenBlocks })).decisions;
-  }
-  const both = yield* under(true, true);
-  const plans = { neither: yield* under(false, false), includeBroken: yield* under(true, false), removeHiddenBlocks: yield* under(false, true), both };
-  const runs = (decisions: ReadonlyMap<number, Decision>, n: number): boolean => decisions.get(n)?.run === true;
-  const replaces = (decisions: ReadonlyMap<number, Decision>, n: number): boolean => {
-    const decision = decisions.get(n);
-    return decision?.run === true && decision.replaces === true;
-  };
-  const leftFor = (reason: string, decisions: ReadonlyMap<number, Decision>, n: number): number => {
-    const decision = decisions.get(n);
-    return decision?.run === false && decision.reason === reason ? 1 : 0;
-  };
-  const entries = new Map<number, OverwritePlan>();
+/** What an import with `conflictMode` `overwrite` deletes of stored documents because the site no longer declares it. */
+export interface UndeclaredSummary {
+  /** Entries whose stored document holds such parts; without `removeUndeclared` they are skipped with reason `undeclared-content`. */
+  entries: number;
+  /** The parts in all of them. */
+  parts: number;
+  /** Blocks that visitors see afterwards, because the mark that hides them is among the parts. */
+  unhidden: number;
+  /** The {@link OverwriteSummary} with `removeUndeclared`. */
+  overwrite: OverwriteSummary;
+  /** The {@link IncompleteSummary} with `removeUndeclared`. */
+  incomplete: IncompleteSummary;
+}
+
+type Decisions = ReadonlyMap<number, Decision>;
+type PerChoice = Record<(typeof CHOICES)[number], Decisions>;
+
+const areaOf = (row: PlanRow): string => (row.area === "content" ? `content.${row.collection ?? ""}` : row.area);
+const runs = (decisions: Decisions, n: number): boolean => decisions.get(n)?.run === true;
+
+function replaces(decisions: Decisions, n: number): boolean {
+  const decision = decisions.get(n);
+  return decision?.run === true && decision.replaces === true;
+}
+
+function leftFor(reason: string, decisions: Decisions, n: number): number {
+  const decision = decisions.get(n);
+  return decision?.run === false && decision.reason === reason ? 1 : 0;
+}
+
+function* countParts(rows: readonly PlanRow[], plans: PerChoice, kept: PerChoice): Generator<void, { summary: OverwriteSummary; broken: BrokenSummary; incomplete: IncompleteSummary }, void> {
   const empty = (): OverwriteCounts => ({ neither: 0, includeBroken: 0, removeHiddenBlocks: 0, both: 0 });
   const summary: OverwriteSummary = { total: empty(), areas: {} };
   const broken: BrokenSummary = { total: { skipped: 0, skippedOverwrite: 0 }, areas: {} };
   const noGaps = (): IncompleteCounts => ({ skipped: 0, skippedOverwrite: 0, offline: 0, offlineOverwrite: 0 });
   const underNone = (): IncompleteChoices => ({ neither: noGaps(), includeBroken: noGaps(), removeHiddenBlocks: noGaps(), both: noGaps() });
   const incomplete: IncompleteSummary = { total: underNone(), areas: {} };
-  function* keeping(includeBroken: boolean): Generator<void, ReadonlyMap<number, Decision>, void> {
-    return (yield* planImportParts(rows, routes, { conflictMode: "skip", includeBroken })).decisions;
-  }
-  const without = yield* keeping(false);
-  const including = yield* keeping(true);
-  const kept = { neither: without, includeBroken: including, removeHiddenBlocks: without, both: including };
   for (const [index, row] of rows.entries()) {
     if (index % PART === 0) yield;
-    const area = row.area === "content" ? `content.${row.collection ?? ""}` : row.area;
+    const area = areaOf(row);
     addCounts({ skipped: leftFor("broken-reference", kept.neither, row.n), skippedOverwrite: leftFor("broken-reference", plans.neither, row.n) }, broken.total, () => (broken.areas[area] ??= { skipped: 0, skippedOverwrite: 0 }));
     const offline = row.check?.incomplete?.action === "offline";
     for (const choice of CHOICES) {
@@ -368,12 +370,7 @@ export function* planOverwriteParts(rows: readonly PlanRow[], routes: readonly T
       };
       addCounts(found, incomplete.total[choice], () => (incomplete.areas[area] ??= underNone())[choice]);
     }
-    const decision = both.get(row.n);
-    if (decision === undefined) continue;
-    const requires: OverwriteOption[] = [];
-    if (decision.run && !runs(plans.removeHiddenBlocks, row.n)) requires.push("includeBroken");
-    if (decision.run && !runs(plans.includeBroken, row.n)) requires.push("removeHiddenBlocks");
-    entries.set(row.n, decision.run ? { action: decision.replaces === true ? "replace" : "write", reason: null, requires } : { action: decision.outcome === "unchanged" ? "unchanged" : "skip", reason: decision.reason ?? null, requires });
+    if (!plans.both.has(row.n)) continue;
     const counts = summary.areas[area] ?? empty();
     for (const choice of CHOICES) {
       if (!replaces(plans[choice], row.n)) continue;
@@ -382,7 +379,58 @@ export function* planOverwriteParts(rows: readonly PlanRow[], routes: readonly T
     }
     summary.areas[area] = counts;
   }
-  return { entries, summary, broken, incomplete };
+  return { summary, broken, incomplete };
+}
+
+/**
+ * What an import with `conflictMode` `overwrite` does with every entry, decided by {@link planImportParts} itself under
+ * each choice of `includeBroken` and `removeHiddenBlocks`, so the plan of a confirmed import and this answer cannot
+ * differ. `broken` counts the entries skipped with reason `broken-reference` without `includeBroken` the same way, per
+ * conflict mode, and `incomplete` the entries with empty required fields, per choice and conflict mode. Under one choice
+ * an entry is skipped for its references, left out for its gaps or written offline, never two of them. Where the languages
+ * of a type share the state, an entry is not counted when its gap is filled only by a language this choice leaves out: the
+ * import writes it offline and its report names it. All of them count without `removeUndeclared`; `undeclared` holds the
+ * numbers with it, and is `null` when no entry needs it.
+ */
+export function* planOverwriteParts(rows: readonly PlanRow[], routes: readonly TransferRoute[]): Generator<void, { entries: Map<number, OverwritePlan>; summary: OverwriteSummary; broken: BrokenSummary; incomplete: IncompleteSummary; undeclared: UndeclaredSummary | null }, void> {
+  function* under(choices: PlanChoices): Generator<void, Decisions, void> {
+    return (yield* planImportParts(rows, routes, choices)).decisions;
+  }
+  function* overwriting(removeUndeclared: boolean): Generator<void, PerChoice, void> {
+    const conflictMode = "overwrite";
+    return {
+      neither: yield* under({ conflictMode, includeBroken: false, removeHiddenBlocks: false, removeUndeclared }),
+      includeBroken: yield* under({ conflictMode, includeBroken: true, removeHiddenBlocks: false, removeUndeclared }),
+      removeHiddenBlocks: yield* under({ conflictMode, includeBroken: false, removeHiddenBlocks: true, removeUndeclared }),
+      both: yield* under({ conflictMode, includeBroken: true, removeHiddenBlocks: true, removeUndeclared }),
+    };
+  }
+  const without = yield* under({ conflictMode: "skip", includeBroken: false });
+  const including = yield* under({ conflictMode: "skip", includeBroken: true });
+  const kept = { neither: without, includeBroken: including, removeHiddenBlocks: without, both: including };
+  const plans = yield* overwriting(false);
+  const counted = yield* countParts(rows, plans, kept);
+  const removing = rows.some((row) => row.check?.undeclared !== undefined) ? yield* overwriting(true) : plans;
+  const entries = new Map<number, OverwritePlan>();
+  const lost = { entries: 0, parts: 0, unhidden: 0 };
+  for (const [index, row] of rows.entries()) {
+    if (index % PART === 0) yield;
+    const decision = removing.both.get(row.n);
+    if (decision === undefined) continue;
+    const requires: OverwriteOption[] = [];
+    if (decision.run && !runs(removing.removeHiddenBlocks, row.n)) requires.push("includeBroken");
+    if (decision.run && !runs(removing.includeBroken, row.n)) requires.push("removeHiddenBlocks");
+    if (decision.run && !runs(plans.both, row.n)) requires.push("removeUndeclared");
+    entries.set(row.n, decision.run ? { action: decision.replaces === true ? "replace" : "write", reason: null, requires } : { action: decision.outcome === "unchanged" ? "unchanged" : "skip", reason: decision.reason ?? null, requires });
+    const loss = row.check?.undeclared;
+    if (loss === undefined || !replaces(removing.both, row.n)) continue;
+    lost.entries += 1;
+    lost.parts += loss.total;
+    lost.unhidden += loss.unhidden;
+  }
+  if (lost.entries === 0) return { entries, ...counted, undeclared: null };
+  const { summary: overwrite, incomplete } = yield* countParts(rows, removing, kept);
+  return { entries, ...counted, undeclared: { ...lost, overwrite, incomplete } };
 }
 
 /**
@@ -390,7 +438,7 @@ export function* planOverwriteParts(rows: readonly PlanRow[], routes: readonly T
  * and in which wave, and which it settles at once. Media and users come first, a medium's texts and framing and a
  * user's flag after them, documents by the depth of their `ref` fields to other documents of the file, and every
  * translation after the entry that creates its document. An entry that would put a gap into live content never runs. The
- * reasons `incomplete`, `broken-reference` and `hidden-blocks`, in this order, stand only at an entry that would run
+ * reasons `incomplete`, `broken-reference`, `hidden-blocks` and `undeclared-content`, in this order, stand only at an entry that would run
  * without the gap and with every option on; any other keeps the reason that leaves it out either way.
  */
 export function* planImportParts(rows: readonly PlanRow[], routes: readonly TransferRoute[], choices: PlanChoices): Generator<void, { decisions: Map<number, Decision>; added: AddedRow[] }, void> {
@@ -418,6 +466,7 @@ export function* planImportParts(rows: readonly PlanRow[], routes: readonly Tran
     if (row.check?.incomplete?.action === "skip") return skip("incomplete");
     if ((row.check?.broken ?? []).length > 0 && !choices.includeBroken) return skip("broken-reference");
     if (decision.replaces === true && (row.check?.hiddenBlocks ?? []).length > 0 && choices.removeHiddenBlocks !== true) return skip("hidden-blocks");
+    if (decision.replaces === true && row.check?.undeclared !== undefined && choices.removeUndeclared !== true) return skip("undeclared-content");
     return decision;
   };
   const isSingle = (collection: string | null): boolean => collection !== null && routeFor(routes, "set", collection) !== null;

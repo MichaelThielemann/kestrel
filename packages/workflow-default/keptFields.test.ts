@@ -64,7 +64,7 @@ const unreadable = defineModule({
   requires: [],
   configSchema: z.object({}).strict(),
   async setup(): Promise<Completeness> {
-    return { targets: () => ["pages.proof"], gaps: () => { throw new MarkupRefused("markup-too-deep", "/1/text"); }, withoutEmptyTexts: (_target, value) => value, withoutUndeclared: (_target, value) => ({ value }) };
+    return { targets: () => ["pages.proof"], gaps: () => { throw new MarkupRefused("markup-too-deep", "/1/text"); }, withoutEmptyTexts: (_target, value) => value, withoutUndeclared: (_target, value) => ({ value }), undeclared: () => ({ places: [], total: 0, unhidden: 0 }) };
   },
 });
 

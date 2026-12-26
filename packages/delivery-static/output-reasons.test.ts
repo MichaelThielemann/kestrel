@@ -53,7 +53,7 @@ async function setUp(config: Record<string, unknown> = {}) {
   const start = async () => {
     const refuses: { write?: unknown; delete?: unknown } = {};
     const answers: { render: (format: string) => Promise<Answer>; read?: () => Promise<Result<never, DeliveryError>>; pathless: boolean; tooLarge: boolean } = { render: async () => html(), pathless: false, tooLarge: false };
-    const completeness: Completeness = { targets: () => ["pages.title"], gaps: () => ({ paths: [], total: 0 }), withoutEmptyTexts: (_target, value) => value, withoutUndeclared: (_target, value) => (answers.tooLarge ? { unread: { cause: "it is too large", fix: "shorten it" } } : { value }) };
+    const completeness: Completeness = { targets: () => ["pages.title"], gaps: () => ({ paths: [], total: 0 }), withoutEmptyTexts: (_target, value) => value, withoutUndeclared: (_target, value) => (answers.tooLarge ? { unread: { cause: "it is too large", fix: "shorten it" } } : { value }), undeclared: () => ({ places: [], total: 0, unhidden: 0 }) };
     const blobs: Blobstore = {
       ...stored,
       put: async (...args) => ("write" in refuses ? err(storageFailure("blobstore: could not write the file", refuses.write)) : stored.put(...args)),

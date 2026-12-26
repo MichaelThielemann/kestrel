@@ -317,6 +317,10 @@ keeps it. A value that breaks another rule, an `enum`, a `maxLength` or a `maxIt
 A value above `maxDepth`, `maxNodes` or 512 levels is not looked into; the answer is `{ unread: { cause, fix } }` with the
 limit and what the value has.
 
+`undeclared()` names the same parts by their place instead, and how many hidden blocks lose their mark with them.
+`validate.check` refuses a value that holds one. Its message says how many there are, that they have to be left out, and that
+the save then asks for `dropUndeclared` where the stored entry holds them.
+
 ### Places that must be filled before content goes live
 
 JSON Schema's `required` asks for a member at every write, and an empty text passes it. Two keywords say what must be

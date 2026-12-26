@@ -490,7 +490,11 @@ once that language's localized required fields are set). `slug` matches
 `?expectedUpdatedAt=<updatedAt as read>`: when the document changed since, the answer is 409 with
 `details: { reason: "stale", updatedAt }` and nothing is written (`updatedAt: null` for settings or
 redirects never saved). The value covers the whole document, every language and field. Without it the
-last write wins. `PATCH /media/:id` takes it the same way, with the `updatedAt` of the media item.
+last write wins. `PATCH /media/:id` takes it the same way, with the `updatedAt` of the media item. When a save of `body` or `navigation` would delete stored parts the block library no longer declares, the answer is
+409 with `details: { reason: "undeclared", places: [{ path, kind, name }], total, unhidden }` and nothing is written; the same
+request with `?dropUndeclared=<total>` deletes them, and `_droppedUndeclared` of the answer says how many. This goes for
+`PATCH /pages/:id`, `PUT /settings`, `PUT /redirects` and the restore of a revision (see
+[pipelines.md](pipelines.md#content-the-site-no-longer-declares)).
 
 ### Site resolution (public, for the frontend router)
 

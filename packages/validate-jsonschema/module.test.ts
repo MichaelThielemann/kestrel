@@ -93,6 +93,16 @@ describe("validate/jsonschema steps via runPipeline", () => {
     expect(`${refused.error ?? ""} ${JSON.stringify(refused.details)}`).not.toContain("body");
   });
 
+  it("check: says that a part the schema does not declare is left out, and how the save deletes the stored one", async () => {
+    const validator = await makeInstance({ "pages.body": bodySchema, "pages.list": { type: "array", items: bodySchema } });
+    const errorOf = async (step: string, body: Record<string, unknown>) => (await runPipeline(pipeline(step), { body }, { modules: [{ module, instance: validator }] })).error;
+    const wayOut = (parts: string, them: string) => `; ${parts} not declared: leave ${them} out, and where the stored entry holds ${them}, send dropUndeclared with the number the save then names`;
+    expect(await errorOf("validate.check:pages.list", { list: [{ text: "a", colour: "red" }] })).toContain(wayOut("1 part of it is", "it"));
+    expect(await errorOf("validate.check:pages.list", { list: [{ text: "a", colour: "red" }, { text: "b", colour: "blue" }] })).toContain(wayOut("2 parts of it are", "them"));
+    expect(await errorOf("validate.check:pages.list", { list: [{ text: 5 }] })).not.toContain("not declared");
+    expect(await errorOf("validate.check:pages.body?origin=trash", { body: { text: 5, extra: 1 } })).not.toContain("not declared");
+  });
+
   it("check: names each property the schema does not allow in details.unknownProperties, apart from the messages", async () => {
     const validator = await makeInstance({ "pages.body": bodySchema, "pages.list": { type: "array", items: bodySchema } });
     const nested = await runPipeline(pipeline("validate.check:pages.list"), { body: { list: [{ text: "a", colour: "red" }, { text: "b", colour: "blue", size: 1 }, { text: 5 }] } }, { modules: [{ module, instance: validator }] });

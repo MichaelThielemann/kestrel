@@ -2,10 +2,11 @@ import type { Manifest } from "@michaelthielemann/kestrel";
 import { parseStepArgument } from "@michaelthielemann/kestrel-contracts/helpers/step-argument";
 import type { Context, Step } from "@michaelthielemann/kestrel/context";
 import { KestrelBootError } from "@michaelthielemann/kestrel/errors";
-import { isErr } from "@michaelthielemann/kestrel/result";
+import { isErr, ok } from "@michaelthielemann/kestrel/result";
 import type { ContentDefault } from "./impl.ts";
 import { answered, expectedOf, payloadOf } from "./request.ts";
 import type { TrashEntry } from "./trash.ts";
+import { consentOf } from "./undeclared.guard.ts";
 
 const RESTORES: ReadonlySet<string> = new Set(["content.createWithId", "content.update"]);
 
@@ -25,7 +26,9 @@ export function restoreStep(content: ContentDefault, step: string, type: string,
     if (entry === null || entry.type !== type || entry.kind !== kind) return ctx.fail("NOT_FOUND", `the trash of ${type} has no ${kind} "${entryId}"`);
     const expected = expectedOf(ctx);
     if (isErr(expected)) return expected;
-    const written = await content.restoreEntry(entry, payloadOf(ctx), { ...expected.value, keptFields: ctx.keptFields });
+    const consent = kind === "translation" ? consentOf(ctx, false) : ok({});
+    if (isErr(consent)) return consent;
+    const written = await content.restoreEntry(entry, payloadOf(ctx), { ...expected.value, ...consent.value, keptFields: ctx.keptFields });
     if (isErr(written)) return ctx.fail(written.error);
     return answered(ctx, type, written.value);
   };

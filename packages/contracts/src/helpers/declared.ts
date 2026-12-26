@@ -4,6 +4,15 @@ import type { Completeness } from "../completeness.ts";
 /** The step that leaves out of a result what the site no longer declares, without its argument. */
 export const DROP_UNDECLARED_STEP = "content.dropUndeclared";
 
+/**
+ * The query parameter by which the request of a save agrees that it deletes parts of the stored entry that the site no
+ * longer declares: their number, as the refusal of `content.update` and `content.set` names it.
+ */
+export const DROP_UNDECLARED = "dropUndeclared";
+
+/** `details.reason` of the refusal of a write that would delete such parts without {@link DROP_UNDECLARED}. */
+export const UNDECLARED = "undeclared";
+
 /** `reason` of an entry that is given out nowhere because {@link declaredCut} could not read one of its fields. */
 export const VALUE_TOO_LARGE = "value-too-large";
 

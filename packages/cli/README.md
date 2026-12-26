@@ -42,7 +42,7 @@ kestrel user     reset-mfa <name> [--root <dir>]
 kestrel transfer export --url <server> (--user <name> | --email <address>)
                  (--content <collection>... | --media | --users) [--locale <locale>]... [--omit-hidden-blocks] [--out <file>] [--force]
 kestrel transfer import <file> --url <server> (--user <name> | --email <address>) --mode migration|import
-                 [--conflict skip|overwrite|stop] [--include-broken] [--omit-hidden-blocks] [--remove-hidden-blocks] [--part-bytes <n>] [--report <file>] [--yes]
+                 [--conflict skip|overwrite|stop] [--include-broken] [--omit-hidden-blocks] [--remove-hidden-blocks] [--remove-undeclared] [--part-bytes <n>] [--report <file>] [--yes]
                  (both: [--code <code>] [--openapi <url or file>] [--path <step>=<METHOD> <path>]... [--poll <ms>] [--json])
 kestrel help [<command>] | kestrel --help | kestrel --version
 ```
@@ -156,7 +156,11 @@ kestrel help [<command>] | kestrel --help | kestrel --version
   of the file names block fields. When the file lacks the hidden blocks of a collection (`hiddenBlocksOmitted` in its
   manifest, or by `--omit-hidden-blocks`), an overwrite leaves each entry whose stored
   document has hidden blocks as it is and says how many; `--remove-hidden-blocks` (only with `--conflict overwrite`)
-  replaces them too, and the question before the import names how many lose hidden blocks. The server's
+  replaces them too, and the question before the import names how many lose hidden blocks. An overwrite also leaves an
+  entry as it is when it would delete parts of the stored document that the site no longer declares, such as a block of a
+  removed type, and lists each of these entries with the places of the parts; `--remove-undeclared` (only with
+  `--conflict overwrite`) replaces them too. The question then lists them and says how many hidden blocks become visible
+  to visitors because the mark that hides them, or the block they are in, is among these parts. The server's
   `transfer.advance` moves the jobs on; the command only reads their progress, every `--poll` milliseconds
   (default 1000), and prints it to standard error. The summary counts the
   created and updated entries as imported, names how many ended otherwise (unchanged, skipped, written without all of their

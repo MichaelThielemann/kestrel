@@ -1,4 +1,4 @@
-import type { Completeness, Declared } from "../completeness.ts";
+import type { Completeness, Declared, Undeclared, UndeclaredPart } from "../completeness.ts";
 import type { RequiredPlaces } from "../completeness.contract.test.ts";
 import { HIDDEN_BLOCK_KEY, isHiddenBlock } from "../helpers/blocks.ts";
 import { isEmptyMember } from "../helpers/completeness.ts";
@@ -44,6 +44,26 @@ function declaredPart(places: RequiredPlaces, value: unknown): unknown {
   return members.length < Object.keys(value).length || members.some(([name, member]) => member !== value[name]) ? Object.fromEntries(members) : value;
 }
 
+interface FoundPart extends UndeclaredPart {
+  isHiddenMark: boolean;
+}
+
+function undeclaredParts(places: RequiredPlaces, value: unknown, path = ""): FoundPart[] {
+  if (Array.isArray(value)) {
+    const { entries } = places;
+    return entries === undefined ? [] : value.flatMap((entry: unknown, index) => undeclaredParts(entries, entry, `${path}/${index}`));
+  }
+  if (!isRecord(value)) return [];
+  const kind = kindOf(places, value);
+  if (kind === GONE) return [{ path, kind: "type", name: String(value.type), isHiddenMark: false }];
+  return Object.entries(value).flatMap(([name, member]) => {
+    const at = `${path}/${escaped(name)}`;
+    if (kind.known?.includes(name) === false) return [{ path: at, kind: "member" as const, name, isHiddenMark: name === HIDDEN_BLOCK_KEY && isHiddenBlock(value) && typeof value.type === "string" }];
+    const inside = kind.members !== undefined && Object.hasOwn(kind.members, name) ? kind.members[name] : undefined;
+    return inside === undefined ? [] : undeclaredParts(inside, member, at);
+  });
+}
+
 const escaped = (name: string): string => name.replaceAll("~", "~0").replaceAll("/", "~1");
 
 function emptyPlaces(places: RequiredPlaces, value: unknown, at: string): string[] {
@@ -87,6 +107,7 @@ export function createFakeCompleteness(fields: Readonly<Record<string, RequiredP
     if (places === undefined) throw new Error(`no required places known for "${target}"`);
     return places;
   };
+  const tooLarge = { unread: { cause: `holds more than ${options.maxNodes ?? Infinity} values`, fix: "shorten it" } };
   return {
     targets: () => Object.keys(fields),
     gaps(target, value, limit) {
@@ -102,9 +123,16 @@ export function createFakeCompleteness(fields: Readonly<Record<string, RequiredP
     },
     withoutUndeclared(target, value): Declared {
       const places = placesOf(target);
-      if (options.maxNodes !== undefined && sizeOf(value) > options.maxNodes) return { unread: { cause: `holds more than ${options.maxNodes} values`, fix: "shorten it" } };
+      if (options.maxNodes !== undefined && sizeOf(value) > options.maxNodes) return tooLarge;
       const kept = declaredPart(places, value);
       return { value: kept === GONE ? null : kept };
+    },
+    undeclared(target, value, limit): Undeclared {
+      const places = placesOf(target);
+      if (!Number.isInteger(limit) || limit < 0) throw new Error(`limit must be a whole number from 0, not ${limit}`);
+      if (options.maxNodes !== undefined && sizeOf(value) > options.maxNodes) return tooLarge;
+      const found = undeclaredParts(places, value);
+      return { places: found.slice(0, limit).map(({ path, kind, name }) => ({ path, kind, name })), total: found.length, unhidden: found.filter(({ isHiddenMark }) => isHiddenMark).length };
     },
   };
 }

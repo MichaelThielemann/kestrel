@@ -35,7 +35,7 @@ const OVERWRITE_PLAN: JsonSchema = {
   properties: {
     action: { type: "string", enum: ["replace", "write", "unchanged", "skip"] },
     reason: { type: ["string", "null"] },
-    requires: { type: "array", items: { type: "string", enum: ["includeBroken", "removeHiddenBlocks"] } },
+    requires: { type: "array", items: { type: "string", enum: ["includeBroken", "removeHiddenBlocks", "removeUndeclared"] } },
   },
   required: ["action", "reason", "requires"],
 };
@@ -75,6 +75,28 @@ const INCOMPLETE_SUMMARY: JsonSchema = {
   description: "After the check pass of an import: how many entries would put an empty required field into live content, under each choice of includeBroken and removeHiddenBlocks (neither, includeBroken alone, removeHiddenBlocks alone, both), in total and per area of summary; null before it and for an export. Under one choice an entry counts at most once among broken, skipped and offline. Where the languages of a type share the state, an entry is not counted when its gap is filled only by a language this choice leaves out: it is written offline and the report names it. The entry's problems.incomplete names the fields",
   properties: { total: INCOMPLETE_CHOICES, areas: { type: "object", additionalProperties: INCOMPLETE_CHOICES } },
   required: ["total", "areas"],
+};
+const UNDECLARED_SUMMARY: JsonSchema = {
+  type: ["object", "null"],
+  description: "After the check pass of an import: what an import with conflictMode overwrite deletes of stored documents because the site no longer declares it. Without removeUndeclared it leaves these entries as they are, and overwrite and incomplete of the job count without them; the same two in here count with removeUndeclared. null before the check, for an export and when nothing is deleted. The entry's problems.undeclared names the places",
+  properties: {
+    entries: { type: "integer", description: "entries whose stored document holds such parts, one entry per language" },
+    parts: { type: "integer", description: "the parts in all of them; one in a field without languages counts for each language of the document the file holds" },
+    unhidden: { type: "integer", description: "hidden blocks, or blocks inside one, that become visible to visitors, because the parts hold the mark that hides them or the block they are in; counted like the parts" },
+    overwrite: { ...OVERWRITE_SUMMARY, type: "object" },
+    incomplete: { ...INCOMPLETE_SUMMARY, type: "object" },
+  },
+  required: ["entries", "parts", "unhidden", "overwrite", "incomplete"],
+};
+const UNDECLARED_LOSS: JsonSchema = {
+  type: "object",
+  description: "What writing the entry over the stored document deletes there because the site no longer declares it. places: the first of the parts, by JSON Pointer from the entry, kind type (a block of a type that is gone), member, or value (a whole field that is too large to be looked into, with the cause)",
+  properties: {
+    places: { type: "array", items: { type: "object", properties: { path: { type: "string" }, kind: { type: "string", enum: ["type", "member", "value"] }, name: { type: "string" }, cause: { type: "string" } }, required: ["path", "kind", "name"] } },
+    total: { type: "integer" },
+    unhidden: { type: "integer", description: "hidden blocks, or blocks inside one, that become visible to visitors, because the parts hold the mark that hides them or the block they are in; counted like the parts" },
+  },
+  required: ["places", "total", "unhidden"],
 };
 const INCOMPLETE: JsonSchema = {
   type: "object",
@@ -123,6 +145,7 @@ export const JOB: JsonSchema = {
     conflictMode: { type: ["string", "null"], enum: [...CONFLICT_MODES, null] },
     includeBroken: { type: "boolean" },
     removeHiddenBlocks: { type: "boolean" },
+    removeUndeclared: { type: "boolean" },
     omitHiddenBlocks: { type: "boolean" },
     omittableBlockFields: { ...OMITTABLE_BLOCK_FIELDS, type: ["object", "null"], description: "Per collection, the block fields omitHiddenBlocks applies to, resolved as the server's refusal resolves them: for an import once staged, the json fields of the file's collections that their export routes name in blockFields (transfer.check refuses omitHiddenBlocks while it is empty); for an export, the blockFields of its chosen collections, resolved when it started; null before an import is staged" },
     hiddenBlocks: { type: ["object", "null"], additionalProperties: { type: "integer" } },
@@ -137,6 +160,7 @@ export const JOB: JsonSchema = {
     overwrite: OVERWRITE_SUMMARY,
     broken: BROKEN_SUMMARY,
     incomplete: INCOMPLETE_SUMMARY,
+    undeclared: UNDECLARED_SUMMARY,
     blocking: { type: ["integer", "null"], description: "In phase checked: how many entries the check pass found conflicting, changed or invalid; null in every other phase and for an export" },
     stopBlocked: { type: ["boolean", "null"], description: "In phase checked: whether transfer.confirm with conflictMode stop refuses to start, because blocking is above 0; null in every other phase and for an export" },
     finishedAt: { type: ["integer", "null"] },
@@ -144,7 +168,7 @@ export const JOB: JsonSchema = {
     progress: { type: "object", properties: { total: { type: "integer" }, settled: { type: "integer" } }, required: ["total", "settled"] },
     notChecked: { type: "array", items: { type: "object", properties: { pipeline: { type: "string" }, step: { type: "string" } }, required: ["pipeline", "step"] } },
   },
-  required: ["id", "kind", "phase", "size", "received", "parts", "createdAt", "expiresAt", "failure", "manifest", "counts", "mode", "conflictMode", "includeBroken", "removeHiddenBlocks", "omitHiddenBlocks", "omittableBlockFields", "hiddenBlocks", "wave", "step", "summary", "overwrite", "broken", "incomplete", "blocking", "stopBlocked", "finishedAt", "notChecked"],
+  required: ["id", "kind", "phase", "size", "received", "parts", "createdAt", "expiresAt", "failure", "manifest", "counts", "mode", "conflictMode", "includeBroken", "removeHiddenBlocks", "removeUndeclared", "omitHiddenBlocks", "omittableBlockFields", "hiddenBlocks", "wave", "step", "summary", "overwrite", "broken", "incomplete", "undeclared", "blocking", "stopBlocked", "finishedAt", "notChecked"],
 };
 
 /** The jobs that have not ended yet, as `transfer.running` answers them. */
@@ -197,7 +221,7 @@ export const REPORT: JsonSchema = {
           attempts: { type: "integer" },
           failure: { type: ["object", "null"], properties: { code: { type: "string" }, reason: { type: "string" }, step: { type: "string" }, message: { type: "string" }, fields: { description: "What the failing step names per field; for an entry an export failed at, a list of field, message and, for a value that is too long, limit" } }, required: ["code"] },
           notes: { type: "array", items: { type: "object", properties: { reason: { type: "string" }, document: { type: "string" }, locale: { type: "string" }, field: { type: "string" }, value: { type: "string" }, written: { type: "string" }, path: { type: "string" }, changes: { type: "array", items: { type: "string" } }, removed: { type: "array", items: { type: "string" } }, markup: MARKUP, total: { type: "integer" }, counts: { type: "object", additionalProperties: { type: "integer" } } }, required: ["reason", "document"], description: "`path`, `changes`, `removed` and `markup` stand in a note with the reason `corrected`, `total` and `counts` in one with the reason `corrected-more`" } },
-          problems: { type: "object", properties: { matches: { type: "array", items: { type: "string" }, description: "The ids of the stored documents an entry matches when its unique values lead to different ones: it is a conflict in every language, and nothing is written" }, missing: MISSING, broken: MISSING, cycle: { type: "array", items: { type: "string" } }, defer: { type: "array", items: { type: "string" } }, path: { type: "object" }, hiddenBlocks: HIDDEN_BLOCKS, incomplete: INCOMPLETE }, required: [] },
+          problems: { type: "object", properties: { matches: { type: "array", items: { type: "string" }, description: "The ids of the stored documents an entry matches when its unique values lead to different ones: it is a conflict in every language, and nothing is written" }, missing: MISSING, broken: MISSING, cycle: { type: "array", items: { type: "string" } }, defer: { type: "array", items: { type: "string" } }, path: { type: "object" }, hiddenBlocks: HIDDEN_BLOCKS, undeclared: UNDECLARED_LOSS, incomplete: INCOMPLETE }, required: [] },
           overwrite: OVERWRITE_PLAN,
         },
         required: ["entry", "area", "collection", "locale", "sourceId", "targetId", "label", "check", "outcome", "reason", "passes", "attempts", "failure", "notes", "problems", "overwrite"],

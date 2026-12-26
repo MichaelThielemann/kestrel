@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { failure, type KestrelError } from "@michaelthielemann/kestrel/errors";
 import { err, isErr, ok, type Result } from "@michaelthielemann/kestrel/result";
+import { DROP_UNDECLARED } from "@michaelthielemann/kestrel-contracts/helpers/declared";
 import { moveJob } from "@michaelthielemann/kestrel-contracts/helpers/jobs.steps";
 import { isLongerThan, LENGTH_LIMITS, tooLongSentence } from "@michaelthielemann/kestrel-contracts/helpers/length-limits";
 import type { Persistence } from "@michaelthielemann/kestrel-contracts/persistence2";
@@ -318,6 +319,7 @@ export function createControl(config: BulkConfig, { db, now, lifecycle, facts, n
       const changed = Object.entries(set).find(([field, value]) => body[field] !== value);
       if (changed !== undefined) return refuse("VALIDATION", "body-fixed", `the body names "${changed[0]}" with another value than "${changed[1]}", which the action sets`, "leave the field out of the body, or start the action that is for the other value", { field: changed[0], value: changed[1] });
       const query = request.query ?? {};
+      if (Object.hasOwn(query, DROP_UNDECLARED)) return refuse("VALIDATION", "undeclared-consent", `the query names ${DROP_UNDECLARED}, the number of parts one entry may lose, for every entry of the job`, "leave dropUndeclared out; the job lists each entry that would lose such parts as failed, and a save of that entry can agree to it");
       const { kind, entries = [], job = null } = request.selection;
       const digest = createHash("sha256").update(JSON.stringify([pipeline, action, kind, job, entries.map(({ id, updatedAt = null, translationOf = null }) => [id, updatedAt, translationOf]), body, query])).digest("hex");
       const startKey = `${userId}:${request.requestKey}`;

@@ -4,6 +4,7 @@ import { isErr, ok } from "@michaelthielemann/kestrel/result";
 import type { ContentDefault } from "./impl.ts";
 import { answered, expectedOf, localeOf, writtenOf } from "./request.ts";
 import { restoreStep } from "./trash.restore.ts";
+import { consentOf } from "./undeclared.guard.ts";
 import { createArgument, planArgument, writeArgument } from "./writeArguments.ts";
 
 /** The step `content.validate:<type>`. It passes over an empty field the run must leave as it is, since it does not read what is stored. */
@@ -58,7 +59,8 @@ export function planImportStep(content: ContentDefault) {
       const translates = first !== undefined && first !== localeOf(ctx).locale;
       const planned = await content.imports.planImport(type, single ? undefined : ctx.params.id, given.value, { ...localeOf(ctx), keptFields: ctx.keptFields, creates, completes, translates, stored: ctx.unofferedRestore !== undefined });
       if (isErr(planned)) return ctx.fail(planned.error);
-      return ok({ ...ctx, importCheck: planned.value });
+      const { undeclared, ...importCheck } = planned.value;
+      return ok({ ...ctx, importCheck, ...(undeclared === undefined ? {} : { importLoss: undeclared }) });
     };
   };
 }
@@ -69,9 +71,11 @@ export function setStep(content: ContentDefault) {
     const { type, imports } = writeArgument("set", arg);
     const expected = expectedOf(ctx);
     if (isErr(expected)) return expected;
+    const consent = consentOf(ctx, imports);
+    if (isErr(consent)) return consent;
     const given = writtenOf(ctx, content.model(), type);
     if (isErr(given)) return given;
-    const options = { ...localeOf(ctx), ...expected.value, keptFields: ctx.keptFields };
+    const options = { ...localeOf(ctx), ...expected.value, ...consent.value, keptFields: ctx.keptFields };
     const found = imports ? await content.stored(type, undefined) : ok(null);
     if (isErr(found)) return ctx.fail(found.error);
     const stored = found.value === null ? await content.guarded.set(type, given.value, options) : await content.guarded.update(type, found.value().id, given.value, options);
@@ -80,18 +84,20 @@ export function setStep(content: ContentDefault) {
   };
 }
 
-/** The step `content.update:<type>[?origin=trash]`. */
+/** The step `content.update:<type>[?origin=trash|import]`. */
 export function updateStep(content: ContentDefault) {
   return (arg: string) => {
-    const { type, restores } = writeArgument("update", arg);
+    const { type, restores, imports } = writeArgument("update", arg);
     if (restores) return restoreStep(content, `content.update:${arg}`, type, "translation");
     return async (ctx: Context) => {
       if (!ctx.params.id) return ctx.fail("VALIDATION", "missing id");
       const expected = expectedOf(ctx);
       if (isErr(expected)) return expected;
+      const consent = consentOf(ctx, imports);
+      if (isErr(consent)) return consent;
       const given = writtenOf(ctx, content.model(), type);
       if (isErr(given)) return given;
-      const updated = await content.guarded.update(type, ctx.params.id, given.value, { ...localeOf(ctx), ...expected.value, keptFields: ctx.keptFields });
+      const updated = await content.guarded.update(type, ctx.params.id, given.value, { ...localeOf(ctx), ...expected.value, ...consent.value, keptFields: ctx.keptFields });
       if (isErr(updated)) return ctx.fail(updated.error);
       return answered(ctx, type, updated.value);
     };

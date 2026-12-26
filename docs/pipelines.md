@@ -366,6 +366,27 @@ A value that only breaks a rule, such as a text that is too long, stays.
 
 `delivery-static` does the same for the rendered pages and for the files it writes, without a step.
 
+A form shows only what the schema declares, so a save would delete the rest and nobody would know. `content.update` and
+`content.set` therefore compare each value they replace with the new one, in every pipeline, without a step of its own. When
+the new one lacks undeclared parts, nothing is written and the answer is `409` with `details.reason` `undeclared`: `places`
+names the first 20 parts (`path`, `kind`, `name`), `total` counts all of them, and `unhidden` counts the blocks visitors see
+afterwards because their mark `hidden` is among the parts. The same request with `?dropUndeclared=<total>` deletes them, and
+`_droppedUndeclared` of the answer says how many. Another number than the one that is right by then is refused again.
+
+| What replaces the entry | What happens |
+|---|---|
+| a save | refused; the next request agrees with `dropUndeclared` |
+| a `content.set` that leaves the field out | the same, because it empties the field |
+| a translation | the same, for the language that is written and the fields without languages; the first save of a new language deletes nothing |
+| a working copy | `revisions.saveCopy` asks nothing, since the entry stays as it is; the pipeline that applies the copy is refused and takes `dropUndeclared` |
+| an older version | the pipeline with `revisions.restore` is refused and takes `dropUndeclared` |
+| a translation out of the trash | `content.update:<type>?origin=trash` is refused when the language has been written again since, and takes `dropUndeclared`; the entry stays in the trash until then |
+| an import | the check names the entries, their parts and the numbers before anything is written; the import skips them (`undeclared-content`) unless `transfer.confirm` says `removeUndeclared` for the whole run |
+| a bulk action | never deletes such parts: an action that does not write the field, such as publishing, runs and leaves a working copy where it is; one that does is refused per entry like a save, and the job lists the entry with the reason and the fix and ends. `bulk.start` refuses `dropUndeclared`, whose number stands for one entry |
+
+Sending the parts back does not keep them: `validate.check` refuses a value with a part the schema does not declare. To keep
+them, declare them again. Code that calls the methods of `content@1` itself is not asked.
+
 ### What a Client Can Rely On
 
 A client never gets the pattern matcher. `authz.describePipelineAccess`, behind
@@ -1322,8 +1343,9 @@ the place of the sign-in steps and identifies the user who created the job, with
 `expectedUpdatedAt=required` of `content.update`, `content.set` and `content.removeTranslation` is dropped, since
 `transfer.loadEntry` itself puts the version the entry was checked against into `query.expectedUpdatedAt` where a document is
 stored. `transfer.recordWrite` follows every `content.createWithId`, `content.update` and `content.set` and notes the version
-the write left, so that the import does not take its own writes for somebody else's. `workflow.guard`, `revisions.keepLive`, `content.complete`, `content.createWithId` and `content.set` run with
-`origin=import`, the last so that a single keeps what its entry leaves out. Every other step stays, in order. A check pipeline
+the write left, so that the import does not take its own writes for somebody else's. `workflow.guard`, `revisions.keepLive`, `content.complete`, `content.createWithId`, `content.update` and `content.set` run with
+`origin=import`, the last so that a single keeps what its entry leaves out, and the last two so that they delete undeclared
+parts only when the creator of the job agreed. Every other step stays, in order. A check pipeline
 runs the steps in front of the first atomic group that write nothing, `redirects.correct` in the place of
 `redirects.validate`, which leaves the refusal of a redirect to the import, then the owning modules' `planImport` steps,
 `content.planComplete` where the save runs `content.complete`, and `transfer.recordCheck` with the names of what these

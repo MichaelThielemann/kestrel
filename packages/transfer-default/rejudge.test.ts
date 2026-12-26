@@ -2,9 +2,11 @@ import { describe, expect, it } from "vitest";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import { failure, type KestrelError } from "@michaelthielemann/kestrel/errors";
 import { err, ok } from "@michaelthielemann/kestrel/result";
+import type { Completeness } from "@michaelthielemann/kestrel-contracts/completeness";
 import type { Content } from "@michaelthielemann/kestrel-contracts/content";
 import type { ImportPathCheck } from "@michaelthielemann/kestrel-contracts/transferContext";
 import type { Persistence } from "@michaelthielemann/kestrel-contracts/persistence2";
+import { createFakeCompleteness } from "@michaelthielemann/kestrel-contracts/testing/fakeCompleteness";
 import { expectErr, expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
 import { judgedRows } from "./rejudge.ts";
 import type { EntryCheck, EntryRow, JobRow } from "./store.ts";
@@ -21,7 +23,7 @@ const reading = (stored: Stored): Content =>
 
 const job = (omitHiddenBlockFields: Record<string, string[]> | null = null) => boundaryCast<JobRow>({ id: "job", manifest: null, omitHiddenBlockFields }, "host");
 
-async function judge(first: EntryCheck, second: EntryCheck, content: Content, data: Record<string, unknown> = { title: "New" }, of = job()) {
+async function judge(first: EntryCheck, second: EntryCheck, content: Content, data: Record<string, unknown> = { title: "New" }, of = job(), completeness?: Completeness) {
   const row = (n: number, locale: string, check: EntryCheck) => ({ id: String(n), n, area: "content", collection: "pages", locale, sourceId: "file", outcome: null, data, check });
   const rows = boundaryCast<EntryRow[]>([row(0, "de", first), row(1, "en", second)], "host");
   const written: unknown[] = [];
@@ -33,7 +35,7 @@ async function judge(first: EntryCheck, second: EntryCheck, content: Content, da
       return ok(null);
     },
   }, "host");
-  return { judged: await judgedRows(db, content, of, () => 1), written };
+  return { judged: await judgedRows(db, { content, ...(completeness === undefined ? {} : { completeness }) }, of, () => 1), written };
 }
 
 const FIRST: EntryCheck = { status: "changed", existingId: "stored", reason: "differs" };
@@ -45,7 +47,7 @@ describe("judgedRows on many entries", () => {
     let paces = 0;
     const rows = Array.from({ length: 3 }, (_, n) => ({ id: String(n), n, area: "content", collection: "pages", locale: "de", sourceId: String(n), outcome: null, data: {}, check: null }));
     const db = boundaryCast<Persistence>({ findMany: async () => ok({ items: rows, total: rows.length }) }, "host");
-    await judgedRows(db, reading(null), job(), () => 1, async () => void (paces += 1));
+    await judgedRows(db, { content: reading(null) }, job(), () => 1, async () => void (paces += 1));
     expect(paces).toBeGreaterThanOrEqual(6);
   });
 });
@@ -63,6 +65,19 @@ describe("judgedRows", () => {
   it("forgets the empty fields of a language that is not written, since it is the same as the stored one", async () => {
     const { judged } = await judge(FIRST, { status: "new", incomplete: { action: "skip", gaps: [], total: 0 } }, reading(OLD), { title: "Old" });
     expect(expectOk(judged)[1]?.check).toEqual({ status: "unchanged", existingId: "stored" });
+  });
+
+  it("names what the write deletes of the document it goes to, and forgets it with the document it was judged against", async () => {
+    const completeness = createFakeCompleteness({ "pages.body": { entries: { kinds: { text: { known: ["type"] } } } } });
+    const stored = { ...OLD, body: [HIDDEN] };
+    const undeclared = { places: [{ path: "/body/0/hidden", kind: "member" as const, name: "hidden" }], total: 1, unhidden: 1 };
+    const { judged } = await judge(FIRST, { status: "new" }, reading(stored), { title: "New", body: [SHOWN] }, job(), completeness);
+    expect(expectOk(judged)[1]?.check).toEqual({ ...FIRST, undeclared });
+    const kept = await judge(FIRST, { status: "new", undeclared }, reading(stored), { title: "New" }, job(), completeness);
+    expect(expectOk(kept.judged)[1]?.check).toEqual(FIRST);
+    const path = pathOf({ reason: "taken", id: "other" });
+    const taken = await judge(FIRST, { status: "new", path }, reading(stored), { title: "New", body: [SHOWN] }, job(), completeness);
+    expect(expectOk(taken.judged)[1]?.check).toEqual({ status: "conflict", existingId: "stored", reason: "path", undeclared, path });
   });
 
   it("does not take the path of the document itself for a taken one", async () => {

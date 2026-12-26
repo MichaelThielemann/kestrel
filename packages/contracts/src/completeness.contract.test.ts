@@ -43,6 +43,7 @@ const FIELDS: Readonly<Record<string, RequiredPlaces>> = {
     },
   },
   "notes.link": { known: ["url", "label"] },
+  "notes.teaser": { kinds: { text: { known: ["type", "text"] } } },
 };
 
 const FULL = { title: "Hours", count: 0, done: false, tags: ["a"] };
@@ -271,6 +272,46 @@ export function completenessContractTests(make: (fields: Readonly<Record<string,
       it("throws for a target it does not know, also for a null value", () => {
         expect(() => declared([], "notes.nope")).toThrow();
         expect(() => declared(null, "notes.nope")).toThrow();
+      });
+    });
+
+    describe("undeclared", () => {
+      const parts = (value: unknown, limit = 100, target = "notes.blocks") => completeness.undeclared(target, value, limit);
+      const text = { type: "text", text: "a" };
+
+      it("names what withoutUndeclared leaves out, in the order of the value and each part without those inside it", () => {
+        const value = [{ ...text, old: { deep: [1] }, rows: [{ label: "x", "a/b~c": 1 }] }, { type: "gone", children: [{ type: "gone" }] }, { type: "box", children: [text, { type: "gone" }] }];
+        const places = [
+          { path: "/0/old", kind: "member", name: "old" },
+          { path: "/0/rows/0/a~1b~0c", kind: "member", name: "a/b~c" },
+          { path: "/1", kind: "type", name: "gone" },
+          { path: "/2/children/1", kind: "type", name: "gone" },
+        ];
+        expect(parts(value)).toEqual({ places, total: 4, unhidden: 0 });
+        expect(parts(value, 1)).toEqual({ places: places.slice(0, 1), total: 4, unhidden: 0 });
+        expect(parts(value, 0)).toEqual({ places: [], total: 4, unhidden: 0 });
+        expect(parts({ type: "gone" }, 1, "notes.teaser")).toEqual({ places: [{ path: "", kind: "type", name: "gone" }], total: 1, unhidden: 0 });
+      });
+
+      it("counts the hidden blocks that would be visible without the parts it names", () => {
+        const hidden = { ...text, hidden: true };
+        const value = [hidden, { type: "box", hidden: true, children: [hidden, { ...text, hidden: "true" }] }, { type: "gone", hidden: true, children: [hidden] }, { ...text, rows: [{ label: "x", hidden: true }] }];
+        expect(parts(value, 0)).toEqual({ places: [], total: 6, unhidden: 3 });
+        expect(parts([{ title: "a", hidden: true }], 0, "notes.body")).toEqual({ places: [], total: 0, unhidden: 0 });
+      });
+
+      it("names nothing in a value that has nothing undeclared, whatever else is wrong with it", () => {
+        for (const value of [null, undefined, "", [], [{ type: "text", text: "" }, "loose", 3, null, { text: "a" }]]) expect(parts(value)).toEqual({ places: [], total: 0, unhidden: 0 });
+      });
+
+      it("answers a value larger than it looks into as unread, as withoutUndeclared does", () => {
+        if (oversized === undefined) return;
+        expect(parts(oversized)).toEqual(completeness.withoutUndeclared("notes.blocks", oversized));
+      });
+
+      it("throws for a target it does not know and for a limit that is no whole number from 0", () => {
+        expect(() => parts([], 1, "notes.nope")).toThrow();
+        for (const limit of [-1, 1.5, Number.NaN]) expect(() => parts([], limit)).toThrow();
       });
     });
   });

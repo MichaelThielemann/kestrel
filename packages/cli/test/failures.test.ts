@@ -151,7 +151,7 @@ describe("kestrel transfer: a server that does not answer as expected", () => {
 
 describe("runImport: what is left at the server when a request fails", () => {
   const quiet = { progress: new Writable({ write: (_chunk, _encoding, done) => done() }), pollMs: 1 };
-  const choice = { mode: "import" as const, conflictMode: "skip" as const, includeBroken: false, removeHiddenBlocks: false, omitHiddenBlocks: false, partBytes: 1024 };
+  const choice = { mode: "import" as const, conflictMode: "skip" as const, includeBroken: false, removeHiddenBlocks: false, removeUndeclared: false, omitHiddenBlocks: false, partBytes: 1024 };
 
   function client(phases: string[], failing: TransferStep, error: TransferError): TransferClient {
     class Scripted extends TransferClient {

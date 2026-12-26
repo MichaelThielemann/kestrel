@@ -1,4 +1,4 @@
-import type { Gaps } from "./completeness.ts";
+import type { Gaps, UndeclaredLoss } from "./completeness.ts";
 
 /** The required places an entry to import would leave empty in content that stands live, and what its import does instead. */
 export interface ImportGaps {
@@ -28,6 +28,10 @@ declare global {
     interface ContextExtensions {
       /** The gaps the check of an entry to import found; missing when it has none that matter. */
       importGaps?: ImportGaps;
+      /** What writing the entry over the stored one deletes there because the site no longer declares it, as the check found it; missing when it deletes none of it. */
+      importLoss?: UndeclaredLoss;
+      /** The creator of the job agreed that its writes delete what the site no longer declares of the stored entries; written only by the step that loads the run's work. */
+      removeUndeclared?: true;
       /** The document of the entry an event run writes; written only by the step that loads the run's work. */
       importedDocument?: ImportedDocument;
     }

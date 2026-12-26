@@ -6115,6 +6115,16 @@
               "minimum": 0,
               "description": "updatedAt of the document as last read; a different stored value answers 409"
             }
+          },
+          {
+            "name": "dropUndeclared",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "how many parts of the stored document that the site no longer declares the write may delete, as details.total of the refusal named it; another number answers 409 again"
+            }
           }
         ],
         "responses": {
@@ -6281,6 +6291,10 @@
                         "total"
                       ]
                     },
+                    "_droppedUndeclared": {
+                      "type": "integer",
+                      "description": "how many parts of the stored document that the site no longer declares the write deleted; absent when it deleted none"
+                    },
                     "_events": {
                       "type": "object",
                       "properties": {
@@ -6394,7 +6408,7 @@
             }
           },
           "409": {
-            "description": "the session belongs to another account than the one the request names; the write would change the workflow state, the document is in a locked state, or the translation is live; expectedUpdatedAt is stale (details.reason \"stale\", details.updatedAt)",
+            "description": "the session belongs to another account than the one the request names; the write would change the workflow state, the document is in a locked state, or the translation is live; expectedUpdatedAt is stale (details.reason \"stale\", details.updatedAt); or the write would delete parts of the stored document that the site no longer declares, which `dropUndeclared` with that number allows (`details.reason` `undeclared`, with `places`, `total` and, for the blocks that visitors then see, `unhidden`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -10282,6 +10296,16 @@
               "minimum": 0,
               "description": "updatedAt of the document as last read; a different stored value answers 409"
             }
+          },
+          {
+            "name": "dropUndeclared",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "how many parts of the stored document that the site no longer declares the write may delete, as details.total of the refusal named it; another number answers 409 again"
+            }
           }
         ],
         "responses": {
@@ -10489,6 +10513,10 @@
                         "total"
                       ]
                     },
+                    "_droppedUndeclared": {
+                      "type": "integer",
+                      "description": "how many parts of the stored document that the site no longer declares the write deleted; absent when it deleted none"
+                    },
                     "restore": {
                       "type": "object",
                       "properties": {
@@ -10646,7 +10674,7 @@
             }
           },
           "409": {
-            "description": "the session belongs to another account than the one the request names; the revision carries no snapshot; expectedUpdatedAt is stale (details.reason \"stale\", details.updatedAt); another document holds the path",
+            "description": "the session belongs to another account than the one the request names; the revision carries no snapshot; expectedUpdatedAt is stale (details.reason \"stale\", details.updatedAt); or the write would delete parts of the stored document that the site no longer declares, which `dropUndeclared` with that number allows (`details.reason` `undeclared`, with `places`, `total` and, for the blocks that visitors then see, `unhidden`); another document holds the path",
             "content": {
               "application/json": {
                 "schema": {
@@ -23812,6 +23840,16 @@
               "minimum": 0,
               "description": "updatedAt of the document as last read; a different stored value answers 409"
             }
+          },
+          {
+            "name": "dropUndeclared",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "how many parts of the stored document that the site no longer declares the write may delete, as details.total of the refusal named it; another number answers 409 again"
+            }
           }
         ],
         "responses": {
@@ -24019,6 +24057,10 @@
                         "total"
                       ]
                     },
+                    "_droppedUndeclared": {
+                      "type": "integer",
+                      "description": "how many parts of the stored document that the site no longer declares the write deleted; absent when it deleted none"
+                    },
                     "_events": {
                       "type": "object",
                       "properties": {
@@ -24132,7 +24174,7 @@
             }
           },
           "409": {
-            "description": "the session belongs to another account than the one the request names; expectedUpdatedAt is stale (details.reason \"stale\", details.updatedAt); another document holds the path",
+            "description": "the session belongs to another account than the one the request names; expectedUpdatedAt is stale (details.reason \"stale\", details.updatedAt); or the write would delete parts of the stored document that the site no longer declares, which `dropUndeclared` with that number allows (`details.reason` `undeclared`, with `places`, `total` and, for the blocks that visitors then see, `unhidden`); another document holds the path",
             "content": {
               "application/json": {
                 "schema": {
@@ -25021,6 +25063,16 @@
               "minimum": 0,
               "description": "updatedAt of the document as last read, or 0 for a single that was never stored; a different stored value answers 409"
             }
+          },
+          {
+            "name": "dropUndeclared",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "how many parts of the stored document that the site no longer declares the write may delete, as details.total of the refusal named it; another number answers 409 again"
+            }
           }
         ],
         "responses": {
@@ -25161,6 +25213,10 @@
                         "total"
                       ]
                     },
+                    "_droppedUndeclared": {
+                      "type": "integer",
+                      "description": "how many parts of the stored document that the site no longer declares the write deleted; absent when it deleted none"
+                    },
                     "redirects": {
                       "type": "object",
                       "properties": {
@@ -25277,7 +25333,7 @@
             }
           },
           "409": {
-            "description": "the session belongs to another account than the one the request names; expectedUpdatedAt is stale (details.reason \"stale\", details.updatedAt)",
+            "description": "the session belongs to another account than the one the request names; expectedUpdatedAt is stale (details.reason \"stale\", details.updatedAt); or the write would delete parts of the stored document that the site no longer declares, which `dropUndeclared` with that number allows (`details.reason` `undeclared`, with `places`, `total` and, for the blocks that visitors then see, `unhidden`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -25700,6 +25756,16 @@
               "minimum": 0,
               "description": "updatedAt of the document as last read, or 0 for a single that was never stored; a different stored value answers 409"
             }
+          },
+          {
+            "name": "dropUndeclared",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "how many parts of the stored document that the site no longer declares the write may delete, as details.total of the refusal named it; another number answers 409 again"
+            }
           }
         ],
         "responses": {
@@ -25860,6 +25926,10 @@
                         "total"
                       ]
                     },
+                    "_droppedUndeclared": {
+                      "type": "integer",
+                      "description": "how many parts of the stored document that the site no longer declares the write deleted; absent when it deleted none"
+                    },
                     "_events": {
                       "type": "object",
                       "properties": {
@@ -25963,7 +26033,7 @@
             }
           },
           "409": {
-            "description": "the session belongs to another account than the one the request names; expectedUpdatedAt is stale (details.reason \"stale\", details.updatedAt)",
+            "description": "the session belongs to another account than the one the request names; expectedUpdatedAt is stale (details.reason \"stale\", details.updatedAt); or the write would delete parts of the stored document that the site no longer declares, which `dropUndeclared` with that number allows (`details.reason` `undeclared`, with `places`, `total` and, for the blocks that visitors then see, `unhidden`)",
             "content": {
               "application/json": {
                 "schema": {

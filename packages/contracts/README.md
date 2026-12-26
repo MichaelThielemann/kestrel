@@ -35,7 +35,7 @@ conditions: `createFakeWorkflow()` returns the contract plus the `transition` an
 exactly the given fields, each described as `RequiredPlaces` (`required` members, `texts`, the members that are a text
 or `null`, `members` and `entries` below them),
 and it passes `completenessContractTests`. A value of more than `maxNodes` values counts as too large to look into. `known`
-members and the `kinds` of entries by `type` say what `withoutUndeclared` keeps; a place without them declares everything.
+members and the `kinds` of entries by `type` say what `withoutUndeclared` keeps and `undeclared` does not name; a place without them declares everything.
 `testing/inputFields` compares how like input fields treat the same values, at whatever level a test can reach: a schema,
 an endpoint, a form. `INPUT_PROBES` are the values (left out, `null`, blanks, HTML, control characters, one over the
 limit, a foreign type and more), `DATE_PROBES` two more for a field that takes a date. `probeInputField(field, send)` sends
@@ -204,7 +204,10 @@ document `{ document, unread }`, with every field the `completeness@1` provider 
 in `unread` the fields that were too large for that, which hold `null`. A document with one must not be given out as if it
 were whole: `unreadSentence(entry, unread, afterwards?)` says why it is missing, and `unreadReport(logger, where, afterwards?)`
 logs that once for a state of an entry with the reason `VALUE_TOO_LARGE`; `afterwards` names a step that has to follow the
-fix. `DROP_UNDECLARED_STEP` names the step `content.dropUndeclared`.
+fix. `DROP_UNDECLARED_STEP` names the step `content.dropUndeclared`, `DROP_UNDECLARED` the query parameter that agrees to
+delete such parts.
+`helpers/undeclared-loss` says what a write deletes of them: `undeclaredLoss(completeness, type, stored, written)` compares the
+stored entry with the fields that are written and answers `{ places, total, unhidden }` with the first 20 parts, or `null`.
 `helpers/blocks` is not a contract either: `HIDDEN_BLOCK_KEY` names the node key `hidden` of the page builder's block
 tree and `HIDDEN_BLOCK_SCHEMA` its schema `{ "const": true }`; `isHiddenBlock` holds only for an own `hidden` that is
 exactly `true`; `omitHiddenBlocks` answers a tree without its hidden nodes and their subtrees, at any depth of `slots`,
