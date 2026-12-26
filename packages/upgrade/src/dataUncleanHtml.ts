@@ -15,7 +15,7 @@ import { upgradingDocs } from "./ruleHelpers.ts";
 
 const UNCLEAN = { rule: "data/unclean-html", docs: upgradingDocs("data-unclean-html") };
 const DEEP = { rule: "data/deep-html", docs: upgradingDocs("data-deep-html") };
-const OVER_LIMIT = `have more than ${MARKUP_DEPTH_LIMIT} elements inside each other, or more than ${MARKUP_FRAME_LIMIT} iframe elements and pieces of text in them`;
+const OVER_LIMIT = `have more than ${MARKUP_DEPTH_LIMIT} elements inside each other, or bring the field over ${MARKUP_FRAME_LIMIT} iframe elements and pieces of text in them`;
 const REASONS = "markup-too-deep or frames-too-complex";
 const SHOWN = 10;
 const SHOWN_PARTS = 5;

@@ -2,7 +2,7 @@ import { z } from "zod";
 import "@michaelthielemann/kestrel-contracts/authn";
 import "@michaelthielemann/kestrel-contracts/helpers/completeness";
 import { COMPLETENESS } from "@michaelthielemann/kestrel-contracts/completeness";
-import { markupFailure, MarkupRefused, type MarkupReason } from "@michaelthielemann/kestrel-contracts/helpers/markup";
+import { MARKUP_FIXES, markupFailure, MarkupRefused } from "@michaelthielemann/kestrel-contracts/helpers/markup";
 import { NOTES_CORRECTIONS, noteCorrections, pointerTo, unmergedCorrections, type CorrectedAt } from "@michaelthielemann/kestrel-contracts/helpers/corrections";
 import { VALIDATE } from "@michaelthielemann/kestrel-contracts/validate";
 import { stepFactory, type Context } from "@michaelthielemann/kestrel/context";
@@ -32,17 +32,13 @@ function summaryOf(arg: string, corrects: boolean): string {
   return `${first}${stored ? ", whose bounds and choice options refuse nothing here, since an entry of the trash was stored already" : ""}`;
 }
 
-const REFUSED = { 400: "a text with more than 512 elements inside each other, or more than 10,000 `<iframe>` elements and pieces of text in them (`details.reason` `markup-too-deep`, `frames-too-complex`)" };
-const FIXES: Record<MarkupReason, string> = {
-  "markup-too-deep": "paste the text without its formatting, or take out elements that only wrap others",
-  "frames-too-complex": "take out the iframe elements, which cleaning takes out as well",
-};
+const REFUSED = { 400: "a text with more than 512 elements inside each other, or a field with more than 1,000 `<iframe>` elements and pieces of text in them (`details.reason` `markup-too-deep`, `frames-too-complex`)" };
 
 function refusedMarkup(field: string, stored: boolean, thrown: unknown): KestrelError {
   if (!(thrown instanceof MarkupRefused)) throw thrown;
   const path = pointerTo(field) + thrown.path;
   if (stored) return markupFailure(`validate/jsonschema: the HTML at ${path} keeps the entry in the trash`, thrown.reason, { field, path });
-  return markupFailure(`validate/jsonschema: the HTML at ${path} was not stored`, thrown.reason, { field, path }, FIXES[thrown.reason]);
+  return markupFailure(`validate/jsonschema: the HTML at ${path} was not stored`, thrown.reason, { field, path }, MARKUP_FIXES[thrown.reason]);
 }
 
 export default defineModule({

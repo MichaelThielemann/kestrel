@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { boundaryCast } from "../packages/core/src/cast.ts";
 import { MARKUP_DEPTH_LIMIT, MARKUP_FRAME_LIMIT, MarkupRefused } from "../packages/contracts/src/helpers/markup.ts";
 import { cleanSvg } from "../packages/sanitize-svg/impl.ts";
-import { cleanHtml } from "../packages/validate-jsonschema/sanitize.ts";
+import { cleanHtml, sanitizeBySchema } from "../packages/validate-jsonschema/sanitize.ts";
 
 type OnOpenTag = (name: string, ...rest: unknown[]) => void;
 
@@ -120,6 +120,12 @@ describe("text in an iframe", () => {
       expect(observed(() => void cleanHtml(text(allowed))).parsers, piece).toBeLessThanOrEqual(MARKUP_FRAME_LIMIT + 1);
       expect(observed(() => expect(() => cleanHtml(text(allowed + 1))).toThrow(new MarkupRefused("frames-too-complex"))).parsers, piece).toBeLessThanOrEqual(MARKUP_FRAME_LIMIT + 1);
     }
+  });
+
+  it("is cleaned no more often in a field with many texts", () => {
+    const texts = Array.from({ length: 85 }, (_, n) => `${n}<svg><iframe>${"<".repeat(MARKUP_FRAME_LIMIT - 10)}`);
+    const clean = (): unknown => sanitizeBySchema({ type: "array", items: { type: "string", format: "html" } }, texts);
+    expect(observed(() => expect(clean).toThrow(new MarkupRefused("frames-too-complex", "/1"))).parsers).toBeLessThanOrEqual(MARKUP_FRAME_LIMIT + 5);
   });
 
   it("is never cleaned on its own in an SVG file", () => {

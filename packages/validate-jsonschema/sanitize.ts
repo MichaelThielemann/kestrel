@@ -3,7 +3,7 @@ import { HTML_ALLOWED_ATTRIBUTES, HTML_ALLOWED_SCHEMES, HTML_ALLOWED_TAGS, HTML_
 import { correctLinkAddress } from "@michaelthielemann/kestrel-contracts/helpers/identifiers";
 import type { SchemaNode } from "@michaelthielemann/kestrel-contracts/helpers/json-schema";
 import { REMOVED_LIMIT } from "@michaelthielemann/kestrel-contracts/helpers/text-characters";
-import { cleaningGuard, cutOffElement, MarkupRefused, tallyMarkup, type MarkupPart, type MarkupReason } from "@michaelthielemann/kestrel-contracts/helpers/markup";
+import { cleaningGuard, cutOffElement, MarkupRefused, tallyMarkup, type FrameCount, type MarkupPart, type MarkupReason } from "@michaelthielemann/kestrel-contracts/helpers/markup";
 import { HTML_MARK } from "@michaelthielemann/kestrel-contracts/helpers/schema-marks";
 import { schemaWalk, type Judge, type ValuePath } from "@michaelthielemann/kestrel-contracts/helpers/schema-walk";
 import sanitizeHtml from "sanitize-html";
@@ -56,10 +56,10 @@ function withAddress(attribs: Record<string, string>, { changes, removed }: Corr
   return others;
 }
 
-/** `html` cleaned by {@link HTML_ALLOWLIST}, with the addresses of its links corrected unless `keepsAddresses`. Throws `MarkupRefused` of `kestrel-contracts/helpers/markup` for a text over one of the limits there. */
-export function cleanHtml(html: string, keepsAddresses = false): CleanedHtml {
+/** `html` cleaned by {@link HTML_ALLOWLIST}, with the addresses of its links corrected unless `keepsAddresses`. Throws `MarkupRefused` of `kestrel-contracts/helpers/markup` for a text over one of the limits there, with `read` one for all texts it was given to. */
+export function cleanHtml(html: string, keepsAddresses = false, read?: FrameCount): CleanedHtml {
   const tally = tallyMarkup();
-  const guard = cleaningGuard();
+  const guard = cleaningGuard(read);
   const addresses: Corrections = { changes: new Set(), removed: new Set() };
   let opened = 0;
   const cleaned = sanitizeHtml(html, {
@@ -91,6 +91,33 @@ export function sanitize(html: string): string {
   return cleanHtml(html).html;
 }
 
+/**
+ * The HTML that one check of a value reads. A text that several rules or branches judge is cleaned once, and the limit of
+ * `kestrel-contracts/helpers/markup` on `<iframe>` elements holds for all texts together.
+ */
+export class HtmlReading {
+  private read: FrameCount = { frames: 0 };
+  private readonly cleaned = new Map<string, string>();
+
+  /** Runs `check` as one check of its own. */
+  during<T>(check: () => T): T {
+    this.read = { frames: 0 };
+    try {
+      return check();
+    } finally {
+      this.cleaned.clear();
+    }
+  }
+
+  sanitized(text: string): string {
+    const known = this.cleaned.get(text);
+    if (known !== undefined) return known;
+    const { html } = cleanHtml(text, false, this.read);
+    this.cleaned.set(text, html);
+    return html;
+  }
+}
+
 const isHtml = (judges: readonly Judge[]): boolean => judges.some((judge) => judge.some(HTML_MARK.marks));
 
 /**
@@ -99,21 +126,24 @@ const isHtml = (judges: readonly Judge[]): boolean => judges.some((judge) => jud
  * until nothing changes; a cleaned string is not cleaned again, which ends it. `onChange` gets each string it changes, as it was, with what became of it.
  * `isStored` reads the value as `mapStrings` of `kestrel-contracts/helpers/schema-walk` reads one that breaks its schema.
  * `keepsAddresses` is for {@link cleanHtml}.
- * For a text {@link cleanHtml} refuses it throws `MarkupRefused` with the path, or leaves the text as it is and calls `onRefused`.
+ * The limits of {@link cleanHtml} hold for all texts of `value` together. For a text it refuses this throws `MarkupRefused`
+ * with the path, or leaves the text as it is and calls `onRefused`.
  */
 export function sanitizeBySchema(schema: SchemaNode, value: unknown, onChange?: (path: ValuePath, cleaned: CleanedHtml, text: string) => void, isStored = false, keepsAddresses = false, onRefused?: (path: ValuePath, reason: MarkupReason) => void): unknown {
   const walk = schemaWalk(schema, matchesPattern);
   const done = new Set<string>();
   const refused = new Set<string>();
+  const read: FrameCount = { frames: 0 };
   let isChanged = true;
   const cleanedAt = (path: ValuePath, text: string): CleanedHtml | null => {
+    if (refused.size > 0 && refused.has(pointerTo(...path))) return null;
     try {
-      return cleanHtml(text, keepsAddresses);
+      return cleanHtml(text, keepsAddresses, read);
     } catch (thrown) {
       if (!(thrown instanceof MarkupRefused)) throw thrown;
       const pointer = pointerTo(...path);
       if (onRefused === undefined) throw new MarkupRefused(thrown.reason, pointer);
-      if (!refused.has(pointer)) onRefused(path, thrown.reason);
+      onRefused(path, thrown.reason);
       refused.add(pointer);
       return null;
     }

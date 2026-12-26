@@ -1,7 +1,7 @@
 import { watch as fsWatch } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { basename, dirname, resolve } from "node:path";
-import { Ajv2020, type ErrorObject, type ValidateFunction } from "ajv/dist/2020.js";
+import { Ajv2020, type ErrorObject } from "ajv/dist/2020.js";
 import addFormats from "ajv-formats";
 import type { Completeness } from "@michaelthielemann/kestrel-contracts/completeness";
 import type { CorrectedAt } from "@michaelthielemann/kestrel-contracts/helpers/corrections";
@@ -20,7 +20,7 @@ import { compileWithGaps, type CompiledWithGaps } from "./gaps.ts";
 import { compilePattern, matchesPattern, PatternError, schemaPatterns, unfollowedRefs } from "./patterns.ts";
 import { isNode, targetOf, unescapePointer, type Node } from "./pointer.ts";
 import { addRulesKeyword } from "./rules.ts";
-import { cleanHtml, sanitizeBySchema, textsWithLoss, type CleanedHtml, type UncleanText } from "./sanitize.ts";
+import { cleanHtml, HtmlReading, sanitizeBySchema, textsWithLoss, type CleanedHtml, type UncleanText } from "./sanitize.ts";
 import { mixedTexts } from "./unions.ts";
 import { htmlFields, type HtmlField } from "./writes.ts";
 
@@ -246,7 +246,7 @@ function isTimeZoneName(value: string): boolean {
   }
 }
 
-function newAjv(): Ajv2020 {
+function newAjv(reading: HtmlReading): Ajv2020 {
   const engine = (pattern: string) => ({ ...compilePattern(pattern), toString: () => pattern });
   const regExp = Object.assign(engine, { code: "compilePattern" });
   const ajv = new Ajv2020({ allErrors: true, strict: false, allowUnionTypes: true, discriminator: true, verbose: true, code: { regExp } });
@@ -261,14 +261,14 @@ function newAjv(): Ajv2020 {
     validate: validateAscending,
     metaSchema: { type: "array", minItems: 2, items: { type: "string" } },
   });
-  addRulesKeyword(ajv);
+  addRulesKeyword(ajv, reading);
   addDecimalsKeyword(ajv);
   return ajv;
 }
 
 interface Compiled extends CompiledWithGaps {
   schema: Record<string, unknown>;
-  unbounded: () => ValidateFunction;
+  unbounded: () => CompiledWithGaps;
 }
 
 function checkPatterns(schema: Record<string, unknown>): void {
@@ -283,7 +283,8 @@ function checkPatterns(schema: Record<string, unknown>): void {
 
 function compileChecked(schema: Record<string, unknown>): CompiledWithGaps {
   try {
-    return compileWithGaps(newAjv(), boundaryCast<object>(withDiscriminators(schema), "json"));
+    const reading = new HtmlReading();
+    return compileWithGaps(newAjv(reading), boundaryCast<object>(withDiscriminators(schema), "json"), reading);
   } catch (err) {
     if (!(err instanceof PatternError)) throw err;
     const refs = unfollowedRefs(schema);
@@ -303,15 +304,15 @@ function compileSchema(schema: Record<string, unknown>): Compiled {
   checkPatterns(schema);
   const compiled = compileChecked(schema);
   checkMarks(schema);
-  let unbounded: ValidateFunction | undefined;
-  return { schema, ...compiled, unbounded: () => (unbounded ??= compileChecked(withoutBounds(schema)).fn) };
+  let unbounded: CompiledWithGaps | undefined;
+  return { schema, ...compiled, unbounded: () => (unbounded ??= compileChecked(withoutBounds(schema))) };
 }
 
-const validators = new WeakMap<Record<string, unknown>, ValidateFunction | null>();
+const validators = new WeakMap<Record<string, unknown>, CompiledWithGaps | null>();
 
-function compiledOrNull(schema: Record<string, unknown>): ValidateFunction | null {
+function compiledOrNull(schema: Record<string, unknown>): CompiledWithGaps | null {
   try {
-    return compileChecked(schema).fn;
+    return compileChecked(schema);
   } catch {
     return null;
   }
@@ -319,10 +320,10 @@ function compiledOrNull(schema: Record<string, unknown>): ValidateFunction | nul
 
 function isValid(schema: Record<string, unknown>, value: unknown): boolean {
   const known = validators.get(schema);
-  const validate = known === undefined ? compiledOrNull(schema) : known;
-  if (known === undefined) validators.set(schema, validate);
+  const compiled = known === undefined ? compiledOrNull(schema) : known;
+  if (known === undefined) validators.set(schema, compiled);
   try {
-    return validate?.(value) === true;
+    return compiled?.judge(value) === true;
   } catch {
     return false;
   }
@@ -485,13 +486,13 @@ export async function createValidator(config: Config, root: string, logger: Logg
     return found;
   }
 
-  function inspect(target: string, value: unknown, fn = compiledFor(target).fn): Inspection {
+  function inspect(target: string, value: unknown, { fn, judge }: CompiledWithGaps = compiledFor(target)): Inspection {
     const size = measure(value);
     if (size.depth > config.maxDepth) return { ok: false, problems: [{ path: "/", message: `nesting deeper than ${config.maxDepth}` }], unknownProperties: [] };
     if (size.nodes > config.maxNodes) return { ok: false, problems: [{ path: "/", message: `more than ${config.maxNodes} nodes` }], unknownProperties: [] };
     let ok: boolean;
     try {
-      ok = fn(value);
+      ok = judge(value);
     } catch (thrown) {
       if (!(thrown instanceof MarkupRefused)) throw thrown;
       fn.errors = null;

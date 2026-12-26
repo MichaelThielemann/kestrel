@@ -1,18 +1,21 @@
 import type { Ajv2020, ErrorObject, ValidateFunction } from "ajv/dist/2020.js";
 import { isEmptyMember } from "@michaelthielemann/kestrel-contracts/helpers/completeness";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
+import type { HtmlReading } from "./sanitize.ts";
 
 const FILLED_KEYWORD = "x-kestrel-filled";
 const FILLED_UNLESS_KEYWORD = "x-kestrel-filled-unless";
 const EXEMPT_KEYWORD = "x-kestrel-filled-unless:matched";
 
-/** Lists the empty required places inside a value as JSON Pointers, in the order `completeness@1` gives them. */
+/** Lists the empty required places inside a value as JSON Pointers, in the order `completeness@1` gives them. Throws `MarkupRefused` for HTML that a rule cannot read. */
 export type GapFinder = (value: unknown) => string[];
 
 /** A schema compiled once for both questions. */
 export interface CompiledWithGaps {
-  /** The check of a write, to which both keywords say nothing. */
+  /** The check of a write, to which both keywords say nothing. Its errors are those of the last {@link CompiledWithGaps.judge}. */
   fn: ValidateFunction;
+  /** Runs `fn` as one check of its own. Throws `MarkupRefused` for HTML that a rule cannot read. */
+  judge: (value: unknown) => boolean;
   /** Missing for a schema that asks for no filled place. */
   findGaps: GapFinder | undefined;
 }
@@ -85,9 +88,9 @@ function inOrderOf(value: unknown, paths: readonly string[]): string[] {
 
 /**
  * Compiles `schema` on `ajv`, an instance of its own that nothing else compiles on, with the keywords `x-kestrel-filled`
- * and `x-kestrel-filled-unless`. Throws for an invalid schema, one with a keyword of the wrong form included.
+ * and `x-kestrel-filled-unless`. `reading` is the one its rules read HTML through. Throws for an invalid schema, one with a keyword of the wrong form included.
  */
-export function compileWithGaps(ajv: Ajv2020, schema: object): CompiledWithGaps {
+export function compileWithGaps(ajv: Ajv2020, schema: object, reading: HtmlReading): CompiledWithGaps {
   let round: Round | undefined;
 
   const validateFilled: KeywordValidate = (required, data, _parent, ctx) => {
@@ -116,15 +119,17 @@ export function compileWithGaps(ajv: Ajv2020, schema: object): CompiledWithGaps 
     macro: (condition: unknown) => ({ not: { if: { type: "object", allOf: [condition] }, then: { [EXEMPT_KEYWORD]: true }, else: false } }),
   });
   const fn = ajv.compile(schema);
-  if (!names(schema, FILLED_KEYWORD)) return { fn, findGaps: undefined };
+  const judge = (value: unknown): boolean => reading.during(() => fn(value));
+  if (!names(schema, FILLED_KEYWORD)) return { fn, judge, findGaps: undefined };
 
   const exempts = names(schema, FILLED_UNLESS_KEYWORD);
 
   return {
     fn,
+    judge,
     findGaps(value) {
       const exempt = new Set<string>();
-      try {
+      const isComplete = (): boolean => {
         if (exempts) {
           round = { exempt, judges: false };
           fn(value);
@@ -133,8 +138,12 @@ export function compileWithGaps(ajv: Ajv2020, schema: object): CompiledWithGaps 
         let known: number;
         do {
           known = exempt.size;
-          if (fn(value)) return [];
+          if (fn(value)) return true;
         } while (exempt.size > known);
+        return false;
+      };
+      try {
+        if (reading.during(isComplete)) return [];
       } finally {
         round = undefined;
       }

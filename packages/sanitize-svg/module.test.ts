@@ -62,6 +62,20 @@ describe("sanitize/svg step via runPipeline", () => {
     expect(files[0]?.text).not.toContain("<script");
   });
 
+  it("lets the server answer others between two files", async () => {
+    const instance = await makeInstance();
+    const files = Array.from({ length: 4 }, (_, n) => ({ field: "file", filename: `${n}.svg`, contentType: "image/svg+xml", data: encoder.encode("<svg><g/></svg>") }));
+    let turns = 0;
+    let next = setImmediate(function turn() {
+      turns += 1;
+      next = setImmediate(turn);
+    });
+    const res = await runPipeline(pipeline("sanitize.svg", "probe.files"), { files }, { modules: [{ module, instance }], steps: probeFiles });
+    clearImmediate(next);
+    expect(res.status).toBe(200);
+    expect(turns).toBeGreaterThanOrEqual(3);
+  });
+
   it("rejects an oversized svg with PAYLOAD_TOO_LARGE", async () => {
     const instance = await makeInstance({ maxBytes: 2 });
     const dirty = encoder.encode("<svg><rect/></svg>");

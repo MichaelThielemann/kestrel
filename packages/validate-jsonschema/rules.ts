@@ -6,7 +6,7 @@ import { MarkupRefused } from "@michaelthielemann/kestrel-contracts/helpers/mark
 import { brokenValueRules, patternRuleSentence, VALUE_RULES, valueRuleSentence, type PatternMatcher, type ValueRule } from "@michaelthielemann/kestrel-contracts/helpers/value-rules";
 import { compilePattern, matchesPattern } from "./patterns.ts";
 import { assertNodeOfType } from "./pointer.ts";
-import { sanitize } from "./sanitize.ts";
+import type { HtmlReading } from "./sanitize.ts";
 
 const RULES_KEYWORD = "x-kestrel-rules";
 
@@ -53,24 +53,24 @@ function longerThan(value: string, limit: number): boolean {
   return value.length > limit && (value.length > 2 * limit || textLength(value) > limit);
 }
 
-function sanitizedAt(path: string | undefined, value: string): string {
+function sanitizedAt(path: string | undefined, value: string, reading: HtmlReading): string {
   try {
-    return sanitize(value);
+    return reading.sanitized(value);
   } catch (thrown) {
-    throw thrown instanceof MarkupRefused ? new MarkupRefused(thrown.reason, path) : thrown;
+    throw thrown instanceof MarkupRefused ? thrown.within(path ?? "") : thrown;
   }
 }
 
-function brokenInHtml(value: string, rules: readonly ValueRule[], matches: PatternMatcher, path: string | undefined): ValueRule[] {
+function brokenInHtml(value: string, rules: readonly ValueRule[], matches: PatternMatcher, path: string | undefined, reading: HtmlReading): ValueRule[] {
   if (rules.every((rule) => rule === "noEmptyContent") && !value.replace(BARE_TAG, "").includes("<")) {
     const broken = brokenValueRules(value, rules, "html");
     if (broken.length === 0 || OPENING_TAG.test(value)) return broken;
   }
-  return brokenValueRules(sanitizedAt(path, value), rules, "html", matches);
+  return brokenValueRules(sanitizedAt(path, value, reading), rules, "html", matches);
 }
 
-/** Adds the keyword `x-kestrel-rules` to `ajv`. Compiling a schema with a list of the wrong form, a pattern that does not compile or a pattern without `maxLength` throws. */
-export function addRulesKeyword(ajv: Ajv2020): void {
+/** Adds the keyword `x-kestrel-rules` to `ajv`, which reads HTML through `reading`. Compiling a schema with a list of the wrong form, a pattern that does not compile or a pattern without `maxLength` throws. */
+export function addRulesKeyword(ajv: Ajv2020, reading: HtmlReading): void {
   ajv.addKeyword({
     keyword: RULES_KEYWORD,
     errors: true,
@@ -81,7 +81,7 @@ export function addRulesKeyword(ajv: Ajv2020): void {
       const html = parentSchema.format === "html";
       const validate: RulesValidate = (data, place) => {
         if (typeof data !== "string" || longerThan(data, limit)) return true;
-        const broken = html ? brokenInHtml(data, rules, matchesPattern, place?.instancePath) : brokenValueRules(data, rules, "text", matchesPattern);
+        const broken = html ? brokenInHtml(data, rules, matchesPattern, place?.instancePath, reading) : brokenValueRules(data, rules, "text", matchesPattern);
         validate.errors = broken.map((rule) => ({
           keyword: RULES_KEYWORD,
           params: { rule },

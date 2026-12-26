@@ -9,6 +9,7 @@ import module, { configSchema } from "./module.ts";
 import { cleanHtml, sanitize } from "./sanitize.ts";
 
 const LIMIT = 512;
+const FRAMES = 1000;
 const MIB = 1024 * 1024;
 const html = { type: "string", format: "html" };
 const nested = (depth: number, element = "b") => `<${element}>`.repeat(depth) + "a" + `</${element}>`.repeat(depth);
@@ -107,18 +108,39 @@ describe("a write of a text that nests too deep", () => {
   });
 
   it("is refused with a cause and a fix of its own for its iframe elements and the text in them", async () => {
-    const body = `<p>a</p><svg><iframe>${"<".repeat(10_000)}`;
+    const body = `<p>a</p><svg><iframe>${"<".repeat(FRAMES)}`;
     const refused = {
       code: "VALIDATION",
       status: 400,
       retryable: false,
-      message: "validate/jsonschema: the HTML at /body was not stored, because it has more than 10000 iframe elements and pieces of text in them, and reading it could keep the server busy",
-      details: { reason: "frames-too-complex", field: "body", path: "/body", limit: 10_000 },
+      message: "validate/jsonschema: the HTML at /body was not stored, because it brings the field over 1000 iframe elements and pieces of text in them, and reading them could keep the server busy",
+      details: { reason: "frames-too-complex", field: "body", path: "/body", limit: FRAMES },
       hint: "take out the iframe elements, which cleaning takes out as well",
     };
     for (const step of ["sanitizeHtml:body", "sanitize:notes.body"]) expect(await refusal(step, { body })).toEqual(refused);
     expect(await refusal("check:notes.body", { body }, { ...html, "x-kestrel-rules": ["noEmptyContent"] })).toEqual(refused);
-    expect((await run("sanitizeHtml:body", { body: `<p>a</p>${"<iframe>a</iframe>".repeat(4000)}` })).ok).toBe(true);
+    expect((await run("sanitizeHtml:body", { body: `<p>a</p>${"<iframe>a</iframe>".repeat(400)}` })).ok).toBe(true);
+  });
+
+  it("counts the iframe elements of all texts of a field together, and those of the next field anew", async () => {
+    const ruled = { ...html, "x-kestrel-rules": ["noEmptyContent"] };
+    const texts = Array.from({ length: 5 }, (_, n) => `<p>${n}</p>${"<iframe></iframe>".repeat(FRAMES / 4)}`);
+    const refused = { message: "validate/jsonschema: the HTML at /body/4 was not stored, because it brings the field over 1000 iframe elements and pieces of text in them, and reading them could keep the server busy", details: { reason: "frames-too-complex", field: "body", path: "/body/4", limit: FRAMES } };
+    for (const step of ["sanitize:notes.body", "check:notes.body"]) {
+      expect(await refusal(step, { body: texts }, { type: "array", items: ruled }), step).toMatchObject(refused);
+      expect((await run(step, { body: texts.slice(1) }, { type: "array", items: ruled })).ok, step).toBe(true);
+    }
+    const validator = await createValidator(configSchema.parse({ schemas: { "notes.body": { type: "array", items: ruled } } }), process.cwd(), silentLogger);
+    for (let round = 0; round < 3; round += 1) {
+      expect(validator.check("notes.body", texts.slice(1)).ok).toBe(true);
+      expect(() => validator.sanitize("notes.body", texts.slice(1))).not.toThrow();
+    }
+  });
+
+  it("counts a text once that several branches of a union judge", async () => {
+    const ruled = { ...html, "x-kestrel-rules": ["noEmptyContent"] };
+    const schema = { anyOf: [1, 2, 3].map((n) => ({ type: "object", required: ["kind"], properties: { kind: { const: n }, text: ruled } })) };
+    expect((await run("check:notes.body", { body: { kind: 3, text: `<p>a</p>${"<iframe></iframe>".repeat(FRAMES)}` } }, schema)).ok).toBe(true);
   });
 
   it("is refused by the check already where a rule reads the text, but not for an entry of the trash", async () => {
@@ -138,6 +160,16 @@ describe("a stored text that nests too deep", () => {
     const judge = validator.storedInspector("notes.body");
     expect(judge({ tone: "old", text: "a" })).toMatchObject({ ok: true, unoffered: ["/tone"] });
     expect(judge({ tone: "info", text: `<x>${nested(LIMIT)}</x>` })).toEqual({ ok: true, problems: [], unknownProperties: [] });
+  });
+
+  it("is named among several with many iframe elements from the one on that is over the limit of the entry", () => {
+    const frames = "<iframe></iframe>".repeat(FRAMES / 2);
+    expect(uncleanTexts({ type: "array", items: html }, [`a${frames}`, `b${frames}`, "<i onclick='b'>c</i>", `c${frames}`])).toEqual([
+      { path: [0], removed: ["<iframe>"] },
+      { path: [1], removed: ["<iframe>"] },
+      { path: [2], removed: ["onclick on <i>"] },
+      { path: [3], removed: [], refused: "frames-too-complex" },
+    ]);
   });
 
   it("is named, and the others are still looked at", () => {

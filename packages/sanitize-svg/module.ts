@@ -16,6 +16,8 @@ export const configSchema = z
   })
   .strict();
 
+const nextTurn = (): Promise<void> => new Promise((resolve) => setImmediate(resolve));
+
 export default defineModule({
   name: "sanitize/svg",
   provides: [],
@@ -40,6 +42,7 @@ export default defineModule({
           continue;
         }
         if (file.data.byteLength > config.maxBytes) return ctx.fail("PAYLOAD_TOO_LARGE", `svg exceeds ${config.maxBytes} bytes`);
+        if (n > 0) await nextTurn();
         let cleaned: ReturnType<typeof cleanSvg>;
         try {
           cleaned = cleanSvg(new TextDecoder("utf-8").decode(file.data), config.maxBytes);
