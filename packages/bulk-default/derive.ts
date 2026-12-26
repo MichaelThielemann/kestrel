@@ -46,6 +46,8 @@ export const RESTORE_KINDS: readonly BulkKind[] = ["restore", "restoreTranslatio
 
 /** The step that records the write of an entry, and for a medium that its event was raised. */
 export const RECORD_WRITE = "bulk.recordWrite";
+/** {@link RECORD_WRITE} behind a step that may correct a value: it keeps those corrections with the job as well. */
+export const RECORD_CORRECTED = "bulk.recordCorrectedWrite";
 /** The step that records the write of an entry from the trash, with the document it belongs to and the translations left. */
 export const RECORD_RESTORE = "bulk.recordRestore";
 const CONTENT_WRITES: ReadonlySet<string> = new Set(["content.update", "content.set"]);
@@ -101,7 +103,9 @@ function stepsOf(route: BulkRoute, source: PipelineDefinition): PipelineEntry[] 
   const load = `bulk.loadEntry:${route.pipeline}`;
   if (!DOCUMENT_KINDS.includes(route.kind)) {
     const raised = mirrored.findIndex((entry) => (typeof entry === "string" ? [entry] : entry.atomic).some((spec) => stepNameOf(spec) === EMIT));
-    return [load, ...(raised < 0 ? mirrored : [...mirrored.slice(0, raised + 1), RECORD_WRITE, ...mirrored.slice(raised + 1)])];
+    if (raised < 0) return [load, ...mirrored];
+    const updates = mirrored.slice(0, raised + 1).flatMap((entry) => (typeof entry === "string" ? [entry] : entry.atomic)).some((spec) => stepNameOf(spec) === "media.update");
+    return [load, ...mirrored.slice(0, raised + 1), updates ? RECORD_CORRECTED : RECORD_WRITE, ...mirrored.slice(raised + 1)];
   }
   const dropped = (spec: string): boolean => stepNameOf(spec) === DROP_TRASH && stepTargetOf(spec) === route.collection;
   const loaded = (spec: string): boolean => route.kind === "restoreTranslation" && stepNameOf(spec) === LOAD_TRASH && stepTargetOf(spec) === route.collection;
@@ -110,7 +114,7 @@ function stepsOf(route: BulkRoute, source: PipelineDefinition): PipelineEntry[] 
   const recorded = (group: readonly string[]): string[] => {
     if (route.kind === "delete") return [RECORD_WRITE, `${EXPECT}:${route.collection ?? ""}`, ...group];
     const written = group.map(writes).lastIndexOf(true);
-    return written < 0 ? [RECORD_WRITE, ...group] : [...group.slice(0, written + 1), RECORD_WRITE, ...group.slice(written + 1)];
+    return written < 0 ? [RECORD_WRITE, ...group] : [...group.slice(0, written + 1), RECORD_CORRECTED, ...group.slice(written + 1)];
   };
   return [load, ...mirrored.map((entry) => (typeof entry === "string" ? entry : { atomic: recorded(entry.atomic) }))];
 }
@@ -119,13 +123,14 @@ function stepsOf(route: BulkRoute, source: PipelineDefinition): PipelineEntry[] 
  * Derives, from the pipelines a server boots for one entry, the pipeline each route runs per entry of a job, and the
  * event trigger that runs it. It is its source with three differences: it starts with `bulk.loadEntry:<pipeline>`,
  * identifies the user who started the job with `authn.identifyActor` in place of `authn.requireUser` and
- * `authn.identifyUser`, and records with `bulk.recordWrite` in the atomic group, behind the step that writes the document,
- * that the entry is written; for a delete the record stands at the start of the group,
+ * `authn.identifyUser`, and records in the atomic group that the entry is written: with `bulk.recordCorrectedWrite` behind
+ * the `content.update` or `content.set` that writes the document, else with `bulk.recordWrite` at the start of the group;
+ * for a delete that step stands at the start of the group,
  * `content.expect:<collection>` follows it and takes the place of every form of that step in the source, inside the group or
  * before it. A restore from the trash records with `bulk.recordRestore` behind `content.dropTrash:<collection>`,
  * which names the translations left in the trash, and one of a translation looks with `bulk.expectUntranslated` behind
  * `content.loadTrash:<collection>` whether the document holds content in that language. In the pipeline of a medium the record stands behind the first `events.emit`
- * instead, since blobs are in no transaction. With `describe`, a source is refused with a step that reads the token, the
+ * instead, as `bulk.recordCorrectedWrite` when `media.update` runs before it, since blobs are in no transaction. With `describe`, a source is refused with a step that reads the token, the
  * headers or the address of the request, or a route parameter that no earlier step writes, other than `id` and, for a
  * restore, than `entry`.
  */
@@ -182,7 +187,7 @@ export interface MediumSteps {
 const changes = ({ description }: PipelineStepManifest): boolean => description?.effect !== "read" && description?.effect !== "none";
 
 function stepsBehind(steps: readonly PipelineStepManifest[]): Record<"record" | "action", PipelineStepManifest[]> {
-  const recorded = steps.find((step) => step.name === RECORD_WRITE || step.name === RECORD_RESTORE);
+  const recorded = steps.find((step) => step.name === RECORD_WRITE || step.name === RECORD_CORRECTED || step.name === RECORD_RESTORE);
   const acted = steps.findIndex((step) => step.name === EMIT || (step.name.startsWith("media.") && changes(step)));
   return {
     record: recorded === undefined ? [] : steps.slice(steps.indexOf(recorded) + 1).filter((step) => step.atomic === undefined || step.atomic !== recorded.atomic),

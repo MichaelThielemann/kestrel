@@ -102,9 +102,9 @@ describe.each(["direct", "queue"] as const)("a bulk job and the end of the proce
   });
 
   it.each([
-    { pipeline: "startDeleteMedias", source: "deleteMedia", event: "media.deleted", body: {} },
-    { pipeline: "startMoveMedias", source: "updateMedia", event: "media.updated", body: { folder: "brochures" } },
-  ])("does not repeat an action on a medium whose event was raised when only the record of it failed ($event)", async ({ pipeline, source, event, body }) => {
+    { pipeline: "startDeleteMedias", source: "deleteMedia", event: "media.deleted", body: {}, record: "bulk.recordWrite" },
+    { pipeline: "startMoveMedias", source: "updateMedia", event: "media.updated", body: { folder: "brochures" }, record: "bulk.recordCorrectedWrite" },
+  ])("does not repeat an action on a medium whose event was raised when only the record of it failed ($event)", async ({ pipeline, source, event, body, record }) => {
     for (const behind of [[], ["test.touch:index"]]) {
       const site = await bootSite({ delivery, saved: (pipelines) => pipelines.map((saved) => (saved.name === source ? { ...saved, steps: [...saved.steps, ...behind] } : saved)) });
       const medium = await site.addMedia("one.pdf");
@@ -119,7 +119,7 @@ describe.each(["direct", "queue"] as const)("a bulk job and the end of the proce
       const { id } = await site.start(pipeline, "owner", await site.listed([medium]), { body });
       const job = await site.until("owner", id, "finished");
       expect(refusals).toBe(1);
-      expect(job.failures.items).toEqual(behind.length === 0 ? [] : [{ id: medium, code: "TRANSIENT", message: "the store is busy", step: "bulk.recordWrite", fix: expect.stringMatching(/the change is stored.*test\.touch:index/) as unknown, retryable: false, written: true, runId: expect.any(String) as unknown }]);
+      expect(job.failures.items).toEqual(behind.length === 0 ? [] : [{ id: medium, code: "TRANSIENT", message: "the store is busy", step: record, fix: expect.stringMatching(/the change is stored.*test\.touch:index/) as unknown, retryable: false, written: true, runId: expect.any(String) as unknown }]);
       expect(job).toMatchObject({ done: 1 - behind.length, retryable: 0 });
       expect((await site.entryRows(id))[0]?.attempts).toBe(1);
       await expect.poll(() => site.audited()).toEqual([`${event} ${medium}`]);

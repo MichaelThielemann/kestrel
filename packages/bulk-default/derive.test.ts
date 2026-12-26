@@ -25,7 +25,7 @@ describe("the pipeline of a bulk action", () => {
     const derived = deriveBulkPipelines([UPDATE], [change]);
     expect(derived.refused).toEqual([]);
     expect(derived.pipelines).toEqual([
-      { name: "bulkUpdatePage", steps: ["bulk.loadEntry:bulkUpdatePage", "authn.identifyActor", "authz.requireRole", "authz.require:pages.write", "validate.check:pages.body", { atomic: ["references.check:pages", "content.update:pages?expectedUpdatedAt=required", "bulk.recordWrite", "site.indexPath:pages"] }, "site.announcePaths", "events.emit:page.updated"] },
+      { name: "bulkUpdatePage", steps: ["bulk.loadEntry:bulkUpdatePage", "authn.identifyActor", "authz.requireRole", "authz.require:pages.write", "validate.check:pages.body", { atomic: ["references.check:pages", "content.update:pages?expectedUpdatedAt=required", "bulk.recordCorrectedWrite", "site.indexPath:pages"] }, "site.announcePaths", "events.emit:page.updated"] },
     ]);
     expect(derived.triggers).toEqual([{ event: "bulk.bulkUpdatePage.scheduled", pipeline: "bulkUpdatePage" }]);
     expect(scheduledEvent("bulkUpdatePage")).toBe("bulk.bulkUpdatePage.scheduled");

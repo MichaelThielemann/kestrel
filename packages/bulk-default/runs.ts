@@ -12,7 +12,7 @@ import { advanceInSteps, RESTS, WAITS, type JobStep } from "@michaelthielemann/k
 import type { MediaFiles } from "@michaelthielemann/kestrel-contracts/media";
 import type { BulkConfig } from "./config.ts";
 import { correctedWith } from "./corrections.ts";
-import { DOCUMENT_KINDS, RECORD_WRITE, RESTORE_KINDS, scheduledEvent, type BulkRoute, type PipelineFacts } from "./derive.ts";
+import { DOCUMENT_KINDS, RECORD_CORRECTED, RECORD_WRITE, RESTORE_KINDS, scheduledEvent, type BulkRoute, type PipelineFacts } from "./derive.ts";
 import type { Lifecycle, LifecycleDeps } from "./lifecycle.ts";
 import { actionGone, carriedOut, documentGone, failureOf, givenUp, madeAlready, mediumFailure, missesOwn, putBack, referringIds, stopOf, translationExists, versionMissing } from "./outcome.ts";
 import { afterRun, pipelineOf, trashAddress } from "./stages.ts";
@@ -239,7 +239,7 @@ export function createRuns(config: BulkConfig, { db, events, logger, now, conten
     if (deferred.value !== null) return settle(deferred.value);
     const retryable = event.retryable === true;
     if (row.written) return settle({ state: "failed", retryable: false, failure: madeAlready(event) });
-    if (event.step === RECORD_WRITE && !recordsWrites(pipeline)) {
+    if ((event.step === RECORD_WRITE || event.step === RECORD_CORRECTED) && !recordsWrites(pipeline)) {
       const left = facts().get(pipeline)?.behindRecord ?? [];
       return settle(left.length === 0 ? { state: "done", written: true, failure: null } : { state: "failed", written: true, retryable: false, failure: madeAlready(event, left.join(", ")) });
     }
@@ -326,7 +326,7 @@ export function createRuns(config: BulkConfig, { db, events, logger, now, conten
 
     /** Records that the entry of the run is written, or for a medium that its event is raised, with the values the run corrected for it; refused once the run lost the entry, so that a transaction it is part of is undone. */
     async recordWrite(runId: string, corrected?: Corrections, locale?: string): Promise<Result<void, KestrelError>> {
-      const noted = correctedWith(null, corrected, locale, true);
+      const noted = correctedWith(null, corrected, locale);
       const recorded = await db.updateMany<EntryRow>(ENTRIES, { runId, state: "running" }, { written: true, ...(noted === null ? {} : { corrected: noted }) });
       if (isErr(recorded)) return recorded;
       return recorded.value === 1 ? ok(undefined) : entryLost("bulk.recordWrite");

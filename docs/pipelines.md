@@ -248,7 +248,7 @@ with `corrections-not-reported`. The boot finds the start by its argument: the s
 there, as in `bulk.start:bulkMoveMedia`. A job whose start does not name the pipeline, or that nothing starts, gets the
 warning as well. What the start cannot know, such as a text the trash holds or a link address that `validate.check`
 corrects in the body of an entry, a step behind the correcting one keeps with the job, and the job answers it:
-`bulk.recordWrite` and `bulk.recordRestore` do it for `bulk.job`. Such a step names `corrections?` in its `reads`, and the
+`bulk.recordCorrectedWrite` and `bulk.recordRestore` do it for `bulk.job`. Such a step names `corrections?` in its `reads`, and the
 boot does not warn. A step behind it that corrects the payload is warned about.
 
 ### Step Arguments
@@ -1280,8 +1280,8 @@ job's mode, a line for the report) travels on the context as `transferJob`, not 
 `bulk-default` derives, for each bulk action, the pipeline every entry of a job runs from the one that serves a single
 entry, and changes three points only. `bulk.loadEntry:<pipeline>` puts the entry into `params`, `query`, `body` and
 `payload` as a request for it would carry it; `authn.identifyActor` identifies the user who started the job with the
-roles of that moment; and `bulk.recordWrite` notes behind the write of the document, in its atomic group, that the entry is written, for
-a delete at the start of the group, followed by `content.expect:<collection>`, which takes the place of every form of that step in the source. Every other
+roles of that moment; and `bulk.recordCorrectedWrite` notes behind the write of the document, in its atomic group, that the entry is
+written; for a delete `bulk.recordWrite` notes it at the start of the group, followed by `content.expect:<collection>`, which takes the place of every form of that step in the source. Every other
 step stays as it is, arguments included, so an entry is refused, audited and delivered as if it had been saved alone. At boot, `attach` derives the pipelines again from the manifest and
 stops the boot when a booted one differs or a source cannot be mirrored. Media have no atomic group: `bulk.recordWrite` stands
 behind the first `events.emit`, and whether an entry was done before the process ended is read from `media@1` before it runs

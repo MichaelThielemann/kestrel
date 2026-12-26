@@ -2,7 +2,8 @@ import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { rmSync } from "node:fs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { boot, silentLogger, type Kestrel, type ModuleDefinition } from "@michaelthielemann/kestrel";
+import { z } from "zod";
+import { boot, defineModule, silentLogger, type Kestrel, type ModuleDefinition } from "@michaelthielemann/kestrel";
 import authn from "@michaelthielemann/kestrel-authn-multi";
 import authz from "@michaelthielemann/kestrel-authz-roles";
 import bulk, { deriveBulkPipelines, type BulkRoute } from "@michaelthielemann/kestrel-bulk-default";
@@ -14,6 +15,8 @@ import persistence from "@michaelthielemann/kestrel-persistence-sqlite";
 import revisions from "@michaelthielemann/kestrel-revisions-default";
 import validate from "@michaelthielemann/kestrel-validate-jsonschema";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
+import { PERSISTENCE, type Persistence } from "@michaelthielemann/kestrel-contracts/persistence2";
+import { expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
 import { definePipeline, type PipelineDefinition } from "@michaelthielemann/kestrel/definePipeline";
 import { tempDir } from "../../test-fixtures/tempDir.ts";
 
@@ -39,6 +42,18 @@ const PIPELINES = [
   definePipeline({ name: "advanceBulkJobs", steps: ["bulk.advance"] }),
 ];
 
+let db: Persistence;
+const storeAccess = defineModule({
+  name: "test/stores",
+  provides: [],
+  requires: [PERSISTENCE],
+  configSchema: z.object({}).strict(),
+  async setup(_config, deps) {
+    db = deps.get(PERSISTENCE);
+    return db;
+  },
+});
+
 const dir = tempDir("kestrel-link-copies-");
 let kestrel: Kestrel;
 let token = "";
@@ -52,18 +67,19 @@ async function done(pipeline: string, input: Input = {}): Promise<Record<string,
   return boundaryCast<Record<string, unknown>>(answer.result, "json");
 }
 
-async function booted(save: PipelineDefinition[], file: string): Promise<Kestrel> {
-  const derived = deriveBulkPipelines(save, BULK);
+async function booted(save: PipelineDefinition[], file: string, routes: BulkRoute[] = BULK): Promise<Kestrel> {
+  const derived = deriveBulkPipelines(save, routes);
   const modules: Array<[string, ModuleDefinition, Record<string, unknown>]> = [
     ["store", persistence, { file: join(dir, file) }],
     ["events", events, {}],
     ["direct", eventsDirect, {}],
-    ["content", content, { types: { notes: { kind: "multi", fields: FIELDS }, drafts: { kind: "multi", fields: FIELDS } }, locales: ["de"], defaultLocale: "de" }],
+    ["content", content, { types: { notes: { kind: "multi", fields: FIELDS }, drafts: { kind: "multi", fields: FIELDS } }, locales: ["de"], defaultLocale: "de", trashRetentionDays: 30 }],
     ["validate", validate, { schemas: { "notes.blocks": blocksSchema, "drafts.blocks": blocksSchema } }],
     ["revisions", revisions, { workingCopies: ["drafts"] }],
     ["authz", authz, { roles: { admin: ["*"] } }],
     ["authn", authn, { bootstrap: { username: "owner", passwordHash: hashPassword(PASSWORD), roles: ["admin"] } }],
-    ["bulk", bulk, { routes: BULK }],
+    ["bulk", bulk, { routes }],
+    ["access", storeAccess, {}],
   ];
   return boot({
     config: { modules: modules.map(([use, , config]) => ({ use, config })), triggers: derived.triggers, http: null },
@@ -127,9 +143,22 @@ describe("a link address in the body of a bulk job", () => {
     };
     await expect.poll(view).toEqual({ done: 2, failures: { items: [], total: 0 } });
     for (const { id } of entries) expect((await done("getNote", { params: { id }, query: { locale: "de" } })).blocks).toEqual(blocks("/a"));
-    const named = { corrections: [{ path: "/blocks/0/link/url", written: "/a", changes: ["edge-white-space"], locale: "de" }], total: 1 };
+    const named = { corrections: [{ path: "/blocks/0/link/url", changes: ["edge-white-space"], locale: "de" }], total: 1 };
     expect((await done("bulkJob", { params: { id: String(job.id) } })).corrected).toEqual({ items: entries.map(({ id }) => ({ id, _corrected: named })), total: 2 });
+    const rows = expectOk(await db.findMany("bulk_entries", { jobId: String(job.id) }));
+    expect(rows.items.map((row) => row.corrected)).toEqual([named, named]);
     expect(addressWarnings(kestrel)).toEqual([]);
+  });
+
+  it("still boots a route whose source writes with a step of its own behind the write", async () => {
+    const logged = (steps: string[]) => ({ atomic: steps });
+    const save = [
+      definePipeline({ name: "updateNote", steps: [...SIGNED, logged(["content.update:notes"]), "persistence.createOne:logs"] }),
+      definePipeline({ name: "deleteNote", steps: [...SIGNED, logged(["content.trash:notes", "content.remove:notes"]), "persistence.createOne:logs"] }),
+    ];
+    const routes: BulkRoute[] = [...BULK, { pipeline: "bulkDeleteNote", source: "deleteNote", kind: "delete", collection: "notes" }];
+    const other = await booted(save, "logged.db", routes);
+    await other.stop();
   });
 
   it("warns at the boot when the check stands behind the step that records the write", async () => {

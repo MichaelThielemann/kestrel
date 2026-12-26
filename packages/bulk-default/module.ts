@@ -256,7 +256,14 @@ export default defineModule({
     }),
 
     recordWrite: async (ctx: Context) => {
-      const recorded = await bulk.runs.recordWrite(ctx.runId, ctx.corrections, isText(ctx.body.locale) ? ctx.body.locale : undefined);
+      const recorded = await bulk.runs.recordWrite(ctx.runId);
+      if (isErr(recorded)) return ctx.fail(recorded.error);
+      return ok(ctx);
+    },
+
+    recordCorrectedWrite: async (ctx: Context) => {
+      const locale = isText(ctx.body.locale) ? ctx.body.locale : first(ctx.query.locale);
+      const recorded = await bulk.runs.recordWrite(ctx.runId, ctx.corrections, locale);
       if (isErr(recorded)) return ctx.fail(recorded.error);
       return ok(ctx);
     },
@@ -365,8 +372,17 @@ export default defineModule({
     }),
     recordWrite: {
       effect: "write",
-      summary: "Note in the transaction of the write that the entry this run holds is written, so that it is not written twice after a restart, and the values the steps in front of it corrected, which bulk.job answers; refuses a run that lost its entry, which undoes the transaction. deriveBulkPipelines puts it behind the write of the document, for a delete at the start of the atomic group, and for a medium behind the first events.emit, where it notes that the event was raised",
-      reads: ["body", "corrections?"],
+      summary: "Note in the transaction of the write that the entry this run holds is written, so that it is not written twice after a restart; refuses a run that lost its entry, which undoes the transaction. deriveBulkPipelines puts it at the start of the atomic group of a delete, and behind the first events.emit of a medium it deletes, where it notes that the event was raised",
+      reads: [],
+      writes: [],
+      atomicSafe: true,
+      storesDocument: false,
+      errors: { 409: "the run no longer holds its entry" },
+    },
+    recordCorrectedWrite: {
+      effect: "write",
+      summary: "bulk.recordWrite behind a step that may correct a value: it keeps those corrections with the job as well, which bulk.job answers without the values. deriveBulkPipelines puts it behind the content.update or content.set of the atomic group, and behind the first events.emit of a medium that media.update changed",
+      reads: ["body", "query", "corrections?"],
       writes: [],
       atomicSafe: true,
       storesDocument: false,

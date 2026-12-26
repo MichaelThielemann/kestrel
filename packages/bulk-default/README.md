@@ -17,8 +17,9 @@ pipeline derived from the one that serves the single entry, and keeps only the l
 2. `authn.identifyActor` takes the place of `authn.requireUser`. It loads the account and its roles as they are at that
    moment, so every entry is checked against the rights the user has when it runs. The job stores the account id and nothing
    else: no token, no session.
-3. `bulk.recordWrite` stands behind `content.update` in the atomic group and notes in the same transaction that the entry
-   is written, with what the steps in front of it corrected. In a delete it starts the group, and the version is compared there: one `content.expect:<collection>` takes the place of every form of that step in the source,
+3. `bulk.recordCorrectedWrite` stands behind `content.update` in the atomic group and notes in the same transaction that
+   the entry is written, with what the steps in front of it corrected. In a delete `bulk.recordWrite` starts the group, and
+   the version is compared there: one `content.expect:<collection>` takes the place of every form of that step in the source,
    inside the group or before it, so no change can come between the check and the delete. For a medium, whose files are in no
    transaction, the step stands behind the first `events.emit` and notes that the event was raised. In a restore from the trash
    `bulk.recordRestore` stands behind `content.dropTrash` instead and also notes the document and the translations left, and
@@ -75,10 +76,10 @@ The folder of a move is stored in the corrected form, as `media.update` does it 
 `body.folder` once, every entry runs with the corrected name, and the answer of the start names the change in `_corrected`
 with the path `/body/folder` (see [api.md](../../docs/api.md#corrected-values)). U+0000 and a surrogate without its partner
 in any text of the body, such as a comment or the title of moved media, are removed and named the same way. The run of an
-entry answers nobody, so what a step in front of `bulk.recordWrite` corrects, such as `validate.check` a link address, is
+entry answers nobody, so what a step in front of `bulk.recordCorrectedWrite` corrects, such as `validate.check` a link address, is
 kept with the job: `bulk.job` answers `corrected`, per entry its id and `_corrected` with the `path` in the body of the
-entry, the stored value `written`, the `changes`, the `removed` characters and the `locale`. A step that corrects the
-payload behind `bulk.recordWrite`, such as a `validate.check` behind the atomic group of the write, gets the boot warning
+entry, the `changes`, the `removed` characters and the `locale`. A step that corrects the
+payload behind `bulk.recordCorrectedWrite`, such as a `validate.check` behind the atomic group of the write, gets the boot warning
 `corrections-not-reported`, and so does a correcting step of a route that no `bulk.start:<pipeline>` starts. See [pipelines.md](../../docs/pipelines.md#correcting-a-value-and-saying-so).
 
 Two actions can share one derived pipeline and differ in what they write. The start step then sets the fields itself, one
@@ -242,7 +243,7 @@ who started it and no other name, so that `inbox.deliver:bulk.finished?to=userId
 | Collection | Content |
 |---|---|
 | `bulk_jobs` | The account id, the action, the collection, the state, the body and the query of the action (which may hold a comment), and when the job started, last moved on and ended |
-| `bulk_entries` | Per entry its id, the version it was selected in, its result and how often it was tried, for one from the trash also its document, the translations left and the places of the texts a restore corrected, for another one the places and stored values the job corrected; no title and **no time** |
+| `bulk_entries` | Per entry its id, the version it was selected in, its result and how often it was tried, for one from the trash also its document, the translations left and the places of the texts a restore corrected, for another one the places of the values the job corrected; no title and **no time** |
 
 The start and the end of a job are stored to order the list and to remove the job after `retentionDays`. No answer
 and no log line of the module carries them or a duration; an ended job only says when it will be removed (`expiresAt`). A job
@@ -273,7 +274,8 @@ disappears `retentionDays` (7) after its end, at once with `bulk.remove`, and wi
 | `bulk.advance` | Move every job under way on: start entries again whose run was lost or that failed for a passing reason, raise the next ones through events@1 and end the jobs that are through; remove the jobs that ended more than retentionDays ago | – | `result` | – | { jobs: integer, removed: integer, … } | 503 the server runs on a copy of the data, where jobs rest (`details.reason` `local-start`) | – | no |
 | `bulk.removeUser` | End and delete every job of the user whose id the event data holds in `id`, e.g. on user.deleted; refuses a run no event started | `payload` | `result` | object | { removed: integer, … } | 400 a run no event started, or event data without a user id | – | no |
 | `bulk.loadEntry:<arg>` | Load the entry of a job the event of the pipeline <arg> names (data jobId, entry, generation) into params, query, body and payload as a request for the single entry would carry it, claim it for this run and write the user who started the job to actor. Ends the run at once with an empty answer for a job that is gone or not running, an entry that has an outcome or is done already, an event of an earlier run of the entry and a claim another run holds | `payload` | `actor`, `params`, `query`, `body`, `payload`, `result?` | { jobId?: string, entry?: string, generation?: integer, … } | – (ends: {  }) | 400 the job was stored without the version of the entry, which the action compares (`details.reason` `version-missing`); 403 not an event of this pipeline with an entry of a job | – | no |
-| `bulk.recordWrite` | Note in the transaction of the write that the entry this run holds is written, so that it is not written twice after a restart, and the values the steps in front of it corrected, which bulk.job answers; refuses a run that lost its entry, which undoes the transaction. deriveBulkPipelines puts it behind the write of the document, for a delete at the start of the atomic group, and for a medium behind the first events.emit, where it notes that the event was raised | `body`, `corrections?` | – | – | – | 409 the run no longer holds its entry | – | yes |
+| `bulk.recordWrite` | Note in the transaction of the write that the entry this run holds is written, so that it is not written twice after a restart; refuses a run that lost its entry, which undoes the transaction. deriveBulkPipelines puts it at the start of the atomic group of a delete, and behind the first events.emit of a medium it deletes, where it notes that the event was raised | – | – | – | – | 409 the run no longer holds its entry | – | yes |
+| `bulk.recordCorrectedWrite` | bulk.recordWrite behind a step that may correct a value: it keeps those corrections with the job as well, which bulk.job answers without the values. deriveBulkPipelines puts it behind the content.update or content.set of the atomic group, and behind the first events.emit of a medium that media.update changed | `body`, `query`, `corrections?` | – | – | – | 409 the run no longer holds its entry | – | yes |
 | `bulk.expectUntranslated` | Refuse to bring a translation back from the trash when its document params.id holds content in the language body.locale, which somebody wrote meanwhile and the write behind it would replace. deriveBulkPipelines puts it behind content.loadTrash, which sets both | `params.id`, `body` | – | – | – | 400 no document in params.id, or an unknown language; 409 the document holds content in the language (`details.reason` `translation-exists`), or the run no longer holds its entry | – | yes |
 | `bulk.recordRestore` | Note in the transaction of the write that the entry this run holds is back from the trash, with its document params.id and the translations content.dropTrash left, which the next runs of the entry bring back, and the texts the write corrected, which bulk.job answers; refuses a run that lost its entry, which undoes the transaction. deriveBulkPipelines puts it behind content.dropTrash | `params.id`, `detachedTranslations`, `query`, `body`, `result?`, `corrections?` | – | – | – | 400 no document in params.id; 409 the run no longer holds its entry | – | yes |
 

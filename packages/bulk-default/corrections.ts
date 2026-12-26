@@ -17,9 +17,9 @@ export function correctedStart(ctx: Context, request: BulkStart, kind: BulkKind)
   return { noted, corrected: { ...request, body: { ...texts.value, ...(folder === null ? {} : { folder: folder.value }) } } };
 }
 
-/** `before`, what the earlier runs of an entry corrected, with what this run `noted` in the texts of the language `locale`; the texts themselves only with `keepsWritten`. */
-export function correctedWith(before: EntryCorrections | null, noted: Corrections | undefined, locale: string | undefined, keepsWritten = false): EntryCorrections | null {
+/** `before`, what the earlier runs of an entry corrected, with what this run `noted` in the texts of the language `locale`, without the texts themselves. */
+export function correctedWith(before: EntryCorrections | null, noted: Corrections | undefined, locale: string | undefined): EntryCorrections | null {
   if (noted === undefined) return before;
-  const corrections = noted.corrections.map(({ path, written, changes, removed }) => ({ path, ...(keepsWritten && written !== undefined ? { written } : {}), changes, ...(removed === undefined ? {} : { removed }), ...(locale === undefined ? {} : { locale }) }));
+  const corrections = noted.corrections.map(({ path, changes, removed }) => ({ path, changes, ...(removed === undefined ? {} : { removed }), ...(locale === undefined ? {} : { locale }) }));
   return { corrections: [...(before?.corrections ?? []), ...corrections].slice(0, CORRECTIONS_LIMIT), total: (before?.total ?? 0) + noted.total };
 }
