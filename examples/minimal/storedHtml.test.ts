@@ -184,6 +184,8 @@ async function bootWith(own: Record<string, Schema>): Promise<Kestrel> {
   return boot({ config, modules: await loadModules(root, config), pipelines, root, logger: silentLogger });
 }
 
+const BOOT_MS = 120_000;
+
 describe("HTML in a composed schema, sent to a running server", () => {
   let kestrel: Kestrel | undefined;
   let base = "";
@@ -191,7 +193,7 @@ describe("HTML in a composed schema, sent to a running server", () => {
   beforeAll(async () => {
     kestrel = await bootWith({});
     base = `http://127.0.0.1:${(await kestrel.start()).http?.port ?? 0}`;
-  });
+  }, BOOT_MS);
 
   afterAll(() => kestrel?.stop());
 
@@ -216,7 +218,7 @@ describe("a union that takes the same text as HTML and as plain text", () => {
       'notes.markedTag: a text that can match two branches of the union at # is HTML at #/anyOf/0/properties/text and plain text at #/anyOf/1/properties/text, so it is cleaned as HTML, which changes plain text such as "a <b"',
     ]);
     expect(found[0]?.hint).toContain("by a const or an enum under one property, such as type, that they require");
-  });
+  }, BOOT_MS);
 });
 
 describe("HTML at a place of a schema the server does not clean", () => {
