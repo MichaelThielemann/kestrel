@@ -3,6 +3,8 @@ import { failure, isErr, ok, type KestrelError, type Result } from "@michaelthie
 import type {} from "@michaelthielemann/kestrel-contracts/transferContext";
 import { noteCorrections, pointerTo, withCorrections } from "@michaelthielemann/kestrel-contracts/helpers/corrections";
 import { correctSentTexts } from "@michaelthielemann/kestrel-contracts/helpers/corrections.texts";
+import { isKept, refusedSentFields } from "@michaelthielemann/kestrel-contracts/helpers/kept-fields";
+import "@michaelthielemann/kestrel-contracts/keptFields";
 import { TEXT_FIELDS } from "./constants.ts";
 import { sentFolder } from "./folders.steps.ts";
 import { sentProvenance } from "./helpers.ts";
@@ -38,8 +40,18 @@ function expectedOf(ctx: Context): Result<{ expectedUpdatedAt?: number }, Kestre
   return ok({ expectedUpdatedAt: Number(text) });
 }
 
+function withoutFolder({ keptFields }: Context, error: KestrelError): KestrelError {
+  if (error.details?.reason !== "name-taken" || !isKept(keptFields, "folder")) return error;
+  return { ...error, message: `media/default: another item in the folder of this one is already named ${String(error.details.filename)}` };
+}
+
+const WRITABLE_TEXTS = [...TEXT_FIELDS, "textOrigin"];
+const WRITABLE_FIELDS = ["filename", "folder", "provenance", ...WRITABLE_TEXTS];
+
 /** Runs `media.update`: name, folder, provenance and texts of the item `params.id`. */
 export async function updateItem(media: Pick<Media, "update" | "toPublicItem">, sent: Context): Promise<StepResult> {
+  const refusal = refusedSentFields(sent, "media", WRITABLE_FIELDS);
+  if (refusal !== undefined) return sent.fail(refusal);
   const ctx = sentTexts(sent);
   if (!ctx.params.id) return ctx.fail("VALIDATION", "missing id");
   const expected = expectedOf(ctx);
@@ -52,7 +64,7 @@ export async function updateItem(media: Pick<Media, "update" | "toPublicItem">, 
   if (ctx.payload.provenance !== undefined) patch.provenance = ctx.payload.provenance;
   if (ctx.payload.textOrigin !== undefined) patch.textOrigin = ctx.payload.textOrigin;
   const item = await media.update(ctx.params.id, patch, localeOf(ctx), expected.value);
-  if (isErr(item)) return ctx.fail(item.error);
+  if (isErr(item)) return ctx.fail(withoutFolder(ctx, item.error));
   if (item.value === null) return ctx.fail("NOT_FOUND", `media/${ctx.params.id} not found`);
   const noted = filename === undefined ? moved : noteCorrections(moved, [{ path: pointerTo("filename"), ...correctFileName(filename) }]);
   return ok({ ...noted, result: withCorrections(noted, media.toPublicItem(item.value)) });
@@ -67,6 +79,8 @@ export function expectTexts(ctx: Context): StepResult {
 
 /** Runs `media.importTexts`: writes the texts of a transfer file where the item has none and reports each other one with the text the item keeps, which is the same where nothing was left to write. */
 export async function importTexts(media: Pick<Media, "importTexts" | "toPublicItem">, sent: Context): Promise<StepResult> {
+  const refusal = refusedSentFields(sent, "media", WRITABLE_TEXTS);
+  if (refusal !== undefined) return sent.fail(refusal);
   const ctx = sentTexts(sent);
   const { id } = ctx.params;
   if (!id) return ctx.fail("VALIDATION", "missing id");

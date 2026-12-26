@@ -16,7 +16,7 @@ import { correctedOutput, NOTES_CORRECTIONS, unmergedCorrections } from "@michae
 import { correctFolder } from "@michaelthielemann/kestrel-contracts/helpers/identifiers";
 import { LENGTH_LIMITS } from "@michaelthielemann/kestrel-contracts/helpers/length-limits";
 import { guardStorage } from "@michaelthielemann/kestrel-contracts/helpers/shape-migrations";
-import { AI_TOOL_TOO_LONG, FOLDER_INPUT, FOLDER_TOO_LONG, MEDIA_ITEM_SCHEMA, PROVENANCE_INPUT, PUBLIC_SYNC_SCHEMA, RECONCILE_SCHEMA, STRIP_STORED_SCHEMA, TEXTS_INPUT, TEXTS_REFUSED, TOO_LONG, UPLOAD_TOO_LONG } from "./schemas.ts";
+import { AI_TOOL_TOO_LONG, FOLDER_INPUT, FOLDER_TOO_LONG, KEPT_FIELD, MEDIA_ITEM_SCHEMA, PROVENANCE_INPUT, PUBLIC_SYNC_SCHEMA, RECONCILE_SCHEMA, STRIP_STORED_SCHEMA, TEXTS_INPUT, TEXTS_REFUSED, TOO_LONG, UPLOAD_TOO_LONG } from "./schemas.ts";
 import { SEARCHED_TEXT_FIELDS } from "./searchTexts.ts";
 import { storage } from "./storage.ts";
 import { createFolder, renameFolder } from "./folders.steps.ts";
@@ -155,8 +155,13 @@ function isTrue(value: unknown): boolean {
   return value === true || first(value) === "true";
 }
 
-function searched(options: { q?: string; texts?: boolean }): { searchedFields: string[] } | undefined {
-  return options.texts === true && options.q?.trim() ? { searchedFields: [...SEARCHED_TEXT_FIELDS] } : undefined;
+function searched({ q, texts, folder, mediaKind }: Pick<ListOptions, "q" | "texts" | "folder" | "mediaKind">): { searchedFields: string[] } | undefined {
+  const searchedFields = [
+    ...(texts === true && q?.trim() ? SEARCHED_TEXT_FIELDS : []),
+    ...(folder === undefined ? [] : ["folder"]),
+    ...(mediaKind === undefined ? [] : ["contentType"]),
+  ];
+  return searchedFields.length === 0 ? undefined : { searchedFields };
 }
 
 type Instance = Media & { listAccess?: { permission: string; allowed: (identity: Identity) => Promise<Result<boolean, AuthzError>> }; bootWarnings?: MetadataWarning[] };
@@ -461,7 +466,7 @@ export default defineModule({
       input: { type: "object", properties: { provenance: { type: "string", description: "origin (human|ai|mixed|unknown) or JSON of the provenance object describing the new file; omitted means unknown" } }, additionalProperties: false },
       output: WRITTEN_ITEM_SCHEMA,
       terminalOutput: WRITTEN_ITEM_SCHEMA,
-      errors: { 400: `not exactly one file, an invalid provenance, ${AI_TOOL_TOO_LONG}, or an image with more pixels than maxPixels (\`details.reason\` \`too-many-pixels\`)`, 404: "not found or not ready", 409: "replaceOriginals is off (`details.reason` `replace-disabled`), the item is being replaced by another request (`details.reason` `replace-in-progress`), or the item changed while it was replaced (`details.reason` `stale`)", 413: "file exceeds maxBytes", 415: "type not allowed, an image whose metadata cannot be removed while stripImageMetadata is on and unstrippableImages is \"reject\", or a file that is not published as the type of the stored one (`details.reason` `type-mismatch`, `details.expected` the type)" },
+      errors: { 400: `not exactly one file, an invalid provenance, ${AI_TOOL_TOO_LONG}, ${KEPT_FIELD}, or an image with more pixels than maxPixels (\`details.reason\` \`too-many-pixels\`)`, 404: "not found or not ready", 409: "replaceOriginals is off (`details.reason` `replace-disabled`), the item is being replaced by another request (`details.reason` `replace-in-progress`), or the item changed while it was replaced (`details.reason` `stale`)", 413: "file exceeds maxBytes", 415: "type not allowed, an image whose metadata cannot be removed while stripImageMetadata is on and unstrippableImages is \"reject\", or a file that is not published as the type of the stored one (`details.reason` `type-mismatch`, `details.expected` the type)" },
     },
     planImport: {
       effect: "read",
@@ -502,10 +507,10 @@ export default defineModule({
       input: { type: "object", properties: { filename: { type: "string", description: `the new name; of a path only the last part counts, which may have ${LENGTH_LIMITS.fileName} characters` }, folder: FOLDER_INPUT, provenance: PROVENANCE_INPUT, ...TEXTS_INPUT }, additionalProperties: false },
       query: { locale: { type: "string" }, expectedUpdatedAt: { type: "integer", minimum: 0, description: "updatedAt of the item as last read; a different stored value answers 409" } },
       output: WRITTEN_ITEM_SCHEMA,
-      errors: { 400: `invalid name, folder, expectedUpdatedAt, ${TEXTS_REFUSED}, or ${TOO_LONG}`, 404: "not found", 409: "the folder already has a file with that name (`details.reason` `name-taken`, `details.field: \"location\"`); or expectedUpdatedAt is stale (`details.reason` `stale`, `details.updatedAt`)" },
+      errors: { 400: `invalid name, folder, expectedUpdatedAt, ${TEXTS_REFUSED}, ${TOO_LONG}, or ${KEPT_FIELD}`, 404: "not found", 409: "the folder already has a file with that name (`details.reason` `name-taken`, `details.field: \"location\"`); or expectedUpdatedAt is stale (`details.reason` `stale`, `details.updatedAt`)" },
     },
     expectTexts: { effect: "read", summary: "Refuse a request that changes alt, title or description without expectedUpdatedAt, the updatedAt of the item as read, which a following media.update compares; a request that changes no text needs none. Place it before media.update in a pipeline served over HTTP", reads: ["payload"], writes: [], query: { expectedUpdatedAt: { type: "integer", minimum: 0, description: "updatedAt of the item as last read, required for a change of alt, title or description; a different stored value answers 409" } }, errors: { 400: "a text without expectedUpdatedAt" } },
-    importTexts: { effect: "write", summary: "Write the texts a transfer file holds for the item params.id in one locale, with their origins, only where the item has none; a text the item holds otherwise stays and is named in the job's report (text-kept). When it writes none, the step ends the pipeline itself (200) with an empty answer, so no following step – notably events.emit:media.updated – runs", reads: ["params.id", "transferJob?"], writes: ["result", "payload?", NOTES_CORRECTIONS], input: { type: "object", properties: TEXTS_INPUT, additionalProperties: false }, query: { locale: { type: "string" } }, output: WRITTEN_ITEM_SCHEMA, terminalOutput: { type: "object", properties: {}, required: [], additionalProperties: false }, errors: { 400: `unknown locale, ${TEXTS_REFUSED}`, 404: "not found" } },
+    importTexts: { effect: "write", summary: "Write the texts a transfer file holds for the item params.id in one locale, with their origins, only where the item has none; a text the item holds otherwise stays and is named in the job's report (text-kept). When it writes none, the step ends the pipeline itself (200) with an empty answer, so no following step – notably events.emit:media.updated – runs", reads: ["params.id", "transferJob?"], writes: ["result", "payload?", NOTES_CORRECTIONS], input: { type: "object", properties: TEXTS_INPUT, additionalProperties: false }, query: { locale: { type: "string" } }, output: WRITTEN_ITEM_SCHEMA, terminalOutput: { type: "object", properties: {}, required: [], additionalProperties: false }, errors: { 400: `unknown locale, ${TEXTS_REFUSED}, or ${KEPT_FIELD}`, 404: "not found" } },
     remove: { effect: "write", summary: "Delete file and metadata: end the item's readiness, then remove copy, blob and row, then a final sweep", reads: ["params.id"], writes: ["result"], output: { type: "object", properties: { ok: { type: "boolean" } }, required: ["ok"] }, errors: { 400: "missing id" } },
     removeTrashed: { effect: "write", summary: "Delete one trashed item for good, as media.remove does, and finish a delete that stopped halfway; an item that is not in the trash, such as one restored meanwhile, is refused and stays as it is, and one that is gone counts as deleted", reads: ["params.id"], writes: ["result"], output: { type: "object", properties: { ok: { type: "boolean" } }, required: ["ok"] }, errors: { 400: "missing id", 409: "the item is not in the trash (`details.reason` `not-trashed`)" } },
     reconcile: { effect: "write", summary: "Compare the blobs under the media prefix with the media_items rows; with `delete` also removes blobs that no row points at (rows are never deleted, nor the 5.x-layout blobs listed in legacyKeys); when the blobstore refuses to remove one, it goes on with the others and then fails with the keys it could not remove in `details.keys` and the number of files it did not try in `details.untried`", reads: [], writes: ["result"], input: { type: "object", properties: { delete: { type: "boolean" } }, additionalProperties: false }, output: RECONCILE_SCHEMA },

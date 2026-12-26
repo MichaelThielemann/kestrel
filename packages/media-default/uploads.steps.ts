@@ -1,7 +1,7 @@
 import { first, type Context, type StepResult } from "@michaelthielemann/kestrel/context";
 import { isErr, ok } from "@michaelthielemann/kestrel/result";
 import { pointerTo, withCorrections, withoutCorrections, type CorrectedAt } from "@michaelthielemann/kestrel-contracts/helpers/corrections";
-import { withoutKept } from "@michaelthielemann/kestrel-contracts/helpers/kept-fields";
+import { refusedSentFields, withoutKept } from "@michaelthielemann/kestrel-contracts/helpers/kept-fields";
 import "@michaelthielemann/kestrel-contracts/keptFields";
 import { sentFolder } from "./folders.steps.ts";
 import type { Media, MediaItem } from "./impl.ts";
@@ -65,6 +65,8 @@ export async function uploadWithId(media: Uploads, sent: Context): Promise<StepR
 
 /** Runs `media.replace`: puts the one file of the request under the item `params.id`, and ends the run itself when the item held these bytes already. */
 export async function replaceItem(media: Uploads, sent: Context): Promise<StepResult> {
+  const refusal = refusedSentFields(sent, "media", ["provenance"]);
+  if (refusal !== undefined) return sent.fail(refusal);
   const ctx = sentTexts(sent);
   if (!ctx.params.id) return ctx.fail("VALIDATION", "missing id");
   const [file, ...more] = ctx.files;

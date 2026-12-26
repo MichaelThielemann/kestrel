@@ -676,7 +676,7 @@ describe("media/default list: page size", () => {
   });
 });
 
-describe("media/default list steps report searched texts", () => {
+describe("media/default list steps report what a request searched or filtered by", () => {
   it("name the searched fields on the context only for a search with texts", async () => {
     const { steps } = await make();
     const identity = { id: "u", claims: {} };
@@ -687,6 +687,16 @@ describe("media/default list steps report searched texts", () => {
     expect(await searched({ texts: "true" })).toBeUndefined();
     expect(await searched({ q: "  ", texts: "true" })).toBeUndefined();
     expect(await searched({ q: "haus", texts: "false" })).toBeUndefined();
+  });
+
+  it("name the folder and the type a list is filtered by, next to the searched texts", async () => {
+    const { steps } = await make();
+    const searched = async (payload: Record<string, unknown>) => expectOk(await steps.list(fakeCtx([], payload, {}, { id: "u", claims: {} }))).searchedFields;
+    expect(await searched({ type: "image" })).toEqual(["contentType"]);
+    expect(await searched({ folder: "press", recursive: "true" })).toEqual(["folder"]);
+    expect(await searched({ folder: "" })).toEqual(["folder"]);
+    expect(await searched({ q: "haus", texts: "true", type: "other", folder: "press" })).toEqual(["alt", "title", "description", "folder", "contentType"]);
+    expect(await searched({ recursive: "true", sort: "size" })).toBeUndefined();
   });
 
   it("find the texts only with texts, in the list and in the trash", async () => {

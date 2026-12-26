@@ -19,6 +19,7 @@ export const TEXT_ORIGINS = { type: "object", properties: { alt: NULLABLE_TEXT_O
 export const TEXT_ORIGIN_INPUT = { type: "object", properties: { alt: NULLABLE_TEXT_ORIGIN, title: NULLABLE_TEXT_ORIGIN, description: NULLABLE_TEXT_ORIGIN }, additionalProperties: false, description: "the origin of a text sent in the same change, for locale; a text changed without one loses its stored origin" };
 const TEXT_INPUT = { ...textOfAtMost(LENGTH_LIMITS.mediaText), type: ["string", "null"] };
 export const TEXTS_INPUT = { locale: { type: "string" }, alt: TEXT_INPUT, title: TEXT_INPUT, description: TEXT_INPUT, textOrigin: TEXT_ORIGIN_INPUT };
+export const KEPT_FIELD = "a field its caller must not change (`details.reason` `kept-field`, named in `details.fields`)";
 export const TEXTS_REFUSED = `text (texts are plain text, max ${LENGTH_LIMITS.mediaText} chars) or text origin (kind ai or mixed, tool and model of 1 to ${MAX_ORIGIN_CHARS} characters, only for a text sent in the same change)`;
 export const MEDIA_ITEM_SCHEMA = {
   type: "object",

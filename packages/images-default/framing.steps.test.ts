@@ -120,6 +120,18 @@ describe("images/default setFraming and attach steps", () => {
     await images.close();
   });
 
+  it.each(["setFraming", "importFraming"] as const)("%s changes no framing its caller does not see", async (name) => {
+    const w = await world();
+    const images = await w.open();
+    const step = boundaryCast<Record<typeof name, Step>>(module.steps!(images), "host")[name];
+    const sent = { params: { id: "m1" }, payload: CORNER_FOCUS, body: CORNER_FOCUS };
+    const refused = expectErr(await step(ctx({ ...sent, keptFields: { except: ["id", "focus"] } })), "VALIDATION");
+    expect(refused.details).toEqual({ reason: "kept-field", fields: [{ field: "framing", message: "must not be changed by this account" }] });
+    expect(expectOk(await images.framingsOf(["m1"])).get("m1")?.focus ?? null).toBeNull();
+    expectOk(await step(ctx({ ...sent, keptFields: { except: ["id", "framing"] } })));
+    await images.close();
+  });
+
   it("attach adds focus and framing with one entry per cover ratio, for an item and a list", async () => {
     const w = await world();
     const images = await w.open();

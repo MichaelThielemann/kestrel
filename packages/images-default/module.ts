@@ -26,6 +26,8 @@ import { IMAGE_FAILURE_CODES, type ImageFailureCode } from "./failureCodes.ts";
 import { IMAGES_INSTANCE_STATE } from "./instanceState.ts";
 import { sizeSchema } from "./sizes.ts";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
+import { refusedSentFields } from "@michaelthielemann/kestrel-contracts/helpers/kept-fields";
+import "@michaelthielemann/kestrel-contracts/keptFields";
 
 export const configSchema = z
   .object({
@@ -157,6 +159,8 @@ function framingInput(ctx: Context): Record<string, unknown> {
   if (ctx.payload.crops !== undefined) input.crops = ctx.payload.crops;
   return input;
 }
+
+const keptFraming = (ctx: Context, framing: Record<string, unknown>): KestrelError | undefined => refusedSentFields({ ...ctx, body: { framing } }, "media", ["framing"]);
 
 const SIZE_SCHEMA = { type: "object", properties: { name: { type: "string" }, width: { type: "number" }, height: { type: ["number", "null"] }, fit: { type: "string", enum: ["inside", "cover"] }, format: { type: "string", enum: ["webp", "original"] }, quality: { type: "number" }, source: { type: "string", enum: ["default", "config", "registered"] }, updatedAt: { type: "number" } }, required: ["name", "width", "fit", "format", "quality", "source", "updatedAt"] };
 const SIZE_INPUT_SCHEMA = { type: "object", properties: { name: { type: "string" }, width: { type: "integer", minimum: 16, maximum: 8192 }, height: { type: "integer", minimum: 16, maximum: 8192 }, fit: { type: "string", enum: ["inside", "cover"] }, format: { type: "string", enum: ["webp", "original"] }, quality: { type: "integer", minimum: 1, maximum: 100 } }, required: ["name", "width"], additionalProperties: false };
@@ -349,7 +353,10 @@ export default defineModule({
       if (!id) return ctx.fail("VALIDATION", "images: missing id");
       const expected = expectedOf(ctx);
       if (isErr(expected)) return expected;
-      const framed = await images.setFraming(id, framingInput(ctx), expected.value);
+      const input = framingInput(ctx);
+      const refusal = keptFraming(ctx, input);
+      if (refusal !== undefined) return ctx.fail(refusal);
+      const framed = await images.setFraming(id, input, expected.value);
       if (isErr(framed)) return ctx.fail(framed.error);
       return ok({ ...ctx, result: framed.value });
     },
@@ -362,7 +369,10 @@ export default defineModule({
     importFraming: async (ctx: Context) => {
       const id = ctx.params.id;
       if (!id) return ctx.fail("VALIDATION", "images: missing id");
-      const framed = await images.setFraming(id, framingInput(ctx), { expectedUpdatedAt: 0 });
+      const input = framingInput(ctx);
+      const refusal = keptFraming(ctx, input);
+      if (refusal !== undefined) return ctx.fail(refusal);
+      const framed = await images.setFraming(id, input, { expectedUpdatedAt: 0 });
       if (isErr(framed)) {
         if (framed.error.code !== "CONFLICT" || framed.error.details?.reason !== "stale") return ctx.fail(framed.error);
         ctx.transferJob?.report({ reason: "framing-kept", document: id, field: "framing" });
@@ -453,7 +463,7 @@ export default defineModule({
     hideMany: { effect: "write", summary: "Hide the variants of every id in result.ids (from media.trash or media.trashFolder): their public copies are removed and their paths are neither served, exported nor copied again until images.showMany, while rows and stored variants stay; raises no images.variantsChanged; with result.trashVersions (from the same steps), an id whose variants a later move already showed is left alone", reads: ["result.ids", "result.trashVersions?"], writes: [] },
     showMany: { effect: "write", summary: "Show the variants of every id in result.ids again (from media.restore) and write their public copies; raises no images.variantsChanged; with result.trashVersions, an id whose variants a later move already hid stays hidden", reads: ["result.ids", "result.trashVersions?"], writes: [] },
     expectFraming: { effect: "read", summary: "Refuse a request without expectedUpdatedAt, the framing.updatedAt of the item as read (0 where nothing is stored), which a following images.setFraming compares. Place it before images.setFraming in a pipeline served over HTTP", reads: ["query"], writes: [], query: { expectedUpdatedAt: { type: "integer", minimum: 0, description: "framing.updatedAt of the item as last read, 0 where nothing is stored; a different stored version answers 409" } }, errors: { 400: "a request without expectedUpdatedAt" } },
-    importFraming: { effect: "write", summary: "Write the framing a transfer file holds for the item params.id, only where none is stored; another stored one stays and is named in the job's report (framing-kept), and the step then ends the pipeline itself (200) with an empty answer, so no following step runs", reads: ["params.id", "payload", "transferJob?"], writes: ["result"], input: FRAMING_INPUT_SCHEMA, output: { type: "object", properties: { id: { type: "string" }, framing: SAVED_FRAMING_SCHEMA }, required: ["id", "framing"] }, terminalOutput: { type: "object", properties: {}, required: [], additionalProperties: false }, errors: { 400: "missing id, or an invalid focus or crop", 404: "media item not found, not ready, hidden or without variants" } },
+    importFraming: { effect: "write", summary: "Write the framing a transfer file holds for the item params.id, only where none is stored; another stored one stays and is named in the job's report (framing-kept), and the step then ends the pipeline itself (200) with an empty answer, so no following step runs", reads: ["params.id", "payload", "transferJob?"], writes: ["result"], input: FRAMING_INPUT_SCHEMA, output: { type: "object", properties: { id: { type: "string" }, framing: SAVED_FRAMING_SCHEMA }, required: ["id", "framing"] }, terminalOutput: { type: "object", properties: {}, required: [], additionalProperties: false }, errors: { 400: "missing id, an invalid focus or crop, or a framing its caller must not change (`details.reason` `kept-field`)", 404: "media item not found, not ready, hidden or without variants" } },
     reframe: { effect: "write", summary: "After the original of the item params.id was replaced: fit its stored framing to the new picture, narrowing or removing each crop that does not fit, raise its version and add framingRefit to the result when a crop changed. It does this once per original and reads it only where a framing is stored; a failure is logged and the run goes on without framingRefit. Place it behind media.replace; images.refresh does the same", reads: ["params.id", "result?"], writes: ["result.framingRefit?"], extendsOutput: { type: "object", properties: { framingRefit: REFIT_SCHEMA }, required: [] }, errors: { 400: "missing id" } },
     setFraming: {
       effect: "write",
@@ -463,7 +473,7 @@ export default defineModule({
       input: FRAMING_INPUT_SCHEMA,
       query: { expectedUpdatedAt: { type: "integer", minimum: 0, description: "framing.updatedAt of the item as last read, 0 where nothing is stored; a different stored version answers 409" } },
       output: { type: "object", properties: { id: { type: "string" }, framing: SAVED_FRAMING_SCHEMA }, required: ["id", "framing"] },
-      errors: { 400: "missing id or expectedUpdatedAt that is no non-negative integer, or an invalid focus or crop", 404: "media item not found, not ready, hidden or without variants", 409: "expectedUpdatedAt is stale (`details.reason` `stale`, `details.updatedAt`, `0` where nothing is stored)" },
+      errors: { 400: "missing id or expectedUpdatedAt that is no non-negative integer, an invalid focus or crop, or a framing its caller must not change (`details.reason` `kept-field`)", 404: "media item not found, not ready, hidden or without variants", 409: "expectedUpdatedAt is stale (`details.reason` `stale`, `details.updatedAt`, `0` where nothing is stored)" },
     },
     attach: {
       effect: "read",

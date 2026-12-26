@@ -5,7 +5,9 @@ import { EVENTS } from "@michaelthielemann/kestrel-contracts/events";
 import { correctedOutput, noteCorrections, NOTES_CORRECTIONS, unmergedCorrections, withCorrections } from "@michaelthielemann/kestrel-contracts/helpers/corrections";
 import { announceRecoveries } from "@michaelthielemann/kestrel-contracts/helpers/events.recovery";
 import { correctName } from "@michaelthielemann/kestrel-contracts/helpers/identifiers";
+import { refusedSentFields } from "@michaelthielemann/kestrel-contracts/helpers/kept-fields";
 import { LENGTH_LIMITS, SIGN_IN_NAME_MAX_LENGTH, textOfAtMost } from "@michaelthielemann/kestrel-contracts/helpers/length-limits";
+import "@michaelthielemann/kestrel-contracts/keptFields";
 import { PERSISTENCE } from "@michaelthielemann/kestrel-contracts/persistence2";
 import { guardStorage } from "@michaelthielemann/kestrel-contracts/helpers/shape-migrations";
 import "@michaelthielemann/kestrel-contracts/verifiedUser";
@@ -250,6 +252,8 @@ export default defineModule({
     updateUser: async (ctx: Context) => {
       const id = ctx.params.id;
       if (id === undefined) throw new Error("authn.updateUser: no params.id (boot's dataflow check already proved this route always provides it)");
+      const refusal = refusedSentFields(ctx, "users", ["username", "roles"]);
+      if (refusal !== undefined) return ctx.fail(refusal);
       const username = str(ctx.payload.username);
       const roles = Array.isArray(ctx.payload.roles) ? ctx.payload.roles.filter((r): r is string => typeof r === "string") : undefined;
       if (username === undefined && roles === undefined) return ctx.fail("VALIDATION", "username or roles is required");
@@ -456,7 +460,7 @@ export default defineModule({
       writes: ["result", NOTES_CORRECTIONS],
       input: { type: "object", properties: { username: USERNAME, roles: ROLES }, additionalProperties: false },
       output: WRITTEN_USER_OUTPUT,
-      errors: { 400: `neither username nor roles given, an empty one, or ${TOO_LONG}`, 404: "user not found", 409: "another user holds the username, trimmed, in NFC and ignoring letter case (`CONFLICT`, `details.field` `username`), or the last active admin would lose the admin permission (`LAST_ADMIN`)" },
+      errors: { 400: `neither username nor roles given, an empty one, ${TOO_LONG}, or one its caller must not change (\`details.reason\` \`kept-field\`)`, 404: "user not found", 409: "another user holds the username, trimmed, in NFC and ignoring letter case (`CONFLICT`, `details.field` `username`), or the last active admin would lose the admin permission (`LAST_ADMIN`)" },
       atomicSafe: true,
     },
     deleteUser: {

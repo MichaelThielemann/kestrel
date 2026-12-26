@@ -3,8 +3,10 @@
  * the sources: a step that reads the key and is missing here fails it, and so does one that stands here and does not.
  */
 export const KEPT_FIELD_STEPS: Readonly<Record<string, readonly string[]>> = {
+  "authn-multi": ["updateUser"],
   "content-default": ["complete", "create", "createWithId", "dropTrash", "listTrash", "loadTrash", "planComplete", "planImport", "requireRestorable", "set", "update", "validate"],
-  "media-default": ["replace", "upload", "uploadWithId"],
+  "images-default": ["importFraming", "setFraming"],
+  "media-default": ["importTexts", "replace", "update", "upload", "uploadWithId"],
   "migrations-default": ["upgrade"],
   "persistence-sqlite": ["createOne", "updateOne"],
   "redirects-default": ["validate"],
