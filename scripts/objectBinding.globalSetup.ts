@@ -23,6 +23,8 @@ export default function setup(): () => void {
       .filter(([, entry]) => entry.kind === "test")
       .map(([key]) => key)
       .filter((key) => !proven.has(key));
-    if (missing.length > 0) throw new Error(`objectBinding: these registry test references never called provesObjectBinding(): ${missing.join(", ")}`);
+    if (missing.length === 0) return;
+    process.exitCode = 1;
+    throw new Error(`objectBinding: these registry test references never called provesObjectBinding(): ${missing.join(", ")}`);
   };
 }

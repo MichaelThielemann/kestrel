@@ -10,6 +10,7 @@ import { failure, KestrelBootError } from "@michaelthielemann/kestrel/errors";
 import { definePipeline } from "@michaelthielemann/kestrel/definePipeline";
 import { err, isErr, ok } from "@michaelthielemann/kestrel/result";
 import { runPipeline } from "@michaelthielemann/kestrel/testing/runPipeline";
+import { provesObjectBinding } from "../../scripts/objectBinding.globalSetup.ts";
 import { createTransferDefault } from "./impl.ts";
 import module, { configSchema } from "./module.ts";
 import { JOBS, type JobRow } from "./store.ts";
@@ -146,6 +147,8 @@ describe("transfer/default kind-scoped steps", () => {
       expect(refused.result).toBeUndefined();
     }
     for (const step of ["transfer.readReport:import", "transfer.report"]) expect((await run(step, { params: { id: imported } }, "user-ben")).status).toBe(200);
+    provesObjectBinding("transfer/default", "report");
+    provesObjectBinding("transfer/default", "readReport");
   });
 
   it("leave a job of the other kind in its phase when cancelling is refused", async () => {
