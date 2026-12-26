@@ -479,7 +479,7 @@ export default defineModule({
       writes: ["result"],
       query: { limit: { type: "integer", minimum: 1, maximum: 500 }, offset: { type: "integer", minimum: 0 }, outcome: { type: "string" } },
       output: REPORT,
-      errors: { 400: "missing id, or an invalid limit or offset", ...(kind === "export" ? { 403: "the caller did not start the export (`details.reason` `creator`)" } : {}), 404: `no such job, or a job that is not of kind ${kind}` },
+      errors: { 400: "missing id, or an invalid limit or offset", 403: "the job is an export the caller did not start (`details.reason` `creator`)", 404: `no such job, or a job that is not of kind ${kind}` },
     }),
     readRunning: (kind: string) => ({
       effect: "read" as const,

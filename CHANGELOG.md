@@ -903,7 +903,7 @@ section and later are checked against the rule reference.
 - `media-default`: an `alt`, `title` or `description` with more than 2000 characters is refused with `details.reason`
   `too-long`, `field` and `limit` like every other long value, and the message is `media/default: alt has 2005 characters,
   more than the 2000 allowed` instead of `media/default: alt must be plain text (max 2000 chars)`. The number has not
-  changed.
+  changed; an emoji counts as one character, where it counted as two.
   Upgrade rule: none, by hand
 - `transfer-default`: only the user who started an export can read its report. `transfer.report` and
   `transfer.readReport:export` answer anyone else `403` with `details.reason` `creator`, as the download does, because the
