@@ -58,14 +58,18 @@ export function deletedParts(completeness: Completeness | undefined, { type, ent
   return refusal === undefined ? ok(loss.total) : err(refusal);
 }
 
-/** What a run may delete: what its request says in {@link DROP_UNDECLARED}, or for an entry of a transfer file (`imports`) everything when the creator of the job agreed to that. */
-export function consentOf(ctx: Context, imports: boolean): Result<{ dropUndeclared?: DropConsent }, KestrelError> {
-  if (imports && ctx.removeUndeclared === true) return ok({ dropUndeclared: "all" });
+/** What a run may delete: what its request says in {@link DROP_UNDECLARED}. */
+export function consentOf(ctx: Context): Result<{ dropUndeclared?: DropConsent }, KestrelError> {
   const raw = ctx.query[DROP_UNDECLARED];
   if (raw === undefined) return ok({});
   const text = typeof raw === "number" ? String(raw) : first(raw);
   if (text === undefined || !/^\d{1,15}$/.test(text)) return ctx.fail("VALIDATION", `content/default: ${DROP_UNDECLARED} must be the number of parts the refusal named in details.total, a non-negative integer`);
   return ok({ dropUndeclared: Number(text) });
+}
+
+/** {@link consentOf} for an entry of a transfer file: everything when the creator of the job agreed to that. */
+export function importConsentOf(ctx: Context): Result<{ dropUndeclared?: DropConsent }, KestrelError> {
+  return ctx.removeUndeclared === true ? ok({ dropUndeclared: "all" }) : consentOf(ctx);
 }
 
 /** `schema`, the document a write answers, with the member {@link DROPPED_UNDECLARED}. */

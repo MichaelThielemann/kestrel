@@ -559,6 +559,6 @@ export default defineModule({
       storesDocument: false,
       errors: { 409: "the run no longer holds its entry" },
     },
-    recordCheck: (arg: string) => ({ effect: "write" as const, summary: recordSummary(arg), reads: arg.split(",").map((key) => `${key}?`), writes: [], errors: NO_CHECKED_ENTRY }),
+    recordCheck: (arg: string) => ({ effect: "write" as const, summary: recordSummary(arg), reads: ["importCheck?", ...(arg.includes("foundRefs") ? ["foundRefs?"] : []), ...(arg.includes("importLoss") ? ["importLoss?"] : []), ...(arg.includes("importGaps") ? ["importGaps?"] : [])], writes: [], errors: NO_CHECKED_ENTRY }),
   }),
 });

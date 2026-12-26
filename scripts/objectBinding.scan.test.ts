@@ -209,6 +209,16 @@ describe("scanObjectBindingCandidates: shapes it must reject", () => {
     expect(scan.candidates[0]?.reads).toEqual(["params.id", "payload."]);
   });
 
+  it("unions what a reads array spreads from ternaries of literal arrays", () => {
+    const source = actModule("widget/spreadreads", "{ act: (arg) => async (ctx) => ctx }", `{ act: (arg) => (${actEntry('["params.id", ...(arg === "one" ? ["payload.x"] : []), ...(arg === "two" ? ["foundRefs?"] : [])]')}) }`);
+    expect(writeAndScan(join(scratchRoot, "spread-reads-module"), source).candidates.map((c) => c.reads)).toEqual([["params.id", "payload.x", "foundRefs?"]]);
+  });
+
+  it.each(["...others", "...(arg ? others : [])", "...arg.split(',')"])("throws naming the file and step for %s in reads", (element) => {
+    const source = actModule("widget/spreadcomputed", "{ act: (arg) => async (ctx) => ctx }", `{ act: (arg) => (${actEntry(`["params.id", ${element}]`)}) }`);
+    expect(() => writeAndScan(join(scratchRoot, "spread-computed-module"), source)).toThrow(/step "act".*"reads" is not a literal array/s);
+  });
+
   it("throws naming the file for a describe() defined elsewhere (an import the scan cannot follow)", () => {
     const source = `import { defineModule } from "@michaelthielemann/kestrel/defineModule";\nimport { describeWidget } from "./describe.ts";\nexport default defineModule({\n  name: "widget/elsewhere",\n  provides: [],\n  requires: [],\n  configSchema: {},\n  async setup() { return {}; },\n  steps: () => ({ act: async (ctx) => ctx }),\n  describe: describeWidget,\n});\n`;
     expect(() => writeAndScan(join(scratchRoot, "elsewhere-module"), source)).toThrow(/"describe".*could not be read/);

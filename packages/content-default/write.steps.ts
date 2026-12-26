@@ -4,7 +4,7 @@ import { isErr, ok } from "@michaelthielemann/kestrel/result";
 import type { ContentDefault } from "./impl.ts";
 import { answered, expectedOf, localeOf, writtenOf } from "./request.ts";
 import { restoreStep } from "./trash.restore.ts";
-import { consentOf } from "./undeclared.guard.ts";
+import { consentOf, importConsentOf } from "./undeclared.guard.ts";
 import { createArgument, planArgument, writeArgument } from "./writeArguments.ts";
 
 /** The step `content.validate:<type>`. It passes over an empty field the run must leave as it is, since it does not read what is stored. */
@@ -71,7 +71,7 @@ export function setStep(content: ContentDefault) {
     const { type, imports } = writeArgument("set", arg);
     const expected = expectedOf(ctx);
     if (isErr(expected)) return expected;
-    const consent = consentOf(ctx, imports);
+    const consent = imports ? importConsentOf(ctx) : consentOf(ctx);
     if (isErr(consent)) return consent;
     const given = writtenOf(ctx, content.model(), type);
     if (isErr(given)) return given;
@@ -93,7 +93,7 @@ export function updateStep(content: ContentDefault) {
       if (!ctx.params.id) return ctx.fail("VALIDATION", "missing id");
       const expected = expectedOf(ctx);
       if (isErr(expected)) return expected;
-      const consent = consentOf(ctx, imports);
+      const consent = imports ? importConsentOf(ctx) : consentOf(ctx);
       if (isErr(consent)) return consent;
       const given = writtenOf(ctx, content.model(), type);
       if (isErr(given)) return given;

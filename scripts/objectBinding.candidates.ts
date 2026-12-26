@@ -127,10 +127,11 @@ function templateHead(node: ts.Node): string | undefined {
 }
 
 function literalArrayOf(node: ts.ArrayLiteralExpression, context: string): string[] {
-  return node.elements.map((element) => {
-    if (ts.isStringLiteral(element)) return element.text;
+  return node.elements.flatMap((element) => {
+    if (ts.isStringLiteral(element)) return [element.text];
+    if (ts.isSpreadElement(element)) return stringArray(ts.isParenthesizedExpression(element.expression) ? element.expression.expression : element.expression, context);
     const head = templateHead(element);
-    if (head !== undefined && (ts.isNoSubstitutionTemplateLiteral(element) || head.includes("."))) return head;
+    if (head !== undefined && (ts.isNoSubstitutionTemplateLiteral(element) || head.includes("."))) return [head];
     throw new Error(`${context}: "reads" contains a non-literal element (a template needs a literal root such as "payload.")`);
   });
 }
