@@ -594,7 +594,7 @@ Put `authz.fields:<resource>?shape=list` after `content.list` in a pipeline a ca
 A caller kept to a field grant changes only the fields it receives whole (`authz.keepFields:<resource>` in the write
 pipelines). It leaves the others out of a `POST`, `PATCH` or `PUT`, also as `null`: they keep their value, and a request that sends one → 400 with `details.reason`
 `kept-field` and the names in `details.fields`. A write such a field stands in the way of → 400 with `kept-required` (a
-required one is empty) or `kept-invalid` (its stored value is refused), without a name. The answer to a restore of a
+required one is empty), `kept-invalid` (its stored value is refused) or `kept-undeclared` (the write would delete content in it that the site no longer declares), without a name. The answer to a restore of a
 version then has `restore.notice` with `code` `kept-fields`. An earlier version, a working copy, the trash, a workflow
 status and a path preview come to such a caller without the fields it does not see, with `notice` whose `code` is
 `withheld-fields`; that says nothing about what they hold. A version and a working copy have no `bytes` then. An export it starts of a collection it sees in part fails with

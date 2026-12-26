@@ -1104,7 +1104,7 @@ A block that is hidden stays hidden: where the schema does not declare `hidden`,
 
 The parts stay stored until somebody saves the field. In 6.x such a save deleted them without a word; now `content.update` and
 `content.set` answer `409` with `details.reason` `undeclared`, the places and the number, and delete them only when the request
-carries `?dropUndeclared=<total>`. After that they are gone from the entry, and only the version history still has them. Three
+carries `?dropUndeclared=<total>`. After that they are gone from the entry, and only the version history still has them. Four
 things follow:
 
 - A client that saves entries has to show this refusal and send the request again with the number once somebody agreed. A script
@@ -1113,6 +1113,9 @@ things follow:
 - A client that confirms imports sends `removeUndeclared: true` when somebody agreed to delete such parts for the whole import;
   `kestrel transfer import` takes `--remove-undeclared`. Without it the import skips these entries.
 - To keep the parts, declare them in the schema again before anybody saves.
+- A role with a field grant is asked about the fields it sees alone. When it applies a working copy or restores a translation that
+  would delete such parts in another field, the answer is `400` with `kept-undeclared` and no number; an account that sees every
+  field has to do it.
 
 An entry with a value above `maxDepth` or `maxNodes` of `validate-jsonschema` can no longer be delivered, because nothing can say
 what in it is undeclared. Writes refuse such a value in 6.x already, so it is only there when the limit was lowered or the

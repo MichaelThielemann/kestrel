@@ -144,6 +144,7 @@ such as `provenance.origin`, does not make the field changeable. The steps that 
 | creates an entry of a type with a required field it does not see | 400 with `kept-required`; the answer names no field, the log does |
 | makes or saves a live entry whose hidden required field is empty | the same refusal |
 | runs a check that refuses the stored value of a field it does not see | 400 with `kept-invalid`; the answer names no field, the log does |
+| applies a working copy or restores a translation that would delete content the site no longer declares in a field it does not see | 400 with `kept-undeclared`, also with `dropUndeclared`; the answer names no field and no number, the log names the field |
 | restores a version | the fields it does not see keep the value of today, and `restore.notice` says so with the same words in every restore by such a caller, whether or not a value differs |
 | applies a working copy | the copy goes into the entry whole, and `_appliedCopy.notice` says so with the same words every time |
 | brings an entry back from the trash | the entry comes back whole |

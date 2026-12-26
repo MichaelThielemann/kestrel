@@ -1109,7 +1109,9 @@ section and later are checked against the rule reference.
   same request with `?dropUndeclared=<total>` deletes the parts and answers their number in `_droppedUndeclared`. This holds
   in every pipeline: a save, a restore of an older version or of a translation in the trash, a working copy that is applied
   and a bulk action, which lists the entry as failed and takes no `dropUndeclared` for all of them. Once such an entry is
-  saved that way, the parts are gone. A client has to show the refusal and ask; a script has to send the number. Affected
+  saved that way, the parts are gone. A client has to show the refusal and ask; a script has to send the number. A role with a
+  field grant is asked about the fields it sees; a write that would delete such parts in another field answers it 400 with
+  `kept-undeclared`, without a number. Affected
   are sites with `validate-jsonschema` that took a type or a member out of a schema. See `docs/upgrading.md` § Content the
   schemas no longer declare is not delivered.
   Upgrade rule: none, by hand

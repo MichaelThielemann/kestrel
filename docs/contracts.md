@@ -252,7 +252,7 @@ A step that writes an entry, or that answers something about one, honours it wit
 | `refusedSentFields` | the refusal (`kept-field`) of a request that sends a field the run must not change |
 | `heldFields` | the stored values to put under the sent ones, so that a replacing write keeps them |
 | `partedGaps` | the empty required fields, parted into those an answer may name and the others |
-| `keptFailure`, `refusedKept` | the refusals that name no field in the answer (`kept-required`, `kept-invalid`) and give the names, and the words of the check, to the log |
+| `keptFailure`, `refusedKept` | the refusals that name no field in the answer (`kept-required`, `kept-invalid`, `kept-undeclared`) and give the names, and the words of the check, to the log |
 | `withoutKept`, `withoutKeptCorrections` | values and corrections without the fields an answer must not name |
 | `withheldNotice`, `WITHHELD_NOTICE` | the member `notice` that says that fields are left out of an answer, the same for every entry, and its schema |
 

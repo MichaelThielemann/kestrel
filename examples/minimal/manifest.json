@@ -8474,7 +8474,7 @@
           ]
         },
         "errors": {
-          "400": "no file, invalid folder/provenance, a new folder of more than 1024 characters or an AI tool or model of more than 200 (`details.reason` `too-long`, with `field` and `limit`), or an image with more pixels than maxPixels (`details.reason` `too-many-pixels` with `width`, `height` and `maxPixels`) (per-file for a multi-file request)",
+          "400": "no file, invalid folder/provenance, a new folder of more than 1024 characters or an AI tool or model of more than 200 (`details.reason` `too-long`, with `field` and `limit`), a field its caller must not change (`details.reason` `kept-field`, named in `details.fields`), or an image with more pixels than maxPixels (`details.reason` `too-many-pixels` with `width`, `height` and `maxPixels`) (per-file for a multi-file request)",
           "409": "the folder already has a file with that name (`details.reason` `name-taken`, `details.field: \"location\"`) (per-file for a multi-file request); the same bytes again are idempotent, not a conflict",
           "413": "file exceeds maxBytes (per-file for a multi-file request)",
           "415": "type not allowed, or an image whose metadata cannot be removed while stripImageMetadata is on and unstrippableImages is \"reject\" (per-file for a multi-file request)"
@@ -9165,7 +9165,7 @@
           "additionalProperties": false
         },
         "errors": {
-          "400": "not exactly one file, params.id not a lower-case UUID, an invalid folder or provenance, or a new folder of more than 1024 characters or an AI tool or model of more than 200 (`details.reason` `too-long`, with `field` and `limit`)",
+          "400": "not exactly one file, params.id not a lower-case UUID, an invalid folder or provenance, a field its caller must not change (`details.reason` `kept-field`, named in `details.fields`), or a new folder of more than 1024 characters or an AI tool or model of more than 200 (`details.reason` `too-long`, with `field` and `limit`)",
           "409": "the id holds another file (`details.reason` `exists`), or the folder already has a file with that name under another id (`details.field` `location`)",
           "413": "file exceeds maxBytes",
           "415": "type not allowed, or an image whose metadata cannot be removed while stripImageMetadata is on and unstrippableImages is \"reject\"",
@@ -9891,7 +9891,7 @@
           "additionalProperties": false
         },
         "errors": {
-          "400": "not exactly one file, params.id not a lower-case UUID, an invalid folder or provenance, or a new folder of more than 1024 characters or an AI tool or model of more than 200 (`details.reason` `too-long`, with `field` and `limit`)",
+          "400": "not exactly one file, params.id not a lower-case UUID, an invalid folder or provenance, a field its caller must not change (`details.reason` `kept-field`, named in `details.fields`), or a new folder of more than 1024 characters or an AI tool or model of more than 200 (`details.reason` `too-long`, with `field` and `limit`)",
           "413": "file exceeds maxBytes",
           "415": "type not allowed",
           "503": "an upload under params.id is still under way"
@@ -16435,7 +16435,7 @@
           ]
         },
         "errors": {
-          "400": "invalid input, or a name of more than 200 characters or a role of more than 200 (`details.reason` `too-long`)",
+          "400": "invalid input, a field its caller must not change (`details.reason` `kept-field`), or a name of more than 200 characters or a role of more than 200 (`details.reason` `too-long`)",
           "409": "another user holds the username, trimmed, in NFC and ignoring letter case (`details.field` `username`)"
         }
       }
@@ -16661,7 +16661,7 @@
           ]
         },
         "errors": {
-          "400": "the id is not a lower-case UUID, the name or a role is empty, or a name of more than 200 characters or a role of more than 200 (`details.reason` `too-long`)",
+          "400": "the id is not a lower-case UUID, the name or a role is empty, a field its caller must not change (`details.reason` `kept-field`), or a name of more than 200 characters or a role of more than 200 (`details.reason` `too-long`)",
           "409": "the id is taken (`details.reason` `exists`) or another user has the name, trimmed, in NFC and ignoring letter case (`username`)"
         }
       }
@@ -16703,7 +16703,7 @@
           "additionalProperties": false
         },
         "errors": {
-          "400": "the id is not a lower-case UUID, or the name or a role is empty"
+          "400": "the id is not a lower-case UUID, the name or a role is empty, or a field its caller must not change (`details.reason` `kept-field`)"
         }
       }
     },
@@ -16962,7 +16962,7 @@
           ]
         },
         "errors": {
-          "400": "neither username nor roles given, an empty one, a name of more than 200 characters or a role of more than 200 (`details.reason` `too-long`), or one its caller must not change (`details.reason` `kept-field`)",
+          "400": "neither username nor roles given, an empty one, a field its caller must not change (`details.reason` `kept-field`), or a name of more than 200 characters or a role of more than 200 (`details.reason` `too-long`)",
           "404": "user not found",
           "409": "another user holds the username, trimmed, in NFC and ignoring letter case (`CONFLICT`, `details.field` `username`), or the last active admin would lose the admin permission (`LAST_ADMIN`)"
         },
@@ -18101,7 +18101,7 @@
           ]
         },
         "errors": {
-          "400": "validation failed; or, by `details.reason`, the request sends a field its caller must not change (`kept-field`, named in `details.fields`), a required one of these is empty (`kept-required`) or refused (`kept-invalid`)",
+          "400": "validation failed; or, by `details.reason`, the request sends a field its caller must not change (`kept-field`, named in `details.fields`), a required one of these is empty (`kept-required`) or refused (`kept-invalid`), or the write would delete content in one that the site no longer declares (`kept-undeclared`)",
           "409": "expectedUpdatedAt is stale (details.reason \"stale\", details.updatedAt); or the write would delete parts of the stored document that the site no longer declares, which `dropUndeclared` with that number allows (`details.reason` `undeclared`, with `places`, `total` and, for the blocks that visitors then see, `unhidden`)"
         },
         "atomicSafe": true
@@ -18440,7 +18440,7 @@
           ]
         },
         "errors": {
-          "400": "validation failed; or, by `details.reason`, the request sends a field its caller must not change (`kept-field`, named in `details.fields`), a required one of these is empty (`kept-required`) or refused (`kept-invalid`)",
+          "400": "validation failed; or, by `details.reason`, the request sends a field its caller must not change (`kept-field`, named in `details.fields`), a required one of these is empty (`kept-required`) or refused (`kept-invalid`), or the write would delete content in one that the site no longer declares (`kept-undeclared`)",
           "404": "not found",
           "409": "expectedUpdatedAt is stale (details.reason \"stale\", details.updatedAt); or the write would delete parts of the stored document that the site no longer declares, which `dropUndeclared` with that number allows (`details.reason` `undeclared`, with `places`, `total` and, for the blocks that visitors then see, `unhidden`)"
         },
@@ -26680,6 +26680,10 @@
                   "stopsDeploy": {
                     "type": "boolean",
                     "description": "Present and true when the instance may start with the condition but must not be deployed over production data"
+                  },
+                  "note": {
+                    "type": "boolean",
+                    "description": "Present and true when the condition is worth knowing and no fault, because a project settles it only by giving something up"
                   }
                 },
                 "required": [
@@ -31191,7 +31195,7 @@
               ]
             },
             "errors": {
-              "400": "invalid input, or a name of more than 200 characters or a role of more than 200 (`details.reason` `too-long`)",
+              "400": "invalid input, a field its caller must not change (`details.reason` `kept-field`), or a name of more than 200 characters or a role of more than 200 (`details.reason` `too-long`)",
               "409": "another user holds the username, trimmed, in NFC and ignoring letter case (`details.field` `username`)"
             }
           }
@@ -37756,6 +37760,10 @@
                       "stopsDeploy": {
                         "type": "boolean",
                         "description": "Present and true when the instance may start with the condition but must not be deployed over production data"
+                      },
+                      "note": {
+                        "type": "boolean",
+                        "description": "Present and true when the condition is worth knowing and no fault, because a project settles it only by giving something up"
                       }
                     },
                     "required": [
@@ -51234,7 +51242,7 @@
               ]
             },
             "errors": {
-              "400": "validation failed; or, by `details.reason`, the request sends a field its caller must not change (`kept-field`, named in `details.fields`), a required one of these is empty (`kept-required`) or refused (`kept-invalid`)",
+              "400": "validation failed; or, by `details.reason`, the request sends a field its caller must not change (`kept-field`, named in `details.fields`), a required one of these is empty (`kept-required`) or refused (`kept-invalid`), or the write would delete content in one that the site no longer declares (`kept-undeclared`)",
               "404": "not found",
               "409": "expectedUpdatedAt is stale (details.reason \"stale\", details.updatedAt); or the write would delete parts of the stored document that the site no longer declares, which `dropUndeclared` with that number allows (`details.reason` `undeclared`, with `places`, `total` and, for the blocks that visitors then see, `unhidden`)"
             },
@@ -55125,7 +55133,7 @@
               ]
             },
             "errors": {
-              "400": "validation failed; or, by `details.reason`, the request sends a field its caller must not change (`kept-field`, named in `details.fields`), a required one of these is empty (`kept-required`) or refused (`kept-invalid`)",
+              "400": "validation failed; or, by `details.reason`, the request sends a field its caller must not change (`kept-field`, named in `details.fields`), a required one of these is empty (`kept-required`) or refused (`kept-invalid`), or the write would delete content in one that the site no longer declares (`kept-undeclared`)",
               "409": "expectedUpdatedAt is stale (details.reason \"stale\", details.updatedAt); or the write would delete parts of the stored document that the site no longer declares, which `dropUndeclared` with that number allows (`details.reason` `undeclared`, with `places`, `total` and, for the blocks that visitors then see, `unhidden`)"
             },
             "atomicSafe": true
@@ -55600,7 +55608,7 @@
               ]
             },
             "errors": {
-              "400": "validation failed; or, by `details.reason`, the request sends a field its caller must not change (`kept-field`, named in `details.fields`), a required one of these is empty (`kept-required`) or refused (`kept-invalid`)",
+              "400": "validation failed; or, by `details.reason`, the request sends a field its caller must not change (`kept-field`, named in `details.fields`), a required one of these is empty (`kept-required`) or refused (`kept-invalid`), or the write would delete content in one that the site no longer declares (`kept-undeclared`)",
               "409": "expectedUpdatedAt is stale (details.reason \"stale\", details.updatedAt); or the write would delete parts of the stored document that the site no longer declares, which `dropUndeclared` with that number allows (`details.reason` `undeclared`, with `places`, `total` and, for the blocks that visitors then see, `unhidden`)"
             },
             "atomicSafe": true
@@ -59149,7 +59157,7 @@
               ]
             },
             "errors": {
-              "400": "validation failed; or, by `details.reason`, the request sends a field its caller must not change (`kept-field`, named in `details.fields`), a required one of these is empty (`kept-required`) or refused (`kept-invalid`)",
+              "400": "validation failed; or, by `details.reason`, the request sends a field its caller must not change (`kept-field`, named in `details.fields`), a required one of these is empty (`kept-required`) or refused (`kept-invalid`), or the write would delete content in one that the site no longer declares (`kept-undeclared`)",
               "404": "not found",
               "409": "expectedUpdatedAt is stale (details.reason \"stale\", details.updatedAt); or the write would delete parts of the stored document that the site no longer declares, which `dropUndeclared` with that number allows (`details.reason` `undeclared`, with `places`, `total` and, for the blocks that visitors then see, `unhidden`)"
             },
@@ -59792,7 +59800,7 @@
               ]
             },
             "errors": {
-              "400": "validation failed; or, by `details.reason`, the request sends a field its caller must not change (`kept-field`, named in `details.fields`), a required one of these is empty (`kept-required`) or refused (`kept-invalid`)",
+              "400": "validation failed; or, by `details.reason`, the request sends a field its caller must not change (`kept-field`, named in `details.fields`), a required one of these is empty (`kept-required`) or refused (`kept-invalid`), or the write would delete content in one that the site no longer declares (`kept-undeclared`)",
               "404": "not found",
               "409": "expectedUpdatedAt is stale (details.reason \"stale\", details.updatedAt); or the write would delete parts of the stored document that the site no longer declares, which `dropUndeclared` with that number allows (`details.reason` `undeclared`, with `places`, `total` and, for the blocks that visitors then see, `unhidden`)"
             },
@@ -60250,7 +60258,7 @@
               ]
             },
             "errors": {
-              "400": "neither username nor roles given, an empty one, a name of more than 200 characters or a role of more than 200 (`details.reason` `too-long`), or one its caller must not change (`details.reason` `kept-field`)",
+              "400": "neither username nor roles given, an empty one, a field its caller must not change (`details.reason` `kept-field`), or a name of more than 200 characters or a role of more than 200 (`details.reason` `too-long`)",
               "404": "user not found",
               "409": "another user holds the username, trimmed, in NFC and ignoring letter case (`CONFLICT`, `details.field` `username`), or the last active admin would lose the admin permission (`LAST_ADMIN`)"
             },
@@ -61871,7 +61879,7 @@
               ]
             },
             "errors": {
-              "400": "no file, invalid folder/provenance, a new folder of more than 1024 characters or an AI tool or model of more than 200 (`details.reason` `too-long`, with `field` and `limit`), or an image with more pixels than maxPixels (`details.reason` `too-many-pixels` with `width`, `height` and `maxPixels`) (per-file for a multi-file request)",
+              "400": "no file, invalid folder/provenance, a new folder of more than 1024 characters or an AI tool or model of more than 200 (`details.reason` `too-long`, with `field` and `limit`), a field its caller must not change (`details.reason` `kept-field`, named in `details.fields`), or an image with more pixels than maxPixels (`details.reason` `too-many-pixels` with `width`, `height` and `maxPixels`) (per-file for a multi-file request)",
               "409": "the folder already has a file with that name (`details.reason` `name-taken`, `details.field: \"location\"`) (per-file for a multi-file request); the same bytes again are idempotent, not a conflict",
               "413": "file exceeds maxBytes (per-file for a multi-file request)",
               "415": "type not allowed, or an image whose metadata cannot be removed while stripImageMetadata is on and unstrippableImages is \"reject\" (per-file for a multi-file request)"
