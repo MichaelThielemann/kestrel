@@ -136,7 +136,7 @@ describe("publicProgress()", () => {
   });
 
   it("leaves out modules without progress and keeps a failed attempt", () => {
-    expect(publicProgress([{ module: "a/b", ok: true, note: "idle" }, { module: "c/d", ok: false, reason: "lost", restartRequired: true }, { module: "e/f", ok: true, progress: { what: "index", done: 1, total: 2, failed: true } }])).toEqual([{ what: "index", percent: 50, failed: true }]);
+    expect(publicProgress([{ module: "a/b", ok: true, note: "idle" }, { module: "c/d", ok: false, reason: "lost", restartRequired: true }, { module: "e/f", ok: true, progress: { what: "index", done: 1, total: 2, failed: true } }, { module: "g/h", ok: true, progress: { what: "paths", done: 0, total: 0, checking: true } }])).toEqual([{ what: "index", percent: 50, failed: true }]);
   });
 });
 

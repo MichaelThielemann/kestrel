@@ -911,8 +911,14 @@ event loop is free, so a host that listens before the boot answers its liveness 
 | Changed routes | 0.6 s | 3.8 s | 55 s |
 | First build | 0.6 s | 3.8 s | 100 s |
 
-`site.planRebuild` and `links.rebuild` give requests their turn as well; the group of `site.applyRebuild` holds the store as
-long as it writes the difference.
+A process that is stopped before the new paths are stored keeps the earlier ones, logs `site/default: the process ended before
+the paths were computed again`, and the next start begins anew. A job that boots the site, publishes every page and
+stops is safe: `delivery.publishAll` waits until the paths are complete, for ten minutes at most, and otherwise answers 503 with
+`paths-building`, `paths-failed` or `paths-stopping`, the cause and the fix, and renders nothing.
+
+`site.planRebuild` and `links.rebuild` give requests their turn as well. With more than 1,000 changed paths `site.planRebuild`
+stores them itself, and saves of routed entries are refused meanwhile, for about a second with 10,000 entries that all changed and
+half a minute with 50,000.
 
 ### Rollback
 

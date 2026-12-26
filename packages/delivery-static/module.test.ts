@@ -487,7 +487,7 @@ describe("delivery/static: dependencies config and the events wiring", () => {
 
   it("exports only the module, its config schema, its reasons, its blob areas and the tables of its instance state", async () => {
     const exported = await import("./module.ts");
-    expect(Object.keys(exported).sort()).toEqual(["DELIVERY_INSTANCE_STATE", "DELIVERY_REASONS", "blobAreas", "configSchema", "default"]);
+    expect(Object.keys(exported).sort()).toEqual(["DELIVERY_INSTANCE_STATE", "DELIVERY_REASONS", "PUBLISH_ALL_REASONS", "blobAreas", "configSchema", "default"]);
   });
 
   it("refuses render \"events\" without an events@1 provider at setup", async () => {

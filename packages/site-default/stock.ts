@@ -4,7 +4,7 @@ import type { Pace } from "@michaelthielemann/kestrel-contracts/helpers/backgrou
 import type { Persistence } from "@michaelthielemann/kestrel-contracts/persistence2";
 import { LOCK_ID, lockStateOf, type LockState } from "./buildLock.ts";
 import type { Mounts } from "./routes.ts";
-import { all, byIds, CHUNK, need } from "./store.ts";
+import { all, byIds, CHUNK, createQueue, need } from "./store.ts";
 import { DOCS, META, PathTable, RUNS, type DocRow, type MetaRow, type PathRows, type RunRow } from "./table.ts";
 
 /** How long an announced run stays stored. */
@@ -43,7 +43,7 @@ export interface PathStockDeps {
 export function createPathStock({ db, table, locales, readMounts, now }: PathStockDeps): PathStock {
   let reflected = 0;
   let checkedAt = 0;
-  let queue: Promise<unknown> = Promise.resolve();
+  const queued = createQueue();
 
   const missesPrunedRuns = (): boolean => now() - checkedAt > RUN_RETENTION_MS / 2;
 
@@ -109,12 +109,6 @@ export function createPathStock({ db, table, locales, readMounts, now }: PathSto
       checkedAt = at;
       return true;
     }
-  }
-
-  function queued<T>(work: () => Promise<T>): Promise<T> {
-    const next = queue.then(work);
-    queue = next.catch(() => undefined);
-    return next;
   }
 
   return {

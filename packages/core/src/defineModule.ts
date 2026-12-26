@@ -166,6 +166,11 @@ export interface ModuleProgress {
   total: number;
   /** The last attempt failed, and the module makes another one by itself. */
   failed?: true;
+  /**
+   * The module only compares what it serves with its sources, and so far refuses nothing. What reads such results in bulk may
+   * wait for the end; the answer of `http.healthPath` leaves the entry out.
+   */
+  checking?: true;
 }
 
 /**

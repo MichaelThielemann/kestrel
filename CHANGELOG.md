@@ -46,6 +46,17 @@ section and later are checked against the rule reference.
   one that does not calls it, or copies the derived list out of the boot message. See `docs/upgrading.md` § Import
   pipelines written by hand.
   Upgrade rule: none, by hand
+- `site-default`: after a change of the routes, `prefixPrimary`, `reservedPaths` or a `liveWhen`, the server answers before the new paths are
+  complete, and until then saves and deletes of routed entries, their import and restore, and changes of the mounts are refused with
+  `TRANSIENT` (503, `Retry-After: 5`, `details.reason` `site-paths-building`), where the start finished them first. A client shows
+  that as a wait and sends the save again; a script that boots, saves and stops waits until `kestrel.health()` lists no `progress` of
+  `site/default`. See `docs/upgrading.md` § site-default: new paths are computed while the server answers.
+  Upgrade rule: none, by hand
+- `site-default`: `site.planRebuild` stores more than 1,000 changed paths itself, in small groups before the group of `site.applyRebuild`,
+  and saves of routed entries are refused with `site-paths-building` meanwhile, where that group stored all of them and every request
+  waited. The group refuses with `rebuild-outdated` and stores nothing when more than 500 entries were saved since the plan. A
+  pipeline that runs both steps stays as it is; one that only plans, to look at the result, may write now.
+  Upgrade rule: none, by hand
 - `blobstore-filesystem`, `blobstore-s3`: a permanent error of the storage, such as a full disk, a folder without write
   permission, a refused key or a missing bucket, is answered as `TRANSIENT` with `retryable: false`, so a request gets 503
   with the cause in `details.reason` and without `Retry-After`, where the store threw and the request got 500 `INTERNAL`.
@@ -898,16 +909,20 @@ section and later are checked against the rule reference.
   which refuses none; a rule no save takes ends in the import as `failed`.
 - `authz-roles`, `authn-multi`: a role name in the config, or a name in `bootstrap`, that is stored in another form than it
   is written gets a boot warning (`role-name-corrected`, `role-name-unusable`, `bootstrap-corrected`).
-- `core`: `ModuleHealth` has an optional `progress: { what, done, total, failed? }` for work a module still does in the
+- `core`: `ModuleHealth` has an optional `progress: { what, done, total, failed?, checking? }` for work a module still does in the
   background. `http.healthPath` answers it as `progress: [{ what, percent, failed? }]` while there is some, and
-  `publicProgress(kestrel.health().modules)` gives a host with a health route of its own the same list.
+  `publicProgress(kestrel.health().modules)` gives a host with a health route of its own the same list. Both leave out an entry with
+  `checking: true`, a comparison that refuses nothing.
 - `kestrel-ops`: `status` names what the running app still builds in the background, as a warning and as `building` in `--json`.
   A target passes the URL it reads this from as the optional `readyUrl` of `Target`; the local and the Cloud Foundry target do.
 - `references-default`: `References` has `building()`, how far a build of the index is, and `stop()`, which ends a rebuild or a
   scan. The reason `reference-index-building` is exported as `INDEX_BUILDING` from `/impl`, and
   `reference-index-migration-pending` as `INDEX_MIGRATION_PENDING`. `referrersMany(target, ids)` answers for several ids at once.
 - `site-default`: the reason `site-paths-building`, and the state of the path index in `health()` with `progress`. `SitePaths` has
-  `building()`, how far it is, and `end()`, which ends the work.
+  `building()`, how far it is, `comparing()`, whether a start still compares the stored paths, and `end()`, which ends the work.
+- `delivery-static`: `delivery.publishAll` waits until the module behind `site@1` has brought the addresses of the pages up to date, for
+  ten minutes at most, so that a script that starts, publishes everything and stops renders at the new addresses after a change of
+  the routes. Otherwise it renders nothing and answers 503 with one of `PUBLISH_ALL_REASONS`: `paths-building`, `paths-failed` or `paths-stopping`.
 - `contracts`: `helpers/background-work`, for a module that walks over every entry while the server answers: the turns of the event
   loop, pages in the order of the ids, saves that win over the walk, work that goes on after a start and is tried again.
 - `migrations-default`: a start in `mode: "off"` warns with `migration-not-applied` when a migration is pending on a database

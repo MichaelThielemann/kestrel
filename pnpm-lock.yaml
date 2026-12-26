@@ -197,6 +197,13 @@ importers:
       '@michaelthielemann/kestrel-workflow-default':
         specifier: workspace:*
         version: link:../../packages/workflow-default
+    devDependencies:
+      '@michaelthielemann/kestrel-bulk-default':
+        specifier: workspace:*
+        version: link:../../packages/bulk-default
+      '@michaelthielemann/kestrel-transfer-default':
+        specifier: workspace:*
+        version: link:../../packages/transfer-default
 
   packages/audit-persistence:
     dependencies:

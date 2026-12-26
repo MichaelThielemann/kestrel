@@ -1,26 +1,24 @@
+import { spawn, type ChildProcess } from "node:child_process";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import type { Content, ContentModel } from "@michaelthielemann/kestrel-contracts/content";
+import type { Content } from "@michaelthielemann/kestrel-contracts/content";
+import type { AtomicOutcome } from "@michaelthielemann/kestrel/atomic";
 import { failure } from "@michaelthielemann/kestrel-contracts/errors";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 import type { Persistence } from "@michaelthielemann/kestrel-contracts/persistence2";
 import { expectErr, expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
+import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import type { PersistenceSqlite } from "@michaelthielemann/kestrel-persistence-sqlite/impl";
 import { tempDir } from "../../test-fixtures/tempDir.ts";
+import { modelOf, MOUNTED, stallingWithLock, TOP_LEVEL } from "./__fixtures__/mounted.ts";
 import { byRow, derivedRows, gate, rowsOf, saveIn, startingProcess, type Gate, type ProcessOptions, type SiteProcess, type Starting } from "./__fixtures__/processes.ts";
-import { routeWith, routesConfig, type RoutesConfig } from "./routes.ts";
+import type { ProcessReport } from "./__fixtures__/siteProcess.ts";
+import type { RebuildPlan } from "./rebuild.ts";
+import type { RoutesConfig } from "./routes.ts";
 import { claimOf, DOCS, META, PATHS, RUNS, type ClaimRow, type DocRow, type MetaRow, type RunRow } from "./table.ts";
 
-const FIELDS: ContentModel["types"][string]["fields"] = { slug: { type: "slug", localized: true }, title: { type: "text", localized: true }, status: { type: "enum", options: ["draft", "published"], localized: true } };
-const modelOf = (locales: string[]): ContentModel => ({
-  locales,
-  defaultLocale: "de",
-  types: { pages: { kind: "multi", fields: { ...FIELDS, parent: { type: "ref", to: "pages" } } }, posts: { kind: "multi", fields: FIELDS }, settings: { kind: "single", fields: { mounts: { type: "json" } } } },
-});
 const MODEL = modelOf(["de", "en"]);
-const PAGES = routeWith({ home: "home", parentField: "parent", liveWhen: { status: "published" } });
-const TOP_LEVEL = routesConfig({ routes: { pages: PAGES, posts: routeWith({ liveWhen: { status: "published" } }) }, mounts: { type: "settings", field: "mounts" } });
-const MOUNTED = routesConfig({ routes: { pages: PAGES, posts: routeWith({ liveWhen: { status: "published" }, mount: true }) }, mounts: { type: "settings", field: "mounts" } });
 
 let dir = "";
 let opened: PersistenceSqlite[] = [];
@@ -231,6 +229,9 @@ describe("site/default: a start with changed routes", () => {
     held.open();
     await ended;
     expect(await rowsOf<DocRow>(p.db, DOCS)).toEqual(stored);
+    expect(p.log.filter(({ message }) => message.includes("ended before"))).toEqual([
+      { level: "warn", message: expect.stringContaining("the pages keep the addresses from before") as unknown, data: { hint: expect.stringContaining("start it again") as unknown } },
+    ]);
     const next = await start(MOUNTED);
     expect(servedAt(next, ids)).toEqual(["/blog/p-0", "/blog/p-1"]);
   });
@@ -331,6 +332,154 @@ describe("site/default: several processes on one database", () => {
     running.push(...both);
     for (const p of both) expect(servedAt(p, ids)).toEqual(mounted.slice(0, 20));
     expect(processes.flatMap(({ log }) => log.map(({ message }) => message))).toEqual(["site/default: paths rebuilt"]);
+  });
+});
+
+describe("site/default: a process that stood still while it held the lock", () => {
+  it.each([["changed content", TOP_LEVEL, "/other"], ["changed routes", MOUNTED, "/blog/other"]])("refuses no save for good once another process took over, after %s", async (_name, config, path) => {
+    const { ids } = await seed(3);
+    const before = await start(TOP_LEVEL);
+    await before.paths.end();
+    expectOk(await before.raw.update("posts", ids[0] ?? "", { slug: "other" }));
+    const held = gate();
+    const { started } = await starting(config, { leaseMs: 100, wrap: stallingWithLock(held.stand) });
+    await held.reached;
+    const other = await start(config, { leaseMs: 100 });
+    await settled(other);
+    expect(servedAt(other, ids.slice(0, 1))).toEqual([path]);
+    held.open();
+    const p = await started;
+    running.push(p);
+    const save = (): Promise<unknown> => saveIn(p, "posts", async () => expectOk(await p.raw.update("posts", ids[1] ?? "", { title: "Saved" })).id);
+    await expect.poll(save, { timeout: 9_000, interval: 200 }).toBeNull();
+    await expectComplete(p);
+  }, 15_000);
+});
+
+describe("site/default: two processes of the operating system on one database", () => {
+  const PROCESS = fileURLToPath(new URL("./__fixtures__/siteProcess.ts", import.meta.url));
+
+  function processOf(name: string, saves: number, stalls = ""): { child: ChildProcess; stalled: Promise<void>; report: Promise<ProcessReport> } {
+    const child = spawn(process.execPath, ["--no-warnings", PROCESS, join(dir, "site.db"), name, String(saves), stalls], { stdio: ["ignore", "pipe", "pipe"] });
+    let [output, errors] = ["", ""];
+    let stall = (): void => {};
+    const stalled = new Promise<void>((resolve) => {
+      stall = resolve;
+    });
+    child.stdout.on("data", (data: Buffer) => {
+      output += data.toString();
+      if (output.includes("stalled\n")) stall();
+    });
+    child.stderr.on("data", (data: Buffer) => {
+      errors += data.toString();
+    });
+    const report = new Promise<ProcessReport>((resolve, reject) => {
+      child.on("error", reject);
+      child.on("close", (code) => (code === 0 ? resolve(boundaryCast<ProcessReport>(JSON.parse(output.trim().split("\n").at(-1) ?? ""), "json")) : reject(new Error(errors))));
+    });
+    return { child, stalled, report };
+  }
+
+  async function expectAllMoved(ids: readonly string[], reports: readonly ProcessReport[]): Promise<void> {
+    const p = await start(MOUNTED);
+    await settled(p);
+    expect(p.log).toEqual([]);
+    expect(servedAt(p, ids)).toEqual(ids.map((_, i) => `/blog/p-${i}`));
+    const added = reports.flatMap(({ stored }) => stored);
+    expect(servedAt(p, added)).toEqual(added.map(() => expect.stringMatching(/^\/blog\/(first|second)-\d+$/) as unknown));
+    const announced = new Set(reports.flatMap(({ moves }) => moves).filter(({ locale }) => locale === "de").map(({ from, to }) => `${from} ${to}`));
+    expect(ids.map((_, i) => `/p-${i} /blog/p-${i}`).filter((move) => !announced.has(move))).toEqual([]);
+    await expectComplete(p);
+  }
+
+  it("that start with changed routes at the same time and save meanwhile lose no path and no move", async () => {
+    const { ids } = await seed(600);
+    const reports = await Promise.all([processOf("first", 40).report, processOf("second", 40).report]);
+    expect(reports.map(({ stored }) => stored.length)).toEqual([40, 40]);
+    expect(reports.flatMap(({ log }) => log).filter((message) => message.startsWith("site/default: paths rebuilt"))).toHaveLength(1);
+    await expectAllMoved(ids, reports);
+  }, 60_000);
+
+  it("of which one is stopped with the lock in its hand go on, and that one saves again once it continues", async () => {
+    const { ids } = await seed(600);
+    const first = processOf("first", 5, "stalls");
+    await first.stalled;
+    const second = await processOf("second", 5).report;
+    expect(second.log).toContain("site/default: paths rebuilt");
+    first.child.kill("SIGCONT");
+    await expectAllMoved(ids, [await first.report, second]);
+  }, 60_000);
+});
+
+describe("site/default: a rebuild while the server runs", () => {
+  const POSTS = 1_500;
+  const slow = (db: Persistence): Persistence =>
+    new Proxy(db, {
+      get(target, name, receiver) {
+        const original: unknown = Reflect.get(target, name, receiver);
+        if (name !== "createMany" || typeof original !== "function") return original;
+        return (...args: unknown[]) => {
+          const until = performance.now() + 25;
+          while (performance.now() < until);
+          return Reflect.apply(original, target, args) as unknown;
+        };
+      },
+    });
+
+  async function renamedPastTheIndex(options: Partial<ProcessOptions>, count: number): Promise<{ p: SiteProcess; ids: string[] }> {
+    const { ids } = await seed(POSTS);
+    const p = await start(TOP_LEVEL, options);
+    await settled(p);
+    for (const [i, id] of ids.slice(0, count).entries()) expectOk(await p.db.updateOne("posts", id, { slug__de: `q-${i}` }));
+    return { p, ids };
+  }
+
+  const inGroup = async (p: SiteProcess, plan: RebuildPlan): Promise<{ outcome: AtomicOutcome; turns: number }> => {
+    let turns = 0;
+    let isOver = false;
+    const count = (): void => {
+      turns += 1;
+      if (!isOver) setImmediate(count);
+    };
+    const outcome = await p.db.scope({ pipeline: "rebuildPaths", group: 1 }, async () => {
+      setImmediate(count);
+      return (await p.paths.applyRebuild(plan, "run")).ok ? "commit" : "rollback";
+    });
+    isOver = true;
+    return { outcome, turns };
+  };
+
+  it("holds the group for a short part of many changed paths only, and stores the others before it", async () => {
+    const { p, ids } = await renamedPastTheIndex({ scopeTimeoutMs: 100, wrap: slow }, POSTS);
+    const plan = expectOk(await p.paths.planRebuild());
+    expect(await inGroup(p, plan)).toEqual({ outcome: { kind: "settled", verdict: "commit" }, turns: 0 });
+    await p.paths.announce("run");
+    expect(servedAt(p, [ids[0] ?? "", ids[POSTS - 1] ?? ""])).toEqual(["/q-0", `/q-${POSTS - 1}`]);
+    expect(p.emitted.flat().filter(({ from, to }) => from?.startsWith("/p-") === true && to?.startsWith("/q-") === true)).toHaveLength(POSTS);
+    expect(p.paths.building()).toBeNull();
+    await expectComplete(p);
+  });
+
+  it("stores nothing once more than 500 entries were saved since the paths were computed", async () => {
+    const { p } = await renamedPastTheIndex({}, 1);
+    const plan = expectOk(await p.paths.planRebuild());
+    const [run] = await rowsOf<RunRow>(p.db, RUNS);
+    const { value: seq } = expectOk(await p.db.findOne<MetaRow>(META, { id: "seq" })) ?? {};
+    const touched = Array.from({ length: 501 }, (_, i) => `posts/other-${i}`);
+    expectOk(await p.db.createOne<RunRow>(RUNS, { ...run, id: "later", runId: null, seq: plan.baseSeq + 1, touched, moves: [], announced: true, at: Date.now() }));
+    expect(seq).toBe(plan.baseSeq);
+    const refused = expectErr(await p.paths.applyRebuild(plan, "run"), "TRANSIENT");
+    expect(refused).toMatchObject({ retryable: true, details: { reason: "rebuild-outdated", retryAfterSeconds: 5 }, hint: expect.stringContaining("run the pipeline again") as unknown });
+  });
+
+  it("gives no turn away inside the group, so that nothing else ends it", async () => {
+    const { p, ids } = await renamedPastTheIndex({ wrap: slow }, 200);
+    const plan = expectOk(await p.paths.planRebuild());
+    expect(servedAt(p, ids.slice(0, 1))).toEqual(["/p-0"]);
+    expect(await inGroup(p, plan)).toEqual({ outcome: { kind: "settled", verdict: "commit" }, turns: 0 });
+    await p.paths.announce("run");
+    expect(servedAt(p, ids.slice(0, 1))).toEqual(["/q-0"]);
+    await expectComplete(p);
   });
 });
 

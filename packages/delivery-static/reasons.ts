@@ -32,6 +32,15 @@ export const DELIVERY_REASONS = {
 
 export type DeliveryReason = keyof typeof DELIVERY_REASONS;
 
+/** The values `details.reason` takes when `delivery.publishAll` rendered nothing, because the addresses of the pages were not up to date, with the situation each one stands for. */
+export const PUBLISH_ALL_REASONS = {
+  "paths-building": "the addresses were still being computed after ten minutes",
+  "paths-failed": "the addresses could not be computed, and another attempt follows",
+  "paths-stopping": "the process stopped while the addresses were being computed",
+} as const;
+
+export type PublishAllReason = keyof typeof PUBLISH_ALL_REASONS;
+
 function isDeliveryReason(value: string): value is DeliveryReason {
   return Object.hasOwn(DELIVERY_REASONS, value);
 }

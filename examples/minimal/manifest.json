@@ -18970,8 +18970,8 @@
       "module": "site/default",
       "factory": false,
       "description": {
-        "effect": "read",
-        "summary": "Recompute every routed document's paths from content@1 outside any group (adds `rebuild` to the result)",
+        "effect": "write",
+        "summary": "Recompute every routed document's paths from content@1 outside any group (adds `rebuild` to the result); more than 1,000 changed paths are stored at once, in small groups, while saves of routed entries are refused",
         "reads": [],
         "writes": [
           "result.rebuild"
@@ -18998,7 +18998,7 @@
       "factory": false,
       "description": {
         "effect": "write",
-        "summary": "Write the planned paths inside one atomic group; saves committed since the plan are recomputed there",
+        "summary": "Write the planned paths that are not stored yet inside one atomic group; saves committed since the plan are recomputed there",
         "reads": [
           "result.rebuild"
         ],
@@ -19068,7 +19068,7 @@
           ]
         },
         "errors": {
-          "503": "the store is unavailable, or the stored paths are being replaced after a change of the configuration (`details.reason` `site-paths-building`)"
+          "503": "the store is unavailable, or the stored paths are being replaced after a change of the configuration (`details.reason` `site-paths-building`), or more than 500 entries were saved since the plan (`rebuild-outdated`)"
         },
         "atomicSafe": true
       }
@@ -21993,7 +21993,7 @@
       "factory": true,
       "description": {
         "effect": "write",
-        "summary": "Re-render every <arg>",
+        "summary": "Re-render every <arg>, once the module behind site@1 has brought the addresses of the pages up to date",
         "reads": [],
         "writes": [
           "result"
@@ -22020,6 +22020,9 @@
             "errors",
             "withheld"
           ]
+        },
+        "errors": {
+          "503": "a dependency failed, or the addresses of the pages were not up to date in time (`details.reason` `paths-building`, `paths-failed` or `paths-stopping`)"
         }
       }
     },
@@ -43095,7 +43098,7 @@
           "module": "delivery/static",
           "description": {
             "effect": "write",
-            "summary": "Re-render every pages",
+            "summary": "Re-render every pages, once the module behind site@1 has brought the addresses of the pages up to date",
             "reads": [],
             "writes": [
               "result"
@@ -43122,6 +43125,9 @@
                 "errors",
                 "withheld"
               ]
+            },
+            "errors": {
+              "503": "a dependency failed, or the addresses of the pages were not up to date in time (`details.reason` `paths-building`, `paths-failed` or `paths-stopping`)"
             }
           }
         },
@@ -45222,8 +45228,8 @@
           "name": "site.planRebuild",
           "module": "site/default",
           "description": {
-            "effect": "read",
-            "summary": "Recompute every routed document's paths from content@1 outside any group (adds `rebuild` to the result)",
+            "effect": "write",
+            "summary": "Recompute every routed document's paths from content@1 outside any group (adds `rebuild` to the result); more than 1,000 changed paths are stored at once, in small groups, while saves of routed entries are refused",
             "reads": [],
             "writes": [
               "result.rebuild"
@@ -45250,7 +45256,7 @@
           "module": "site/default",
           "description": {
             "effect": "write",
-            "summary": "Write the planned paths inside one atomic group; saves committed since the plan are recomputed there",
+            "summary": "Write the planned paths that are not stored yet inside one atomic group; saves committed since the plan are recomputed there",
             "reads": [
               "result.rebuild"
             ],
@@ -45320,7 +45326,7 @@
               ]
             },
             "errors": {
-              "503": "the store is unavailable, or the stored paths are being replaced after a change of the configuration (`details.reason` `site-paths-building`)"
+              "503": "the store is unavailable, or the stored paths are being replaced after a change of the configuration (`details.reason` `site-paths-building`), or more than 500 entries were saved since the plan (`rebuild-outdated`)"
             },
             "atomicSafe": true
           },
@@ -45347,8 +45353,8 @@
           "name": "site.planRebuild",
           "module": "site/default",
           "description": {
-            "effect": "read",
-            "summary": "Recompute every routed document's paths from content@1 outside any group (adds `rebuild` to the result)",
+            "effect": "write",
+            "summary": "Recompute every routed document's paths from content@1 outside any group (adds `rebuild` to the result); more than 1,000 changed paths are stored at once, in small groups, while saves of routed entries are refused",
             "reads": [],
             "writes": [
               "result.rebuild"
@@ -45375,7 +45381,7 @@
           "module": "site/default",
           "description": {
             "effect": "write",
-            "summary": "Write the planned paths inside one atomic group; saves committed since the plan are recomputed there",
+            "summary": "Write the planned paths that are not stored yet inside one atomic group; saves committed since the plan are recomputed there",
             "reads": [
               "result.rebuild"
             ],
@@ -45445,7 +45451,7 @@
               ]
             },
             "errors": {
-              "503": "the store is unavailable, or the stored paths are being replaced after a change of the configuration (`details.reason` `site-paths-building`)"
+              "503": "the store is unavailable, or the stored paths are being replaced after a change of the configuration (`details.reason` `site-paths-building`), or more than 500 entries were saved since the plan (`rebuild-outdated`)"
             },
             "atomicSafe": true
           },

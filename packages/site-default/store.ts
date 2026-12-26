@@ -35,6 +35,16 @@ export function chunks<T>(values: readonly T[]): T[][] {
   return out;
 }
 
+/** Answers a function that runs what it is handed one after another, each once the one before has settled. */
+export function createQueue(): <T>(work: () => Promise<T>) => Promise<T> {
+  let last: Promise<unknown> = Promise.resolve();
+  return (work) => {
+    const next = last.then(work);
+    last = next.catch(() => undefined);
+    return next;
+  };
+}
+
 /** Every document of `collection` that matches `filter`, in the order of their ids. */
 export async function all<T extends Document>(db: Persistence, collection: string, filter: Filter = {}): Promise<T[]> {
   const out: T[] = [];

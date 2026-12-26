@@ -25,6 +25,7 @@ const pipelines = [
     definePipeline({ name: `create.${type}`, steps: [{ atomic: [`content.create:${type}`, `site.indexPath:${type}`] }, "site.announcePaths", `delivery.publish:${type}`] }),
     definePipeline({ name: `update.${type}`, steps: [{ atomic: [`content.update:${type}`, `site.indexPath:${type}`] }, "site.announcePaths", `delivery.publish:${type}`] }),
     definePipeline({ name: `publish.${type}`, steps: [`delivery.publish:${type}`] }),
+    definePipeline({ name: `publishAll.${type}`, steps: [`delivery.publishAll:${type}`] }),
     definePipeline({ name: `resolve.${type}`, steps: [`site.resolve:${type}?status=published`] }),
   ]),
   definePipeline({ name: "resumePaths", steps: ["site.resumePaths"] }),
@@ -140,4 +141,65 @@ it("delivers and removes nothing by half of the new paths after a change of the 
   expect(file(dir, "llms.txt")).toContain("/blog/one");
   expect(boundaryCast<Array<{ from: string; target: string }>>(JSON.parse(file(dir, "redirects.json")), "json").map(({ from, target }) => `${from} ${target}`).sort()).toEqual(["/one /blog/one", "/two /blog/two"]);
   expect((await run(after, "update.posts", { id: posts[0]!, payload: { title: "Changed" } })).status).toBe(200);
+});
+
+it("renders every page at its new address for a process that starts after a change of the routes, exports and stops", async () => {
+  const dir = tempDir("kestrel-export-script-");
+  const before = await booted(dir, false);
+  const blog = await done<{ id: string }>(before, "create.pages", { payload: { slug: "blog", title: "Blog", status: "published" } });
+  await done(before, "create.posts", { payload: { slug: "one", title: "One", status: "published" } });
+  await done(before, "setMounts", { payload: { mounts: { posts: blog.id } } });
+  await before.stop();
+  running.splice(0);
+
+  const opened = new Promise<void>((resolve) => {
+    open = resolve;
+  });
+  const script = await booted(dir, true, withStandingWalk(siteModule, { type: "posts", moment: "after", opened }));
+  expect(isBuilding(script)).toBe(true);
+  const exported = Promise.all(["pages", "posts"].map((type) => done(script, `publishAll.${type}`)));
+  setTimeout(open, 150);
+  await exported;
+  await script.stop();
+  running.splice(0);
+  expect(pagesIn(dir)).toContain("blog/one");
+});
+
+it("ends an export that waits for the addresses when the process stops", async () => {
+  const dir = tempDir("kestrel-export-stopped-");
+  const before = await booted(dir, false);
+  await done(before, "create.posts", { payload: { slug: "one", title: "One", status: "published" } });
+  await before.stop();
+  running.splice(0);
+
+  const opened = new Promise<void>((resolve) => {
+    open = resolve;
+  });
+  const script = await booted(dir, true, withStandingWalk(siteModule, { type: "posts", moment: "after", opened }));
+  const exported = run(script, "publishAll.posts");
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  const stopped = script.stop();
+  expect(await exported).toMatchObject({ status: 503, details: { reason: "paths-stopping" } });
+  open();
+  await stopped;
+  running.splice(0);
+  expect(pagesIn(dir)).toEqual(["one"]);
+});
+
+it("names the comparison of a restart with unchanged routes in its health and refuses no save meanwhile", async () => {
+  const dir = tempDir("kestrel-unchanged-routes-");
+  const before = await booted(dir, false);
+  const post = await done<{ id: string }>(before, "create.posts", { payload: { slug: "one", title: "One", status: "published" } });
+  await before.stop();
+  running.splice(0);
+
+  const opened = new Promise<void>((resolve) => {
+    open = resolve;
+  });
+  const again = await booted(dir, false, withStandingWalk(siteModule, { type: "posts", moment: "after", opened }));
+  const site = () => again.health().modules.find(({ module }) => module === "site/default");
+  expect(site()).toEqual({ module: "site/default", ok: true, note: "the stored paths are being compared with the entries", progress: { what: "path index", done: 0, total: 0, checking: true } });
+  await done(again, "update.posts", { id: post.id, payload: { title: "Changed" } });
+  open();
+  await expect.poll(site).toEqual({ module: "site/default", ok: true });
 });

@@ -13,7 +13,9 @@ import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import { binaryResult, stepFactory, type BinaryResult, type Context } from "@michaelthielemann/kestrel/context";
 import { defineModule } from "@michaelthielemann/kestrel/defineModule";
 import { KestrelBootError } from "@michaelthielemann/kestrel/errors";
+import type { Logger } from "@michaelthielemann/kestrel/logger";
 import { isErr, ok } from "@michaelthielemann/kestrel/result";
+import { createAddressWait, type AddressWait } from "./addresses.ts";
 import { mediaFieldsOf } from "./datamedia.ts";
 import { planData } from "./dataplan.ts";
 import { transient, unlistedPathProblem } from "./helpers.ts";
@@ -24,7 +26,7 @@ import { searchCollectionsSchema } from "./searchplan.ts";
 import { checkDataWiring, checkEventsWiring, type Wired } from "./wiring.ts";
 export { DELIVERY_INSTANCE_STATE } from "./instanceState.ts";
 
-export { DELIVERY_REASONS, type DeliveryReason } from "./reasons.ts";
+export { DELIVERY_REASONS, PUBLISH_ALL_REASONS, type DeliveryReason, type PublishAllReason } from "./reasons.ts";
 
 const dependenciesSchema = z
   .object({
@@ -191,7 +193,7 @@ function exportedFile(file: SearchIndexFile): BinaryResult {
   return result;
 }
 
-type Instance = Delivery & Wired & { render: "events" | "background" };
+type Instance = Delivery & Wired & { render: "events" | "background"; logger: Logger; addresses?: AddressWait };
 
 const ENVELOPE_INPUT = { type: "object", additionalProperties: true };
 export default defineModule({
@@ -204,14 +206,17 @@ export default defineModule({
 
   async setup(config, deps): Promise<Instance> {
     const delivery = await createDeliveryStatic(config, { content: deps.get(CONTENT), site: deps.get(SITE), renderer: deps.get(RENDERER), blobs: deps.get(BLOBSTORE), db: maskedPersistence(deps.get(PERSISTENCE)), logger: deps.logger, events: deps.find(EVENTS), media: deps.find(MEDIA), mediaView: deps.find(MEDIA_VIEW), images: deps.find(IMAGES), localStart: deps.localStart === true });
-    return { ...delivery, render: config.dependencies.render, llmsFull: config.llms.full, search: config.search.enabled, dataCollections: Object.keys(config.data.collections), dataMedia: mediaFieldsOf(planData(config, deps.get(CONTENT).model())) };
+    return { ...delivery, logger: deps.logger, render: config.dependencies.render, llmsFull: config.llms.full, search: config.search.enabled, dataCollections: Object.keys(config.data.collections), dataMedia: mediaFieldsOf(planData(config, deps.get(CONTENT).model())) };
   },
 
   attach: (instance, kestrel) => {
+    instance.addresses = createAddressWait(kestrel, instance.logger);
     checkDataWiring(kestrel, instance);
     if (instance.render === "events") checkEventsWiring(kestrel, instance);
     else instance.exportChangedOptions();
   },
+
+  quiesce: (instance) => instance.addresses?.end(),
 
   teardown: async (instance) => {
     await instance.close();
@@ -259,6 +264,8 @@ export default defineModule({
       return ok({ ...ctx, result: rows.value });
     }),
     publishAll: stepFactory((type: string) => async (ctx: Context) => {
+      const complete = await (delivery.addresses?.complete(type) ?? ok());
+      if (isErr(complete)) return ctx.fail(complete.error);
       const summary = await delivery.publishAll(type);
       if (isErr(summary)) return ctx.fail(summary.error);
       return ok({ ...ctx, result: summary.value });
@@ -411,10 +418,11 @@ export default defineModule({
     readStatus: (type: string) => ({ effect: "read" as const, summary: `Publish status per locale of a ${type}`, reads: ["params.id"], writes: ["result"], output: { type: "array", items: STATUS_SCHEMA }, errors: { 400: "missing id" }, atomicSafe: true }),
     publishAll: (type: string) => ({
       effect: "write" as const,
-      summary: `Re-render every ${type}`,
+      summary: `Re-render every ${type}, once the module behind site@1 has brought the addresses of the pages up to date`,
       reads: [],
       writes: ["result"],
       output: { type: "object", properties: { documents: { type: "number" }, live: { type: "number" }, errors: { type: "number" }, withheld: { type: "number" } }, required: ["documents", "live", "errors", "withheld"] },
+      errors: { 503: "a dependency failed, or the addresses of the pages were not up to date in time (`details.reason` `paths-building`, `paths-failed` or `paths-stopping`)" },
     }),
     exportIndexes: {
       effect: "write",

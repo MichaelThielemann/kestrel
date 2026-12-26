@@ -13,10 +13,10 @@ export interface PublicProgress {
 /** What {@link publicHealth} reads of an {@link InstanceHealth}. */
 export type HealthReading = Pick<InstanceHealth, "ok" | "restartRequired"> & Partial<Pick<InstanceHealth, "modules">>;
 
-/** The background work of `modules`, for an answer that needs no sign-in: the counts stay out, since they tell how many entries the store holds. */
+/** The background work of `modules` that may refuse requests, for an answer that needs no sign-in: the counts stay out, since they tell how many entries the store holds. */
 export function publicProgress(modules: InstanceHealth["modules"]): PublicProgress[] {
   return modules.flatMap((module) => {
-    if (!module.ok || module.progress === undefined) return [];
+    if (!module.ok || module.progress === undefined || module.progress.checking === true) return [];
     const { what, done, total, failed } = module.progress;
     const percent = total > 0 ? Math.min(99, Math.max(0, Math.floor((done / total) * 100))) : 0;
     return [{ what, percent, ...(failed === true ? { failed } : {}) }];

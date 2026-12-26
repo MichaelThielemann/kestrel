@@ -175,7 +175,8 @@ listeners; no cron tick starts a run once `stop()` has begun.
 flag, a counter), never the result of a call it would have to make. It returns a `ModuleHealth`:
 `{ ok: true, note?, progress? }` when the module can serve, or
 `{ ok: false, reason, restartRequired }` when it cannot. `progress` is `{ what, done, total, failed? }` for work the module still does in
-the background, such as building an index; what needs the result refuses with `TRANSIENT` meanwhile.
+the background, such as building an index; what needs the result refuses with `TRANSIENT` meanwhile. With `checking: true` the
+module only compares what it serves with its sources and refuses nothing; `http.healthPath` leaves such an entry out.
 A module never reports transient contention (a busy lock, a retryable timeout) through this hook —
 that is what the pipeline's own error path is for; `health()` reports a standing condition, not the
 outcome of one attempt.

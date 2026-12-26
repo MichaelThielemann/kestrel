@@ -1,7 +1,6 @@
 import { randomUUID } from "node:crypto";
-import { failure } from "@michaelthielemann/kestrel-contracts/errors";
 import type { Persistence } from "@michaelthielemann/kestrel-contracts/persistence2";
-import { Abort, need } from "./store.ts";
+import { need } from "./store.ts";
 import { META, type MetaRow } from "./table.ts";
 
 const LOCK = "build";
@@ -13,6 +12,13 @@ export interface LockState {
   version: number;
 }
 
+/** Another process took the lock over, because its holder had stood still. */
+export class LockLost extends Error {
+  constructor() {
+    super("site/default: another process took over the writing of the paths, because this one had stood still");
+  }
+}
+
 /** The lock a rebuild holds from its first written row to its last one, across the processes of one database. */
 export interface BuildLock {
   /** Waits until no process writes. `false` when the last one that did has stopped halfway, so the stored paths are incomplete. */
@@ -20,10 +26,10 @@ export interface BuildLock {
   isHeld(): Promise<boolean>;
   /** Waits for the other processes and takes the lock, also from one that has stopped halfway. `pause` may throw to end the wait. */
   acquire(pause: () => void): Promise<void>;
-  /** Tells the other processes that this one goes on; throws when one of them has taken the lock over. */
+  /** Tells the other processes that this one goes on. Throws {@link LockLost}. */
   beat(): Promise<void>;
-  /** Gives the lock back and answers the state that leaves. */
-  release(): Promise<LockState>;
+  /** Gives the lock back. Throws {@link LockLost}. */
+  release(): Promise<void>;
 }
 
 /** The state the stored row of the lock stands for. */
@@ -60,8 +66,6 @@ export function createBuildLock(db: Persistence, leaseMs = LEASE_MS): BuildLock 
     return true;
   };
 
-  const taken = (): Abort => new Abort(failure("TRANSIENT", "site/default: another instance took over the writing of the paths, because this one had stood still"));
-
   return {
     async settled() {
       for (;;) {
@@ -91,12 +95,11 @@ export function createBuildLock(db: Persistence, leaseMs = LEASE_MS): BuildLock 
 
     async beat() {
       if (performance.now() - beatAt < leaseMs / 5) return;
-      if (!(await move({ ref: token, value: version }, token))) throw taken();
+      if (!(await move({ ref: token, value: version }, token))) throw new LockLost();
     },
 
     async release() {
-      if (!(await move({ ref: token, value: version }, null))) throw taken();
-      return { held: false, version };
+      if (!(await move({ ref: token, value: version }, null))) throw new LockLost();
     },
   };
 }

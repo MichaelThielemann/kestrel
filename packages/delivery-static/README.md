@@ -872,6 +872,15 @@ Boot fails with `"events"` unless a trigger runs `delivery.republishOutput` on `
 `delivery.llmsStale` and, with `search.enabled`, `delivery.exportSearchIndex` on `delivery.searchStale`; it also fails under `events-direct`, which would run every re-render inside the request that
 marked it.
 
+**Every page at once.** `delivery.publishAll:<type>` renders every entry of the type. When the module behind `site@1` still
+computes the addresses of the pages after a start, or compares them with the entries, the step waits until they are up to
+date, for ten minutes at most, and logs that it waits; otherwise a script that starts the site, publishes everything and
+stops would write every page to the address from before a change of the routes. `kestrel.health()` names that work as the
+`progress` of the module. When the addresses are not complete in time, could not be computed, or the process stops, the
+step renders nothing and answers 503. No other step waits: the pages rendered one by one and the index files follow the
+addresses in use, and are rendered again once the new ones are. A script that writes the index files runs
+`delivery.publishAll` before them.
+
 **Index exports.** `delivery.requestIndexes` belongs after every step that changes what the index files list:
 `delivery.publish`, `delivery.unpublish`, a settings change, `delivery.publishAll` or `delivery.markAll`, and the
 pipeline that runs `delivery.checkBuild` at boot, so a changed `siteUrl` or `robots.policy` reaches the files after a
@@ -1252,7 +1261,7 @@ Not included: CDN invalidation, a sitemap index for more than 50 000 URLs.
 | `delivery.publish:<arg>` | Render and store published locales of a <arg> (adds `_delivery` to the result) | `result.id?`, `payload` | `result._delivery` | object | { _delivery: object[], … } | 400 no document id in the result or the event payload | – | no |
 | `delivery.unpublish:<arg>` | Remove rendered output of a <arg> | `params.id`, `payload` | – | object | – | 400 no document id in params or the event payload | – | no |
 | `delivery.readStatus:<arg>` | Publish status per locale of a <arg> | `params.id` | `result` | – | object[] | 400 missing id | – | yes |
-| `delivery.publishAll:<arg>` | Re-render every <arg> | – | `result` | – | { documents: number, live: number, errors: number, withheld: number, … } | – | – | no |
+| `delivery.publishAll:<arg>` | Re-render every <arg>, once the module behind site@1 has brought the addresses of the pages up to date | – | `result` | – | { documents: number, live: number, errors: number, withheld: number, … } | 503 a dependency failed, or the addresses of the pages were not up to date in time (`details.reason` `paths-building`, `paths-failed` or `paths-stopping`) | – | no |
 | `delivery.exportIndexes` | Write sitemap.xml, robots.txt and llms.txt from the outputs that serve a file (live or error) of every delivered type, skipping noindex pages, and with `search.enabled` take the pages that are no longer among them out of the search index files, without waiting for a render (adds `_indexes: { entries }` to the result) | – | `result._indexes` | – | { _indexes: object, … } | 503 a file could not be written or a dependency failed | – | no |
 | `delivery.exportLlmsFull` | Write llms-full.txt from the stored HTML of the same entries when `llms.full` is set (adds `_llmsFull: { entries }` to the result) | – | `result._llmsFull` | – | { _llmsFull: object, … } | 503 the file could not be written or a dependency failed | – | no |
 | `delivery.exportSearchIndex` | Write one search index file per delivered locale, `_search/<locale>.json` under the prefix, from the stored HTML of the same entries when `search.enabled` is set (adds `_searchIndex: { entries }` to the result) | – | `result._searchIndex` | – | { _searchIndex: object, … } | 503 a file could not be written or a dependency failed | – | no |
@@ -1314,6 +1323,15 @@ renderer that throws gives `render-threw`.
 | `asset-invalid` | an asset of the renderer has no path, an empty one or one that contains `..` |
 | `reserved` | the path lies under a reserved path |
 | `no-path` | the document has no address in the language |
+
+`PUBLISH_ALL_REASONS` lists the values of `details.reason` when `delivery.publishAll` answers 503 and rendered nothing, because
+the addresses of the pages were not up to date. A failure of the storage carries the storage reason instead.
+
+| Reason | Situation |
+|---|---|
+| `paths-building` | the addresses were still being computed after ten minutes |
+| `paths-failed` | the addresses could not be computed, and another attempt follows |
+| `paths-stopping` | the process stopped while the addresses were being computed |
 
 ## Instance state
 The module keeps nothing but instance state in its tables: every row comes from other stored data, the configuration

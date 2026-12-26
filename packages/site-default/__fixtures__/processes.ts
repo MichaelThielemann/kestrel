@@ -30,6 +30,8 @@ export interface ProcessOptions {
   model: ContentModel;
   config: RoutesConfig;
   leaseMs?: number;
+  /** The limit of an atomic group of this process. */
+  scopeTimeoutMs?: number;
   /** Stands between the module and its store. */
   wrap?: (db: Persistence) => Persistence;
   /** Stands between the module and the content. */
@@ -39,8 +41,8 @@ export interface ProcessOptions {
 /** The parts of a process that exist before its start is over. */
 export type Starting = Omit<SiteProcess, "paths"> & { started: Promise<SiteProcess> };
 
-export async function startingProcess({ file, model, config, leaseMs, wrap, read }: ProcessOptions, opened: PersistenceSqlite[]): Promise<Starting> {
-  const db = createPersistenceSqlite({ file });
+export async function startingProcess({ file, model, config, leaseMs, scopeTimeoutMs, wrap, read }: ProcessOptions, opened: PersistenceSqlite[]): Promise<Starting> {
+  const db = createPersistenceSqlite({ file, scopeTimeoutMs });
   opened.push(db);
   const raw = await createContentDefault(model, db);
   const emitted: Move[][] = [];

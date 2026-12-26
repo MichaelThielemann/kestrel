@@ -111,6 +111,8 @@ export interface SitePaths {
   tree(type: string): Promise<Result<TreeNode[], PathsError>>;
   /** How far the paths are that are being computed for changed content or routes, `null` when the served ones are current. */
   building(): Building | null;
+  /** Whether a start is still comparing the stored paths with the content, and whether its last attempt failed. */
+  comparing(): { failed: boolean } | null;
   /** Ends what runs beside the server; paths that are already being stored are stored to the end. */
   end(): Promise<void>;
 }
@@ -444,6 +446,7 @@ export async function createSitePaths(config: RoutesConfig, deps: SitePathsDeps)
     planRebuild: () => guarded(() => rebuild.plan()),
     applyRebuild: (plan, runId) => guarded(() => rebuild.apply(plan, runId)),
     building: () => rebuild.building(),
+    comparing: () => rebuild.comparing(),
     end: () => rebuild.end(),
 
     preview: (type, input) =>

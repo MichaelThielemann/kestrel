@@ -301,10 +301,16 @@ work runs `health()` stays ok and carries a `note` and `progress` with the entri
 status` show the percentage as `path index`. A failure within the first second of the start fails the start; a later one is
 logged with its cause and tried again after 5 s, then after twice as long each time up to 5 min.
 
+A process that stops before the new paths are complete keeps the earlier ones and logs a warning; the next start computes
+them from the beginning. A script that starts the site, does its work and stops therefore waits for them. `delivery.publishAll`
+of `delivery/static` waits by itself; before other work the script waits until `kestrel.health()` lists no `progress` for
+`site/default`. While the start only compares, that `progress` has `checking: true` and no counts, and `http.healthPath` leaves it out.
+
 Several processes on one database take turns: one that stores new paths holds the row `build` of `site_meta`, and
 the others go on with the earlier paths, announce nothing and refuse saves with the same reason, without `done` and `total`. A start waits
 until the paths are complete. When the process that stores them stops halfway, a start or a rebuild of another one takes over after 5 s and
-completes them, with every move of the first attempt. Run processes with the same routes only; two configurations on one database replace
+completes them, with every move of the first attempt. A process that stood still meanwhile, such as a suspended one, notices that it
+lost the row, stores nothing more and reads the paths the other one stored. Run processes with the same routes only; two configurations on one database replace
 each other's paths at every start.
 
 At run time a rebuild is a pipeline, whose steps refuse with the same reason while the start is at it:
@@ -313,8 +319,11 @@ At run time a rebuild is a pipeline, whose steps refuse with the same reason whi
 ["site.planRebuild", { atomic: ["site.applyRebuild"] }, "site.announcePaths"]
 ```
 
-The plan reads everything outside the group; the group writes only the difference, and recomputes
-there the documents saved while the plan was being made. A tail already held keeps its holder, an
+The plan reads everything outside the group. Up to 1,000 changed paths are stored by the group, in one go. A larger
+difference is stored by `site.planRebuild` itself, in small groups like after a change of the configuration, so other requests
+get their turn: saves of routed entries are refused with `site-paths-building` until it is stored, the earlier paths stay in
+use until then, and a later failure of the pipeline does not take it back. The group recomputes the documents saved since the
+plan; after more than 500 of them it stores nothing and refuses with `rebuild-outdated`. A tail already held keeps its holder, an
 unheld one goes to its oldest claimant; the answer `{ indexed, conflicts }` lists every document that
 lost a path, and such a document cannot be saved with that slug until the holder gives it up. Run it
 after migrations, for example on `migrations.applied`.
@@ -343,6 +352,12 @@ entries with two locales of about 17 KB each, on a machine busy with other work 
 | Changed routes: longest pause | 32–42 ms | 31–68 ms | 41–107 ms |
 | Changed routes: new paths in use after | 0.4–0.6 s | 1.5–8.2 s | 13–37 s |
 | First build: the start waits | 0.6 s | 1.8–7.1 s | 11–19 s |
+| `site.planRebuild` with every path changed | 0.6 s | 2.6 s | 49–60 s |
+| `site.planRebuild` with no path changed | 0.4 s | 1.5–1.7 s | 18–21 s |
+| Both: longest pause | 24 ms | 44–61 ms | 0.3–0.4 s, `site.announcePaths` with 100,000 moves |
+
+`site.applyRebuild` then holds the store for about 5 ms. When a save commits between the two steps, the group computes the paths
+again without a pause: 0.1 s with 10,000 entries and 0.7 s with 50,000.
 
 <!-- kestrel-docs:start -->
 ## Generated from the manifest
@@ -369,8 +384,8 @@ entries with two locales of about 17 KB each, on a machine busy with other work 
 | `site.translationRefusals:<arg>` | Add to result.translation what site.indexPath of the pipeline ?deletedBy names refuses once that <arg> translation is gone: published pages below without a path, a published default locale without a slug, a published locale without its required translated fields, a refused parent, or a path that cannot be used | `params.id?`, `result.translation?` | `result.translation.refusals?` | – | { … } | 503 the store is unavailable | – | yes |
 | `site.announcePaths` | After the write's atomic group: patches the in-memory path table from the committed rows and raises site.pathsMoved; never fails the run | – | – | – | – | – | – | no |
 | `site.resumePaths` | Announce path changes a run left unannounced (patches the in-memory path table from the committed rows and raises site.pathsMoved) and prune announced ones older than 7 days | – | `result` | – | { announced: integer, pruned: integer, … } | 503 the store is unavailable | – | no |
-| `site.planRebuild` | Recompute every routed document's paths from content@1 outside any group (adds `rebuild` to the result) | – | `result.rebuild` | – | { rebuild: object, … } | 503 the store is unavailable, or the stored paths are being replaced after a change of the configuration (`details.reason` `site-paths-building`) | – | no |
-| `site.applyRebuild` | Write the planned paths inside one atomic group; saves committed since the plan are recomputed there | `result.rebuild` | `result` | – | { indexed: integer, conflicts: object[], … } | 503 the store is unavailable, or the stored paths are being replaced after a change of the configuration (`details.reason` `site-paths-building`) | – | yes |
+| `site.planRebuild` | Recompute every routed document's paths from content@1 outside any group (adds `rebuild` to the result); more than 1,000 changed paths are stored at once, in small groups, while saves of routed entries are refused | – | `result.rebuild` | – | { rebuild: object, … } | 503 the store is unavailable, or the stored paths are being replaced after a change of the configuration (`details.reason` `site-paths-building`) | – | no |
+| `site.applyRebuild` | Write the planned paths that are not stored yet inside one atomic group; saves committed since the plan are recomputed there | `result.rebuild` | `result` | – | { indexed: integer, conflicts: object[], … } | 503 the store is unavailable, or the stored paths are being replaced after a change of the configuration (`details.reason` `site-paths-building`), or more than 500 entries were saved since the plan (`rebuild-outdated`) | – | yes |
 | `site.indexMounts` | Validate the stored mount assignment and move every document of each collection whose mount page changed; last step of the settings write's atomic group | – | – | – | – | 400 an invalid assignment, or a change moving more than maxCascade paths; 409 a moved document's path is taken; 503 the store is unavailable, or the stored paths are being replaced after a change of the configuration (`details.reason` `site-paths-building`) | – | yes |
 | `site.readTree:<arg>` | Every <arg> with its parent, label, valid paths and live state per locale | – | `result` | – | object[] | 503 the store is unavailable | – | no |
 | `site.route:<arg>` | End the run with { route: { type } } when params.path is reachable and belongs to a routed collection other than <arg>; pass through otherwise | `params.path` | `result?` | – | – (ends: { route: object }) | – | – | no |
@@ -417,6 +432,7 @@ storage reason in `details.reason`, which is none of these.
 | `child` | a page to delete has subpages |
 | `mount` | a collection is mounted on the page to delete |
 | `site-paths-building` | the stored paths are being replaced, by this process or another one; `done` and `total` say how far this one is |
+| `rebuild-outdated` | more than 500 entries were saved between `site.planRebuild` and `site.applyRebuild`, so nothing was stored |
 | `unknown` | the failure names no reason of this list |
 
 ## Instance state

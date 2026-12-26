@@ -39,5 +39,9 @@
     "@michaelthielemann/kestrel-site-default": "workspace:*",
     "@michaelthielemann/kestrel-validate-jsonschema": "workspace:*",
     "@michaelthielemann/kestrel-workflow-default": "workspace:*"
+  },
+  "devDependencies": {
+    "@michaelthielemann/kestrel-bulk-default": "workspace:*",
+    "@michaelthielemann/kestrel-transfer-default": "workspace:*"
   }
 }

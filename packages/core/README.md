@@ -56,7 +56,7 @@ synchronously and with no I/O: `ok: false` means a readiness probe should route 
 `restartRequired: true` means a liveness probe should restart the process rather than retry.
 A module that still works on something in the background, such as building an index, stays ok and adds
 `progress: { what, done, total, failed? }`; `publicProgress(kestrel.health().modules)` answers it as percentages, as
-`http.healthPath` does.
+`http.healthPath` does. `checking: true` in it marks a comparison that refuses nothing, which `publicProgress` leaves out.
 While a run has been going for at least the top-level config `longRunThresholdMs` (default
 300000), it adds one entry `{ module: "kestrel", ok: true, note }` naming each such run, which
 changes neither. A module reaches all three through its

@@ -10835,7 +10835,7 @@
     "/admin/paths/rebuild": {
       "post": {
         "operationId": "rebuildPaths",
-        "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account → Requires a signed-in caller holding at least one configured role; an account without one may only run the pipelines rolelessPipelines names → Requires permission pages.manage → Recompute every routed document's paths from content@1 outside any group (adds `rebuild` to the result) → Write the planned paths inside one atomic group; saves committed since the plan are recomputed there → After the write's atomic group: patches the in-memory path table from the committed rows and raises site.pathsMoved; never fails the run",
+        "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account → Requires a signed-in caller holding at least one configured role; an account without one may only run the pipelines rolelessPipelines names → Requires permission pages.manage → Recompute every routed document's paths from content@1 outside any group (adds `rebuild` to the result); more than 1,000 changed paths are stored at once, in small groups, while saves of routed entries are refused → Write the planned paths that are not stored yet inside one atomic group; saves committed since the plan are recomputed there → After the write's atomic group: patches the in-memory path table from the committed rows and raises site.pathsMoved; never fails the run",
         "tags": [
           "admin"
         ],
@@ -10970,7 +10970,7 @@
             }
           },
           "503": {
-            "description": "the store is unavailable, or the stored paths are being replaced after a change of the configuration (`details.reason` `site-paths-building`)",
+            "description": "the store is unavailable, or the stored paths are being replaced after a change of the configuration (`details.reason` `site-paths-building`); the store is unavailable, or the stored paths are being replaced after a change of the configuration (`details.reason` `site-paths-building`), or more than 500 entries were saved since the plan (`rebuild-outdated`)",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",
@@ -10998,7 +10998,7 @@
     "/admin/publish-all/pages": {
       "post": {
         "operationId": "publishAllPages",
-        "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account → Requires a signed-in caller holding at least one configured role; an account without one may only run the pipelines rolelessPipelines names → Requires permission pages.manage → Re-render every pages → Write redirects.json to the blobstore: editor rules first, then automatic ones (adds `redirects: { rules, skipped, skippedRules }` to the result) → Ask for a sitemap.xml, robots.txt and llms.txt export (and an llms-full.txt export with `llms.full` and a search index export with `search.enabled`) without running it here, and for the data files that show the path of a page",
+        "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account → Requires a signed-in caller holding at least one configured role; an account without one may only run the pipelines rolelessPipelines names → Requires permission pages.manage → Re-render every pages, once the module behind site@1 has brought the addresses of the pages up to date → Write redirects.json to the blobstore: editor rules first, then automatic ones (adds `redirects: { rules, skipped, skippedRules }` to the result) → Ask for a sitemap.xml, robots.txt and llms.txt export (and an llms-full.txt export with `llms.full` and a search index export with `search.enabled`) without running it here, and for the data files that show the path of a page",
         "tags": [
           "admin"
         ],
@@ -11169,7 +11169,7 @@
             }
           },
           "503": {
-            "description": "with dependencies.render \"events\": the export request could not be queued",
+            "description": "a dependency failed, or the addresses of the pages were not up to date in time (`details.reason` `paths-building`, `paths-failed` or `paths-stopping`); with dependencies.render \"events\": the export request could not be queued",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",

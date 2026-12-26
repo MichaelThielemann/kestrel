@@ -1340,8 +1340,19 @@ In 6.x a start compared and computed the paths of every routed entry before the 
 beside the server after one second. After a change of the routes, `prefixPrimary`, `reservedPaths` or a `liveWhen`, saves and deletes of
 routed entries and changes of the mounts are refused with `TRANSIENT` (503, `details.reason` `site-paths-building`,
 `Retry-After: 5`) until every new path is stored; pages are served at the earlier paths meanwhile. A client of these routes shows that as a wait
-and sends the save again. A start that finds nothing to change refuses nothing. A script that saves right after a boot with changed
-routes waits until `http.healthPath` names no `path index` any more. The first start of this major waits for the new paths when it also changes
+and sends the save again. A start that finds nothing to change refuses nothing.
+
+A script that boots the site, works and stops has to wait after a change of the routes, since a stop leaves the new paths to the next
+start and the script would find the earlier ones at every run. `delivery.publishAll` waits by itself, for ten minutes at most; run
+it before the index files and the redirects are exported. A script that saves, or that reads addresses, waits after `start()`:
+
+```ts
+const isBusy = () => kestrel.health().modules.some((entry) => entry.module === "site/default" && entry.ok && entry.progress !== undefined);
+while (isBusy()) await new Promise((resolve) => setTimeout(resolve, 200));
+```
+
+`site.planRebuild` stores more than 1,000 changed paths itself, outside the atomic group of `site.applyRebuild`, and saves are
+refused with the same reason meanwhile. The first start of this major waits for the new paths when it also changes
 the routes, since 6.x did not record which paths it can go on with. A host that calls `createSitePaths` itself calls
 `end()` of the paths before it closes the store. See `docs/operations.md` § The path index after a change of the routes.
 

@@ -179,8 +179,8 @@ function describeSite(site: Instance) {
       errors: { 503: "the store is unavailable" },
     },
     planRebuild: {
-      effect: "read" as const,
-      summary: "Recompute every routed document's paths from content@1 outside any group (adds `rebuild` to the result)",
+      effect: "write" as const,
+      summary: "Recompute every routed document's paths from content@1 outside any group (adds `rebuild` to the result); more than 1,000 changed paths are stored at once, in small groups, while saves of routed entries are refused",
       reads: [],
       writes: ["result.rebuild"],
       extendsOutput: { type: "object", properties: { rebuild: { type: "object" } }, required: ["rebuild"] },
@@ -188,7 +188,7 @@ function describeSite(site: Instance) {
     },
     applyRebuild: {
       effect: "write" as const,
-      summary: "Write the planned paths inside one atomic group; saves committed since the plan are recomputed there",
+      summary: "Write the planned paths that are not stored yet inside one atomic group; saves committed since the plan are recomputed there",
       reads: ["result.rebuild"],
       writes: ["result"],
       output: {
@@ -199,7 +199,7 @@ function describeSite(site: Instance) {
         },
         required: ["indexed", "conflicts"],
       },
-      errors: { 503: UNAVAILABLE_OR_BUILDING },
+      errors: { 503: `${UNAVAILABLE_OR_BUILDING}, or more than 500 entries were saved since the plan (\`rebuild-outdated\`)` },
       atomicSafe: true,
     },
     indexMounts: {
@@ -303,6 +303,8 @@ export default defineModule({
 
   health(site) {
     const building = site.paths?.building() ?? null;
+    const comparing = site.paths?.comparing() ?? null;
+    if (building === null && comparing !== null) return { ok: true, note: comparing.failed ? "the stored paths could not be compared with the entries, and the next attempt follows" : "the stored paths are being compared with the entries", progress: { what: "path index", done: 0, total: 0, checking: true, ...(comparing.failed ? { failed: true } : {}) } };
     if (building === null) return { ok: true };
     const { failed, ...progress } = building;
     return { ok: true, note: progressText("the path index", building), progress: { what: "path index", ...progress, ...(failed ? { failed } : {}) } };
