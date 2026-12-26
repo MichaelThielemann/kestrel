@@ -87,6 +87,27 @@ describe("normalizeHtmlAttributes", () => {
     expect(normalizeHtmlAttributes("img", { src: "javascript:x()", alt: "x" })).toEqual({ alt: "x" });
   });
 
+  it("writes the first white space of a relative address as a percent code where a sanitizer that skips it would find a scheme or another host", () => {
+    const written = (value: string, tag = "a") => normalizeHtmlAttributes(tag, tag === "a" ? { href: value } : { src: value });
+    for (const [value, stored] of [
+      ["Prices 2024: List.pdf", "Prices%202024: List.pdf"], ["Prices new: List.pdf", "Prices%20new: List.pdf"], ["Prices\u00a0new: List.pdf", "Prices%C2%A0new: List.pdf"],
+      ["java script:alert(1)", "java%20script:alert(1)"], ["java<!--x-->script:alert(1)", "java%3C!--x-->script:alert(1)"], ["java\t script:alert(1)", "java\t%20script:alert(1)"],
+      ["/ /files.example/a", "/%20/files.example/a"], [" Prices 2024: List.pdf", " Prices%202024: List.pdf"],
+    ] as const) {
+      expect(written(value), value).toEqual({ href: stored });
+      expect(written(value, "img"), value).toEqual({ src: stored });
+      expect(new URL(stored, "https://site.example/de/page").href, value).toBe(new URL(value, "https://site.example/de/page").href);
+    }
+  });
+
+  it("keeps the white space of an address in which nobody finds a scheme that is not allowed", () => {
+    for (const href of ["https://example.com/a b: c", "/files/Prices 2024: List.pdf", "Prices 2024.pdf", "a b?c: d", "#a b: c", "ht tp://example.com", "mailto:Port office <a@b.example>", "\u00dcber uns: a b", " /a "]) {
+      expect(normalizeHtmlAttributes("a", { href }), href).toEqual({ href });
+    }
+    const src = "data:image/svg+xml,<svg viewBox='0 0 1 1'/>";
+    expect(normalizeHtmlAttributes("img", { src })).toEqual({ src });
+  });
+
   it("drops an id that does not match the id pattern", () => {
     expect(normalizeHtmlAttributes("p", { id: "__x", class: "c" })).toEqual({ class: "c" });
     expect(normalizeHtmlAttributes("p", { id: "ok-1", class: "c" })).toEqual({ id: "ok-1", class: "c" });

@@ -29,6 +29,9 @@ const URL_ATTRIBUTES: ReadonlySet<string> = new Set(["href", "src"]);
 
 const SCHEME = /^([a-z][a-z0-9+.-]*):/i;
 
+const UNSEEN = /[\s\p{Cc}\p{Cf}]/gu;
+const FIRST_UNSEEN = /(?![\t\n\r])[\s\p{Cc}\p{Cf}]/u;
+
 function trimControl(value: string): string {
   let start = 0;
   let end = value.length;
@@ -37,19 +40,34 @@ function trimControl(value: string): string {
   return value.slice(start, end);
 }
 
+function asBrowserReads(value: string): string {
+  return trimControl(value).replace(/[\t\n\r]/g, "");
+}
+
+function isAllowedRead(tagName: string, attribute: string, read: string): boolean {
+  if (/^[\\/]{2}/.test(read)) return false;
+  const scheme = SCHEME.exec(read)?.[1]?.toLowerCase();
+  if (scheme === undefined) return true;
+  const imageSource = tagName.toLowerCase() === "img" && attribute.toLowerCase() === "src";
+  return (imageSource ? HTML_IMG_SCHEMES : HTML_ALLOWED_SCHEMES).includes(scheme);
+}
+
 /**
  * Whether the sanitizer keeps `value` as the `attribute` (`href` or `src`) of `tagName`. The value is read the way a
  * browser reads a URL: surrounding control characters and spaces and every tab and line break are ignored, so
  * `java<tab>script:` is the scheme `javascript`. A reference starting with two slashes or backslashes names another
- * host and is refused; a reference without a scheme is relative and kept.
+ * host and is refused; a reference without a scheme is relative and kept. White space inside ends a scheme, so
+ * `Prices 2024: List.pdf` is relative.
  */
 export function isAllowedHtmlUrl(tagName: string, attribute: string, value: string): boolean {
-  const cleaned = trimControl(value).replace(/[\t\n\r]/g, "");
-  if (/^[\\/]{2}/.test(cleaned)) return false;
-  const scheme = SCHEME.exec(cleaned)?.[1]?.toLowerCase();
-  if (scheme === undefined) return true;
-  const imageSource = tagName.toLowerCase() === "img" && attribute.toLowerCase() === "src";
-  return (imageSource ? HTML_IMG_SCHEMES : HTML_ALLOWED_SCHEMES).includes(scheme);
+  return isAllowedRead(tagName, attribute, asBrowserReads(value));
+}
+
+function plainlyRelative(tagName: string, attribute: string, value: string): string {
+  const address = value.replace(UNSEEN, "").includes("<!--") ? value.replaceAll("<", "%3C") : value;
+  if (isAllowedRead(tagName, attribute, address.replace(UNSEEN, ""))) return address;
+  const start = address.indexOf(trimControl(address));
+  return address.slice(0, start) + address.slice(start).replace(FIRST_UNSEEN, encodeURIComponent);
 }
 
 function forcedRel(rel: string | undefined): string {
@@ -66,8 +84,11 @@ function opensInOtherContext(target: string): boolean {
  * lists: an `id` that does not match {@link HTML_ID_PATTERN} is dropped, an `href` or `src` that
  * {@link isAllowedHtmlUrl} refuses is dropped, the `start` of an `ol` is dropped unless it is a whole number of at most nine digits and its `type`
  * unless it is `1`, `a`, `A`, `i` or `I`, and a link whose `target` is not `_self` gets `rel="noopener
- * noreferrer"` (`opener` removed, other tokens kept). Names are compared without regard to case and, as in an HTML parser, only the first of two names that differ in case only is kept; the order of the
- * attributes is kept and a new `rel` comes last.
+ * noreferrer"` (`opener` removed, other tokens kept). A relative `href` or `src` in which a reader that skips white
+ * space or comments would find a scheme or another host gets the percent code of the first such character
+ * (`Prices%202024: List.pdf`), which leads to the same place. Names are compared without regard to case and, as in an
+ * HTML parser, only the first of two names that differ in case only is kept; the order of the attributes is kept and a
+ * new `rel` comes last.
  */
 export function normalizeHtmlAttributes(tagName: string, attribs: Readonly<Record<string, string>>): Record<string, string> {
   const tag = tagName.toLowerCase();
@@ -79,8 +100,12 @@ export function normalizeHtmlAttributes(tagName: string, attribs: Readonly<Recor
     seen.add(lower);
     if (lower === "id" && !HTML_ID_PATTERN.test(value)) continue;
     if (tag === "ol" && LIST_VALUES.get(lower)?.test(value) === false) continue;
-    if (URL_ATTRIBUTES.has(lower) && !isAllowedHtmlUrl(tag, lower, value)) continue;
-    kept.set(name, value);
+    if (!URL_ATTRIBUTES.has(lower)) {
+      kept.set(name, value);
+      continue;
+    }
+    const read = asBrowserReads(value);
+    if (isAllowedRead(tag, lower, read)) kept.set(name, SCHEME.test(read) ? value : plainlyRelative(tag, lower, value));
   }
   if (tag === "a") {
     const entries = [...kept];

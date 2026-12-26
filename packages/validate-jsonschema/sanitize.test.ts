@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { isAllowedHtmlUrl } from "@michaelthielemann/kestrel-contracts/helpers/html-allowlist";
 import { MarkupRefused } from "@michaelthielemann/kestrel-contracts/helpers/markup";
 import { uncleanTexts } from "./impl.ts";
 import { cleanHtml, sanitize, sanitizeBySchema } from "./sanitize.ts";
@@ -36,6 +37,40 @@ describe("sanitize links", () => {
 
   it("removes an img src that is protocol-relative", () => {
     expect(sanitize('<img src="//evil.example/a.png">')).toBe("<img />");
+  });
+});
+
+describe("sanitize addresses with white space", () => {
+  it("keeps a file name with a colon as the address of a link and of a picture", () => {
+    expect(sanitize('<a href="Prices 2024: List.pdf">x</a><img src="Picture A: Quay.png">')).toBe('<a href="Prices%202024: List.pdf">x</a><img src="Picture%20A: Quay.png" />');
+    expect(sanitize('<a href="java script:alert(1)">x</a>')).toBe('<a href="java%20script:alert(1)">x</a>');
+    expect(sanitize('<img src="\u007fPicture A: Quay.png">')).toBe('<img src="%7FPicture A: Quay.png" />');
+    expect(sanitize('<a href="java\u0001script:alert(1)">x</a><a href="\u00a0ftp://files.example/a">y</a>')).toBe("<a>x</a><a>y</a>");
+  });
+
+  it("keeps every address isAllowedHtmlUrl allows, leading where it led, and changes it only once", () => {
+    const parts = ["a", "Quay", "javascript", "ftp", "https", ":", ":", "//", "/", "\\", " ", " ", "\t", "\u00a0", "\u0001", "\u007f", "\u0085", "\u009f", "\u00ad", "\u200b", "\u2003", "<!--", "-->", "%20", "?", "#", ".", "7"];
+    const site = "https://site.example/de/page";
+    const escaped = (value: string) => value.replaceAll("&", "&amp;").replaceAll('"', "&quot;");
+    let state = 7;
+    const next = (n: number) => {
+      state = (Math.imul(state, 1103515245) + 12345) & 0x7fffffff;
+      return (state >>> 8) % n;
+    };
+    let kept = 0;
+    for (let round = 0; round < 20_000; round++) {
+      const address = Array.from({ length: 1 + next(7) }, () => parts[next(parts.length)]).join("");
+      const text = `<img src="${escaped(address)}">`;
+      const stored = sanitize(text);
+      const [, src] = /src="([^"]*)"/.exec(stored) ?? [];
+      expect(src !== undefined, JSON.stringify(address)).toBe(isAllowedHtmlUrl("img", "src", address));
+      if (src === undefined) continue;
+      kept += 1;
+      const read = src.replaceAll("&lt;", "<").replaceAll("&gt;", ">").replaceAll("&amp;", "&");
+      if (URL.canParse(address, site)) expect(new URL(read, site).href, JSON.stringify(address)).toBe(new URL(address, site).href);
+      expect(sanitize(stored), JSON.stringify(address)).toBe(stored);
+    }
+    expect(kept).toBeGreaterThan(5_000);
   });
 });
 

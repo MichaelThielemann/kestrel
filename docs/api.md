@@ -481,7 +481,10 @@ s sub sup small mark ul ol li dl dt dd figure figcaption table thead tbody tfoot
 span div`), `a[href title target rel data-kestrel-broken]` (every `target` except `_self`, in any
 case, gets `rel="noopener noreferrer"`, and `opener` is removed from `rel`), `img[src alt title width height loading]`, `th`/`td[colspan
 rowspan]`, `ol[start type]` with a whole number of at most nine digits and one of `1 a A i I`, `id class lang dir` on any tag, and the schemes `http https mailto tel kestrel` (`data` only
-in `img[src]`; a link starting with `//` or a backslash pair is removed). Everything else — `script`, `iframe`, `style`, event handlers, `javascript:` — is
+in `img[src]`; a link starting with `//` or a backslash pair is removed). An address with white space in front of its first
+colon, such as `Prices 2024: List.pdf`, has no scheme and stays; that white space is stored as a percent code
+(`Prices%202024: List.pdf`), and so are a soft hyphen or a zero-width character there and `<!--` anywhere in an address;
+the address leads to the same place. Everything else — `script`, `iframe`, `style`, event handlers, `javascript:` — is
 removed. The list and these rules live in
 [`../packages/contracts/src/helpers/html-allowlist.ts`](../packages/contracts/src/helpers/html-allowlist.ts)
 (`@michaelthielemann/kestrel-contracts/helpers/html-allowlist`), which has no imports and is meant for

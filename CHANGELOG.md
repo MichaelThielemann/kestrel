@@ -2515,6 +2515,11 @@ section and later are checked against the rule reference.
 
 ### Fixed
 
+- `validate-jsonschema`, `contracts`: a link or a picture in a text with HTML keeps an address with white space in front of its
+  first colon, such as `Prices 2024: List.pdf`. A save removed it without naming it, although it has no scheme and leads
+  to a file beside the page. The first white space is now stored as a percent code, `Prices%202024: List.pdf`, which leads
+  to the same place and which no other sanitizer takes for a scheme; a soft hyphen or a zero-width character there and
+  `<!--` anywhere in an address are stored as percent codes in the same way. Affected: 5.0.0 to 6.1.0.
 - `contracts`: a server whose working directory was removed, such as by a deployment that deletes the old release folder,
   spun at full load and could not be stopped once it created a directory under a relative path, with Node 22. It now
   fails that once and names the cause and the fix. Affected: up to 6.1.0.
