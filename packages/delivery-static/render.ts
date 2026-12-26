@@ -241,8 +241,15 @@ export function createRender(rt: Runtime) {
   const publish: Delivery["publish"] = async (type, id) => {
     typeConfig(type);
     const out: PublishStatus[] = [];
-    for (const locale of locales.length > 0 ? locales : [undefined]) {
+    const wanted = locales.length > 0 ? locales : [undefined];
+    for (const [at, locale] of wanted.entries()) {
       const outcome = await publishLocale(type, id, locale);
+      if (isErr(outcome) && outcome.error.details?.reason === "site-paths-building") {
+        for (const unsent of wanted.slice(at)) {
+          const owed = await rt.marking.owe({ type, docId: id, locale: unsent ?? "" });
+          if (isErr(owed)) return owed;
+        }
+      }
       if (isErr(outcome)) return outcome;
       const { cause } = outcome.value;
       if (cause !== undefined) logger.error("delivery/static: could not store the files of a page, its status shows the error", { type, docId: id, locale: locale ?? "", ...errorData(cause) });

@@ -101,12 +101,16 @@ function interrupted(meanwhile: () => Promise<void>, unaddressed: () => boolean 
   return {
     ...siteModule,
     async setup(config, deps) {
-      const site = boundaryCast<Site>(await siteModule.setup(boundaryCast(config, "host"), deps), "host");
-      const resolveLinks: Site["resolveLinks"] = async (type, document, options) => {
+      const site = boundaryCast<Site & { pathsCurrent?: () => Promise<unknown> }>(await siteModule.setup(boundaryCast(config, "host"), deps), "host");
+      const { pathsCurrent } = site;
+      const first = async (): Promise<void> => {
         if (isDue()) await meanwhile();
+      };
+      const resolveLinks: Site["resolveLinks"] = async (type, document, options) => {
+        if (pathsCurrent === undefined) await first();
         return site.resolveLinks(type, document, options);
       };
-      return { ...site, resolveLinks, pathOf: (...args: Parameters<Site["pathOf"]>) => (unaddressed() ? null : site.pathOf(...args)) };
+      return { ...site, ...(pathsCurrent === undefined ? {} : { pathsCurrent: async () => (await first(), pathsCurrent()) }), resolveLinks, pathOf: (...args: Parameters<Site["pathOf"]>) => (unaddressed() ? null : site.pathOf(...args)) };
     },
   };
 }
@@ -139,44 +143,89 @@ describe("a render of one process that another one saves into", () => {
   });
 });
 
-describe("a render while another process replaces the stored paths", () => {
-  it("delivers nothing and tries again once the paths are stored", async () => {
+describe("while another process replaces the stored paths", () => {
+  async function locked() {
     const dir = tempDir("kestrel-two-processes-");
     const other = createPersistenceSqlite({ file: join(dir, "site.db") });
     await other.ensureCollection(META, META_SCHEMA);
     const rebuild = createBuildLock(other);
-    let replacing = false;
-    let renaming = false;
-    const meanwhile = async () => {
+    let armed = false;
+    let taken = false;
+    const take = async () => {
       await rebuild.acquire(() => {});
-      replacing = true;
+      taken = true;
     };
-    let pending = true;
-    const site = await bootMovedSite({
-      dir,
-      queued: false,
-      shared: true,
-      retrySeconds: 1,
-      modules: {
-        site: interrupted(meanwhile, () => false, () => renaming && pending && !(pending = false)),
-      },
-    });
+    const site = await bootMovedSite({ dir, queued: false, shared: true, retrySeconds: 1, modules: { site: interrupted(take, () => false, () => armed && !(armed = false)) } });
     running.push(site);
+    return { dir, site, other, rebuild, take, arm: () => void (armed = true), taken: () => taken };
+  }
+  const title = (dir: string, path: string) => staticAnswer(dir, path).title;
+
+  it("delivers nothing and tries again once the paths are stored", async () => {
+    const { dir, site, other, rebuild, arm, taken } = await locked();
     const target = await site.create("target");
     await site.create("linking", { title: `kestrel:pages:${target}` });
-    const linked = () => staticAnswer(dir, "/linking").title;
+    const linked = () => title(dir, "/linking");
     await expect.poll(linked).toBe("/target – Kestrel");
 
-    renaming = true;
+    arm();
     await site.run("updatePage", { id: target, payload: { slug: "renamed" } });
-    await expect.poll(() => replacing).toBe(true);
+    await expect.poll(taken).toBe(true);
     const refused = await site.attempt("publishAllPages");
-    expect([refused.status, refused.error]).toEqual([503, expect.stringContaining("another process of this database is replacing them")]);
+    expect([refused.status, refused.error]).toEqual([503, expect.stringContaining("the stored paths are being replaced")]);
     await pause(1_500);
     expect([linked(), file(dir, "/target"), file(dir, "/renamed")]).toEqual(["/target – Kestrel", true, false]);
 
     await rebuild.release();
     await expect.poll(() => [linked(), file(dir, "/target"), file(dir, "/renamed")], { timeout: 15_000 }).toEqual(["/renamed – Kestrel", false, true]);
     other.close();
+  });
+
+  it.each([
+    ["an edit of a delivered page", "edited", async (site: MovedSite) => ({ id: await site.create("edited"), write: "updatePage" })],
+    ["a page that was never delivered", "fresh", async () => ({ id: undefined, write: "createPage" })],
+  ])("delivers %s afterwards, which the publish of its save could not", async (_what, slug, prepared) => {
+    const { dir, site, other, rebuild, arm, taken } = await locked();
+    const { id, write } = await prepared(site);
+    if (id !== undefined) await expect.poll(() => title(dir, `/${slug}`)).toBe(`${slug} – Kestrel`);
+
+    arm();
+    await site.attempt(write, { ...(id === undefined ? {} : { id }), payload: { slug, title: "after", status: "published" } });
+    await expect.poll(taken).toBe(true);
+    await pause(300);
+    expect(title(dir, `/${slug}`)).not.toBe("after – Kestrel");
+
+    await rebuild.release();
+    await expect.poll(() => title(dir, `/${slug}`), { timeout: 15_000 }).toBe("after – Kestrel");
+    other.close();
+  });
+
+  it("answers a read of a page with the links it has", async () => {
+    const { site, other, rebuild, take } = await locked();
+    const target = await site.create("target");
+    await site.create("linking", { title: `kestrel:pages:${target}` });
+    await take();
+    const read = await site.kestrel.run("readLinked", { trigger: { kind: "http", name: "test" }, params: { path: "linking" } });
+    expect([read.status, read.result]).toMatchObject([200, { title: "/target" }]);
+    await rebuild.release();
+    other.close();
+  });
+
+  it("delivers again when a process that starts takes over from one that died with the lock", async () => {
+    const { dir, site, other, take } = await locked();
+    await site.create("kept");
+    await expect.poll(() => title(dir, "/kept")).toBe("kept – Kestrel");
+    await take();
+    other.close();
+
+    const refused = await site.attempt("publishAllPages");
+    expect(refused.status).toBe(503);
+    await pause(6_000);
+    expect((await site.attempt("publishAllPages")).status).toBe(503);
+    expect((await site.kestrel.run("readLinked", { trigger: { kind: "http", name: "test" }, params: { path: "kept" } })).status).toBe(200);
+
+    running.push(await bootMovedSite({ dir, queued: false, shared: true }));
+    await expect.poll(async () => (await site.attempt("publishAllPages")).status, { timeout: 15_000 }).toBe(200);
+    expect(title(dir, "/kept")).toBe("kept – Kestrel");
   });
 });

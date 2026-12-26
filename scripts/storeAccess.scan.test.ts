@@ -8,7 +8,6 @@ const packages = resolve(dirname(fileURLToPath(import.meta.url)), "../packages")
 const STORES_AS_GIVEN: Readonly<Record<string, string>> = {
   "authn-multi": "account names are corrected and their author told; ids are UUIDs, and the reset links and recoveries hold what the server made",
   "content-default": "the fields of a document are corrected and their author told; slugs, locales and ids have a pattern",
-  "events-queue": "the store itself only says whether it is exclusive; the rows go through the view",
   "images-default": "the check of the storage layout reads the store itself; the rows go through the view",
   "media-default": "texts, tool and model are corrected and their author told; file names and folders have a pattern",
   "mfa-totp": "the id of an account and what the server made",

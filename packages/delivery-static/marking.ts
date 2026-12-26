@@ -4,12 +4,14 @@ import { errorData } from "@michaelthielemann/kestrel/logger";
 import { statusIdOf, type OutputRef } from "./keys.ts";
 import type { DeliveryError, RowState, StatusRow } from "./types.ts";
 import { MARKABLE, REMARKABLE, MARK_CHUNK, OUTPUT_STALE, STATUS } from "./constants.ts";
-import { chunks, errorText, transient } from "./helpers.ts";
+import { chunks, errorText, transient, unrendered } from "./helpers.ts";
 import type { Runtime } from "./runtime.ts";
+
+const EVERY_STATE: RowState[] = ["draft", "live", "error", "withheld", "deleted"];
 
 export function createMarking(rt: Runtime) {
   const { db, logger, events, now, dependencies, deliveredTypes, deliveredLocales, state } = rt.env;
-  const { dbFailure, pagedRows } = rt.base;
+  const { dbFailure, pagedRows, readRow } = rt.base;
 
   const dispatch = async (rows: readonly StatusRow[]): Promise<Result<void, DeliveryError>> => {
     if (rows.length === 0) return ok();
@@ -65,6 +67,22 @@ export function createMarking(rt: Runtime) {
     return ok();
   };
 
+  const owe = async (output: OutputRef): Promise<Result<void, DeliveryError>> => {
+    const found = await readRow(output.type, output.docId, output.locale);
+    if (isErr(found)) return found;
+    let row = found.value;
+    if (row === null) {
+      const at = now();
+      const created = await db.createOne<StatusRow>(STATUS, { ...unrendered(output, at), staleAt: at, staleToken: randomUUID(), staleRetryAt: at });
+      if (!isErr(created)) return dispatch([created.value]);
+      if (created.error.code !== "CONFLICT") return err(dbFailure(created.error));
+      const raced = await readRow(output.type, output.docId, output.locale);
+      if (isErr(raced)) return raced;
+      row = raced.value;
+    }
+    return row === null ? ok() : remark(row.id, output, "that a publish could not render", EVERY_STATE);
+  };
+
   const markOwners = async (path: string): Promise<Result<void, DeliveryError>> => {
     const owners = await db.findMany<StatusRow>(STATUS, { path, state: { in: MARKABLE } }, { limit: 10 });
     if (isErr(owners)) return err(dbFailure(owners.error));
@@ -74,5 +92,5 @@ export function createMarking(rt: Runtime) {
     return ok();
   };
 
-  return { dispatch, dispatchToken, writeMarks, markRows, remark, markOwners };
+  return { dispatch, dispatchToken, writeMarks, markRows, remark, owe, markOwners };
 }

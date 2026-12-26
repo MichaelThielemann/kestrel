@@ -446,7 +446,12 @@ export async function createSitePaths(config: RoutesConfig, deps: SitePathsDeps)
       ? {
           refresh: () =>
             guarded(async () => {
-              if (!(await stock.catchUp(createPacer()))) throw new Abort(failure("TRANSIENT", "site/default: the paths cannot be brought up to date: another process of this database is replacing them; try again once it is done", { details: { reason: "site-paths-building" } }));
+              if (!(await stock.catchUp(createPacer()))) throw new Abort(
+                failure("TRANSIENT", "site/default: the paths cannot be brought up to date, because the stored paths are being replaced", {
+                  details: { reason: "site-paths-building" },
+                  hint: "try again once they are stored; when the process that stores them has stopped before it was done, start it again, or restart this one",
+                }),
+              );
             }),
         }
       : {}),

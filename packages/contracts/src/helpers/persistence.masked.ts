@@ -20,9 +20,10 @@ function masked<T>(filter: T): T {
  * the text of an error. A character a text column does not hold is written there as an escape, see
  * {@link maskUnstorableCharacters}, so such a value never makes the write fail; a filter looks for it in the same form.
  * What stands inside an object or a list is stored as it is. A text somebody typed does not go this way: it is
- * corrected in front of the write and its author is told, see `corrections.texts`.
+ * corrected in front of the write and its author is told, see `corrections.texts`. `exclusive` is passed on from a
+ * persistence that reports whether other processes may open the store.
  */
-export function maskedPersistence(db: Persistence): Persistence {
+export function maskedPersistence(db: Persistence & { readonly exclusive?: boolean }): Persistence & { readonly exclusive?: boolean } {
   function findMany<T extends Document>(collection: string, filter: Filter, options: FindManyOptions & { withTotal: true }): Promise<Result<Page<T>, PersistenceError>>;
   function findMany<T extends Document>(collection: string, filter: Filter, options?: FindManyOptions & { withTotal?: false | undefined }): Promise<Result<PageWithoutTotal<T>, PersistenceError>>;
   function findMany<T extends Document>(collection: string, filter: Filter, options?: FindManyOptions): Promise<Result<PageWithoutTotal<T> & { total?: number }, PersistenceError>>;
@@ -30,6 +31,7 @@ export function maskedPersistence(db: Persistence): Persistence {
     return db.findMany<T>(collection, masked(filter), options);
   }
   return {
+    ...(db.exclusive === undefined ? {} : { exclusive: db.exclusive }),
     ensureCollection: (name, schema, options) => db.ensureCollection(name, schema, options),
     createOne: <T extends Document>(collection: string, data: NewDocument<T>) => db.createOne<T>(collection, row(data)),
     createMany: <T extends Document>(collection: string, data: NewDocument<T>[]) => db.createMany<T>(collection, data.map(row)),

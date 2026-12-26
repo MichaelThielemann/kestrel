@@ -297,7 +297,8 @@ export default defineModule({
       maxCascade: config.maxCascade,
     });
     checkRoutedModel(routes, content.model(), deps.logger);
-    const paths = await createSitePaths(routes, { content, db: ownedPersistence(maskedPersistence(db), "site/default", COLLECTIONS), events, logger: deps.logger, shared: Reflect.get(db, "exclusive") === false, ...(deps.bootStartedAt === undefined ? {} : { bootedAt: deps.bootStartedAt }) });
+    const view = maskedPersistence(db);
+    const paths = await createSitePaths(routes, { content, db: ownedPersistence(view, "site/default", COLLECTIONS), events, logger: deps.logger, shared: view.exclusive === false, ...(deps.bootStartedAt === undefined ? {} : { bootedAt: deps.bootStartedAt }) });
     return createSiteDefault(content, paths);
   },
 

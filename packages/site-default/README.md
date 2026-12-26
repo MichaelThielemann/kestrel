@@ -57,8 +57,11 @@ save may change. The in-memory table answers requests. Several processes can ser
 (`allowConcurrentProcesses: true` in `persistence-sqlite`): each of them then reads what the others
 stored before `resolve`, `resolveLinks` or a save answers, and `delivery-static` removes no file of a
 page by a path that another process has changed meanwhile. `pathOf` and the preview answer from the
-table as it was last brought up to date. While another process replaces the stored paths, `resolve`
-answers from the paths it has and `resolveLinks` answers `TRANSIENT`. This holds since 7.0.0: in
+table as it was last brought up to date. While the stored paths are being replaced, `resolve` and
+`resolveLinks` answer from the paths they have, and `delivery-static` renders nothing: a publish
+answers `TRANSIENT`, and the page stays marked and is rendered once the paths are stored. A process
+that stopped while it replaced them keeps that state until a start or a rebuild of another one takes
+over, see above. This holds since 7.0.0: in
 6.0.0 to 6.1.0 such a process answered with old paths, and a publish by it could remove the files of
 a renamed page.
 

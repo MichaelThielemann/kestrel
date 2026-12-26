@@ -2,7 +2,7 @@ import { failure, type KestrelError } from "@michaelthielemann/kestrel-contracts
 import { STORAGE_REASONS, storageReasonOf } from "@michaelthielemann/kestrel-contracts/helpers/storage-reason";
 import type { ObservedRead } from "@michaelthielemann/kestrel/reads";
 import type { IndexEntry } from "./entries.ts";
-import type { OutputRef } from "./keys.ts";
+import { statusIdOf, type OutputRef } from "./keys.ts";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 import { storageCauseOf } from "./reasons.ts";
 import type { Change, DeliveryError, ExportOutcome, SetPlan, StatusRow, WithheldReason } from "./types.ts";
@@ -146,4 +146,39 @@ export function withheldWithoutFiles(row: Pick<StatusRow, "writtenKeys" | "withh
 /** The stored `sourceUpdatedAt`, or `null` when the row was written again without it. */
 export function sourceOf(row: StatusRow): number | null {
   return row.sourceRowVersion === row.version ? (row.sourceUpdatedAt ?? null) : null;
+}
+
+/** The status row of an output nothing has been rendered for. */
+export function unrendered(output: OutputRef, at: number): StatusRow {
+  return {
+    id: statusIdOf(output.type, output.docId, output.locale),
+    type: output.type,
+    docId: output.docId,
+    locale: output.locale,
+    state: "draft",
+    path: null,
+    writtenKeys: null,
+    writtenHashes: null,
+    error: null,
+    errorReason: null,
+    failedPath: null,
+    failedAsset: null,
+    withheld: null,
+    publishedAt: null,
+    updatedAt: at,
+    sourceUpdatedAt: null,
+    sourceRowVersion: 1,
+    version: 1,
+    depSet: null,
+    depCount: null,
+    staleAt: null,
+    staleToken: null,
+    staleRetryAt: null,
+    staleAttempts: 0,
+    staleError: null,
+    staleReason: null,
+    claimedBy: null,
+    claimedAt: null,
+    pendingRemoval: null,
+  };
 }

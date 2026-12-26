@@ -9,7 +9,7 @@ import type { MediaFiles } from "@michaelthielemann/kestrel-contracts/media";
 import type { MediaView } from "@michaelthielemann/kestrel-contracts/media-view";
 import type { Document, Persistence } from "@michaelthielemann/kestrel-contracts/persistence2";
 import type { Renderer, RenderWithheld } from "@michaelthielemann/kestrel-contracts/renderer2";
-import type { Site } from "@michaelthielemann/kestrel-contracts/site";
+import type { Site, SiteError } from "@michaelthielemann/kestrel-contracts/site";
 import type { Logger } from "@michaelthielemann/kestrel/logger";
 import type { ObservedRead } from "@michaelthielemann/kestrel/reads";
 import type { DependencyKind } from "./keys.ts";
@@ -286,7 +286,8 @@ export interface MovedPath {
 
 export interface DeliveryDeps {
   content: Content;
-  site: Site;
+  /** With `pathsCurrent`, no links are resolved while it fails, so nothing is rendered from older paths. */
+  site: Site & { pathsCurrent?: () => Promise<Result<void, SiteError>> };
   renderer: Renderer;
   blobs: Blobstore;
   db: Persistence;

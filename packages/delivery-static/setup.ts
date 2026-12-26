@@ -1,3 +1,4 @@
+import type { Site } from "@michaelthielemann/kestrel-contracts/site";
 import { blockFieldProblem } from "@michaelthielemann/kestrel-contracts/helpers/blocks";
 import { isErr } from "@michaelthielemann/kestrel-contracts/errors";
 import { logWarn } from "@michaelthielemann/kestrel/logger";
@@ -10,6 +11,19 @@ import { normalizeSiteUrl } from "./site-url.ts";
 import { createState, type Env } from "./runtime.ts";
 import type { Config, DeliveryDeps, StateRow, StatusRow } from "./types.ts";
 import { CHANGES, DEPENDENCIES, DEPENDENCY_SETS, ORPHANS, STATE, STATUS } from "./constants.ts";
+
+function currentSite(site: DeliveryDeps["site"]): Site {
+  const { pathsCurrent } = site;
+  if (pathsCurrent === undefined) return site;
+  return {
+    resolve: (type, path, options) => site.resolve(type, path, options),
+    pathOf: (type, document, options) => site.pathOf(type, document, options),
+    async resolveLinks(type, document, options) {
+      const current = await pathsCurrent();
+      return isErr(current) ? current : site.resolveLinks(type, document, options);
+    },
+  };
+}
 
 export async function prepareEnv(config: Config, deps: DeliveryDeps, now: () => number): Promise<Env> {
   const { content, site, renderer, blobs, db, logger } = deps;
@@ -97,7 +111,7 @@ export async function prepareEnv(config: Config, deps: DeliveryDeps, now: () => 
   return {
     config: data.size === 0 || config.reservedPaths.includes(dataRoot) ? config : { ...config, reservedPaths: [...config.reservedPaths, dataRoot] },
     content,
-    site,
+    site: currentSite(site),
     renderer,
     blobs,
     db,

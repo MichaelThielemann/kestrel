@@ -92,6 +92,11 @@ export interface SiteDefault extends Site {
   model(): ContentModel;
   /** The path index of the routed types; absent without `routes`. */
   readonly paths: SitePaths | undefined;
+  /**
+   * Brings the paths up to what is stored, for a caller that must not go by older ones; `resolve` and `resolveLinks`
+   * answer from those they have when this fails. Absent when no other process can write them.
+   */
+  pathsCurrent?: () => Promise<Result<void, SiteError>>;
 }
 
 function isTransient(error: ContentError): error is SiteError {
@@ -207,15 +212,25 @@ export function createSiteDefault(content: Content, paths?: SitePaths): SiteDefa
     return ok(passes.value ? pathOfTail(table.format, row.tail, locale, rules.prefixPrimary) : null);
   }
 
+  const refresh = paths?.refresh;
+
   return {
     model: () => content.model(),
     paths,
+    ...(refresh === undefined
+      ? {}
+      : {
+          async pathsCurrent(): Promise<Result<void, SiteError>> {
+            const current = await unobserved(refresh);
+            return isErr(current) ? err(transientOnly(current.error)) : ok(undefined);
+          },
+        }),
 
     async resolve(type, path, options = {}): Promise<Result<ContentDocument | null, SiteError>> {
       typeOf(type);
       const route = paths?.route(type);
       const rules = rulesOf(options.rules, type, route);
-      if (route && paths?.refresh) await unobserved(paths.refresh);
+      if (route && refresh) await unobserved(refresh);
       return paths && route ? resolveRouted(paths, type, path, rules, route) : resolveUnrouted(type, path, rules);
     },
 
@@ -241,10 +256,7 @@ export function createSiteDefault(content: Content, paths?: SitePaths): SiteDefa
       const locale = options.locale ?? document._locale ?? model.defaultLocale;
       const refs = new Set<string>();
       for (const [k, v] of Object.entries(document)) if (!k.startsWith("_") && k !== "id") for (const r of collectInternalRefs(v)) refs.add(`${r.type}:${r.id}`);
-      if (paths?.refresh) {
-        const current = await unobserved(paths.refresh);
-        if (isErr(current)) return err(transientOnly(current.error));
-      }
+      if (refresh) await unobserved(refresh);
       if (refs.size === 0) return ok(document);
       const paths_ = new Map<string, string | null>();
       const links: Record<string, LinkTarget> = {};
