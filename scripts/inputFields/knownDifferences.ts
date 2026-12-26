@@ -194,9 +194,9 @@ export const KNOWN_LIMITS: readonly KnownLimits[] = [
   },
   {
     kind: "multi-line text",
-    limits: { 2000: ["publish", "unpublish"].flatMap((transition) => at(`workflow/default workflow.apply:news?transition=${transition}`, "$.comment")) },
-    others: { limit: "none", fields: 14 },
-    reason: "The comment of a transition declares 2000. The content model has no limit for a text, and the 2000 for the texts of a file are checked in the media module, not declared.",
+    limits: { 2000: [...["publish", "unpublish"].flatMap((transition) => at(`workflow/default workflow.apply:news?transition=${transition}`, "$.comment")), ...["media.update", "media.importTexts"].flatMap((step) => at(`media/default ${step}`, "$.alt", "$.title", "$.description"))] },
+    others: { limit: "none", fields: 8 },
+    reason: "The comment of a transition and the texts of a file declare 2000. The content model has no limit for a text, and a transfer file's own schema leaves the texts of a file to the step that writes them.",
   },
   {
     kind: "one-line text",
