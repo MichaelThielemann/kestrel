@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cleaningGuard, cutOffElement, MARKUP_DEPTH_LIMIT, MARKUP_FRAME_LIMIT, MARKUP_LIMIT, markupLoss, MarkupRefused, mergedMarkupLoss, tallyMarkup } from "./markup.ts";
+import { cleaningGuard, cutOffElement, MARKUP_DEPTH_LIMIT, MARKUP_FORMATTING_LIMIT, MARKUP_FRAME_LIMIT, MARKUP_LIMIT, markupLoss, MarkupRefused, mergedMarkupLoss, tallyMarkup } from "./markup.ts";
 
 describe("helpers/markup", () => {
   it("adds up what has the same name and keeps the order of the first of each", () => {
@@ -47,16 +47,45 @@ describe("helpers/markup", () => {
 
   it("counts the elements that are open, and with a cleaning the iframe elements and the texts directly in one", () => {
     const { onOpenTag, onCloseTag, textFilter } = cleaningGuard();
-    for (let n = 1; n < MARKUP_DEPTH_LIMIT; n += 1) onOpenTag("b");
-    onOpenTag("iframe");
-    expect(() => onOpenTag("b")).toThrow(new MarkupRefused("markup-too-deep"));
-    onCloseTag("b");
-    onCloseTag("p");
+    for (let n = 1; n < MARKUP_DEPTH_LIMIT; n += 1) onOpenTag("b", {});
+    onOpenTag("iframe", {});
+    expect(() => onOpenTag("b", {})).toThrow(new MarkupRefused("markup-too-deep"));
+    onCloseTag("b", false);
+    onCloseTag("p", false);
     for (let n = 1; n < MARKUP_FRAME_LIMIT; n += 1) expect(textFilter("&lt;")).toBe("&lt;");
     expect(() => textFilter("a")).toThrow(new MarkupRefused("frames-too-complex"));
-    onCloseTag("iframe");
+    onCloseTag("iframe", false);
     expect(textFilter("a")).toBe("a");
-    expect(() => onOpenTag("iframe")).toThrow(new MarkupRefused("frames-too-complex"));
+    expect(() => onOpenTag("iframe", {})).toThrow(new MarkupRefused("frames-too-complex"));
+  });
+
+  it("adds up the formatting open at the start of each block, for all texts it is given one count for", () => {
+    const read = { frames: 0, formatting: 0 };
+    const reading = (tags: string): number => {
+      const { onOpenTag, onCloseTag } = cleaningGuard(read);
+      const before = read.formatting;
+      for (const tag of tags.split(" ")) {
+        const [, end, name = "", id] = /^([/~]?)([a-z-]+)(?:#(.*))?$/.exec(tag) ?? [];
+        if (end === "") onOpenTag(name, id === undefined ? {} : { id });
+        else onCloseTag(name, end === "~");
+      }
+      return read.formatting - before;
+    };
+    expect(reading("p b i a /a /i /b /p p b /b /p")).toBe(0);
+    expect(reading("b p span /span br ~br mark /mark /p p /p /b p /p")).toBe(2);
+    expect(reading("b i a p a /a /p x-y /x-y")).toBe(5);
+    expect(reading("p b ~b /p p /p div /div")).toBe(2);
+    expect(reading("b b b b b p /p /b /b p /p /b p /p")).toBe(8);
+    expect(reading("b#1 b#2 b#3 b#4 p /p")).toBe(4);
+    expect(reading("b table td ~td ~table /b p /p")).toBe(3);
+    expect(reading("b#1 b#2 a td ~td /a /b /b p /p")).toBe(6);
+    expect(reading("b div ~div /b b div ~div /b b div ~div /b b div ~div /b p /p")).toBe(12);
+    expect(reading("p ~p b /b div /div")).toBe(0);
+    read.formatting = MARKUP_FORMATTING_LIMIT - 1;
+    expect(reading("b p /p /b p /p")).toBe(1);
+    expect(reading("p /p")).toBe(0);
+    expect(() => reading("b p")).toThrow(new MarkupRefused("formatting-too-complex"));
+    expect(reading("p b /b /p")).toBe(0);
   });
 
   it("asks the parser for a tag that is cut off only when the text has more tags than it opened", () => {

@@ -14,10 +14,19 @@ export const MARKUP_DEPTH_LIMIT = 512;
  */
 export const MARKUP_FRAME_LIMIT = 1000;
 
+/**
+ * How many elements of formatting, such as `<b>` or a link, may be open at the starts of the blocks in the texts of one
+ * field, added up over all these blocks. A browser builds formatting that a paragraph ends inside of again in each block
+ * after it: 72 KiB became 4 million elements, which stopped the tab for half a minute. Below this number it builds at most
+ * 40,000 of them.
+ */
+export const MARKUP_FORMATTING_LIMIT = 20_000;
+
 /** The values `details.reason` takes for a text or a file that is not read to its end, with the situation each one stands for. */
 export const MARKUP_REASONS = {
   "markup-too-deep": "a text or a file has more elements inside each other than are read",
   "frames-too-complex": "the texts of a field have more iframe elements, and pieces of text in them, than are read",
+  "formatting-too-complex": "the texts of a field have formatting, such as bold or a link, around more paragraphs and other blocks than are read",
 } as const;
 
 export type MarkupReason = keyof typeof MARKUP_REASONS;
@@ -25,9 +34,22 @@ export type MarkupReason = keyof typeof MARKUP_REASONS;
 const FOUND: Record<MarkupReason, string> = {
   "markup-too-deep": `has more than ${MARKUP_DEPTH_LIMIT} elements inside each other`,
   "frames-too-complex": `brings the field over ${MARKUP_FRAME_LIMIT} iframe elements and pieces of text in them`,
+  "formatting-too-complex": `brings the formatting open at the starts of the blocks of the field, added up, over ${MARKUP_FORMATTING_LIMIT} elements`,
 };
 
-/** Thrown while a text or a file is read that is over {@link MARKUP_DEPTH_LIMIT} or {@link MARKUP_FRAME_LIMIT}. */
+const LIMITS: Record<MarkupReason, number> = {
+  "markup-too-deep": MARKUP_DEPTH_LIMIT,
+  "frames-too-complex": MARKUP_FRAME_LIMIT,
+  "formatting-too-complex": MARKUP_FORMATTING_LIMIT,
+};
+
+const EFFECTS: Record<MarkupReason, string> = {
+  "markup-too-deep": "reading it could keep the server busy",
+  "frames-too-complex": "reading them could keep the server busy",
+  "formatting-too-complex": "a browser builds it again for each block, which could stop the page",
+};
+
+/** Thrown while a text or a file is read that is over {@link MARKUP_DEPTH_LIMIT}, {@link MARKUP_FRAME_LIMIT} or {@link MARKUP_FORMATTING_LIMIT}. */
 export class MarkupRefused extends Error {
   readonly reason: MarkupReason;
   /** The JSON Pointer to the text inside the value that was read, empty for the value itself. */
@@ -79,30 +101,106 @@ export function nestingGuard(): NestingGuard {
   return { onOpenTag, onCloseTag };
 }
 
-/** How many `<iframe>` elements and pieces of text directly in them were read. */
-export interface FrameCount {
+/** What the texts of one field were found to have so far. */
+export interface CleaningCount {
+  /** The `<iframe>` elements and the pieces of text directly in them. */
   frames: number;
+  /**
+   * The elements of formatting open at the starts of blocks, added up as a browser goes on with them: one that ends with its
+   * block goes on after it, and so does one whose end tag stands inside an element that began after it, such as a table cell.
+   * There is one link at a time, and of elements that are alike three count.
+   */
+  formatting: number;
 }
 
-/** A {@link NestingGuard} for cleaning one text once with `sanitize-html`, where `<iframe>` is taken out. */
-export interface CleaningGuard extends NestingGuard {
+/** Adds `elements` of formatting open at the start of a block to `read`. Throws {@link MarkupRefused} for the first one above {@link MARKUP_FORMATTING_LIMIT}. */
+export function countFormatting(read: CleaningCount, elements: number): void {
+  read.formatting += elements;
+  if (elements > 0 && read.formatting > MARKUP_FORMATTING_LIMIT) throw new MarkupRefused("formatting-too-complex");
+}
+
+const FORMATTING: ReadonlySet<string> = new Set(["b", "big", "code", "em", "font", "i", "nobr", "s", "small", "strike", "strong", "tt", "u"]);
+const WITHIN_A_LINE: ReadonlySet<string> = new Set(["br", "img", "mark", "span", "sub", "sup", "wbr"]);
+const MOST_ALIKE = 3;
+
+interface Formatting {
+  opened: (name: string, attributes: Readonly<Record<string, string>>) => void;
+  closed: (name: string, isImplied: boolean) => void;
+  keepAll: () => void;
+  open: () => number;
+}
+
+function goingOn(): Formatting {
+  const alike = new Map<string, number>();
+  const keys: (string | undefined)[] = [];
+  let count = 0;
+  let isLinked = false;
+  let staysLinked = false;
+  return {
+    open: () => count + (isLinked || staysLinked ? 1 : 0),
+    keepAll() {
+      keys.fill(undefined);
+      staysLinked ||= isLinked;
+    },
+    opened(name, attributes) {
+      if (name === "a") isLinked = true;
+      if (!FORMATTING.has(name)) return;
+      const key = `${name} ${JSON.stringify(attributes)}`;
+      const known = alike.get(key) ?? 0;
+      keys.push(key);
+      alike.set(key, known + 1);
+      if (known < MOST_ALIKE) count += 1;
+    },
+    closed(name, isImplied) {
+      if (name === "a" && !isImplied) isLinked = false;
+      const key = FORMATTING.has(name) ? keys.pop() : undefined;
+      if (key === undefined || isImplied) return;
+      const known = alike.get(key) ?? 1;
+      alike.set(key, known - 1);
+      if (known <= MOST_ALIKE) count -= 1;
+    },
+  };
+}
+
+/** A {@link NestingGuard} for cleaning one text once with `sanitize-html`, where `<iframe>` is taken out. Its options get what the parser of `sanitize-html`, `htmlparser2`, gives its own. */
+export interface CleaningGuard {
+  /** It opened one. Throws {@link MarkupRefused} for the first one below {@link MARKUP_DEPTH_LIMIT}, and at the start of a block for formatting above {@link MARKUP_FORMATTING_LIMIT}. */
+  onOpenTag: (name: string, attributes: Readonly<Record<string, string>>) => void;
+  /** It closed one, as {@link NestingGuard} says; `isImplied` where the text has no end tag for it. */
+  onCloseTag: (name: string, isImplied: boolean) => void;
   /** Leaves `text` as it is. Throws {@link MarkupRefused} for the first one above {@link MARKUP_FRAME_LIMIT}, as `onOpenTag` does. */
   textFilter: (text: string) => string;
 }
 
-/** An unused {@link CleaningGuard}, which adds to `read`: with the same one for all texts of a field the limit holds for them together. */
-export function cleaningGuard(read: FrameCount = { frames: 0 }): CleaningGuard {
+/** An unused {@link CleaningGuard}, which adds to `read`: with the same one for all texts of a field the limits on their number hold for them together. */
+export function cleaningGuard(read: CleaningCount = { frames: 0, formatting: 0 }): CleaningGuard {
   const elements = openElements();
+  const formatting = goingOn();
+  let endedInside = false;
   const count = (): void => {
     read.frames += 1;
     if (read.frames > MARKUP_FRAME_LIMIT) throw new MarkupRefused("frames-too-complex");
   };
   return {
-    onOpenTag(name) {
+    onOpenTag(name, attributes) {
       elements.onOpenTag(name);
+      endedInside = false;
       if (name === "iframe") count();
+      if (name !== "a" && !FORMATTING.has(name) && !WITHIN_A_LINE.has(name)) countFormatting(read, formatting.open());
+      formatting.opened(name, attributes);
     },
-    onCloseTag: elements.onCloseTag,
+    onCloseTag(name, isImplied) {
+      if (elements.last() === name) {
+        const isFormatting = name === "a" || FORMATTING.has(name);
+        if (isImplied && !isFormatting && !WITHIN_A_LINE.has(name)) endedInside = true;
+        else if (!isImplied) {
+          if (isFormatting && endedInside) formatting.keepAll();
+          endedInside = false;
+        }
+        formatting.closed(name, isImplied);
+      }
+      elements.onCloseTag(name);
+    },
     textFilter(text) {
       if (elements.last() === "iframe") count();
       return text;
@@ -114,6 +212,7 @@ export function cleaningGuard(read: FrameCount = { frames: 0 }): CleaningGuard {
 export const MARKUP_FIXES: Readonly<Record<MarkupReason, string>> = {
   "markup-too-deep": "paste the text without its formatting, or take out elements that only wrap others",
   "frames-too-complex": "take out the iframe elements, which cleaning takes out as well",
+  "formatting-too-complex": "take out the formatting around the paragraphs and set it inside each one",
 };
 
 /**
@@ -122,9 +221,8 @@ export const MARKUP_FIXES: Readonly<Record<MarkupReason, string>> = {
  * `limit`, and with `markup-too-deep` as `depth` the first level that was not read any more.
  */
 export function markupFailure(effect: string, reason: MarkupReason, place: { field: string; path: string; locale?: string }, hint?: string): KestrelError<"VALIDATION"> {
-  const isDeep = reason === "markup-too-deep";
-  return failure("VALIDATION", `${effect}, because it ${FOUND[reason]}, and reading ${isDeep ? "it" : "them"} could keep the server busy`, {
-    details: { reason, ...place, ...(isDeep ? { depth: MARKUP_DEPTH_LIMIT + 1 } : {}), limit: isDeep ? MARKUP_DEPTH_LIMIT : MARKUP_FRAME_LIMIT },
+  return failure("VALIDATION", `${effect}, because it ${FOUND[reason]}, and ${EFFECTS[reason]}`, {
+    details: { reason, ...place, ...(reason === "markup-too-deep" ? { depth: MARKUP_DEPTH_LIMIT + 1 } : {}), limit: LIMITS[reason] },
     ...(hint === undefined ? {} : { hint }),
   });
 }

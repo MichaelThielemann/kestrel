@@ -108,23 +108,28 @@ describe("data/unclean-html", () => {
     expect(again.map(({ message }) => message)).toEqual([expect.stringContaining("a (intro: onclick on <p>, <script>)")]);
   });
 
-  it("counts the texts that nest too deep for a write under a rule of their own, and leaves out a field the config states raw", async () => {
+  it("counts the texts over a limit under a rule of their own, each with its reason, also in a field the config states raw", async () => {
     const deep = "<b>".repeat(513);
     const root = await projectRoot({ "notes.body": "body.json", "notes.teaser": html }, { "notes.teaser": "an import from our own editor" });
     const db = createPersistenceSqlite({ file });
     await db.ensureCollection("notes", { body__de: "json", body__en: "json", teaser: "string", intro: "string" });
     await db.createOne("notes", { id: "a", body__de: [{ text: EVIL }, { text: deep }], body__en: null, teaser: deep, intro: `<x>${"<i>".repeat(512)}` });
-    await db.createOne("notes", { id: "b", body__de: [{ text: "<b>".repeat(512) }], body__en: [{ text: deep }], teaser: "", intro: "a" });
+    await db.createOne("notes", { id: "b", body__de: [{ text: "<b>".repeat(512) }], body__en: [{ text: deep }], teaser: EVIL, intro: "a" });
+    const wrapped = `<p>${Array.from({ length: 500 }, (_, n) => `<b id="i${n}">`).join("")}${"<p>a</p>".repeat(300)}`;
+    await db.createOne("notes", { id: "c", body__de: [{ text: wrapped }], body__en: null, teaser: "", intro: "a" });
     db.close();
     const result = await runDataStep(file, root);
     const found = result.report?.findings.filter(({ rule }) => rule === "data/deep-html") ?? [];
     expect(found.map(({ id, severity, where, docs }) => [id, severity, where.path, docs])).toEqual([
       ["data/deep-html:notes.body", "warning", "notes.body", upgradingDocs("data-deep-html")],
+      ["data/deep-html:notes.teaser", "warning", "notes.teaser", upgradingDocs("data-deep-html")],
       ["data/deep-html:notes.intro", "warning", "notes.intro", upgradingDocs("data-deep-html")],
     ]);
-    expect(found[0]?.message).toBe('2 stored text(s) of "notes.body" have more than 512 elements inside each other, or bring the field over 1000 iframe elements and pieces of text in them: a page still shows them, but a write of the field is refused with the reason markup-too-deep or frames-too-complex: a (body__de/1/text), b (body__en/0/text)');
-    expect(found[0]?.suggestion).toBe("paste each text again without its formatting, or take out the elements that only wrap others, before the entry is saved");
-    expect(found[1]?.message).toContain("a (intro)");
+    expect(found[0]?.message).toBe('3 stored text(s) of "notes.body" are over a limit on HTML: a site that reads its texts to the same limits shows the page without them, and a write of the field is refused with the reason named here: a (body__de/1/text: markup-too-deep), c (body__de/0/text: formatting-too-complex), b (body__en/0/text: markup-too-deep)');
+    expect(found[0]?.suggestion).toBe("change each text before its entry is saved: for formatting-too-complex take out the formatting around the paragraphs and set it inside each one; for markup-too-deep paste the text without its formatting, or take out elements that only wrap others");
+    expect(found[1]?.message).toBe('1 stored text(s) of "notes.teaser" are over a limit on HTML: a site that reads its texts to the same limits shows the page without them, and a write still stores them, since the config names the field in rawHtml: a (teaser: markup-too-deep)');
+    expect(found[1]?.suggestion).toMatch(/^change each text where it comes from: for markup-too-deep paste/);
+    expect(found[2]?.message).toContain("a (intro: markup-too-deep)");
     expect(result.report?.findings.filter(({ rule }) => rule === "data/unclean-html").map(({ message }) => message)).toEqual([expect.stringMatching(/^1 stored text\(s\) of "notes.body" lose markup .*: a \(body__de\/0\/text: onclick on <p>, <script>\)$/)]);
     const many = createPersistenceSqlite({ file: join(dir, "many.db") });
     await many.ensureCollection("notes", { body: "json" });
@@ -132,7 +137,7 @@ describe("data/unclean-html", () => {
     many.close();
     const [first, ...others] = uncleanHtmlFindings(join(dir, "many.db"), dir, { schemas: { "notes.body": body } }, undefined);
     expect(others).toEqual([]);
-    expect(first?.message).toMatch(/^12 stored text\(s\) .*, a \(body\/9\/text\), and 2 more, which --all names$/);
+    expect(first?.message).toMatch(/^12 stored text\(s\) .*, a \(body\/9\/text: markup-too-deep\), and 2 more, which --all names$/);
   });
 
   it("counts the texts of entries in the trash on their own", async () => {
@@ -158,8 +163,9 @@ describe("data/unclean-html", () => {
     const result = await runDataStep(file, root);
     const found = result.report?.findings.filter(({ rule }) => rule === "data/deep-html") ?? [];
     expect(found.map(({ id, where, message }) => [id, where.path, message])).toEqual([
-      ["data/deep-html:notes.body", "notes.body", `1 stored text(s) of "notes.body" have more than 512 elements inside each other, or bring the field over 1000 iframe elements and pieces of text in them: a page still shows them, but a write of the field is refused with the reason markup-too-deep or frames-too-complex: ${live} (body__de/1/text)`],
-      ["data/deep-html:notes.body:trash", "notes.body", `2 text(s) of "notes.body" in the trash have more than 512 elements inside each other, or bring the field over 1000 iframe elements and pieces of text in them, so their entries cannot be brought back; the reason is markup-too-deep or frames-too-complex: ${gone} (body__de/1/text), ${gone} (body__en/0/text)`],
+      ["data/deep-html:notes.body", "notes.body", `1 stored text(s) of "notes.body" are over a limit on HTML: a site that reads its texts to the same limits shows the page without them, and a write of the field is refused with the reason named here: ${live} (body__de/1/text: markup-too-deep)`],
+      ["data/deep-html:notes.body:trash", "notes.body", `2 text(s) of "notes.body" in the trash are over a limit on HTML, so their entries cannot be brought back: ${gone} (body__de/1/text: markup-too-deep), ${gone} (body__en/0/text: markup-too-deep)`],
+      ["data/deep-html:notes.teaser", "notes.teaser", expect.stringContaining(`${live} (teaser: markup-too-deep)`)],
     ]);
     expect(found[1]?.suggestion).toBe("nothing to do, unless one of these entries is needed again: each goes for good when its time in the trash ends");
     expect(result.report?.findings.filter(({ rule }) => rule === "data/unclean-html").map(({ message }) => message)).toEqual([expect.stringMatching(/^1 stored text\(s\) of "notes.body" .*\(body__de\/0\/text: /)]);

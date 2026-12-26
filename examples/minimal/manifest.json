@@ -17428,7 +17428,7 @@
       "factory": true,
       "description": {
         "errors": {
-          "400": "a text with more than 512 elements inside each other, or a field with more than 1,000 `<iframe>` elements and pieces of text in them (`details.reason` `markup-too-deep`, `frames-too-complex`)"
+          "400": "a text with more than 512 elements inside each other, or a field with more than 1,000 `<iframe>` elements and pieces of text in them, or with formatting around so many blocks that a browser would build more than 20,000 elements for it (`details.reason` `markup-too-deep`, `frames-too-complex`, `formatting-too-complex`)"
         },
         "effect": "none",
         "summary": "Sanitize HTML at format:\"html\" positions of payload field <arg>",
@@ -17450,7 +17450,7 @@
       "factory": true,
       "description": {
         "errors": {
-          "400": "a text with more than 512 elements inside each other, or a field with more than 1,000 `<iframe>` elements and pieces of text in them (`details.reason` `markup-too-deep`, `frames-too-complex`)"
+          "400": "a text with more than 512 elements inside each other, or a field with more than 1,000 `<iframe>` elements and pieces of text in them, or with formatting around so many blocks that a browser would build more than 20,000 elements for it (`details.reason` `markup-too-deep`, `frames-too-complex`, `formatting-too-complex`)"
         },
         "effect": "none",
         "summary": "Sanitize the HTML payload field <arg>",
@@ -19675,7 +19675,7 @@
           }
         },
         "errors": {
-          "400": "a required field of a live document is empty (`details.reason` `incomplete`, the places in `details.gaps`), a text in HTML that a rule of its field cannot read (`details.reason` `markup-too-deep`, `frames-too-complex`), a `json` field with more than 512 lists and objects inside each other (`value-too-deep`), or an unknown locale"
+          "400": "a required field of a live document is empty (`details.reason` `incomplete`, the places in `details.gaps`), a text in HTML that a rule of its field cannot read (`details.reason` `markup-too-deep`, `frames-too-complex`, `formatting-too-complex`), a `json` field with more than 512 lists and objects inside each other (`value-too-deep`), or an unknown locale"
         },
         "atomicSafe": true
       }
@@ -29995,7 +29995,7 @@
               }
             },
             "errors": {
-              "400": "a required field of a live document is empty (`details.reason` `incomplete`, the places in `details.gaps`), a text in HTML that a rule of its field cannot read (`details.reason` `markup-too-deep`, `frames-too-complex`), a `json` field with more than 512 lists and objects inside each other (`value-too-deep`), or an unknown locale"
+              "400": "a required field of a live document is empty (`details.reason` `incomplete`, the places in `details.gaps`), a text in HTML that a rule of its field cannot read (`details.reason` `markup-too-deep`, `frames-too-complex`, `formatting-too-complex`), a `json` field with more than 512 lists and objects inside each other (`value-too-deep`), or an unknown locale"
             },
             "atomicSafe": true
           },
@@ -30453,7 +30453,7 @@
           "module": "validate/jsonschema",
           "description": {
             "errors": {
-              "400": "a text with more than 512 elements inside each other, or a field with more than 1,000 `<iframe>` elements and pieces of text in them (`details.reason` `markup-too-deep`, `frames-too-complex`)"
+              "400": "a text with more than 512 elements inside each other, or a field with more than 1,000 `<iframe>` elements and pieces of text in them, or with formatting around so many blocks that a browser would build more than 20,000 elements for it (`details.reason` `markup-too-deep`, `frames-too-complex`, `formatting-too-complex`)"
             },
             "effect": "none",
             "summary": "Sanitize HTML at format:\"html\" positions of payload field pages.body",
@@ -30537,7 +30537,7 @@
               }
             },
             "errors": {
-              "400": "a required field of a live document is empty (`details.reason` `incomplete`, the places in `details.gaps`), a text in HTML that a rule of its field cannot read (`details.reason` `markup-too-deep`, `frames-too-complex`), a `json` field with more than 512 lists and objects inside each other (`value-too-deep`), or an unknown locale"
+              "400": "a required field of a live document is empty (`details.reason` `incomplete`, the places in `details.gaps`), a text in HTML that a rule of its field cannot read (`details.reason` `markup-too-deep`, `frames-too-complex`, `formatting-too-complex`), a `json` field with more than 512 lists and objects inside each other (`value-too-deep`), or an unknown locale"
             },
             "atomicSafe": true
           },
@@ -50982,7 +50982,7 @@
           "module": "validate/jsonschema",
           "description": {
             "errors": {
-              "400": "a text with more than 512 elements inside each other, or a field with more than 1,000 `<iframe>` elements and pieces of text in them (`details.reason` `markup-too-deep`, `frames-too-complex`)"
+              "400": "a text with more than 512 elements inside each other, or a field with more than 1,000 `<iframe>` elements and pieces of text in them, or with formatting around so many blocks that a browser would build more than 20,000 elements for it (`details.reason` `markup-too-deep`, `frames-too-complex`, `formatting-too-complex`)"
             },
             "effect": "none",
             "summary": "Sanitize HTML at format:\"html\" positions of payload field pages.body, leaving alone what the schema does not declare any more",
@@ -51070,7 +51070,7 @@
               }
             },
             "errors": {
-              "400": "a required field of a live document is empty (`details.reason` `incomplete`, the places in `details.gaps`), a text in HTML that a rule of its field cannot read (`details.reason` `markup-too-deep`, `frames-too-complex`), a `json` field with more than 512 lists and objects inside each other (`value-too-deep`), or an unknown locale"
+              "400": "a required field of a live document is empty (`details.reason` `incomplete`, the places in `details.gaps`), a text in HTML that a rule of its field cannot read (`details.reason` `markup-too-deep`, `frames-too-complex`, `formatting-too-complex`), a `json` field with more than 512 lists and objects inside each other (`value-too-deep`), or an unknown locale"
             },
             "atomicSafe": true
           },
@@ -55573,7 +55573,7 @@
               }
             },
             "errors": {
-              "400": "a required field of a live document is empty (`details.reason` `incomplete`, the places in `details.gaps`), a text in HTML that a rule of its field cannot read (`details.reason` `markup-too-deep`, `frames-too-complex`), a `json` field with more than 512 lists and objects inside each other (`value-too-deep`), or an unknown locale"
+              "400": "a required field of a live document is empty (`details.reason` `incomplete`, the places in `details.gaps`), a text in HTML that a rule of its field cannot read (`details.reason` `markup-too-deep`, `frames-too-complex`, `formatting-too-complex`), a `json` field with more than 512 lists and objects inside each other (`value-too-deep`), or an unknown locale"
             },
             "atomicSafe": true
           },
@@ -59112,7 +59112,7 @@
               }
             },
             "errors": {
-              "400": "a required field of a live document is empty (`details.reason` `incomplete`, the places in `details.gaps`), a text in HTML that a rule of its field cannot read (`details.reason` `markup-too-deep`, `frames-too-complex`), a `json` field with more than 512 lists and objects inside each other (`value-too-deep`), or an unknown locale"
+              "400": "a required field of a live document is empty (`details.reason` `incomplete`, the places in `details.gaps`), a text in HTML that a rule of its field cannot read (`details.reason` `markup-too-deep`, `frames-too-complex`, `formatting-too-complex`), a `json` field with more than 512 lists and objects inside each other (`value-too-deep`), or an unknown locale"
             },
             "atomicSafe": true
           },
@@ -59589,7 +59589,7 @@
           "module": "validate/jsonschema",
           "description": {
             "errors": {
-              "400": "a text with more than 512 elements inside each other, or a field with more than 1,000 `<iframe>` elements and pieces of text in them (`details.reason` `markup-too-deep`, `frames-too-complex`)"
+              "400": "a text with more than 512 elements inside each other, or a field with more than 1,000 `<iframe>` elements and pieces of text in them, or with formatting around so many blocks that a browser would build more than 20,000 elements for it (`details.reason` `markup-too-deep`, `frames-too-complex`, `formatting-too-complex`)"
             },
             "effect": "none",
             "summary": "Sanitize HTML at format:\"html\" positions of payload field pages.body",
@@ -59673,7 +59673,7 @@
               }
             },
             "errors": {
-              "400": "a required field of a live document is empty (`details.reason` `incomplete`, the places in `details.gaps`), a text in HTML that a rule of its field cannot read (`details.reason` `markup-too-deep`, `frames-too-complex`), a `json` field with more than 512 lists and objects inside each other (`value-too-deep`), or an unknown locale"
+              "400": "a required field of a live document is empty (`details.reason` `incomplete`, the places in `details.gaps`), a text in HTML that a rule of its field cannot read (`details.reason` `markup-too-deep`, `frames-too-complex`, `formatting-too-complex`), a `json` field with more than 512 lists and objects inside each other (`value-too-deep`), or an unknown locale"
             },
             "atomicSafe": true
           },

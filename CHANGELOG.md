@@ -40,6 +40,10 @@ section and later are checked against the rule reference.
   400 and `details.reason` `frames-too-complex`. Cleaning takes such an element out and cleans each piece of text in it on its own;
   inside `<svg>` every `<` is one. In 5.0.0 to 6.1.0 1 MiB of them kept the server busy for about 7 seconds. `sanitize-svg` drops the text in
   an `<iframe>` of an SVG file, where 2 MiB took about 16 seconds.
+- `validate-jsonschema`: a field whose texts in HTML have formatting, such as `<b>` or a link, open around so many blocks that a browser
+  would build more than 20,000 elements for it is refused with 400 and `details.reason` `formatting-too-complex`. In 5.0.0 to 6.1.0
+  whoever may write such a field could store 72 KiB that a browser turns into 4 million elements, which stopped the tab of each
+  visitor of the page for about half a minute. See `docs/api.md` § Nesting limit.
 - `sanitize-svg`: an upload of several SVG files lets other requests in between two files. Before, up to 10 MiB of them were read
   in one go.
 - `delivery-static`: the search index and llms-full.txt read a page in the time its length takes, however deep its elements stand
@@ -94,7 +98,9 @@ section and later are checked against the rule reference.
 
 - `validate-jsonschema`: `validate.sanitize` and `validate.sanitizeHtml` refuse a text with more than 512 elements inside each other
   with 400 and `details.reason` `markup-too-deep`, and so does `validate.check` where a rule reads the text. Elements that cleaning
-  takes out count as well. With more than 1,000 `<iframe>` elements and pieces of text directly in them in one field the reason is `frames-too-complex`. Stored texts are read and delivered as before; a write, a restore and an import with one are refused.
+  takes out count as well. With more than 1,000 `<iframe>` elements and pieces of text directly in them in one field the reason is `frames-too-complex`,
+  and `formatting-too-complex` where formatting stays open around so many blocks that a browser would build more than 20,000 elements for it.
+  The API answers with stored texts as before, but a site that reads its texts to these limits shows the page without them; a write, a restore and an import with one are refused.
   Where a rule of the field reads the text, so is putting such an entry live: `content.complete` answers the same reason with the language, and a transition of `workflow-default` is blocked with it as `code`.
   See `docs/upgrading.md` § HTML and SVG that nest deep.
   Upgrade rule: `data/deep-html`
@@ -1196,14 +1202,15 @@ section and later are checked against the rule reference.
   whose HTML no step cleans, and the start that applies one warns with `migrated-html-not-cleaned`. The README shows how a
   plain text moves into a field with HTML.
 - `upgrade`: `data/unclean-html` reads `richtext` fields as well, whether or not a schema marks them.
-- `upgrade`: `data/deep-html` counts the stored texts with more than 512 elements inside each other or, over all texts of an entry's field, more than 1,000 `<iframe>` elements and texts in them, which a write refuses, and on
-  their own those of entries in the trash, which cannot be brought back.
+- `upgrade`: `data/deep-html` names the stored texts over a limit on HTML, each with its reason (`markup-too-deep`, `frames-too-complex`,
+  `formatting-too-complex`), which a write refuses and a site may leave out of the page, also in a field of `rawHtml`, and on their own
+  those of entries in the trash, which cannot be brought back.
 - `contracts`: `helpers/markup` has `nestingGuard`, the `onOpenTag` and `onCloseTag` for `sanitize-html` that stop reading below
-  `MARKUP_DEPTH_LIMIT` with a `MarkupRefused`, `cleaningGuard`, which with its `textFilter` stops above `MARKUP_FRAME_LIMIT` too, and
-  `markupFailure`, the refusal for both. With one `FrameCount` for several texts the second limit holds for them together. `MARKUP_FIXES`
+  `MARKUP_DEPTH_LIMIT` with a `MarkupRefused`, `cleaningGuard`, which stops above `MARKUP_FRAME_LIMIT` and `MARKUP_FORMATTING_LIMIT` too, and
+  `markupFailure`, the refusal for all three. With one `CleaningCount` for several texts the last two hold for them together. `MARKUP_FIXES`
   has the fix for each reason. `documentGaps` and `incompleteIn` of `helpers/completeness` throw a `MarkupRefused` with the place in the
   document where the rule of a field cannot read a text; `unjudgedFailure` makes the refusal of it. `MARKUP_REASONS` lists the
-  reasons `markup-too-deep` and `frames-too-complex`, each with the situation it stands for.
+  reasons `markup-too-deep`, `frames-too-complex` and `formatting-too-complex`, each with the situation it stands for.
 - `sanitize-svg`: `SVG_REASONS` lists the reasons `style-too-complex` and `copied-styles-too-large`, each with the situation it stands for.
 - `upgrade`: `data/undeclared-content` counts, per field and name, what stored `json` values hold and their schema no longer
   declares, in the trash on their own, says separately how many hidden blocks become visible once their entry is saved (`info`),

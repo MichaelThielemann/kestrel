@@ -117,7 +117,7 @@ starting with `_` or a digit; the element itself stays) – run it between two `
 whole string field (richtext content fields). Both name each text they took an element, an attribute or an address out of in `_corrected` of the answer, by
 the names of what is gone (see [Removed markup](../../docs/api.md#removed-markup)); a text that is only spelled another way is not named.
 A text with more than 512 elements inside each other is refused by both with 400 and `details.reason` `markup-too-deep`, the
-one that brings the field over 1,000 `<iframe>` elements and pieces of text directly in them with `frames-too-complex`, and so are they by `validate.check` where a rule has to read it (see [Nesting limit](../../docs/api.md#nesting-limit)). With `origin=trash` the
+one that brings the field over 1,000 `<iframe>` elements and pieces of text directly in them with `frames-too-complex`, the one whose formatting stays open around too many blocks with `formatting-too-complex`, and so are they by `validate.check` where a rule has to read it (see [Nesting limit](../../docs/api.md#nesting-limit)). With `origin=trash` the
 refusal says that the entry stays in the trash and names no fix, because no step changes what the trash holds. `oneOf` unions whose branches carry `properties.type.const` (block libraries) are turned into ajv
 discriminators at load time: only the matching branch is validated, an unknown `type` yields one
 problem. Not included: `$ref` to remote schemas.
@@ -406,8 +406,8 @@ value that no longer fits its schema is read in every branch it may have been sa
 
 | Step | Summary | Reads | Writes | Input | Output | Errors | Portable | Atomic-safe |
 |---|---|---|---|---|---|---|---|---|
-| `validate.sanitize:<arg>` | Sanitize HTML at format:"html" positions of payload field <arg> | – | `payload.<arg>?`, `corrections?` | object | – | 400 a text with more than 512 elements inside each other, or a field with more than 1,000 `<iframe>` elements and pieces of text in them (`details.reason` `markup-too-deep`, `frames-too-complex`) | – | yes |
-| `validate.sanitizeHtml:<arg>` | Sanitize the HTML payload field <arg> | – | `payload.<arg>?`, `corrections?` | object | – | 400 a text with more than 512 elements inside each other, or a field with more than 1,000 `<iframe>` elements and pieces of text in them (`details.reason` `markup-too-deep`, `frames-too-complex`) | – | yes |
+| `validate.sanitize:<arg>` | Sanitize HTML at format:"html" positions of payload field <arg> | – | `payload.<arg>?`, `corrections?` | object | – | 400 a text with more than 512 elements inside each other, or a field with more than 1,000 `<iframe>` elements and pieces of text in them, or with formatting around so many blocks that a browser would build more than 20,000 elements for it (`details.reason` `markup-too-deep`, `frames-too-complex`, `formatting-too-complex`) | – | yes |
+| `validate.sanitizeHtml:<arg>` | Sanitize the HTML payload field <arg> | – | `payload.<arg>?`, `corrections?` | object | – | 400 a text with more than 512 elements inside each other, or a field with more than 1,000 `<iframe>` elements and pieces of text in them, or with formatting around so many blocks that a browser would build more than 20,000 elements for it (`details.reason` `markup-too-deep`, `frames-too-complex`, `formatting-too-complex`) | – | yes |
 | `validate.check:<arg>` | Validate payload field <arg> against its JSON Schema | – | – | object | – | 400 schema violation (path and message per problem, and the properties the schema does not allow) | – | yes |
 
 Pipelines in `examples/minimal` using these steps:

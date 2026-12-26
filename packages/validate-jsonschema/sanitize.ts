@@ -3,7 +3,7 @@ import { HTML_ALLOWED_ATTRIBUTES, HTML_ALLOWED_SCHEMES, HTML_ALLOWED_TAGS, HTML_
 import { correctLinkAddress } from "@michaelthielemann/kestrel-contracts/helpers/identifiers";
 import type { SchemaNode } from "@michaelthielemann/kestrel-contracts/helpers/json-schema";
 import { REMOVED_LIMIT } from "@michaelthielemann/kestrel-contracts/helpers/text-characters";
-import { cleaningGuard, cutOffElement, MarkupRefused, tallyMarkup, type FrameCount, type MarkupPart, type MarkupReason } from "@michaelthielemann/kestrel-contracts/helpers/markup";
+import { cleaningGuard, countFormatting, cutOffElement, MarkupRefused, tallyMarkup, type CleaningCount, type MarkupPart, type MarkupReason } from "@michaelthielemann/kestrel-contracts/helpers/markup";
 import { HTML_MARK } from "@michaelthielemann/kestrel-contracts/helpers/schema-marks";
 import { schemaWalk, type Judge, type ValuePath } from "@michaelthielemann/kestrel-contracts/helpers/schema-walk";
 import sanitizeHtml from "sanitize-html";
@@ -63,12 +63,12 @@ interface Seen {
   kept(tagName: string, sent: Record<string, string>, stored: Record<string, string>): void;
 }
 
-function cleaned(html: string, read: FrameCount | undefined, addresses: Corrections | null, seen?: Seen): string {
+function cleaned(html: string, read: CleaningCount | undefined, addresses: Corrections | null, seen?: Seen): string {
   const guard = cleaningGuard(read);
   return sanitizeHtml(html, {
     ...HTML_ALLOWLIST,
-    onOpenTag: (tagName) => {
-      guard.onOpenTag(tagName);
+    onOpenTag: (tagName, attribs) => {
+      guard.onOpenTag(tagName, attribs);
       seen?.opened(tagName);
     },
     onCloseTag: guard.onCloseTag,
@@ -85,7 +85,7 @@ function cleaned(html: string, read: FrameCount | undefined, addresses: Correcti
 }
 
 /** `html` cleaned by {@link HTML_ALLOWLIST}, with the addresses of its links corrected unless `keepsAddresses`. Throws `MarkupRefused` of `kestrel-contracts/helpers/markup` for a text over one of the limits there, with `read` one for all texts it was given to. */
-export function cleanHtml(html: string, keepsAddresses = false, read?: FrameCount): CleanedHtml {
+export function cleanHtml(html: string, keepsAddresses = false, read?: CleaningCount): CleanedHtml {
   const tally = tallyMarkup();
   const addresses: Corrections = { changes: new Set(), removed: new Set() };
   let opened = 0;
@@ -106,21 +106,21 @@ export function cleanHtml(html: string, keepsAddresses = false, read?: FrameCoun
 }
 
 /** The text of {@link cleanHtml} alone, in less than half its time. */
-export function sanitize(html: string, read?: FrameCount): string {
+export function sanitize(html: string, read?: CleaningCount): string {
   return cleaned(html, read, { changes: new Set(), removed: new Set() });
 }
 
 /**
- * The HTML that one check of a value reads. A text that several rules or branches judge is cleaned once, and the limit of
- * `kestrel-contracts/helpers/markup` on `<iframe>` elements holds for all texts together.
+ * The HTML that one check of a value reads. A text that several rules or branches judge is cleaned once, and the limits of
+ * `kestrel-contracts/helpers/markup` on `<iframe>` elements and on formatting hold for all texts together.
  */
 export class HtmlReading {
-  private read: FrameCount = { frames: 0 };
+  private read: CleaningCount = { frames: 0, formatting: 0 };
   private readonly cleaned = new Map<string, string>();
 
   /** Runs `check` as one check of its own. */
   during<T>(check: () => T): T {
-    this.read = { frames: 0 };
+    this.read = { frames: 0, formatting: 0 };
     try {
       return check();
     } finally {
@@ -151,16 +151,17 @@ const isHtml = (judges: readonly Judge[]): boolean => judges.some((judge) => jud
  */
 export function sanitizeBySchema(schema: SchemaNode, value: unknown, onChange?: (path: ValuePath, cleaned: CleanedHtml, text: string) => void, isStored = false, origin?: StoredOrigin, onRefused?: (path: ValuePath, reason: MarkupReason) => void): unknown {
   const walk = schemaWalk(schema, matchesPattern);
-  const done = new Set<string>();
+  const done = new Map<string, number>();
+  const counted = new Set<string>();
   const refused = new Set<string>();
-  const read: FrameCount = { frames: 0 };
+  const read: CleaningCount = { frames: 0, formatting: 0 };
   let isChanged = true;
   let current = value;
   let isUndeclared = undeclaredPaths(schema, value);
-  const cleanedAt = (path: ValuePath, text: string): CleanedHtml | null => {
+  const unlessRefused = <T>(path: ValuePath, readText: () => T): T | null => {
     if (refused.size > 0 && refused.has(pointerTo(...path))) return null;
     try {
-      return cleanHtml(text, origin === "trash", read);
+      return readText();
     } catch (thrown) {
       if (!(thrown instanceof MarkupRefused)) throw thrown;
       const pointer = pointerTo(...path);
@@ -171,10 +172,19 @@ export function sanitizeBySchema(schema: SchemaNode, value: unknown, onChange?: 
     }
   };
   const clean = (text: string, judges: readonly Judge[], path: ValuePath): string => {
-    if (done.has(text) || !isHtml(judges) || (origin !== undefined && isUndeclared(path))) return text;
-    const cleaned = cleanedAt(path, text);
+    const known = done.get(text);
+    if (known === 0 || !isHtml(judges) || (origin !== undefined && isUndeclared(path))) return text;
+    const pointer = pointerTo(...path);
+    if (known !== undefined) {
+      if (!counted.has(pointer)) unlessRefused(path, () => { countFormatting(read, known); });
+      counted.add(pointer);
+      return text;
+    }
+    const before = read.formatting;
+    const cleaned = unlessRefused(path, () => cleanHtml(text, origin === "trash", read));
     if (cleaned === null) return text;
-    done.add(cleaned.html);
+    done.set(cleaned.html, read.formatting - before);
+    counted.add(pointer);
     if (cleaned.html === text) return text;
     isChanged = true;
     onChange?.(path, cleaned, text);

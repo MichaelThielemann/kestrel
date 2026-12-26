@@ -128,7 +128,7 @@ export const INCOMPLETE_OUTPUT: JsonSchema = {
   required: [],
 };
 
-const UNREAD = `a text in HTML that a rule of its field cannot read (\`details.reason\` \`markup-too-deep\`, \`frames-too-complex\`), a \`json\` field with more than ${JSON_DEPTH_LIMIT} lists and objects inside each other (\`value-too-deep\`)`;
+const UNREAD = `a text in HTML that a rule of its field cannot read (\`details.reason\` \`markup-too-deep\`, \`frames-too-complex\`, \`formatting-too-complex\`), a \`json\` field with more than ${JSON_DEPTH_LIMIT} lists and objects inside each other (\`value-too-deep\`)`;
 
 /** What `content.complete` does for one argument, and why it answers 400, for its description. */
 export function completeTexts(arg: string): { origin: string | undefined; summary: string; refusal: string } {

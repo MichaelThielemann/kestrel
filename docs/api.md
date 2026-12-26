@@ -320,8 +320,17 @@ without Nuxt: [`../examples/h3`](../examples/h3).
   piece; inside `<svg>` every `<` is one. The text that goes over the limit is refused with `reason` `frames-too-complex` and
   `limit` 1000, without `depth`. An SVG file has no such limit, because the text in its `<iframe>` elements is dropped.
 
-  An import names such an entry in its check already, with the reason in `failure`. What is stored already is read and delivered as
-  before, and `kestrel upgrade data` counts it (`data/deep-html`); a write that carries the text is refused, and so is one that
+  The formatting that is open at the start of each block, added up over all blocks of the texts of one field, may come to at
+  most 20,000 elements (`MARKUP_FORMATTING_LIMIT`). When a paragraph ends inside of formatting, a browser builds that
+  formatting again in each block after it, so 72 KiB with 500 `<b id="…">` in a paragraph and `<p>x</p>` after them became 4
+  million elements, for which the tab of a visitor stood still for half a minute. `<b>`, `<strong>`, `<em>`, `<i>`, `<u>`,
+  `<s>`, `<small>`, `<code>` and the like count, of those that are alike three at most, and a link counts once. Formatting
+  inside its paragraph is open at no start of a block and adds nothing, however long the text is; one `<b>` around all of a
+  text adds 1 for each block. The text that goes over the limit is refused with `reason` `formatting-too-complex` and `limit`
+  20000. Take the formatting out from around the paragraphs and set it inside each one.
+
+  An import names such an entry in its check already, with the reason in `failure`. The API answers with what is stored already
+  as before, but a site that reads its texts to the same limits shows the page without them. `kestrel upgrade data` lists them (`data/deep-html`); a write that carries the text is refused, and so is one that
   puts the entry live where a rule of the field has to read it (`details.locale` names the language then). An entry in the
   trash with such a text cannot be brought back; the refusal then says that the text keeps the entry in the trash.
 - <a id="json-depth"></a>**Depth of a JSON field**: at most 512 lists and objects may stand inside each other in the value of a

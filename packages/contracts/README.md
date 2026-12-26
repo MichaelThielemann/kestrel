@@ -364,7 +364,7 @@ writes an entry leaves the fields named by `keptFields` on the context as they a
 alone, in a value of any depth or in the body of a request, without the two characters no text column holds),
 `helpers/markup` (`tallyMarkup`, `cutOffElement`, `markupLoss`, `mergedMarkupLoss`, `MARKUP_LIMIT`, `MARKUP_NAME_LENGTH` — what a
 sanitizer took out of a text, by the names of the elements and attributes and their number; `nestingGuard`, `cleaningGuard`,
-`MARKUP_DEPTH_LIMIT`, `MARKUP_FRAME_LIMIT`, `MarkupRefused`, `markupFailure`, `MARKUP_REASONS`, `MARKUP_FIXES`, `unjudgedFailure` — how deep elements may nest, and how much may stand in `<iframe>` elements, before reading a text is stopped),
+`countFormatting`, `MARKUP_DEPTH_LIMIT`, `MARKUP_FRAME_LIMIT`, `MARKUP_FORMATTING_LIMIT`, `MarkupRefused`, `markupFailure`, `MARKUP_REASONS`, `MARKUP_FIXES`, `unjudgedFailure` — how deep elements may nest, how much may stand in `<iframe>` elements, and around how many blocks formatting may stay open, before reading a text is stopped),
 `helpers/text-characters` (`controlCharactersIn`, `withoutControlCharacters`, `unstorableCharactersIn`,
 `withoutUnstorableCharacters`, `maskUnstorableCharacters`, `removedCharacters`, `REMOVED_LIMIT` — the control characters of a
 text and the two among them no text column holds, with their positions),

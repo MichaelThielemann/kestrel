@@ -40,7 +40,7 @@ function summaryOf(arg: string, corrects: boolean): string {
   return `${first}${origin === undefined ? "" : JUDGES_RESTORED[origin]}`;
 }
 
-const REFUSED = { 400: "a text with more than 512 elements inside each other, or a field with more than 1,000 `<iframe>` elements and pieces of text in them (`details.reason` `markup-too-deep`, `frames-too-complex`)" };
+const REFUSED = { 400: "a text with more than 512 elements inside each other, or a field with more than 1,000 `<iframe>` elements and pieces of text in them, or with formatting around so many blocks that a browser would build more than 20,000 elements for it (`details.reason` `markup-too-deep`, `frames-too-complex`, `formatting-too-complex`)" };
 
 function refusedMarkup(ctx: Context, field: string, origin: StoredOrigin | undefined, thrown: unknown): KestrelError {
   if (!(thrown instanceof MarkupRefused)) throw thrown;

@@ -987,12 +987,15 @@ time in the hour it repeats runs twice.
 A text in HTML and an SVG file may have at most 512 elements inside each other, those cleaning takes out included. A write
 with more is refused with `400` and `details.reason` `markup-too-deep`; 6.x read it, which took up to 20 seconds for 1 MiB and
 stopped every other request meanwhile. A field is refused as well when its texts have more than 1,000 `<iframe>` elements and
-pieces of text directly in them (`frames-too-complex`), and an SVG file when one of its styles has more than 100,000 rules,
+pieces of text directly in them (`frames-too-complex`), or when formatting such as `<b>` or a link stays open around so many
+paragraphs that a browser would build more than 20,000 elements for it (`formatting-too-complex`), and an SVG file when one of its styles has more than 100,000 rules,
 declarations and comments, or when its styles take more than `maxBytes` once they are copied to the elements (see
 [Limits](../packages/sanitize-svg/README.md)). Content that people write does not come near: a list in a list takes two
-levels, and of 22,045 SVG files of a Linux desktop none has more than 16.
+levels, of 22,045 SVG files of a Linux desktop none has more than 16, and formatting inside its paragraph does not count at
+all.
 
-What is stored already is read and delivered as before. An entry with such a text cannot be saved with it, brought back from the
+The API answers with what is stored already as before, but a site that reads its texts to the same limits shows the page
+without such a text. An entry with such a text cannot be saved with it, brought back from the
 trash or restored from a version. The version stays, and the entry stays in the trash until its time there ends. `kestrel
 upgrade data --db <copy>` lists such texts as [`data/deep-html`](#data-deep-html), those in the trash on their own.
 
@@ -2028,7 +2031,7 @@ old entry's `defaults`, because they belong to the module being removed.
 | [`data/undeclared-content`](#data-undeclared-content) | data | none (info / warning) | stored parts of a `json` value that its `validate-jsonschema` schema does not declare, such as blocks of a removed type, which visitors no longer get from 7.0 on, counted by name |
 | [`data/unstorable-characters`](#data-unstorable-characters) | data | manual (warning) / none (info) | a stored text with U+0000, which reads as ended there and loses the rest with its next save (warning, with the full text), or with a surrogate without its partner (info) |
 | [`data/unclean-html`](#data-unclean-html) | data | none (warning) | a stored text at a `format: "html"` place of a `validate-jsonschema` schema or in a `richtext` field that loses markup, such as a script, when it is cleaned |
-| [`data/deep-html`](#data-deep-html) | data | none (warning) | a stored text at such a place, or in a `richtext` field, with more than 512 elements inside each other, which a write refuses |
+| [`data/deep-html`](#data-deep-html) | data | none (warning) | a stored text at such a place, or in a `richtext` field, that is over a limit on HTML: a write refuses it, and a site may show its page without it |
 | [`data/empty-texts`](#data-empty-texts) | data | none (info) | stored empty texts, counted per field and language: those 7.0 stores as `null` after its first start, the alternative texts among them, and those that stay, with the condition that keeps them |
 | [`data/column-type`](#data-column-type) | data | none (error) | a field of the content model whose `persistence-sqlite` column is stored as the other kind of type, text against number, which 7.0 refuses to open |
 | [`data/password-hash`](#data-password-hash) | data | none (error / warning) | an `authn-multi` account whose stored password hash checks no password: a `scrypt$` hash with more than three parts, which can no longer sign in from 7.0 (error), or one that already fails on 6.x (warning) |
@@ -2676,13 +2679,20 @@ with `richtext: true`. A field whose schema cannot be used is named as
 not checked. The tool reads the verified copy only.
 
 #### data-deep-html
-`data/deep-html` reads the same fields as [`data/unclean-html`](#data-unclean-html) and lists the texts with more than 512
-elements inside each other, those cleaning would take out included, or with which the field has more than 1,000 `<iframe>` elements and
-pieces of text directly in them. One finding per field names their number and the first ten
-with their entry `id` and place, or every one with `--all`. A page still shows such a text, but 7.0 refuses to clean it, so a
-write that carries it answers `400` with `details.reason` `markup-too-deep` or `frames-too-complex`, see
-[HTML and SVG that nest deep](#html-and-svg-that-nest-deep). Paste the text again without its formatting, or take out the
-elements that only wrap others and the `<iframe>` elements. A field in `rawHtml` is left out, because no write cleans it.
+`data/deep-html` reads the same fields as [`data/unclean-html`](#data-unclean-html) and lists the texts over one of the limits
+on HTML. One finding per field names their number and the first ten with their entry `id`, place and reason, or every one
+with `--all`. A site that reads its texts to the same limits shows the page without such a text from the update on, and a
+write that carries it answers `400` with the same `details.reason`, see
+[HTML and SVG that nest deep](#html-and-svg-that-nest-deep). So change each text before the update:
+
+| Reason | What the text has | What to do |
+|---|---|---|
+| `markup-too-deep` | more than 512 elements inside each other, those cleaning would take out included | paste the text again without its formatting, or take out the elements that only wrap others |
+| `frames-too-complex` | with it the field has more than 1,000 `<iframe>` elements and pieces of text directly in them | take out the `<iframe>` elements |
+| `formatting-too-complex` | formatting that stays open around so many paragraphs that a browser would build more than 20,000 elements for it | take out the formatting around the paragraphs and set it inside each one |
+
+A field in `rawHtml` is listed as well. A write still stores such a text there, because no step cleans it, but a site may
+leave it out of the page.
 
 The texts of entries in the trash are counted in a finding of their own, `data/deep-html:<type>.<field>:trash`, with the id of
 the deleted entry. Such an entry cannot be brought back, and no step changes what the trash holds, so there is nothing to

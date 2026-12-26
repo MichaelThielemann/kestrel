@@ -145,6 +145,37 @@ describe("a write of a text that nests too deep", () => {
     }
   });
 
+  it("is refused for formatting that stays open around more blocks than a browser builds it for, over all texts of the field", async () => {
+    const wrapped = `<p>${Array.from({ length: 500 }, (_, n) => `<b id="i${n}">`).join("")}${"<p>a</p>".repeat(18)}`;
+    const refused = (path: string) => ({
+      code: "VALIDATION",
+      status: 400,
+      retryable: false,
+      message: `validate/jsonschema: the HTML at ${path} was not stored, because it brings the formatting open at the starts of the blocks of the field, added up, over 20000 elements, and a browser builds it again for each block, which could stop the page`,
+      details: { reason: "formatting-too-complex", field: "body", path, limit: 20_000 },
+      hint: "take out the formatting around the paragraphs and set it inside each one",
+    });
+    const list = { type: "array", items: { type: "object", properties: { text: html } } };
+    expect((await run("sanitizeHtml:body", { body: wrapped })).ok).toBe(true);
+    expect(await refusal("sanitizeHtml:body", { body: wrapped + "<p>a</p>".repeat(200) })).toEqual(refused("/body"));
+    expect(await refusal("sanitize:notes.body", { body: ["1", "2", "3"].map((n) => ({ text: wrapped + n })) }, list)).toEqual(refused("/body/2/text"));
+    const stored = await run("sanitize:notes.body", { body: [{ text: wrapped }] }, list);
+    const [{ text }] = boundaryCast<[{ text: string }]>(stored.ok ? stored.value.payload.body : [], "host");
+    expect(await refusal("sanitize:notes.body", { body: [{ text }, { text }, { text }] }, list)).toEqual(refused("/body/2/text"));
+    expect((await run("sanitize:notes.body", { body: [{ text }, { text }] }, list)).ok).toBe(true);
+  });
+
+  it("takes long texts with ordinary formatting, also with an element around all of it", async () => {
+    const line = "An ordinary sentence of a pasted document. ".repeat(4);
+    const documents = [
+      `<p class="MsoNormal"><b><span><i>Title</i></span></b> ${line}<u><a href="https://example.com"><span>link</span></a></u></p>`.repeat(4000),
+      `<table>${"<tr><td><p><b><i>a</i></b></p></td><td><p><b><i>b</i></b></p></td></tr>".repeat(8000)}</table>`,
+      `<b id="docs-internal-guid-1">${`<p><span>${line}</span></p><ul><li><p>${line}</p></li></ul>`.repeat(1500)}</b>`,
+      `<b><i><u>${`<p>${line}</p>`.repeat(4000)}</u></i></b>`,
+    ];
+    for (const body of documents) expect((await run("sanitizeHtml:body", { body })).ok, body.slice(0, 60)).toBe(true);
+  });
+
   it("counts a text once that several branches of a union judge", async () => {
     const ruled = { ...html, "x-kestrel-rules": ["noEmptyContent"] };
     const schema = { anyOf: [1, 2, 3].map((n) => ({ type: "object", required: ["kind"], properties: { kind: { const: n }, text: ruled } })) };
