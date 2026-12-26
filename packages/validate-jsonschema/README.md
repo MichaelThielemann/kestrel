@@ -56,9 +56,10 @@ therefore one problem, `must NOT have fewer than 2 items`, for a list with one e
 module does not read, such as `then`. For a schema with the mark the step first removes, at those strings, control
 characters wherever they stand (tab and line break included), white space at both edges and the `#` in front of an
 anchor, then judges the corrected value: `" javascript:x"` is corrected and still refused by its `pattern`. Nothing else
-is changed, neither letter case nor the Unicode form. A member of an object whose address is empty is left out, and an
-object of which only `type` then stays is stored as `null`, so a required link with an address of spaces is refused. The
-step notes each correction for the answer of the write (`_corrected`); `origin=trash` corrects nothing, and a schema
+is changed, neither letter case nor the Unicode form. The mark is for the members of a link object, one with a `type`:
+an address that is empty is left out of it, without an entry in `_corrected` when it was sent as `""`, and a link of
+which only `type` then stays is stored as `null`, so a required link with an address of spaces is refused. An object
+without `type` keeps the member, as `""`. The step notes each correction for the answer of the write (`_corrected`); `origin=trash` corrects nothing, and a schema
 without the mark is only judged, as before. The function is `correctLinkAddress` of
 `@michaelthielemann/kestrel-contracts/helpers/identifiers`, which a browser can load as well.
 

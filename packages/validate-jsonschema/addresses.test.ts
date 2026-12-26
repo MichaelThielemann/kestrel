@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import type { Context, Step } from "@michaelthielemann/kestrel/context";
 import { definePipeline } from "@michaelthielemann/kestrel/definePipeline";
@@ -24,7 +24,10 @@ const navigation = {
   },
 };
 const blocks = { type: "array", items: { type: "object", properties: { text: { type: "string", format: "html" }, link, rows: { type: "array", items: { type: "object", properties: { link } } } } } };
+const holder = { type: "object", properties: { homepage: address("url") }, required: ["homepage"] };
 const schemas = {
+  "pages.links": { type: "object", additionalProperties: link },
+  "pages.props": { type: "object", properties: { props: holder, rows: { type: "array", items: holder } } },
   "pages.link": link,
   "pages.cta": { ...link, type: "object" },
   "pages.body": blocks,
@@ -84,6 +87,36 @@ describe("validate.check corrects the addresses a schema marks", () => {
   it("stores null when only the type is left", async () => {
     expect((await run("validate.check:pages.link", "link", { type: "external", url: " " })).stored).toBeNull();
     expect((await run("validate.check:pages.body", "body", [{ link: { type: "external", url: "" } }])).stored).toEqual([{ link: null }]);
+  });
+
+  it("leaves an object without a type where it is, its empty member included", async () => {
+    const res = await run("validate.check:pages.props", "props", { props: { homepage: "" }, rows: [{ homepage: "  " }] });
+    expect(res.status).toBe(200);
+    expect(res.stored).toEqual({ props: { homepage: "" }, rows: [{ homepage: "" }] });
+    expect(res.corrections).toEqual([{ path: "/props/rows/0/homepage", written: "", changes: ["edge-white-space"] }]);
+  });
+
+  it("rebuilds each object once, however many of its links are emptied", async () => {
+    const validator = await makeInstance();
+    const steps = async (count: number): Promise<number> => {
+      const value = Object.fromEntries(Array.from({ length: count }, (_, i) => [`k${i}`, { type: "url", url: " " }]));
+      const entries = vi.spyOn(Object, "entries");
+      const { value: corrected } = validator.correctAddresses("pages.links", value);
+      const visited = entries.mock.results.reduce((sum, result) => sum + boundaryCast<unknown[]>(result.value, "json").length, 0);
+      entries.mockRestore();
+      expect(Object.values(boundaryCast<object>(corrected, "json"))).toEqual(Array.from({ length: count }, () => null));
+      return visited;
+    };
+    expect(await steps(400)).toBeLessThan(5 * (await steps(100)));
+  });
+
+  it("notes the corrections of a single under its type in the report of an import", async () => {
+    const validator = await makeInstance();
+    const lines: unknown[] = [];
+    const importing: Step = async (ctx: Context) => ok({ ...ctx, transferJob: { mode: "import", report: (line) => void lines.push(line) } });
+    const res = await runPipeline(definePipeline({ name: "test", steps: ["test.importing", "validate.check:pages.link"] }), { body: { link: { type: "url", url: " /a" } } }, { modules: [{ module, instance: validator }], steps: { "test.importing": importing }, writes: { "test.importing": ["transferJob"] } });
+    expect(res.status).toBe(200);
+    expect(lines).toMatchObject([{ reason: "corrected", document: "pages" }]);
   });
 
   it("leaves a link sent without an address as it is", async () => {

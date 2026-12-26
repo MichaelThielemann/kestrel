@@ -39,6 +39,8 @@ export interface Corrections {
 export interface NotedCorrections extends Corrections {
   /** How many of `total` have each change; a value with two of them counts for both. */
   changes: Readonly<Record<CorrectionChange, number>>;
+  /** Every path corrected, also those `corrections` leaves out, with its changes. */
+  paths: ReadonlyMap<string, readonly CorrectionChange[]>;
 }
 
 /** A line of an import's report about one corrected value, `corrected`: what {@link Correction} names, as data beside the value of the file. */
@@ -166,15 +168,18 @@ function joined(earlier: Correction, later: Correction): Correction {
 
 function merged(before: NotedCorrections | undefined, added: readonly Correction[]): NotedCorrections {
   const entries = new Map((before?.corrections ?? []).map((one) => [one.path, one]));
+  const paths = new Map(before?.paths);
   const counts = { "edge-white-space": 0, "control-characters": 0, "unicode-form": 0, "address-form": 0, shortened: 0, ...before?.changes };
-  let total = before?.total ?? 0;
   for (const one of added) {
+    const known = paths.get(one.path);
+    const fresh = one.changes.filter((change) => !known?.includes(change));
+    for (const change of fresh) counts[change] += 1;
+    paths.set(one.path, [...(known ?? []), ...fresh]);
     const earlier = entries.get(one.path);
-    if (earlier === undefined) total += 1;
-    for (const change of one.changes) if (!earlier?.changes.includes(change)) counts[change] += 1;
-    entries.set(one.path, earlier === undefined ? one : joined(earlier, one));
+    if (earlier !== undefined) entries.set(one.path, joined(earlier, one));
+    else if (known === undefined) entries.set(one.path, one);
   }
-  return { corrections: [...entries.values()], total, changes: counts };
+  return { corrections: [...entries.values()], total: paths.size, changes: counts, paths };
 }
 
 function closingLine({ total, changes }: NotedCorrections): Omit<CorrectedMoreLine, "reason" | "document"> {

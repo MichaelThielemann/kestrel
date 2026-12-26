@@ -63,9 +63,10 @@ export default defineModule({
       if (!v.targets().includes(target)) throw new Error(`validate.check: no schema configured for "${target}"`);
       const inspect = stored ? v.storedInspector(target) : (value: unknown) => v.inspect(target, value);
       const corrects = !stored && v.marksAddresses(target);
+      const type = target.slice(0, target.indexOf("."));
       const corrected = (ctx: Context): Context => {
         const found = v.correctAddresses(target, ctx.payload[field]);
-        return found.value === ctx.payload[field] ? ctx : { ...noteCorrections(ctx, found.corrected), payload: { ...ctx.payload, [field]: found.value } };
+        return found.value === ctx.payload[field] ? ctx : { ...noteCorrections(ctx, found.corrected, ctx.params.id ?? type), payload: { ...ctx.payload, [field]: found.value } };
       };
       return async (given: Context) => {
         if (!(field in given.payload) || given.payload[field] === null) return ok(given);
