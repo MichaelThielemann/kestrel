@@ -211,7 +211,9 @@ as for writing. It warns (`restricted-read`) where that is not certain and where
 address or the crops of a picture (`images.generate`, `images.refresh`), which the grant may name.
 
 Some steps show more than a grant allows and no other step cuts them. Where such a role reaches one, the finding is a note
-(`note: true`): `kestrel check` prints it and does not fail on it, also not with `--fail-on warning`. To keep the content of
+(`note: true`): `kestrel check` prints it and does not fail on it, also not with `--fail-on warning`. `links.report`,
+`insights.readStats` and `events.listDead` can repeat a value the role does not see, so theirs is a warning, on which
+`--fail-on warning` does fail. To keep the content of
 the second column from the role, give the permission of the pipeline only to roles without a field grant for a content type:
 
 | Step | What it shows |

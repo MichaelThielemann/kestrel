@@ -26,6 +26,7 @@ const SHOWS_UNCUT: Readonly<Record<string, string>> = {
   "delivery.readStatus": "names the address of an entry and whether it is live",
   "delivery.readTypeStatus": "names the addresses of entries whose page failed or is redirected",
 };
+const CAN_SHOW_A_VALUE: ReadonlySet<string> = new Set(["events.listDead", "insights.readStats", "links.report"]);
 const SHOWS_CROPS: ReadonlySet<string> = new Set(["images.generate", "images.refresh"]);
 const REFUSES_WITH: Readonly<Record<string, string>> = {
   "references.guard": "names in its refusal the fields of entries of every type that refer to the item",
@@ -81,7 +82,7 @@ function uncutNotes(config: Config, manifest: GateManifest, pipeline: PipelineMa
         pipeline: pipeline.name,
         message: `authz/roles: pipeline "${pipeline.name}" runs ${step.spec}, which ${shows}, also those ${grants.join(" and ")} ${grants.length === 1 ? "keeps" : "keep"} from a caller`,
         hint: "give the permission of the pipeline only to roles without a field grant for a content type",
-        note: true as const,
+        ...(CAN_SHOW_A_VALUE.has(step.name) ? {} : { note: true as const }),
       },
     ];
   });
@@ -92,9 +93,10 @@ function uncutNotes(config: Config, manifest: GateManifest, pipeline: PipelineMa
  * step that makes the field grant hold for the answer: `authz.fields` at the end of one that answers it whole, and
  * `authz.keepFields` in front of a step that shows it in a form of its own, such as an earlier version. `problems` and
  * `warnings` are parted as in `restrictedWrites`; a step that shows single fields the grant may name is a warning. One
- * that shows addresses, states or fields of entries that no other step cuts is a warning with `note`, `references.guard`
- * in its refusal included. A pipeline that writes the type is left to `restrictedWrites`, and one that answers nobody,
- * or never learns who the caller is, needs neither step.
+ * that shows addresses, states or field names that no other step cuts is a warning with `note`, `references.guard` in
+ * its refusal included; `links.report`, `insights.readStats` and `events.listDead` can repeat a value, so theirs has
+ * none. A pipeline that writes the type is left to `restrictedWrites`, and one that answers nobody, or never learns who
+ * the caller is, needs neither step.
  */
 export function restrictedReads(config: Config, manifest: GateManifest): GateFindings {
   const contentModules = contentModulesOf(manifest);

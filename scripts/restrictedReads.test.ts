@@ -68,9 +68,9 @@ describe("restrictedReads", () => {
     expect(found([...SIGNED, "site.applyRebuild"], { others }).warnings).toEqual([expect.stringContaining("site.applyRebuild, which names the addresses entries of every type would have")]);
   });
 
-  it("only notes what no other step cuts, and warns of what one does", () => {
-    for (const uncut of ["links.report", "insights.readStats", "delivery.readStatus:pages", "references.guard:pages"]) expect(settled([...SIGNED, uncut]), uncut).toEqual([false]);
-    expect(settled([...SIGNED, "workflow.status:pages"])).toEqual([true]);
+  it("only notes what no other step cuts, and warns of what one does and of what can show a withheld value", () => {
+    for (const uncut of ["references.report", "delivery.readStatus:pages", "references.guard:pages"]) expect(settled([...SIGNED, uncut]), uncut).toEqual([false]);
+    for (const shown of ["workflow.status:pages", "links.report", "insights.readStats", "events.listDead"]) expect(settled([...SIGNED, shown]), shown).toEqual([true]);
   });
 
   it.each(["delivery.readStatus", "delivery.readTypeStatus"])("only warns of %s, whose addresses no other step cuts, for the type it names", (step) => {

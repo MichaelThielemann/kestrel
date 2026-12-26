@@ -1128,7 +1128,8 @@ section and later are checked against the rule reference.
   for a resource reaches when it answers an entry, a list, a media item or an account without `authz.fields` at its end, or runs
   `revisions.read`, `revisions.readCopy` or `content.listTrash` without `authz.keepFields:<type>` in front. `kestrel check` lists
   the ones it cannot be sure of (`restricted-read`), among them pipelines that show a state, a title or an address. A report
-  over entries of every type and a delete that `references.guard` can refuse are a note there, which fails no check. Such a caller finds no `bytes` in a version or a
+  over entries of every type and a delete that `references.guard` can refuse are a note there, which fails no check;
+  `links.report`, `insights.readStats` and `events.listDead` can repeat a value and are a warning. Such a caller finds no `bytes` in a version or a
   working copy, and `media.list` with `folder=` or `type=` answers it 400 unless its grant names `folder` or `contentType`. A
   project without `fields` needs nothing. See `docs/upgrading.md` § A field grant holds for reading in every pipeline.
   Upgrade rule: none, by hand

@@ -1724,8 +1724,9 @@ reaches that lacks the step for what it answers:
 - `authz.keepFields:<type>` behind `authz.require` and in front of `revisions.read`, `revisions.readCopy` and
   `content.listTrash`. Put it in front of `revisions.list`, `revisions.label`, `workflow.status`, `workflow.history`,
   `site.readTree` and `site.previewPath` too; for these `kestrel check` only reports it (`restricted-read`).
-- Nothing for the steps no other one cuts, such as `references.guard`, `links.report` and `delivery.readStatus`. `kestrel check`
-  prints them as `note`, which `--fail-on warning` does not count. The README of `authz-roles` lists what each one shows.
+- Nothing for the steps no other one cuts, such as `references.guard` and `delivery.readStatus`. `kestrel check`
+  prints them as `note`, which `--fail-on warning` does not count. `links.report`, `insights.readStats` and `events.listDead` can
+  repeat a value and stay warnings: give their permission to roles without a field grant for a content type. The README of `authz-roles` lists what each one shows.
 - `authz.keepFields:media` in front of `media.upload`, `media.uploadWithId` and `media.replace`, next to `authz.fields:media` at
   the end. The boot otherwise refuses the answer to a file that was there already.
 
