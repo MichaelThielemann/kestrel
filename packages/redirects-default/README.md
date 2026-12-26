@@ -221,7 +221,20 @@ An editor rule takes precedence over an automatic redirect at the same path, in 
 `redirects.json` order (editor rules first). Saving an editor rule that redirects into a path an automatic
 redirect currently owns is rejected by `redirects.validate` – that combination would otherwise send a
 visitor through two hops. Symmetrically, `lookup`, `export` and `render` skip an automatic redirect whose own
-target an editor rule already matches (`export` and `render` log it), rather than answer a redirect into a redirect.
+target an editor rule already matches, rather than answer a redirect into a redirect.
+
+`redirects.listAuto` lists every automatic redirect, `to` being the current address of the page. `leftOut` says that the
+published list does not hold it, and why; `rule` is then the `from` of the editor rule in the way, where there is one:
+
+| `leftOut` | Cause | Ends |
+|---|---|---|
+| `wildcard` | the old address contains `*`, which the published list would read as a wildcard | no; `lookup` answers it all the same |
+| `reserved-path` | the old address is at one of the `reservedPaths`, which the server answers itself | no |
+| `rule-on-from` | an editor rule redirects the old address | once the rule is changed or removed |
+| `rule-on-to` | an editor rule redirects the current address of the page | once the rule is changed or removed |
+
+`export` and `render` log the redirects they leave out, one line per cause with the first 20 of them. A redirect without
+`leftOut`, `waiting` and `leadsTo` (see `waitForDelivery` below) is published and leads to `to`; no redirect has more than one of the three.
 
 An admin can retire one automatic redirect with `redirects.removeAuto` without touching the underlying
 content: the path is marked as removed, keeping the `seq` it had. Replaying the move that produced it does
@@ -299,11 +312,11 @@ definePipeline({ name: "renderRedirects", steps: ["delivery.deliveredPaths", "re
 - An automatic redirect whose target would be redirected by another one waits as well, so that two pages that swapped their
   addresses do not lead to each other.
 - An export and `redirects.render` log how many redirects wait, with the first 20 of them.
-- `redirects.listAuto` lists every automatic redirect, `to` being the current address of the page, and says what the
-  published list makes of it. `waiting` names why it is left out: `not-delivered` (the page is not delivered at any address),
-  `still-answered` (the old address still answers with the last version of the page) or `target-redirected` (the address the
-  page is delivered at is redirected to another page). `leadsTo` is the address it leads to while the page is delivered at an earlier
-  one than `to`. Both are absent from a redirect that leads to `to`.
+- `redirects.listAuto` names in `waiting` why the published list does not hold a redirect yet: `not-delivered` (the page is not
+  delivered at any address), `still-answered` (the old address still answers with the last version of the page) or
+  `target-redirected` (the address the page is delivered at is itself redirected, by another automatic redirect or by an
+  editor rule). Each ends once the page is delivered at its current address. `leadsTo` is the address the list leads it to while the page is
+  delivered at an earlier one than `to`.
 - `redirects.lookup` and `redirects.validate` do not wait: a server that renders on request has the page at the new address as
   soon as it is saved.
 - The delivery removes the file at the old address with the render, and the list follows with the next run of its
@@ -353,7 +366,7 @@ on every request.
 | `redirects.requestRefresh` | Ask for an export of redirects.json: raises redirects.stale; requests that wait in a queue become one run | – | – | – | – | 503 the request could not be stored | – | no |
 | `redirects.skipCurrent` | End the pipeline with { skipped: "current" } while redirects.json holds the list an export would write, so no later step runs, events.emit included; goes on when the file is missing or differs, on the first check of a process, when an automatic redirect changed since the last run with redirects.export after this step, and when another run exported the change | `deliveredPaths?` | `result?` | – | – (ends: { skipped: "current" }) | 503 redirects.json, the automatic redirects or the delivered addresses could not be read | – | no |
 | `redirects.render` | The compiled redirect list (same content as redirects.json) | `deliveredPaths?` | `result` | – | object[] | 503 the stored rules, the automatic redirects or the delivered addresses could not be read | – | no |
-| `redirects.listAuto` | Automatic redirects (a moved document's old path, sorted by from); with waitForDelivery each names in `waiting` why the published list leaves it out, or in `leadsTo` where that list leads it while its page is delivered at an earlier address than `to` | `deliveredPaths?` | `result` | – | object[] | 503 the automatic redirects or the delivered addresses could not be read | – | no |
+| `redirects.listAuto` | Automatic redirects (a moved document's old path, sorted by from); each names in `leftOut` why the published list does not hold it, with the editor rule in the way as `rule`, and with waitForDelivery in `waiting` why the list does not hold it yet, or in `leadsTo` where the list leads it while its page is delivered at an earlier address than `to` | `deliveredPaths?` | `result` | – | object[] | 503 the stored rules, the automatic redirects or the delivered addresses could not be read | – | no |
 | `redirects.removeAuto` | Turn the automatic redirect at params.path into a removed tombstone; a replay of the move that created it cannot restore it | `params.path` | – | – | – | 400 missing path; 404 no automatic redirect at that path | – | no |
 
 Pipelines in `examples/minimal` using these steps:

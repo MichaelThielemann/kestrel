@@ -12851,7 +12851,7 @@
     "/admin/redirects/auto": {
       "get": {
         "operationId": "listAutoRedirects",
-        "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account → Requires a signed-in caller holding at least one configured role; an account without one may only run the pipelines rolelessPipelines names → Requires permission redirects.read → Let the steps after it ask where the files of a page are stored at that moment, so that a redirect is published only once its target is delivered; run it in front of them, and trigger their pipeline on delivery.pathsChanged → Automatic redirects (a moved document's old path, sorted by from); with waitForDelivery each names in `waiting` why the published list leaves it out, or in `leadsTo` where that list leads it while its page is delivered at an earlier address than `to`",
+        "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account → Requires a signed-in caller holding at least one configured role; an account without one may only run the pipelines rolelessPipelines names → Requires permission redirects.read → Let the steps after it ask where the files of a page are stored at that moment, so that a redirect is published only once its target is delivered; run it in front of them, and trigger their pipeline on delivery.pathsChanged → Automatic redirects (a moved document's old path, sorted by from); each names in `leftOut` why the published list does not hold it, with the editor rule in the way as `rule`, and with waitForDelivery in `waiting` why the list does not hold it yet, or in `leadsTo` where the list leads it while its page is delivered at an earlier address than `to`",
         "tags": [
           "admin"
         ],
@@ -12891,6 +12891,18 @@
                       },
                       "seq": {
                         "type": "number"
+                      },
+                      "leftOut": {
+                        "type": "string",
+                        "enum": [
+                          "wildcard",
+                          "reserved-path",
+                          "rule-on-from",
+                          "rule-on-to"
+                        ]
+                      },
+                      "rule": {
+                        "type": "string"
                       },
                       "waiting": {
                         "type": "string",
@@ -12958,7 +12970,7 @@
             }
           },
           "503": {
-            "description": "the automatic redirects or the delivered addresses could not be read",
+            "description": "the stored rules, the automatic redirects or the delivered addresses could not be read",
             "headers": {
               "Retry-After": {
                 "description": "seconds until the client may retry",

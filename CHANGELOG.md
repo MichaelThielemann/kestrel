@@ -1227,9 +1227,12 @@ section and later are checked against the rule reference.
 - `redirects-default`: with `waitForDelivery: true`, `redirects.json` and `redirects.render` lead an old address only to one the
   page is delivered at, and leave the redirect out while there is none. Rules of editors and `redirects.lookup` do not
   wait. When the delivery cannot say where the pages lie, the steps answer 503 and the file stays as it is.
-- `redirects-default`: with `waitForDelivery: true`, `redirects.listAuto` says what the published list makes of an automatic
-  redirect: `waiting` names why it is left out (`not-delivered`, `still-answered` or `target-redirected`), and `leadsTo` the
-  address it leads to while its page is delivered at an earlier one than `to`. Without the setting the answer is unchanged.
+- `redirects-default`: `redirects.listAuto` says what the published list makes of an automatic redirect. `leftOut` names why
+  the list does not hold it (`wildcard`, `reserved-path`, `rule-on-from` or `rule-on-to`), and `rule` the editor rule in the
+  way. With `waitForDelivery: true`, `waiting` names why the list does not hold it yet (`not-delivered`, `still-answered` or
+  `target-redirected`), and `leadsTo` the address it leads to while its page is delivered at an earlier one than `to`.
+  `redirects.json` and `redirects.render` no longer hold an automatic redirect whose old address an editor rule redirects;
+  that rule stands in front of it and answered already. The log names the redirects left out in one line per cause.
 - `delivery-static`: the step `delivery.deliveredPaths` lets the steps after it ask at which address the files of a page lie,
   and the event `delivery.pathsChanged` is raised once renders changed that, and after a start. `contracts` declares the context field
   `deliveredPaths` between the two.

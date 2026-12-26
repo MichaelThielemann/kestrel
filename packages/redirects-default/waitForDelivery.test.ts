@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import { BLOBSTORE, type Blobstore } from "@michaelthielemann/kestrel-contracts/blobstore";
 import { CONTENT, type Content } from "@michaelthielemann/kestrel-contracts/content";
-import { err, failure, ok } from "@michaelthielemann/kestrel-contracts/errors";
+import { err, failure, ok, type KestrelError, type Result } from "@michaelthielemann/kestrel-contracts/errors";
 import { PERSISTENCE } from "@michaelthielemann/kestrel-contracts/persistence2";
 import { createFakePersistence } from "@michaelthielemann/kestrel-contracts/testing/fakePersistence";
 import { expectErr, expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
@@ -10,7 +10,7 @@ import { boot, checkBoot, type BootInput, type Kestrel, type ModuleDefinition } 
 import type { Context } from "@michaelthielemann/kestrel/context";
 import { definePipeline } from "@michaelthielemann/kestrel/definePipeline";
 import { silentLogger, type Logger } from "@michaelthielemann/kestrel/logger";
-import { createRedirects, type DeliveredPaths, type Move } from "./impl.ts";
+import { createRedirects, type DeliveredPaths, type ListedAutoRedirect, type Move } from "./impl.ts";
 import module from "./module.ts";
 
 const CONFIG = { type: "redirects", field: "rules", prefix: "", key: "redirects.json", reservedPaths: [], waitForDelivery: true };
@@ -36,9 +36,9 @@ function memoryBlobs(): Blobstore & { writes: string[] } {
   };
 }
 
-async function domain(rules: unknown = [], logger: Logger = silentLogger) {
+async function domain(rules: unknown = [], logger: Logger = silentLogger, config: { reservedPaths?: string[]; waitForDelivery?: boolean } = {}) {
   const blobs = memoryBlobs();
-  const redirects = await createRedirects(CONFIG, { content: contentWith(rules), blobs, db: createFakePersistence(), logger });
+  const redirects = await createRedirects({ ...CONFIG, ...config }, { content: contentWith(rules), blobs, db: createFakePersistence(), logger });
   const served = new Map<string, string | null>();
   const asked: number[] = [];
   const delivered: DeliveredPaths = async (documents) => {
@@ -165,6 +165,82 @@ describe("redirects/default: waitForDelivery", () => {
     }
     expect(blobs.writes).toEqual([]);
     await expect(redirects.export("one")).rejects.toThrow("waitForDelivery is on, but no step in front of this one wrote deliveredPaths in this run");
+  });
+});
+
+describe("redirects/default: automatic redirects the published list never holds", () => {
+  const RULES = [{ from: "/shop/*", to: "/store" }, { from: "/news", to: "/blog" }];
+  const MOVES = [moved("p1", "/a*b", "/one", 1), moved("p2", "/admin/x", "/two", 2), moved("p3", "/shop/old", "/three", 3), moved("p4", "/four-old", "/news", 4), moved("p5", "/five-old", "/five", 5)];
+  const EXPECTED = [
+    { from: "/a*b", to: "/one", leftOut: "wildcard" },
+    { from: "/admin/x", to: "/two", leftOut: "reserved-path" },
+    { from: "/five-old", to: "/five" },
+    { from: "/four-old", to: "/news", leftOut: "rule-on-to", rule: "/news" },
+    { from: "/shop/old", to: "/three", leftOut: "rule-on-from", rule: "/shop/*" },
+  ];
+  const brief = (listed: readonly ListedAutoRedirect[]) => listed.map((entry) => Object.fromEntries(Object.entries(entry).filter(([member]) => !["type", "docId", "locale", "seq"].includes(member))));
+  const reserved = { reservedPaths: ["/admin"] };
+
+  it.each([["with", true], ["without", false]] as const)("are listed with the cause and the rule in the way, %s waitForDelivery, and are not in the file", async (_name, waitForDelivery) => {
+    const { redirects, served, delivered, listed } = await domain(RULES, silentLogger, { ...reserved, waitForDelivery });
+    expectOk(await redirects.recordMoves(MOVES));
+    for (const { id, to } of MOVES) served.set(id, to);
+    expect(brief(expectOk(await redirects.listAuto(delivered)))).toEqual(EXPECTED);
+    expectOk(await redirects.export("one", delivered));
+    expect(listed()).toEqual([["/shop/*", "/news", "/five-old"]]);
+  });
+
+  it("do not count as waiting, though their page is not delivered", async () => {
+    const { redirects, delivered } = await domain(RULES, silentLogger, reserved);
+    expectOk(await redirects.recordMoves(MOVES));
+    expect(brief(expectOk(await redirects.listAuto(delivered)))).toEqual(EXPECTED.map((entry) => (entry.from === "/five-old" ? { ...entry, waiting: "not-delivered" } : entry)));
+  });
+
+  it("are told from one that waits, whose page is still delivered at an address a rule redirects", async () => {
+    const { redirects, served, delivered, ways } = await domain(RULES);
+    expectOk(await redirects.recordMoves([moved("p1", "/a", "/news", 1), moved("p1", "/news", "/b", 2)]));
+    served.set("p1", "/news");
+    expect(brief(expectOk(await redirects.listAuto(delivered)))).toEqual([{ from: "/a", to: "/b", waiting: "target-redirected" }, { from: "/news", to: "/b", leftOut: "rule-on-from", rule: "/news" }]);
+    served.set("p1", "/b");
+    expect(await ways()).toEqual(["/shop/* /store", "/news /blog", "/a /b"]);
+  });
+
+  it("are told from one whose page is delivered at an earlier address no rule redirects", async () => {
+    const { redirects, served, delivered, ways } = await domain(RULES);
+    expectOk(await redirects.recordMoves([moved("p1", "/a", "/b", 1), moved("p1", "/b", "/news", 2)]));
+    served.set("p1", "/b");
+    expect(brief(expectOk(await redirects.listAuto(delivered)))).toEqual([{ from: "/a", to: "/news", leadsTo: "/b" }, { from: "/b", to: "/news", leftOut: "rule-on-to", rule: "/news" }]);
+    expect(await ways()).toEqual(["/shop/* /store", "/news /blog", "/a /b"]);
+  });
+
+  it("are looked for with a turn for other requests in between", async () => {
+    const { redirects } = await domain(Array.from({ length: 1000 }, (_, i) => ({ from: `/section-${i}/*`, to: "/x" })), silentLogger, { waitForDelivery: false });
+    expectOk(await redirects.recordMoves(Array.from({ length: 2000 }, (_, i) => moved(`p${i}`, `/section-old/${i}`, `/section-new/${i}`, i + 1))));
+    const reads: Array<() => Promise<Result<unknown, KestrelError>>> = [() => redirects.listAuto(), () => redirects.render()];
+    for (const read of reads) {
+      let answered = 0;
+      const request = (): void => {
+        answered += 1;
+        next = setImmediate(request);
+      };
+      let next = setImmediate(request);
+      expectOk(await read());
+      clearImmediate(next);
+      expect(answered).toBeGreaterThan(1);
+    }
+  });
+
+  it("are logged in one line per cause", async () => {
+    const lines: Array<[string, unknown]> = [];
+    const { redirects } = await domain(RULES, { step() {}, info: (message, data) => void lines.push([message, data]), error() {} }, { ...reserved, waitForDelivery: false });
+    expectOk(await redirects.recordMoves([...MOVES, ...Array.from({ length: 30 }, (_, i) => moved(`s${i}`, `/shop/${String(i).padStart(2, "0")}`, `/new-${i}`, 10 + i))]));
+    expectOk(await redirects.export());
+    expect(lines).toEqual([
+      ["redirects/default: 1 automatic redirect(s) left out, because the old address contains a wildcard character", { count: 1, redirects: [{ from: "/a*b", to: "/one" }] }],
+      ["redirects/default: 1 automatic redirect(s) left out, because the old address is at a reserved path, which the server answers itself", { count: 1, redirects: [{ from: "/admin/x", to: "/two" }] }],
+      ["redirects/default: 31 automatic redirect(s) left out, because an editor rule redirects the old address", { count: 31, redirects: Array.from({ length: 20 }, (_, i) => ({ from: `/shop/${String(i).padStart(2, "0")}`, to: `/new-${i}`, rule: "/shop/*" })) }],
+      ["redirects/default: 1 automatic redirect(s) left out, because an editor rule redirects the new address", { count: 1, redirects: [{ from: "/four-old", to: "/news", rule: "/news" }] }],
+    ]);
   });
 });
 

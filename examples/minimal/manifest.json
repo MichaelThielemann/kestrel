@@ -25405,7 +25405,7 @@
       "factory": false,
       "description": {
         "effect": "read",
-        "summary": "Automatic redirects (a moved document's old path, sorted by from); with waitForDelivery each names in `waiting` why the published list leaves it out, or in `leadsTo` where that list leads it while its page is delivered at an earlier address than `to`",
+        "summary": "Automatic redirects (a moved document's old path, sorted by from); each names in `leftOut` why the published list does not hold it, with the editor rule in the way as `rule`, and with waitForDelivery in `waiting` why the list does not hold it yet, or in `leadsTo` where the list leads it while its page is delivered at an earlier address than `to`",
         "reads": [
           "deliveredPaths?"
         ],
@@ -25435,6 +25435,18 @@
               "seq": {
                 "type": "number"
               },
+              "leftOut": {
+                "type": "string",
+                "enum": [
+                  "wildcard",
+                  "reserved-path",
+                  "rule-on-from",
+                  "rule-on-to"
+                ]
+              },
+              "rule": {
+                "type": "string"
+              },
               "waiting": {
                 "type": "string",
                 "enum": [
@@ -25458,7 +25470,7 @@
           }
         },
         "errors": {
-          "503": "the automatic redirects or the delivered addresses could not be read"
+          "503": "the stored rules, the automatic redirects or the delivered addresses could not be read"
         }
       }
     },
@@ -39158,7 +39170,7 @@
           "module": "redirects/default",
           "description": {
             "effect": "read",
-            "summary": "Automatic redirects (a moved document's old path, sorted by from); with waitForDelivery each names in `waiting` why the published list leaves it out, or in `leadsTo` where that list leads it while its page is delivered at an earlier address than `to`",
+            "summary": "Automatic redirects (a moved document's old path, sorted by from); each names in `leftOut` why the published list does not hold it, with the editor rule in the way as `rule`, and with waitForDelivery in `waiting` why the list does not hold it yet, or in `leadsTo` where the list leads it while its page is delivered at an earlier address than `to`",
             "reads": [
               "deliveredPaths?"
             ],
@@ -39188,6 +39200,18 @@
                   "seq": {
                     "type": "number"
                   },
+                  "leftOut": {
+                    "type": "string",
+                    "enum": [
+                      "wildcard",
+                      "reserved-path",
+                      "rule-on-from",
+                      "rule-on-to"
+                    ]
+                  },
+                  "rule": {
+                    "type": "string"
+                  },
                   "waiting": {
                     "type": "string",
                     "enum": [
@@ -39211,7 +39235,7 @@
               }
             },
             "errors": {
-              "503": "the automatic redirects or the delivered addresses could not be read"
+              "503": "the stored rules, the automatic redirects or the delivered addresses could not be read"
             }
           }
         }

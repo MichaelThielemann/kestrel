@@ -154,7 +154,8 @@ describe("automatic redirects: reserved paths", () => {
     expect(expectOk(await r.export())).toEqual({ rules: 1, skipped: [], skippedRules: [] });
     const published: unknown = JSON.parse(new TextDecoder().decode(blobs.blobs.get("site/redirects.json")));
     expect(published).toEqual([expect.objectContaining({ from: "/administration" })]);
-    expect(infos.filter((message) => message.includes("reserved path"))).toHaveLength(4);
+    const line = "redirects/default: 2 automatic redirect(s) left out, because the old address is at a reserved path, which the server answers itself";
+    expect(infos).toEqual([line, line]);
   });
 
   it("accepts an editor rule that points at a reserved path an automatic redirect leaves", async () => {
@@ -236,12 +237,11 @@ describe("automatic redirects: editor precedence", () => {
 
   it("an editor rule wins over an automatic one, and redirects.json lists editor rules first", async () => {
     const r = await createRedirects(config, { content: fakeContent([{ from: "/a", to: "/edited" }]), blobs: fakeBlobs(), db: createFakePersistence(), logger: quiet });
-    await r.recordMoves([move({ type: "page", id: "d1", locale: "de", from: "/a", to: "/b", seq: 1 })]);
+    await r.recordMoves([move({ type: "page", id: "d1", locale: "de", from: "/a", to: "/b", seq: 1 }), move({ type: "page", id: "d2", locale: "de", from: "/0", to: "/c", seq: 1 })]);
     expect(expectOk(await r.lookup("/a"))).toEqual({ to: "/edited", status: 301 });
 
     const rendered = expectOk(await r.render());
-    expect(rendered[0]?.target).toBe("/edited");
-    expect(rendered.some((rule) => rule.target === "/b")).toBe(true);
+    expect(rendered.map(({ from, target }) => [from, target])).toEqual([["/a", "/edited"], ["/0", "/c"]]);
   });
 
   it("skips an automatic redirect whose target path an editor rule matches", async () => {

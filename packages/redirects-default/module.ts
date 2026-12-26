@@ -13,7 +13,7 @@ import type { Context } from "@michaelthielemann/kestrel/context";
 import { defineModule } from "@michaelthielemann/kestrel/defineModule";
 import { isErr, ok } from "@michaelthielemann/kestrel/result";
 import { correctedRules, refuseOnlySlashes } from "./corrections.ts";
-import { AUTO_REDIRECT_WAITS, COLLECTIONS, createRedirects, REDIRECTS_STALE, requestPath, type Move, type Redirects } from "./impl.ts";
+import { AUTO_REDIRECT_LEFT_OUT, AUTO_REDIRECT_WAITS, COLLECTIONS, createRedirects, REDIRECTS_STALE, requestPath, type Move, type Redirects } from "./impl.ts";
 import { DEFAULT_RESERVED_PATHS, MAX_MATCH_PATHS, REDIRECT_RULE_REASONS, RedirectRuleError } from "./rules.ts";
 import { checkListWiring, checkRefreshWiring } from "./wiring.ts";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
@@ -51,7 +51,7 @@ const ROW_SCHEMA = { type: "object", properties: { from: { type: "string" }, to:
 const SKIPPED_RULE_SCHEMA = { type: "object", properties: { row: { type: "integer" }, field: { type: "string", enum: ["from", "to", "status"] }, reason: { type: "string", enum: [...REDIRECT_RULE_REASONS] }, path: { type: "string" } }, required: ["row", "reason"] };
 const MATCH_SCHEMA = { type: "object", properties: { row: { type: "integer" }, from: { type: "string" }, to: { type: "string" }, status: { type: "integer", enum: [301, 302, 307, 308] } }, required: ["row", "from", "to", "status"] };
 const MOVE_SCHEMA = { type: "object", properties: { type: { type: "string" }, id: { type: "string" }, locale: { type: "string" }, from: { type: ["string", "null"] }, to: { type: ["string", "null"] }, seq: { type: "number" } }, required: ["type", "id", "locale", "from", "to", "seq"] };
-const AUTO_REDIRECT_SCHEMA = { type: "object", properties: { from: { type: "string" }, to: { type: "string" }, type: { type: "string" }, docId: { type: "string" }, locale: { type: "string" }, seq: { type: "number" }, waiting: { type: "string", enum: [...AUTO_REDIRECT_WAITS] }, leadsTo: { type: "string" } }, required: ["from", "to", "type", "docId", "locale", "seq"] };
+const AUTO_REDIRECT_SCHEMA = { type: "object", properties: { from: { type: "string" }, to: { type: "string" }, type: { type: "string" }, docId: { type: "string" }, locale: { type: "string" }, seq: { type: "number" }, leftOut: { type: "string", enum: [...AUTO_REDIRECT_LEFT_OUT] }, rule: { type: "string" }, waiting: { type: "string", enum: [...AUTO_REDIRECT_WAITS] }, leadsTo: { type: "string" } }, required: ["from", "to", "type", "docId", "locale", "seq"] };
 
 function isMove(value: unknown): value is Move {
   if (!isRecord(value)) return false;
@@ -282,11 +282,11 @@ export default defineModule({
     },
     listAuto: {
       effect: "read",
-      summary: "Automatic redirects (a moved document's old path, sorted by from); with waitForDelivery each names in `waiting` why the published list leaves it out, or in `leadsTo` where that list leads it while its page is delivered at an earlier address than `to`",
+      summary: "Automatic redirects (a moved document's old path, sorted by from); each names in `leftOut` why the published list does not hold it, with the editor rule in the way as `rule`, and with waitForDelivery in `waiting` why the list does not hold it yet, or in `leadsTo` where the list leads it while its page is delivered at an earlier address than `to`",
       reads: redirects.waitForDelivery ? ["deliveredPaths?"] : [],
       writes: ["result"],
       output: { type: "array", items: AUTO_REDIRECT_SCHEMA },
-      errors: { 503: "the automatic redirects or the delivered addresses could not be read" },
+      errors: { 503: "the stored rules, the automatic redirects or the delivered addresses could not be read" },
     },
     removeAuto: {
       effect: "write",
