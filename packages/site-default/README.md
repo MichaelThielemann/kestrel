@@ -149,7 +149,12 @@ path, locale, occupant type, id and title, or `VALIDATION` with `details.fields`
 never print a document title, so a caller that may not read the occupant can pass them on). Each field error of a
 path that cannot be claimed carries, next to `field` and `message`, the code `reason` (`taken`, `reserved` or
 `locale`), the `path` and `locale` it concerns, and the value its message names: `segment`, the locale code that
-starts the path, for `locale`, and `reservedPath`, the reserved path it lies under, for `reserved`. Every other `VALIDATION`
+starts the path, for `locale`, and `reservedPath`, the reserved path it lies under, for `reserved`. A caller whose field
+grant leaves out the slug or a field the refusal names gets `VALIDATION` with `details.reason` `kept-invalid` and no path
+instead; the log names both. Where the grant leaves out only the parent, a path that cannot be claimed keeps its `reason`
+and loses every address: `path`, `segment`, `reservedPath` and `paths` name none, and the check of an import
+answers `path: null` beside the reason. Where the grant leaves out a field of `liveWhen`, the words of a refusal do not say
+that the page is or would be live; field and reason stay. Every other `VALIDATION`
 field error of a save carries a `reason` too, with the values its message names (document ids or collection names, never titles):
 
 | `reason` | Field | Extra members |

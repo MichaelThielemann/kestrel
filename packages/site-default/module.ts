@@ -11,6 +11,7 @@ import { SITE, type SiteRules } from "@michaelthielemann/kestrel-contracts/site"
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import { first, stepFactory, type Context } from "@michaelthielemann/kestrel/context";
 import { defineModule } from "@michaelthielemann/kestrel/defineModule";
+import type { KestrelError } from "@michaelthielemann/kestrel/errors";
 import { isErr, ok } from "@michaelthielemann/kestrel/result";
 import { createSiteDefault, type SiteDefault } from "./impl.ts";
 import type { PathBlockers } from "./blockers.ts";
@@ -22,8 +23,11 @@ import { checkPathWiring, checkRoutedModel, missingPathRefusals, restoresWithout
 import type { TranslationBlockers } from "./translationRemoval.ts";
 import { progressText } from "@michaelthielemann/kestrel-contracts/helpers/background-work";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
+import { isKept, refusedKept } from "@michaelthielemann/kestrel-contracts/helpers/kept-fields";
+import "@michaelthielemann/kestrel-contracts/keptFields";
 import { checkHiddenBlockOrder, hiddenBlockFields, omitHiddenBlocksFromResult } from "./hidden-blocks.ts";
 import { SITE_INSTANCE_STATE } from "./instanceState.ts";
+import { hidesAddress, namedFor, shownConflicts, withoutAddress } from "./shown.ts";
 import type { SiteReason } from "./reasons.ts";
 export { SITE_REASONS, type SiteReason } from "./reasons.ts";
 export { SITE_INSTANCE_STATE } from "./instanceState.ts";
@@ -77,6 +81,16 @@ function routedPaths(site: SiteDefault, step: string, type?: string): SitePaths 
   if (!paths) throw new Error(`site/default: ${step} needs "routes" in the site/default config`);
   if (type !== undefined && !paths.route(type)) throw new Error(`site/default: ${step}:${type} needs "${type}" in routes`);
   return paths;
+}
+
+function refusedPath(ctx: Context, type: string, paths: SitePaths, error: KestrelError): KestrelError {
+  const refusals: unknown = error.details?.fields;
+  const route = paths.route(type);
+  const byLabel = shownConflicts(error, namedFor(ctx.keptFields, type, route));
+  const shown = route !== undefined && hidesAddress(ctx.keptFields, route) ? withoutAddress(byLabel) : byLabel;
+  const named = Array.isArray(refusals) ? refusals.flatMap((refusal: unknown) => (isRecord(refusal) && typeof refusal.field === "string" ? [refusal.field] : [])) : [];
+  if (named.length === 0) return shown;
+  return refusedKept(ctx, type, route === undefined ? named : [...named, route.slugField], error.message) ?? shown;
 }
 
 type Instance = SiteDefault & { deletePipelineRuns?: DeletePipelineRuns };
@@ -361,8 +375,8 @@ export default defineModule({
         const result = isRecord(ctx.result) ? ctx.result : {};
         const id = typeof result.id === "string" ? result.id : ctx.params.id;
         if (id === undefined || id === "") throw new Error(`site/default: site.indexPath:${type} found no document id in result.id or params.id`);
-        const indexed = await paths.index(type, id, ctx.runId, ctx.params.locale ?? first(ctx.payload.locale));
-        if (isErr(indexed)) return ctx.fail(indexed.error);
+        const indexed = await paths.index(type, id, ctx.runId, ctx.params.locale ?? first(ctx.payload.locale), ctx.keptFields);
+        if (isErr(indexed)) return ctx.fail(refusedPath(ctx, type, paths, indexed.error));
         return ok(ctx);
       };
     }),
@@ -427,8 +441,9 @@ export default defineModule({
       return ok({ ...ctx, result: applied.value });
     },
     indexMounts: async (ctx: Context) => {
-      const indexed = await routedPaths(site, "site.indexMounts").indexMounts(ctx.runId);
-      if (isErr(indexed)) return ctx.fail(indexed.error);
+      const paths = routedPaths(site, "site.indexMounts");
+      const indexed = await paths.indexMounts(ctx.runId);
+      if (isErr(indexed)) return ctx.fail(refusedPath(ctx, paths.config.mounts?.type ?? "mounts", paths, indexed.error));
       return ok(ctx);
     },
     readTree: stepFactory((type: string) => {
@@ -479,7 +494,8 @@ export default defineModule({
         if (typeof slug !== "string" || slug === "") return ok({ ...ctx, importCheck: { ...check, path: { path: null, conflict: null } } });
         const preview = await paths.preview(type, { slug, ...(id ? { id } : {}), ...(typeof locale === "string" && locale !== "" ? { locale } : {}), ...(parent === null || (typeof parent === "string" && parent !== "") ? { parent } : {}) });
         if (isErr(preview)) return ctx.fail(preview.error);
-        const path = { ...importPathOf(preview.value), ...(typeof parent === "string" && parent !== "" ? { parent } : {}) };
+        const namesParent = typeof parent === "string" && parent !== "" && !isKept(ctx.keptFields, route?.parentField ?? "");
+        const path = { ...importPathOf(preview.value), ...(route !== undefined && hidesAddress(ctx.keptFields, route) ? { path: null } : {}), ...(namesParent ? { parent } : {}) };
         const blocked = path.conflict !== null && check.status !== "conflict";
         return ok({ ...ctx, importCheck: { ...check, ...(blocked ? { status: "conflict", reason: "path" } : {}), path } });
       };

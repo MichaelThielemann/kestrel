@@ -57,10 +57,16 @@ function recorder(moves: Move[][]) {
         return ok(ctx);
       },
       finish: async (ctx: Context) => ctx.done({ finished: true }),
+      keep: async (ctx: Context) => ok({ ...ctx, keptFields: { except: ["title", "status"] } }),
+      see: async (ctx: Context) => ok({ ...ctx, keptFields: { except: ["title", "slug", "status"] } }),
+      stateless: async (ctx: Context) => ok({ ...ctx, keptFields: { except: ["title", "summary", "slug", "parent"] } }),
     }),
     describe: () => ({
       record: { summary: "record", reads: ["payload"], writes: [] },
       finish: { summary: "finish", reads: [], writes: ["result"], terminalOutput: { type: "object" }, atomicSafe: true },
+      keep: { summary: "keep", reads: [], writes: ["keptFields"] },
+      see: { summary: "see", reads: [], writes: ["keptFields"] },
+      stateless: { summary: "stateless", reads: [], writes: ["keptFields"] },
     }),
   });
 }
@@ -108,6 +114,114 @@ async function bootRouted(options: BootOptions = {}): Promise<{ kestrel: Kestrel
 }
 
 const http = { kind: "http", name: "test" } as const;
+
+describe("site/default routed: a save by a caller that does not see the slug", () => {
+  it("is refused for the address without a word about the slug", async () => {
+    const pipelines = [...WRITES.filter((p) => p.name !== "pathsMoved"), definePipeline({ name: "editPage", steps: ["test.keep", { atomic: ["content.update:pages", "site.indexPath:pages"] }, "site.announcePaths"] })];
+    const { kestrel } = await bootRouted({ pipelines });
+    const run = async (name: string, body: Record<string, unknown>, params: Record<string, string> = {}) => kestrel.run(name, { trigger: http, payload: body, params });
+    const { id } = boundaryCast<{ id: string }>((await run("createPage", { slug: "team", title: "Team", status: "published" })).result, "json");
+    const english = { locale: "en", title: "Team", status: "published" };
+    expect(await run("updatePage", english, { id })).toMatchObject({ status: 400, details: { fields: [{ field: "slug", reason: "ownSlugMissing" }] } });
+    const refused = await run("editPage", english, { id });
+    expect(refused).toMatchObject({ status: 400, details: { reason: "kept-invalid" } });
+    expect(`${refused.error ?? ""} ${JSON.stringify(refused.details)}`).not.toMatch(/slug|publish/i);
+    expect((await run("editPage", { title: "Neuer Titel" }, { id })).status).toBe(200);
+    await kestrel.stop();
+  });
+
+  const localized = { type: "text", localized: true } as const;
+  const EDIT = definePipeline({ name: "editPage", steps: ["test.see", { atomic: ["content.update:pages", "site.indexPath:pages"] }, "site.announcePaths"] });
+  const pagesWith = (fields: Record<string, FieldDefinition>): ContentModel => ({ ...MODEL, types: { pages: { kind: "multi", fields: { ...MODEL.types.pages!.fields, ...fields } } } });
+  const said = (answer: { error?: string; details?: unknown }) => `${answer.error ?? ""} ${JSON.stringify(answer.details ?? {})}`;
+
+  it.each([
+    ["a required text", pagesWith({ secret: { ...localized, required: true } }), "incomplete"],
+    ["one of several texts, none of them required", { ...MODEL, types: { pages: { kind: "multi", fields: { slug: { type: "slug", localized: true }, title: localized, secret: localized, status: MODEL.types.pages!.fields.status! } } } } satisfies ContentModel, "translationFieldsEmpty"],
+  ])("names no hidden field where a translation lacks %s to go live", async (_name, model, reason) => {
+    const { kestrel } = await bootRouted({ model, pipelines: [...WRITES.filter((p) => p.name !== "pathsMoved"), EDIT] });
+    const run = async (name: string, body: Record<string, unknown>, params: Record<string, string> = {}) => kestrel.run(name, { trigger: http, payload: body, params });
+    const { id } = boundaryCast<{ id: string }>((await run("createPage", { slug: "team", title: "Team", secret: "Beleg", status: "published" })).result, "json");
+    const english = { locale: "en", slug: "team", title: "Team", status: "published" };
+    const whole = await run("updatePage", english, { id });
+    expect(whole).toMatchObject({ status: 400, details: { reason } });
+    expect(said(whole)).toContain("secret");
+    const refused = await run("editPage", english, { id });
+    expect(refused).toMatchObject({ status: 400, details: { reason: "kept-required" } });
+    expect(said(refused)).not.toContain("secret");
+    await kestrel.stop();
+  });
+
+  it("names no part of an address the hidden parent gives it, and keeps the reason", async () => {
+    const model = pagesWith({ parent: { type: "ref", to: "pages" } });
+    const { kestrel } = await bootRouted({ model, pipelines: [...WRITES.filter((p) => p.name !== "pathsMoved"), EDIT], site: { routes: { pages: { ...ROUTES.pages, parentField: "parent" } }, reservedPaths: ["/hidden-parent/api"] } });
+    const run = async (name: string, body: Record<string, unknown>, params: Record<string, string> = {}) => kestrel.run(name, { trigger: http, payload: body, params });
+    const create = async (body: Record<string, unknown>) => boundaryCast<{ id: string }>((await run("createPage", { title: "Seite", status: "published", ...body })).result, "json").id;
+    const parent = await create({ slug: "hidden-parent" });
+    const holder = await create({ slug: "one", parent });
+    const id = await create({ slug: "two", parent });
+    for (const [slug, status, reason] of [["one", 409, "taken"], ["api", 400, "reserved"]] as const) {
+      const whole = await run("updatePage", { slug }, { id });
+      expect(whole).toMatchObject({ status, details: { fields: [{ field: "slug", reason, path: `/hidden-parent/${slug}` }] } });
+      const refused = await run("editPage", { slug }, { id });
+      expect(refused).toMatchObject({ status, details: { fields: [{ field: "slug", reason, locale: "de" }] } });
+      expect(said(refused)).not.toContain("hidden-parent");
+      expect(said(refused)).not.toContain(parent);
+    }
+    expect(await run("editPage", { slug: "one" }, { id })).toMatchObject({ details: { conflicts: [{ locale: "de", type: "pages", id: holder, label: "Seite", moving: { type: "pages", id } }] } });
+    await kestrel.stop();
+  });
+
+  const status: FieldDefinition = { type: "enum", options: ["draft", "published"] };
+  const ownSlug = { type: "slug", localized: true } as const;
+  const required = { ...localized, required: true } as const;
+  const parent = { type: "ref", to: "pages" } as const;
+  const DE = { slug: "team", title: "Team", summary: "Kurz", secret: "Beleg", status: "draft" };
+  it.each<[string, string, Record<string, FieldDefinition>, Record<string, unknown>, Record<string, unknown>]>([
+    ["has no slug", "ownSlugMissing", { slug: ownSlug, title: localized, status }, {}, { title: "Team" }],
+    ["lacks a required text", "incomplete", { slug: ownSlug, title: required, summary: required, status }, {}, { slug: "team", title: "Team" }],
+    ["lacks one of several texts", "translationFieldsEmpty", { slug: ownSlug, title: localized, summary: localized, status }, {}, { slug: "team", title: "Team" }],
+    ["loses its texts under the shared address", "translationIncomplete", { slug: { type: "slug" }, title: localized, status }, { title: "Team" }, { title: null }],
+    ["lacks a required text the account may not see", "kept-required", { slug: ownSlug, title: localized, secret: required, status }, {}, { slug: "team", title: "Team" }],
+    ["stands below a page without a slug", "parentWithoutSlug", { slug: ownSlug, title: localized, parent, status }, {}, { slug: "team", title: "Team" }],
+    ["takes the slug from a page with others below", "publishedBelowLosePath", { slug: ownSlug, title: localized, parent, status }, { slug: "team", title: "Team" }, { slug: null, title: null }],
+  ])("does not say that the entry is live where the state is hidden and a translation %s", async (_name, reason, fields, before, change) => {
+    const BLIND = definePipeline({ name: "editPage", steps: ["test.stateless", { atomic: ["content.update:pages", "site.indexPath:pages"] }, "site.announcePaths"] });
+    const model: ContentModel = { ...MODEL, types: { pages: { kind: "multi", fields } } };
+    const parentField = "parent" in fields ? { parentField: "parent" } : {};
+    const { kestrel } = await bootRouted({ model, pipelines: [...WRITES.filter((p) => p.name !== "pathsMoved"), BLIND], site: { routes: { pages: { ...ROUTES.pages, ...parentField } } } });
+    const run = async (name: string, body: Record<string, unknown>, params: Record<string, string> = {}) => kestrel.run(name, { trigger: http, payload: body, params });
+    const create = async (body: Record<string, unknown>) => {
+      const created = await run("createPage", Object.fromEntries(Object.entries({ ...DE, ...body }).filter(([name]) => name in fields)));
+      expect(created.status, created.error).toBe(200);
+      return boundaryCast<{ id: string }>(created.result, "json").id;
+    };
+    const above = await create({ slug: "above" });
+    const id = await create({ parent: above });
+    const target = reason === "publishedBelowLosePath" ? above : id;
+    for (const page of [above, id]) {
+      for (const body of [{ locale: "en", ...before }, { status: "published" }]) expect((await run("updatePage", body, { id: page })).error).toBeUndefined();
+    }
+    const whole = await run("updatePage", { locale: "en", ...change }, { id: target });
+    expect(whole.status).toBe(400);
+    expect(whole.error).toMatch(/publish|live/);
+    const refused = await run("editPage", { locale: "en", ...change }, { id: target });
+    expect(refused.status).toBe(400);
+    expect(said(refused)).toContain(reason);
+    expect(said(refused).replaceAll("publishedBelowLosePath", "")).not.toMatch(/publish|live|status/i);
+    await kestrel.stop();
+  });
+
+  it("names the entry that holds the address by its id where its label is hidden", async () => {
+    const { kestrel } = await bootRouted({ model: pagesWith({ secret: localized }), pipelines: [...WRITES.filter((p) => p.name !== "pathsMoved"), EDIT], site: { routes: { pages: { ...ROUTES.pages, labelField: "secret" } } } });
+    const run = async (name: string, body: Record<string, unknown>, params: Record<string, string> = {}) => kestrel.run(name, { trigger: http, payload: body, params });
+    const holder = boundaryCast<{ id: string }>((await run("createPage", { slug: "team", title: "Team", secret: "Beleg", status: "published" })).result, "json").id;
+    const { id } = boundaryCast<{ id: string }>((await run("createPage", { slug: "about", title: "About", status: "published" })).result, "json");
+    expect(await run("updatePage", { slug: "team" }, { id })).toMatchObject({ status: 409, details: { conflicts: [{ id: holder, label: "Beleg" }] } });
+    expect(await run("editPage", { slug: "team" }, { id })).toMatchObject({ status: 409, details: { conflicts: [{ id: holder, label: holder }] } });
+    await kestrel.stop();
+  });
+});
 
 describe("site/default routed: boot", () => {
   it("routes need persistence@2 and events@1", async () => {

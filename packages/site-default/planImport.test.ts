@@ -65,9 +65,9 @@ async function site() {
   const counter = countingWrites(createFakePersistence());
   const routed = await routedSite({ model: MODEL, routes: ROUTES, reservedPaths: ["/admin"], db: counter.db });
   const page = async (fields: Record<string, unknown>): Promise<string> => expectOk(await routed.content.create("pages", { status: "published", title: String(fields.slug), ...fields })).id;
-  const plan = async (payload: Record<string, unknown>, id?: string, before?: ImportCheck): Promise<ImportCheck | undefined> => {
+  const plan = async (payload: Record<string, unknown>, id?: string, before?: ImportCheck, shown?: readonly string[]): Promise<ImportCheck | undefined> => {
     let seen: ImportCheck | undefined;
-    const steps = ["test.before", "site.planImport:pages", "test.capture"];
+    const steps = ["test.before", "test.keep", "site.planImport:pages", "test.capture"];
     const res = await runPipeline(definePipeline({ name: "planPage", steps }), { payload, ...(id === undefined ? {} : { params: { id } }) }, {
       modules: [
         { module: contentModule, instance: routed.raw },
@@ -75,11 +75,13 @@ async function site() {
         { module: checkWriter, instance: before },
       ],
       steps: {
+        "test.keep": async (ctx: Context) => ok(shown === undefined ? ctx : { ...ctx, keptFields: { except: shown } }),
         "test.capture": async (ctx: Context) => {
           seen = ctx.importCheck;
           return ok(ctx);
         },
       },
+      writes: { "test.keep": ["keptFields?"] },
     });
     expect(res.error).toBeUndefined();
     return seen;
@@ -113,6 +115,16 @@ describe("site.planImport", () => {
     expect(await s.plan({ slug: "kontakt", title: "Neu" }, fresh, { status: "changed", existingId: stored, reason: "differs" })).toEqual({ status: "changed", existingId: stored, reason: "differs", path: { path: "/kontakt", conflict: null } });
     const other = await s.page({ slug: "impressum" });
     expect(await s.plan({ slug: "impressum" }, fresh, { status: "changed", existingId: stored, reason: "differs" })).toEqual({ status: "conflict", existingId: stored, reason: "path", path: { path: "/impressum", conflict: { reason: "taken", id: other } } });
+  });
+
+  it.each([["parent", ["title", "slug", "status"]], ["slug", ["title", "parent", "status"]]])("keeps the reason and no address for a run that may not see the %s", async (_hidden, shown) => {
+    const s = await site();
+    const parent = await s.page({ slug: "ueber-uns" });
+    const holder = await s.page({ slug: "team", parent });
+    const id = await s.page({ slug: "kontakt", parent });
+    expect(await s.plan({ slug: "team" }, id)).toMatchObject({ path: { path: "/ueber-uns/team", conflict: { reason: "taken", id: holder } } });
+    expect(await s.plan({ slug: "team" }, id, undefined, shown)).toEqual({ status: "conflict", reason: "path", path: { path: null, conflict: { reason: "taken", id: holder } } });
+    expect(await s.plan({ slug: "frei", parent }, id, undefined, shown)).toEqual({ status: "new", path: { path: null, conflict: null, ...(shown.includes("parent") ? { parent } : {}) } });
   });
 
   it("refuses a reserved path", async () => {
