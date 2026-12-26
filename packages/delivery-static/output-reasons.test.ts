@@ -93,8 +93,9 @@ const RENDERS: Array<[reason: string, slug: string, breaks: (s: Harness) => void
 ];
 
 describe("the reason of a failed render", () => {
-  it("is every one of the list once in this table", () => {
-    expect(RENDERS.map(([reason]) => reason).sort()).toEqual(Object.keys(DELIVERY_REASONS).sort());
+  it("is every one of the list once in this table, but for the wait that is no failure", () => {
+    const failures = Object.keys(DELIVERY_REASONS).filter((reason) => reason !== "paths-replaced");
+    expect(RENDERS.map(([reason]) => reason).sort()).toEqual(failures.sort());
   });
 
   it.each(RENDERS)("is %s", async (reason, slug, breaks) => {

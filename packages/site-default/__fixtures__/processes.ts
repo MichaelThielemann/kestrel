@@ -36,12 +36,15 @@ export interface ProcessOptions {
   wrap?: (db: Persistence) => Persistence;
   /** Stands between the module and the content. */
   read?: (content: Content) => Content;
+  /** Whether other processes work on the same database. */
+  shared?: boolean;
+  now?: () => number;
 }
 
 /** The parts of a process that exist before its start is over. */
 export type Starting = Omit<SiteProcess, "paths"> & { started: Promise<SiteProcess> };
 
-export async function startingProcess({ file, model, config, leaseMs, scopeTimeoutMs, wrap, read }: ProcessOptions, opened: PersistenceSqlite[]): Promise<Starting> {
+export async function startingProcess({ file, model, config, leaseMs, scopeTimeoutMs, wrap, read, shared, now }: ProcessOptions, opened: PersistenceSqlite[]): Promise<Starting> {
   const db = createPersistenceSqlite({ file, scopeTimeoutMs });
   opened.push(db);
   const raw = await createContentDefault(model, db);
@@ -50,7 +53,7 @@ export async function startingProcess({ file, model, config, leaseMs, scopeTimeo
   const line = (level: LogLine["level"]) => (message: string, data?: Record<string, unknown>) => void log.push({ level, message, data });
   const parts = { db, raw, emitted, log };
   const logger = { debug: () => {}, step: () => {}, info: line("info"), warn: line("warn"), error: line("error") };
-  const started = createSitePaths(config, { content: read?.(raw) ?? raw, db: wrap?.(db) ?? db, events: recordingEvents(emitted), logger, ...(leaseMs === undefined ? {} : { leaseMs }) }).then((paths) => ({ ...parts, paths }));
+  const started = createSitePaths(config, { content: read?.(raw) ?? raw, db: wrap?.(db) ?? db, events: recordingEvents(emitted), logger, ...(leaseMs === undefined ? {} : { leaseMs }), ...(shared === undefined ? {} : { shared }), ...(now === undefined ? {} : { now }) }).then((paths) => ({ ...parts, paths }));
   return { ...parts, started };
 }
 

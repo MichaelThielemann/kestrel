@@ -2178,7 +2178,8 @@ section and later are checked against the rule reference.
   `delivery.resumeStale` brought them back. Each process now reads the stored paths before `site.resolve` and
   `site.resolveLinks`, and a render removes no file when the page has another path by the time its outcome is stored;
   the page is rendered again. While another process replaces the stored paths, a publish answers `TRANSIENT` and the
-  page stays marked until it can be rendered, however long that takes: waiting counts no attempt. A
+  page stays marked until it can be rendered, however long that takes: waiting counts no attempt, the list of
+  failures names it with the reason `paths-replaced`, and `health()` of `site-default` notes a wait of over a minute. A
   project with one process is not concerned. This holds for 6.0.0 to 6.1.0 with `routes`;
   pages that lost their files are written again by `delivery.publishAll`.
 - `redirects-default`, `delivery-static`: a page that got a new address no longer becomes unreachable on a static host when its

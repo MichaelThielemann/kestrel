@@ -315,7 +315,8 @@ of `delivery/static` waits by itself; before other work the script waits until `
 `site/default`. While the start only compares, that `progress` has `checking: true` and no counts, and `http.healthPath` leaves it out.
 
 Several processes on one database take turns: one that stores new paths holds the row `build` of `site_meta`, and
-the others go on with the earlier paths, announce nothing and refuse saves with the same reason, without `done` and `total`. A start waits
+the others go on with the earlier paths, announce nothing and refuse saves with the same reason, without `done` and `total`.
+A process whose re-renders have waited over a minute for this says so in the `note` of `health()`, with what to do. A start waits
 until the paths are complete. When the process that stores them stops halfway, a start or a rebuild of another one takes over after 5 s and
 completes them, with every move of the first attempt. A process that stood still meanwhile, such as a suspended one, notices that it
 lost the row, stores nothing more and reads the paths the other one stored. Run processes with the same routes only; two configurations on one database replace

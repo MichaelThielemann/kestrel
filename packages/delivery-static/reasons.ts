@@ -16,7 +16,7 @@ const OF_THE_STORAGE = {
   "storage-damaged": STORAGE_REASONS["storage-damaged"].text,
 } satisfies Record<Exclude<StorageReason, "storage-unknown">, string>;
 
-/** The values `reason` and `staleReason` take beside the error of a failed render, of a file that was not deleted and of a failed export, with the situation each one stands for. A failure whose cause is not known has none. */
+/** The values `reason` and `staleReason` take beside the error of a failed or waiting render, of a file that was not deleted and of a failed export, with the situation each one stands for. A failure whose cause is not known has none. */
 export const DELIVERY_REASONS = {
   ...OF_THE_STORAGE,
   "render-timeout": "a render did not finish within renderTimeoutSeconds",
@@ -28,6 +28,7 @@ export const DELIVERY_REASONS = {
   "asset-invalid": "an asset of the renderer has no path, an empty one or one that contains `..`",
   reserved: "the path lies under a reserved path",
   "no-path": "the document has no address in the language",
+  "paths-replaced": "the stored paths are being replaced, by this process or another one; the render waits, counts no attempt and goes on by itself",
 } as const;
 
 export type DeliveryReason = keyof typeof DELIVERY_REASONS;

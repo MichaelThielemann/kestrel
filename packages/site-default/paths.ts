@@ -118,6 +118,8 @@ export interface SitePaths {
   building(): Building | null;
   /** Whether a start is still comparing the stored paths with the content, and whether its last attempt failed. */
   comparing(): { failed: boolean } | null;
+  /** For how many milliseconds reads of this process have found another one replacing the stored paths; `null` when the last one did not. */
+  replacedFor(): number | null;
   /** Ends what runs beside the server; paths that are already being stored are stored to the end. */
   end(): Promise<void>;
 }
@@ -143,9 +145,12 @@ function label(doc: ContentDocument | null, route: Route, fallback: string): str
   return typeof value === "string" && value !== "" ? value : fallback;
 }
 
+const REPLACED_FORGOTTEN_MS = 300_000;
+
 export async function createSitePaths(config: RoutesConfig, deps: SitePathsDeps): Promise<SitePaths> {
   const { content, db, events, logger } = deps;
   const now = deps.now ?? Date.now;
+  let replaced: { since: number; seen: number } | null = null;
   const bootedAt = deps.bootedAt ?? now();
   const model = content.model();
   const locales = localeKeys(model);
@@ -446,7 +451,10 @@ export async function createSitePaths(config: RoutesConfig, deps: SitePathsDeps)
       ? {
           refresh: () =>
             guarded(async () => {
-              if (!(await stock.catchUp(createPacer()))) throw new Abort(
+              const current = await stock.catchUp(createPacer());
+              const at = now();
+              replaced = current ? null : { since: replaced !== null && at - replaced.seen < REPLACED_FORGOTTEN_MS ? replaced.since : at, seen: at };
+              if (!current) throw new Abort(
                 failure("TRANSIENT", "site/default: the paths cannot be brought up to date, because the stored paths are being replaced", {
                   details: { reason: "site-paths-building" },
                   hint: "try again once they are stored; when the process that stores them has stopped before it was done, start it again, or restart this one",
@@ -468,6 +476,7 @@ export async function createSitePaths(config: RoutesConfig, deps: SitePathsDeps)
     applyRebuild: (plan, runId) => guarded(() => rebuild.apply(plan, runId)),
     building: () => rebuild.building(),
     comparing: () => rebuild.comparing(),
+    replacedFor: () => (replaced === null || now() - replaced.seen >= REPLACED_FORGOTTEN_MS ? null : now() - replaced.since),
     end: () => rebuild.end(),
 
     preview: (type, input) =>

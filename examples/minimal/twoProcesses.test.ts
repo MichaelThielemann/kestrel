@@ -208,7 +208,10 @@ describe("while another process replaces the stored paths", () => {
     arm();
     await site.attempt("updatePage", { id, payload: { title: "after" } });
     await expect.poll(taken).toBe(true);
+    await expect.poll(async () => JSON.stringify(await site.run("pageStatus", { id })), { timeout: 5_000 }).toContain("paths-replaced");
     await pause(8_000);
+    const status = JSON.stringify(await site.run("pageStatus", { id }));
+    expect(status).toContain("the render goes on by itself");
 
     await rebuild.release();
     await expect.poll(() => title(dir, "/patient"), { timeout: 15_000 }).toBe("after – Kestrel");

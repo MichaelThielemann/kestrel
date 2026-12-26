@@ -1344,6 +1344,7 @@ renderer that throws gives `render-threw`.
 | `asset-invalid` | an asset of the renderer has no path, an empty one or one that contains `..` |
 | `reserved` | the path lies under a reserved path |
 | `no-path` | the document has no address in the language |
+| `paths-replaced` | the stored paths are being replaced, by this process or another one; the render waits, counts no attempt and goes on by itself |
 
 `PUBLISH_ALL_REASONS` lists the values of `details.reason` when `delivery.publishAll` answers 503 and rendered nothing, because
 the addresses of the pages were not up to date. A failure of the storage carries the storage reason instead.

@@ -6,6 +6,9 @@ import { deliveryReasonOf, storageCauseOf, type DeliveryReason } from "./reasons
 import type { DeliveryError, Failure, PendingRemoval, StatusRow } from "./types.ts";
 
 const REMOVAL_MARK = "removal:";
+
+/** What the status of a re-render says while it waits for the stored paths; it counts no attempt. */
+export const WAITS_FOR_PATHS = { error: "the render waits, because the stored paths are being replaced, by this process or another one; the render goes on by itself once they are stored, and if the process that stores them stopped before it was done, start it again or restart this one", reason: "paths-replaced" } as const satisfies Failure;
 const MODULE = "delivery/static: ";
 const EARLIER = `${STORAGE_REASONS["storage-unknown"].text}, because an earlier release recorded it`;
 const EARLIER_RENDER_ERROR = `the render failed: ${EARLIER}`;

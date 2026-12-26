@@ -11592,7 +11592,8 @@
                                 "asset-reserved",
                                 "asset-invalid",
                                 "reserved",
-                                "no-path"
+                                "no-path",
+                                "paths-replaced"
                               ],
                               "description": "why the error beside it came about; absent when the cause is not known. A later minor release may add values, and a client treats one it does not know as an absent one"
                             },
@@ -11649,7 +11650,8 @@
                                 "asset-reserved",
                                 "asset-invalid",
                                 "reserved",
-                                "no-path"
+                                "no-path",
+                                "paths-replaced"
                               ],
                               "description": "why the error beside it came about; absent when the cause is not known. A later minor release may add values, and a client treats one it does not know as an absent one"
                             },
@@ -11706,7 +11708,8 @@
                                 "asset-reserved",
                                 "asset-invalid",
                                 "reserved",
-                                "no-path"
+                                "no-path",
+                                "paths-replaced"
                               ],
                               "description": "why the error beside it came about; absent when the cause is not known. A later minor release may add values, and a client treats one it does not know as an absent one"
                             },
@@ -11763,7 +11766,8 @@
                                 "asset-reserved",
                                 "asset-invalid",
                                 "reserved",
-                                "no-path"
+                                "no-path",
+                                "paths-replaced"
                               ],
                               "description": "why the error beside it came about; absent when the cause is not known. A later minor release may add values, and a client treats one it does not know as an absent one"
                             },
@@ -12060,7 +12064,8 @@
                                   "asset-reserved",
                                   "asset-invalid",
                                   "reserved",
-                                  "no-path"
+                                  "no-path",
+                                  "paths-replaced"
                                 ],
                                 "description": "why the error beside it came about; absent when the cause is not known. A later minor release may add values, and a client treats one it does not know as an absent one"
                               },
@@ -12347,7 +12352,8 @@
                           "asset-reserved",
                           "asset-invalid",
                           "reserved",
-                          "no-path"
+                          "no-path",
+                          "paths-replaced"
                         ],
                         "description": "why the error beside it came about; absent when the cause is not known. A later minor release may add values, and a client treats one it does not know as an absent one"
                       },
@@ -12461,7 +12467,8 @@
                           "asset-reserved",
                           "asset-invalid",
                           "reserved",
-                          "no-path"
+                          "no-path",
+                          "paths-replaced"
                         ],
                         "description": "why the error beside it came about; absent when the cause is not known. A later minor release may add values, and a client treats one it does not know as an absent one"
                       },

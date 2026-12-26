@@ -5,7 +5,7 @@ import { createBackgroundLoop, type PassOutcome } from "./loop.ts";
 import type { Delivery, DeliveryError, Failure, RenderOutcome, StatusRow } from "./types.ts";
 import { DATA_STALE, INDEXES_COALESCE_KEY, INDEXES_STALE, LLMS_COALESCE_KEY, LLMS_STALE, LOOP_BATCH, PATHS_CHANGED, PATHS_COALESCE_KEY, PATHS_WAIT_MS, SEARCH_COALESCE_KEY, SEARCH_STALE, STATUS } from "./constants.ts";
 import { errorText, transient, waitsForPaths } from "./helpers.ts";
-import { adoption, failureOf, isRemovalMark } from "./leftfiles.ts";
+import { adoption, failureOf, isRemovalMark, WAITS_FOR_PATHS } from "./leftfiles.ts";
 import type { DeferredExport, Runtime } from "./runtime.ts";
 
 export function createScheduler(rt: Runtime) {
@@ -29,20 +29,18 @@ export function createScheduler(rt: Runtime) {
 
   const recordFailure = async (row: StatusRow, { error, reason }: Failure, cause?: KestrelError): Promise<void> => {
     if (row.staleToken === null) return;
-    const attempts = attemptsOf(row) + 1;
-    const recorded = await db.updateMany<StatusRow>(STATUS, { id: row.id, staleToken: row.staleToken }, { staleAttempts: attempts, staleError: error, staleReason: reason, staleRetryAt: now() + backoffMs(attempts) });
+    const waits = reason === WAITS_FOR_PATHS.reason;
+    const attempts = attemptsOf(row) + (waits ? 0 : 1);
+    const retryAt = now() + (waits ? Math.max(backoffMs(1), PATHS_WAIT_MS) : backoffMs(attempts));
+    const recorded = await db.updateMany<StatusRow>(STATUS, { id: row.id, staleToken: row.staleToken }, { staleAttempts: attempts, staleError: error, staleReason: reason, staleRetryAt: retryAt });
     if (isErr(recorded)) logger.error("delivery/static: could not record a failed re-render", { id: row.id, ...errorData(recorded.error) });
     else if (row.sourceRowVersion !== row.version) {
       const adopted = await db.updateMany<StatusRow>(STATUS, { id: row.id, version: row.version }, adoption(row));
       if (isErr(adopted)) logger.error("delivery/static: could not record that the error of a failed re-render is of this release, so its status names no cause until the next attempt", { id: row.id, ...errorData(adopted.error) });
     }
-    logger.error("delivery/static: re-render failed", { type: row.type, docId: row.docId, locale: row.locale, attempts, ...(cause === undefined ? {} : errorData(cause)), error });
-  };
-
-  const waitForPaths = async (row: StatusRow): Promise<void> => {
-    if (row.staleToken === null) return;
-    const deferred = await db.updateMany<StatusRow>(STATUS, { id: row.id, staleToken: row.staleToken }, { staleRetryAt: now() + Math.max(backoffMs(1), PATHS_WAIT_MS) });
-    if (isErr(deferred)) logger.error("delivery/static: could not put off a re-render that waits for the stored paths", { id: row.id, ...errorData(deferred.error) });
+    const where = { type: row.type, docId: row.docId, locale: row.locale };
+    if (!waits) logger.error("delivery/static: re-render failed", { ...where, attempts, ...(cause === undefined ? {} : errorData(cause)), error });
+    else if (row.staleReason !== reason) logger.info(`delivery/static: ${error}`, where);
   };
 
   const renderMarked = async (row: StatusRow): Promise<Result<RenderOutcome, DeliveryError>> => {
@@ -52,7 +50,7 @@ export function createScheduler(rt: Runtime) {
     } catch (error) {
       outcome = err(transient(`delivery/static: rendering ${row.type}/${row.docId}/${row.locale} threw: ${errorText(error)}`, error));
     }
-    if (isErr(outcome) && waitsForPaths(outcome.error)) await waitForPaths(row);
+    if (isErr(outcome) && waitsForPaths(outcome.error)) await recordFailure(row, WAITS_FOR_PATHS);
     else if (isErr(outcome)) await recordFailure(row, failureOf(outcome.error), outcome.error);
     else if (outcome.value.failure !== null) await recordFailure(row, outcome.value.failure, outcome.value.cause);
     return outcome;

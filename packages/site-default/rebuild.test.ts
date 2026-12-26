@@ -9,14 +9,16 @@ import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 import type { Persistence } from "@michaelthielemann/kestrel-contracts/persistence2";
 import { expectErr, expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
-import type { PersistenceSqlite } from "@michaelthielemann/kestrel-persistence-sqlite/impl";
+import { createPersistenceSqlite, type PersistenceSqlite } from "@michaelthielemann/kestrel-persistence-sqlite/impl";
 import { tempDir } from "../../test-fixtures/tempDir.ts";
+import { createBuildLock } from "./buildLock.ts";
+import module from "./module.ts";
 import { modelOf, MOUNTED, stallingWithLock, TOP_LEVEL } from "./__fixtures__/mounted.ts";
 import { byRow, derivedRows, gate, rowsOf, saveIn, startingProcess, type Gate, type ProcessOptions, type SiteProcess, type Starting } from "./__fixtures__/processes.ts";
 import type { ProcessReport } from "./__fixtures__/siteProcess.ts";
 import type { RebuildPlan } from "./rebuild.ts";
 import type { RoutesConfig } from "./routes.ts";
-import { claimOf, DOCS, META, PATHS, RUNS, type ClaimRow, type DocRow, type MetaRow, type RunRow } from "./table.ts";
+import { claimOf, DOCS, META, META_SCHEMA, PATHS, RUNS, type ClaimRow, type DocRow, type MetaRow, type RunRow } from "./table.ts";
 
 const MODEL = modelOf(["de", "en"]);
 
@@ -507,5 +509,28 @@ describe("site/default: the event loop during a start", () => {
     await settled(p);
     isOver = true;
     expect(turns).toBeGreaterThan(5);
+  });
+});
+
+describe("site/default: a lock another process holds for long", () => {
+  it("is named by health() with cause and fix, and no more once the paths are read", async () => {
+    let clock = Date.now();
+    const p = await start(TOP_LEVEL, { shared: true, now: () => clock });
+    const other = createPersistenceSqlite({ file: join(dir, "site.db") });
+    opened.push(other);
+    await other.ensureCollection(META, META_SCHEMA);
+    const lock = createBuildLock(other);
+    await lock.acquire(() => {});
+    const health = () => module.health?.(boundaryCast<Parameters<NonNullable<typeof module.health>>[0]>({ paths: p.paths }, "host"));
+    const refresh = async () => p.paths.refresh?.();
+
+    expect(await refresh()).toMatchObject({ ok: false });
+    expect(health()).toEqual({ ok: true });
+    clock += 61_000;
+    await refresh();
+    expect(health()).toMatchObject({ ok: true, note: expect.stringMatching(/replaced by another process.*start it again/s) as unknown });
+    await lock.release();
+    expect(await refresh()).toMatchObject({ ok: true });
+    expect(health()).toEqual({ ok: true });
   });
 });
