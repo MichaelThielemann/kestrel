@@ -95,7 +95,10 @@ export function createUpdating(rt: Runtime) {
     return err(failure("TRANSIENT", `media/default: ${id} was not changed, because other calls changed it during each of ${UPDATE_ATTEMPTS} attempts`));
   };
 
-  const update: Media["update"] = (id, patch, locale, options = {}) => change(id, locale, () => storableTexts(patch), options.expectedUpdatedAt);
+  const update: Media["update"] = (id, { filename, ...texts }, locale, options = {}) => {
+    const patch: ItemPatch = { ...storableTexts(texts), ...(filename === undefined ? {} : { filename }) };
+    return change(id, locale, () => patch, options.expectedUpdatedAt);
+  };
 
   const importTexts: Media["importTexts"] = async (id, sent, locale) => {
     const texts = storableTexts(sent);

@@ -205,7 +205,7 @@ without Nuxt: [`../examples/h3`](../examples/h3).
   `locales` is 400 (`VALIDATION`), not 500 — for both reading and writing.
 - <a id="corrected-values"></a>**Corrected values**: a user name, a role name, the `from` and `to` of a redirect and a
   folder name are stored without control characters and without white space at their edges, and a file name in the form
-  its address takes. A text is stored as it was sent, other
+  its address takes, in which a control character inside the name leaves a `-`. A text is stored as it was sent, other
   than U+0000 and a surrogate without its partner, which no text column holds: they are removed from a text field and
   from every text inside a JSON field. The answer of the write holds the stored value, and names what was changed in
   `_corrected`, which is absent when nothing was:
@@ -231,7 +231,7 @@ without Nuxt: [`../examples/h3`](../examples/h3).
   file name was lost: what it has over 200 characters in that form was cut off in front of its extension, or a letter
   has no form in ASCII, as in a name in Chinese or Cyrillic). Most uploads have an `address-form`; an upload of several
   files names the shortened ones first. `removed` names the control characters that were removed, each once and at most
-  16, and is there exactly when `changes` holds `control-characters`. In a name or an address these are
+  16, and is there exactly when `changes` holds `control-characters`. In a name, a file name or an address these are
   U+0000 to U+001F with tab and line break, U+007F to U+009F, U+FFFE, U+FFFF and a surrogate without its partner, in a
   text only U+0000 and such a surrogate, which is named by its number, such as `U+D83D`. A value nothing is left of is
   refused like an empty one. A password is never corrected. No read answers the member, and a client does not send it
@@ -251,7 +251,8 @@ without Nuxt: [`../examples/h3`](../examples/h3).
   | slug (`SLUG_MAX_LENGTH`) | 255 |
 
   A length counts characters as `maxLength` of a JSON Schema does (`textLength` of `helpers/field-bounds`), so an emoji
-  is one. A name and a folder are judged in the form they are stored in, after the correction above. A longer value is refused with 400 and never cut, except for the
+  is one. A name and a folder are judged in the form they are stored in, after the correction above. The name of a file
+  at a rename is judged without its control characters. A longer value is refused with 400 and never cut, except for the
   name of an uploaded file, which is shortened and named in `_corrected`. For a name, a role, a folder, a file name and
   the AI tool and model of a file, `details` holds `reason: "too-long"`, the `field` and the `limit`, and the
   description of the operation declares the number as `x-kestrel-max-length` and not as `maxLength`, because the text

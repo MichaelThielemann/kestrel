@@ -204,9 +204,9 @@ describe("transfer/default importing names and addresses that are stored in anot
     ]);
   });
 
-  it("stores a file whose name is too long under a shorter one and says so in the report", async () => {
+  it("stores a file whose name is too long and holds a control character under a shorter one and says both in the report", async () => {
     const booted = await boot();
-    const filename = `site plan ${"n".repeat(300)}.pdf`;
+    const filename = `site plan ${"n".repeat(300)}\u0007.pdf`;
     const written = `site-plan-${"n".repeat(186)}.pdf`;
     const user = await seededUser(booted);
     const { run, report, confirm } = await checked(booted, user, transferFile({ filename }));
@@ -214,7 +214,7 @@ describe("transfer/default importing names and addresses that are stored in anot
     expect((await report()).find(({ area }) => area === "media")).toMatchObject({
       outcome: "created",
       failure: null,
-      notes: [{ reason: "corrected", document: ITEM, field: "filename", value: filename, written, path: "/files/0/filename", changes: ["address-form", "shortened"] }, { reason: "corrected", document: ITEM, field: "folder" }],
+      notes: [{ reason: "corrected", document: ITEM, field: "filename", value: filename, written, path: "/files/0/filename", changes: ["control-characters", "address-form", "shortened"], removed: ["U+0007"] }, { reason: "corrected", document: ITEM, field: "folder" }],
     });
     expect(await run("getMedia", { params: { id: ITEM } })).toMatchObject({ filename: written });
     expect((await (await checked(booted, user, transferFile({ filename }))).report()).find(({ area }) => area === "media")).toMatchObject({ check: "unchanged" });

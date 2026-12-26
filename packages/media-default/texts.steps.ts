@@ -14,11 +14,11 @@ export function localeOf(ctx: Context): string | undefined {
   return ctx.params.locale ?? first(ctx.payload.locale);
 }
 
-/** `ctx` with the texts, the file name and the provenance a request sent in the form they are stored in, the corrections noted; the folder has a rule of its own, see {@link sentFolder}. */
+/** `ctx` with the texts and the provenance a request sent in the form they are stored in, the corrections noted; the folder and the file name have rules of their own, see {@link sentFolder} and {@link renamedFile}. */
 export function sentTexts(ctx: Context): Context {
   const { provenance } = ctx.payload;
   const parsed = sentProvenance(provenance);
-  return correctSentTexts(parsed === provenance ? ctx : { ...ctx, payload: { ...ctx.payload, provenance: parsed } }, { except: ["folder"] });
+  return correctSentTexts(parsed === provenance ? ctx : { ...ctx, payload: { ...ctx.payload, provenance: parsed } }, { except: ["folder", "filename"] });
 }
 
 function textsOf(ctx: Context): TextPatch {

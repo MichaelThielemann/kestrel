@@ -55,6 +55,28 @@ describe("media/default: a file name stored in another form than it was sent", (
     }
   });
 
+  it.each([
+    ["in the middle", "a\u0007b.txt", "a-b.txt", ["control-characters", "address-form"], ["U+0007"]],
+    ["at the start", "\u0000a.txt", "a.txt", ["control-characters"], ["U+0000"]],
+    ["of several kinds, each named once", "\ud800\u0000\u0000a.txt", "a.txt", ["control-characters"], ["U+D800", "U+0000"]],
+    ["in a name over the length", `\u0007${"n".repeat(230)}.txt`, `${CUT}.txt`, ["control-characters", "shortened"], ["U+0007"]],
+    ["in a name over the length with other signs", `\u00e4\u0000 ${"n".repeat(230)}.txt`, `ae-${"n".repeat(193)}.txt`, ["control-characters", "address-form", "shortened"], ["U+0000"]],
+  ])("names the control characters of a file name on every way, once per file: %s", async (_name, sent, stored, changes, removed) => {
+    const { upload, uploadWithId, rename } = await setUp();
+    const corrected = (path: string) => ({ corrections: [{ path, written: stored, changes, removed }], total: 1 });
+    const { id } = await upload([file("other.txt")], { folder: "renamed" });
+    expect(await upload([file(sent)])).toMatchObject({ filename: stored, _corrected: corrected("/files/0/filename") });
+    expect(await uploadWithId(file(sent))).toMatchObject({ filename: stored, _corrected: corrected("/files/0/filename") });
+    expect(await rename(id, { filename: sent })).toMatchObject({ filename: stored, _corrected: corrected("/filename") });
+  });
+
+  it("judges the length of a new name without its control characters", async () => {
+    const { steps, context, upload, rename } = await setUp();
+    const { id } = await upload([file("a.txt")]);
+    expect(await rename(id, { filename: `${"\u0007".repeat(20)}${"n".repeat(250)}` })).toMatchObject({ filename: "n".repeat(200), _corrected: { corrections: [{ changes: ["control-characters", "shortened"], removed: ["U+0007"] }] } });
+    expect(expectErr(await steps.update(context({ params: { id }, payload: { filename: `\u0007${"n".repeat(256)}` } })), "VALIDATION").details).toMatchObject({ reason: "too-long", field: "filename", limit: 255 });
+  });
+
   it("points at the place of the file in the request and leaves out a file that was not stored", async () => {
     const { upload } = await setUp();
     const { items, _corrected } = await upload([file("a.txt"), file("b.exe", "application/x-msdownload"), file("c c.txt")], { folder: "plans " });

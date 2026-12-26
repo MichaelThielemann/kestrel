@@ -552,7 +552,7 @@ as one.
 
 An upload is never refused for the length of its file name: a longer one is shortened in front of its extension, as on
 6.x, and an import does the same, where 6.x refused the transfer file. The answers of an upload and of a rename now say
-in `_corrected` when the stored name is not the sent one, with `address-form` and,
+in `_corrected` when the stored name is not the sent one, with one or more of `address-form`, `control-characters` and,
 when a part of the name was lost, `shortened`, see [Corrected values](api.md#corrected-values). Most uploads have a name
 that is put in another form, such as `Summer photo.jpg`, so a client that takes `_corrected` for an exception has to
 look at `changes`.

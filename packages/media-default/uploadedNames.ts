@@ -1,11 +1,17 @@
 import type { Context } from "@michaelthielemann/kestrel/context";
 import { noteCorrections, pointerTo, type CorrectedAt } from "@michaelthielemann/kestrel-contracts/helpers/corrections";
-import type { CorrectedValue } from "@michaelthielemann/kestrel-contracts/helpers/identifiers";
+import type { CorrectedValue, CorrectionChange } from "@michaelthielemann/kestrel-contracts/helpers/identifiers";
+import { controlCharactersIn, removedCharacters, withoutControlCharacters } from "@michaelthielemann/kestrel-contracts/helpers/text-characters";
 import type { MediaItem } from "./impl.ts";
 import { losesLetters, uncutName, uncutNameFor } from "./names.ts";
 
 function changed(sent: string, uncut: string, stored: string): CorrectedValue {
-  return { value: stored, changes: [...(uncut === sent ? [] : ["address-form" as const]), ...(stored === uncut && !losesLetters(sent) ? [] : ["shortened" as const])] };
+  const removed = removedCharacters(controlCharactersIn(sent));
+  const changes: CorrectionChange[] = [];
+  if (removed.length > 0) changes.push("control-characters");
+  if (uncut !== withoutControlCharacters(sent)) changes.push("address-form");
+  if (stored !== uncut || losesLetters(sent)) changes.push("shortened");
+  return { value: stored, changes, ...(removed.length === 0 ? {} : { removed }) };
 }
 
 /** Whether the stored name lacks a part of the one that was sent. */

@@ -848,7 +848,7 @@ section and later are checked against the rule reference.
   limit per kind of value.
   Upgrade rule: `data/media-length`
 - `media-default`: `media.upload`, `media.uploadWithId` and `media.update` name in `_corrected` a file name that is stored in
-  another form than it was sent, with the change `address-form` and, when a part of
+  another form than it was sent, with one or more of the changes `address-form`, `control-characters` and, when a part of
   it was lost, `shortened`; before, only the stored `filename` told. Most uploads have one. An upload points at the file
   with `/files/<n>/filename`.
   Upgrade rule: none, by hand

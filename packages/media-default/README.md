@@ -11,7 +11,7 @@ one is refused with `VALIDATION` and `details.reason` `too-long` (see [Length li
 A folder that exists is taken at any length, and a rename is refused as a whole when a folder inside the renamed one would
 get too long. `filename` is the name in the form a URL takes, ASCII and at most 200 characters. The name of an upload is
 never refused for its length: what is over is cut off in front of the extension. An upload and a rename say in `_corrected`
-when the stored name is not the sent one, with `address-form` for the form and
+when the stored name is not the sent one, with `address-form` for the form, `control-characters` for the ones it held and
 `shortened` when a part of it was lost, because it was cut off or is a letter without a form in ASCII (see
 [Corrected values](../../docs/api.md#corrected-values)); an upload of several files names the shortened ones first.
 `alt`, `title`, `description` are per-locale texts (plain text: max 2000 characters, `VALIDATION`
