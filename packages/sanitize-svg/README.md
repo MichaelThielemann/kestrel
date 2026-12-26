@@ -90,3 +90,15 @@ Pipelines in `examples/minimal` using these steps:
 - **uploadMedia** (POST /media): `authn.requireUser` → `authz.requireRole` → `authz.require:media.write` → **`sanitize.svg`** → `media.upload` → `events.emit:media.uploaded` → `events.relay`
 
 <!-- kestrel-docs:end -->
+
+## Reasons
+
+`SVG_REASONS` lists the values that stand in `details.reason` for the styles of a file, and `MARKUP_REASONS` of
+`@michaelthielemann/kestrel-contracts/helpers/markup` the ones for its elements. A value is never renamed, a minor release
+may add some.
+
+| Reason | Situation |
+|---|---|
+| `style-too-complex` | one style of the file has more rules, declarations and comments than are read |
+| `copied-styles-too-large` | the styles of the file are over the size limit once they are copied to the elements |
+| `markup-too-deep` | the file has more elements inside each other than are read |

@@ -17397,7 +17397,7 @@
       "factory": true,
       "description": {
         "errors": {
-          "400": "a text with more than 512 elements inside each other (`details.reason` `markup-too-deep`)"
+          "400": "a text with more than 512 elements inside each other, or more than 10,000 `<iframe>` elements and pieces of text in them (`details.reason` `markup-too-deep`, `frames-too-complex`)"
         },
         "effect": "none",
         "summary": "Sanitize HTML at format:\"html\" positions of payload field <arg>",
@@ -17419,7 +17419,7 @@
       "factory": true,
       "description": {
         "errors": {
-          "400": "a text with more than 512 elements inside each other (`details.reason` `markup-too-deep`)"
+          "400": "a text with more than 512 elements inside each other, or more than 10,000 `<iframe>` elements and pieces of text in them (`details.reason` `markup-too-deep`, `frames-too-complex`)"
         },
         "effect": "none",
         "summary": "Sanitize the HTML payload field <arg>",
@@ -30005,7 +30005,7 @@
           "module": "validate/jsonschema",
           "description": {
             "errors": {
-              "400": "a text with more than 512 elements inside each other (`details.reason` `markup-too-deep`)"
+              "400": "a text with more than 512 elements inside each other, or more than 10,000 `<iframe>` elements and pieces of text in them (`details.reason` `markup-too-deep`, `frames-too-complex`)"
             },
             "effect": "none",
             "summary": "Sanitize HTML at format:\"html\" positions of payload field pages.body",
@@ -50252,7 +50252,7 @@
           "module": "validate/jsonschema",
           "description": {
             "errors": {
-              "400": "a text with more than 512 elements inside each other (`details.reason` `markup-too-deep`)"
+              "400": "a text with more than 512 elements inside each other, or more than 10,000 `<iframe>` elements and pieces of text in them (`details.reason` `markup-too-deep`, `frames-too-complex`)"
             },
             "effect": "none",
             "summary": "Sanitize HTML at format:\"html\" positions of payload field pages.body",
@@ -58729,7 +58729,7 @@
           "module": "validate/jsonschema",
           "description": {
             "errors": {
-              "400": "a text with more than 512 elements inside each other (`details.reason` `markup-too-deep`)"
+              "400": "a text with more than 512 elements inside each other, or more than 10,000 `<iframe>` elements and pieces of text in them (`details.reason` `markup-too-deep`, `frames-too-complex`)"
             },
             "effect": "none",
             "summary": "Sanitize HTML at format:\"html\" positions of payload field pages.body",

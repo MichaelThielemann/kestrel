@@ -276,7 +276,7 @@ describe("transfer/default importing names and addresses that are stored in anot
     const entries = await report();
     const of = (area: string) => entries.find((entry) => entry.area === area && entry.collection !== "redirects");
     expect(of("content")).toMatchObject({ check: refused.status, reason: refused.reason, failure: { code: "VALIDATION", step: "validate.sanitize:notes.body", reason: "markup-too-deep" } });
-    expect(of("content")?.failure?.message).toContain("the HTML at /body/1/text was not stored, because more than 512 of its elements stand inside each other");
+    expect(of("content")?.failure?.message).toContain("the HTML at /body/1/text was not stored, because it has more than 512 elements inside each other");
     expect(of("media")).toMatchObject({ check: refused.status, reason: refused.reason, failure: { code: "VALIDATION", step: "sanitize.svg", reason: "markup-too-deep" } });
     await confirm();
     expect((await booted.run("getNote", { trigger: http, params: { id: NOTE } })).status).toBe(404);

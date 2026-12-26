@@ -3,7 +3,7 @@ import { HTML_ALLOWED_ATTRIBUTES, HTML_ALLOWED_SCHEMES, HTML_ALLOWED_TAGS, HTML_
 import { correctLinkAddress } from "@michaelthielemann/kestrel-contracts/helpers/identifiers";
 import type { SchemaNode } from "@michaelthielemann/kestrel-contracts/helpers/json-schema";
 import { REMOVED_LIMIT } from "@michaelthielemann/kestrel-contracts/helpers/text-characters";
-import { cutOffElement, MarkupTooDeep, nestingGuard, tallyMarkup, type MarkupPart } from "@michaelthielemann/kestrel-contracts/helpers/markup";
+import { cleaningGuard, cutOffElement, MarkupRefused, tallyMarkup, type MarkupPart, type MarkupReason } from "@michaelthielemann/kestrel-contracts/helpers/markup";
 import { HTML_MARK } from "@michaelthielemann/kestrel-contracts/helpers/schema-marks";
 import { schemaWalk, type Judge, type ValuePath } from "@michaelthielemann/kestrel-contracts/helpers/schema-walk";
 import sanitizeHtml from "sanitize-html";
@@ -56,20 +56,21 @@ function withAddress(attribs: Record<string, string>, { changes, removed }: Corr
   return others;
 }
 
-/** `html` cleaned by {@link HTML_ALLOWLIST}, with the addresses of its links corrected unless `keepsAddresses`. Throws `MarkupTooDeep` when its elements nest deeper than `MARKUP_DEPTH_LIMIT` of `kestrel-contracts/helpers/markup`. */
+/** `html` cleaned by {@link HTML_ALLOWLIST}, with the addresses of its links corrected unless `keepsAddresses`. Throws `MarkupRefused` of `kestrel-contracts/helpers/markup` for a text over one of the limits there. */
 export function cleanHtml(html: string, keepsAddresses = false): CleanedHtml {
   const tally = tallyMarkup();
-  const nesting = nestingGuard();
+  const guard = cleaningGuard();
   const addresses: Corrections = { changes: new Set(), removed: new Set() };
   let opened = 0;
   const cleaned = sanitizeHtml(html, {
     ...HTML_ALLOWLIST,
     onOpenTag: (tagName) => {
-      nesting.onOpenTag(tagName);
+      guard.onOpenTag(tagName);
       opened += 1;
       tally.opened(tagName);
     },
-    onCloseTag: nesting.onCloseTag,
+    onCloseTag: guard.onCloseTag,
+    textFilter: guard.textFilter,
     transformTags: {
       "*": (tagName, sent) => {
         const attribs = tagName === "a" && !keepsAddresses ? withAddress(sent, addresses) : sent;
@@ -98,22 +99,22 @@ const isHtml = (judges: readonly Judge[]): boolean => judges.some((judge) => jud
  * until nothing changes; a cleaned string is not cleaned again, which ends it. `onChange` gets each string it changes, as it was, with what became of it.
  * `isStored` reads the value as `mapStrings` of `kestrel-contracts/helpers/schema-walk` reads one that breaks its schema.
  * `keepsAddresses` is for {@link cleanHtml}.
- * For a text that nests too deep it throws `MarkupTooDeep` with the path, or leaves the text as it is and calls `onTooDeep`.
+ * For a text {@link cleanHtml} refuses it throws `MarkupRefused` with the path, or leaves the text as it is and calls `onRefused`.
  */
-export function sanitizeBySchema(schema: SchemaNode, value: unknown, onChange?: (path: ValuePath, cleaned: CleanedHtml, text: string) => void, isStored = false, keepsAddresses = false, onTooDeep?: (path: ValuePath) => void): unknown {
+export function sanitizeBySchema(schema: SchemaNode, value: unknown, onChange?: (path: ValuePath, cleaned: CleanedHtml, text: string) => void, isStored = false, keepsAddresses = false, onRefused?: (path: ValuePath, reason: MarkupReason) => void): unknown {
   const walk = schemaWalk(schema, matchesPattern);
   const done = new Set<string>();
-  const tooDeep = new Set<string>();
+  const refused = new Set<string>();
   let isChanged = true;
   const cleanedAt = (path: ValuePath, text: string): CleanedHtml | null => {
     try {
       return cleanHtml(text, keepsAddresses);
     } catch (thrown) {
-      if (!(thrown instanceof MarkupTooDeep)) throw thrown;
+      if (!(thrown instanceof MarkupRefused)) throw thrown;
       const pointer = pointerTo(...path);
-      if (onTooDeep === undefined) throw new MarkupTooDeep(pointer);
-      if (!tooDeep.has(pointer)) onTooDeep(path);
-      tooDeep.add(pointer);
+      if (onRefused === undefined) throw new MarkupRefused(thrown.reason, pointer);
+      if (!refused.has(pointer)) onRefused(path, thrown.reason);
+      refused.add(pointer);
       return null;
     }
   };
@@ -139,8 +140,8 @@ export function sanitizeBySchema(schema: SchemaNode, value: unknown, onChange?: 
 export interface UncleanText {
   path: ValuePath;
   removed: string[];
-  /** Set for a text whose elements nest too deep to be read; `removed` is empty then. */
-  isTooDeep?: true;
+  /** Why cleaning refuses the text; `removed` is empty then. */
+  refused?: MarkupReason;
 }
 
 /** What the answer of the write says about the text at `path` that was `cleaned`: nothing while it only has another spelling. */
@@ -166,6 +167,6 @@ export function textsWithLoss(schema: SchemaNode, value: unknown, isStored: bool
   sanitizeBySchema(schema, value, (path, { removed }, text) => {
     if (removed.length > 0) found.push({ path, removed: removed.map(({ element, attribute }) => (attribute === undefined ? `<${element}>` : `${attribute} on <${element}>`)) });
     else if (endsInMarkup(text)) found.push({ path, removed: ['the text from a "<" on'] });
-  }, isStored, false, (path) => void found.push({ path, removed: [], isTooDeep: true }));
+  }, isStored, false, (path, refused) => void found.push({ path, removed: [], refused }));
   return found;
 }

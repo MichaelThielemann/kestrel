@@ -7,28 +7,43 @@ import { failure, type KestrelError } from "../errors.ts";
  */
 export const MARKUP_DEPTH_LIMIT = 512;
 
-/** The value `details.reason` takes for a text or a file over {@link MARKUP_DEPTH_LIMIT}, with the situation it stands for. */
+/**
+ * How many `<iframe>` elements a text may have, together with the pieces of text directly in them. `sanitize-html` cleans
+ * each piece in one it takes out on its own and looks through the open elements for it, and inside `<svg>` each `<` is a
+ * piece: 1 MiB of them below 500 elements took a minute.
+ */
+export const MARKUP_FRAME_LIMIT = 10_000;
+
+/** The values `details.reason` takes for a text or a file that is not read to its end, with the situation each one stands for. */
 export const MARKUP_REASONS = {
   "markup-too-deep": "a text or a file has more elements inside each other than are read",
+  "frames-too-complex": "a text has more iframe elements, and pieces of text in them, than are read",
 } as const;
 
 export type MarkupReason = keyof typeof MARKUP_REASONS;
 
-/** Thrown while a text or a file is read whose elements stand deeper inside each other than {@link MARKUP_DEPTH_LIMIT}. */
-export class MarkupTooDeep extends Error {
+const FOUND: Record<MarkupReason, string> = {
+  "markup-too-deep": `more than ${MARKUP_DEPTH_LIMIT} elements inside each other`,
+  "frames-too-complex": `more than ${MARKUP_FRAME_LIMIT} iframe elements and pieces of text in them`,
+};
+
+/** Thrown while a text or a file is read that is over {@link MARKUP_DEPTH_LIMIT} or {@link MARKUP_FRAME_LIMIT}. */
+export class MarkupRefused extends Error {
+  readonly reason: MarkupReason;
   /** The JSON Pointer to the text inside the value that was read, empty for the value itself. */
   readonly path: string;
 
-  constructor(path = "") {
-    super(`has more than ${MARKUP_DEPTH_LIMIT} elements inside each other`);
-    this.name = "MarkupTooDeep";
+  constructor(reason: MarkupReason, path = "") {
+    super(`has ${FOUND[reason]}`);
+    this.name = "MarkupRefused";
+    this.reason = reason;
     this.path = path;
   }
 }
 
 /** Counts the elements a parser has open. */
 export interface NestingGuard {
-  /** It opened one. Throws {@link MarkupTooDeep} for the first one below {@link MARKUP_DEPTH_LIMIT}. */
+  /** It opened one. Throws {@link MarkupRefused} for the first one below {@link MARKUP_DEPTH_LIMIT}. */
   onOpenTag: (name: string) => void;
   /**
    * It closed one. Counts only for the element that was opened last: `sanitize-html` also reports the end of a tag that is
@@ -37,12 +52,12 @@ export interface NestingGuard {
   onCloseTag: (name: string) => void;
 }
 
-/** A {@link NestingGuard} for reading one text once, with the names `sanitize-html` gives these options. */
-export function nestingGuard(): NestingGuard {
+function openElements(): NestingGuard & { last: () => string | undefined } {
   const open: string[] = [];
   return {
+    last: () => open.at(-1),
     onOpenTag(name) {
-      if (open.push(name) > MARKUP_DEPTH_LIMIT) throw new MarkupTooDeep();
+      if (open.push(name) > MARKUP_DEPTH_LIMIT) throw new MarkupRefused("markup-too-deep");
     },
     onCloseTag(name) {
       if (open.at(-1) === name) open.pop();
@@ -50,14 +65,48 @@ export function nestingGuard(): NestingGuard {
   };
 }
 
+/** A {@link NestingGuard} for reading one text once, with the names `sanitize-html` gives these options. */
+export function nestingGuard(): NestingGuard {
+  const { onOpenTag, onCloseTag } = openElements();
+  return { onOpenTag, onCloseTag };
+}
+
+/** A {@link NestingGuard} for cleaning one text once with `sanitize-html`, where `<iframe>` is taken out. */
+export interface CleaningGuard extends NestingGuard {
+  /** Leaves `text` as it is. Throws {@link MarkupRefused} for the first one above {@link MARKUP_FRAME_LIMIT}, as `onOpenTag` does. */
+  textFilter: (text: string) => string;
+}
+
+/** An unused {@link CleaningGuard}. */
+export function cleaningGuard(): CleaningGuard {
+  const elements = openElements();
+  let frames = 0;
+  const count = (): void => {
+    frames += 1;
+    if (frames > MARKUP_FRAME_LIMIT) throw new MarkupRefused("frames-too-complex");
+  };
+  return {
+    onOpenTag(name) {
+      elements.onOpenTag(name);
+      if (name === "iframe") count();
+    },
+    onCloseTag: elements.onCloseTag,
+    textFilter(text) {
+      if (elements.last() === "iframe") count();
+      return text;
+    },
+  };
+}
+
 /**
- * The refusal of {@link MarkupTooDeep} markup, with `effect` as the start of its message, such as "the HTML at /body was
- * not stored": `details` has `reason` `markup-too-deep`, the `field` of the body or the form, the `path` to the text or the
- * file, the `limit`, and as `depth` the first level that was not read any more.
+ * The refusal of {@link MarkupRefused} markup, with `effect` as the start of its message, such as "the HTML at /body was
+ * not stored": `details` has the `reason`, the `field` of the body or the form, the `path` to the text or the file, the
+ * `limit`, and with `markup-too-deep` as `depth` the first level that was not read any more.
  */
-export function tooDeepFailure(effect: string, place: { field: string; path: string }, hint?: string): KestrelError<"VALIDATION"> {
-  return failure("VALIDATION", `${effect}, because more than ${MARKUP_DEPTH_LIMIT} of its elements stand inside each other, and reading it could keep the server busy`, {
-    details: { reason: "markup-too-deep" satisfies MarkupReason, ...place, depth: MARKUP_DEPTH_LIMIT + 1, limit: MARKUP_DEPTH_LIMIT },
+export function markupFailure(effect: string, reason: MarkupReason, place: { field: string; path: string }, hint?: string): KestrelError<"VALIDATION"> {
+  const isDeep = reason === "markup-too-deep";
+  return failure("VALIDATION", `${effect}, because it has ${FOUND[reason]}, and reading it could keep the server busy`, {
+    details: { reason, ...place, ...(isDeep ? { depth: MARKUP_DEPTH_LIMIT + 1 } : {}), limit: isDeep ? MARKUP_DEPTH_LIMIT : MARKUP_FRAME_LIMIT },
     ...(hint === undefined ? {} : { hint }),
   });
 }

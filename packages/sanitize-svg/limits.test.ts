@@ -117,7 +117,7 @@ describe("a file whose elements nest too deep", () => {
       code: "VALIDATION",
       status: 400,
       retryable: false,
-      message: "sanitize/svg: the SVG file at /files/1 was not stored, because more than 512 of its elements stand inside each other, and reading it could keep the server busy",
+      message: "sanitize/svg: the SVG file at /files/1 was not stored, because it has more than 512 elements inside each other, and reading it could keep the server busy",
       details: { reason: "markup-too-deep", field: "file", path: "/files/1", depth: 513, limit: 512 },
       hint: "ungroup the drawing, or export it again",
     });

@@ -896,7 +896,8 @@ time in the hour it repeats runs twice.
 
 A text in HTML and an SVG file may have at most 512 elements inside each other, those cleaning takes out included. A write
 with more is refused with `400` and `details.reason` `markup-too-deep`; 6.x read it, which took up to 20 seconds for 1 MiB and
-stopped every other request meanwhile. An SVG file is refused as well when one of its styles has more than 100,000 rules,
+stopped every other request meanwhile. A text is refused as well with more than 10,000 `<iframe>` elements and pieces of text
+directly in them (`frames-too-complex`), and an SVG file when one of its styles has more than 100,000 rules,
 declarations and comments, or when its styles take more than `maxBytes` once they are copied to the elements (see
 [Limits](../packages/sanitize-svg/README.md)). Content that people write does not come near: a list in a list takes two
 levels, and of 22,045 SVG files of a Linux desktop none has more than 16.
@@ -2395,11 +2396,12 @@ not checked. The tool reads the verified copy only.
 
 #### data-deep-html
 `data/deep-html` reads the same fields as [`data/unclean-html`](#data-unclean-html) and lists the texts with more than 512
-elements inside each other, those cleaning would take out included. One finding per field names their number and the first ten
+elements inside each other, those cleaning would take out included, or with more than 10,000 `<iframe>` elements and pieces of
+text directly in them. One finding per field names their number and the first ten
 with their entry `id` and place, or every one with `--all`. A page still shows such a text, but 7.0 refuses to clean it, so a
-write that carries it answers `400` with `details.reason` `markup-too-deep`, see
+write that carries it answers `400` with `details.reason` `markup-too-deep` or `frames-too-complex`, see
 [HTML and SVG that nest deep](#html-and-svg-that-nest-deep). Paste the text again without its formatting, or take out the
-elements that only wrap others. A field in `rawHtml` is left out, because no write cleans it.
+elements that only wrap others and the `<iframe>` elements. A field in `rawHtml` is left out, because no write cleans it.
 
 The texts of entries in the trash are counted in a finding of their own, `data/deep-html:<type>.<field>:trash`, with the id of
 the deleted entry. Such an entry cannot be brought back, and no step changes what the trash holds, so there is nothing to

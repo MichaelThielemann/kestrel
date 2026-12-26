@@ -5,7 +5,7 @@ import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import { printable } from "@michaelthielemann/kestrel/logger";
 import { localizedColumn } from "@michaelthielemann/kestrel-contracts/helpers/content-locale";
 import { isSchemaNode, type SchemaNode } from "@michaelthielemann/kestrel-contracts/helpers/json-schema";
-import { MARKUP_DEPTH_LIMIT } from "@michaelthielemann/kestrel-contracts/helpers/markup";
+import { MARKUP_DEPTH_LIMIT, MARKUP_FRAME_LIMIT } from "@michaelthielemann/kestrel-contracts/helpers/markup";
 import { uncleanTexts } from "@michaelthielemann/kestrel-validate-jsonschema/impl";
 import { IDENTIFIER, existingColumns } from "./dataColumns.ts";
 import { errorText, isRecord } from "./guards.ts";
@@ -15,6 +15,8 @@ import { upgradingDocs } from "./ruleHelpers.ts";
 
 const UNCLEAN = { rule: "data/unclean-html", docs: upgradingDocs("data-unclean-html") };
 const DEEP = { rule: "data/deep-html", docs: upgradingDocs("data-deep-html") };
+const OVER_LIMIT = `have more than ${MARKUP_DEPTH_LIMIT} elements inside each other, or more than ${MARKUP_FRAME_LIMIT} iframe elements and pieces of text in them`;
+const REASONS = "markup-too-deep or frames-too-complex";
 const SHOWN = 10;
 const SHOWN_PARTS = 5;
 const LONGEST_NAME = 60;
@@ -34,7 +36,7 @@ function shortened(name: string): string {
 }
 
 interface StoredText {
-  isTooDeep: boolean;
+  isRefused: boolean;
   named: string;
 }
 
@@ -55,10 +57,10 @@ function* uncleanIn(db: DatabaseSync, table: string, column: string, isJson: boo
   const rows = db.prepare(`SELECT id, "${column}" AS value FROM "${table}" WHERE typeof("${column}") = 'text' ORDER BY id`).iterate();
   for (const row of rows) {
     const { id, value } = boundaryCast<{ id: unknown; value: string }>(row, "host");
-    for (const { path, removed, isTooDeep = false } of uncleanTexts(schema, isJson ? parsed(value) : value)) {
+    for (const { path, removed, refused } of uncleanTexts(schema, isJson ? parsed(value) : value)) {
       const more = removed.length > SHOWN_PARTS ? [`and ${removed.length - SHOWN_PARTS} more parts`] : [];
-      const parts = isTooDeep ? "" : `: ${[...removed.slice(0, SHOWN_PARTS).map(shortened), ...more].join(", ")}`;
-      yield { isTooDeep, named: `${placeOf(id, column, path)}${parts})` };
+      const parts = refused !== undefined ? "" : `: ${[...removed.slice(0, SHOWN_PARTS).map(shortened), ...more].join(", ")}`;
+      yield { isRefused: refused !== undefined, named: `${placeOf(id, column, path)}${parts})` };
     }
   }
 }
@@ -70,7 +72,7 @@ function* deepInTrash(db: DatabaseSync, type: string, field: string, isLocalized
     const kept = parsed(fields);
     if (!isRecord(kept)) continue;
     const column = isLocalized ? localizedColumn(field, String(locale)) : field;
-    for (const { path, isTooDeep } of uncleanTexts(schema, kept[field])) if (isTooDeep === true) yield `${placeOf(documentId, column, path)})`;
+    for (const { path, refused } of uncleanTexts(schema, kept[field])) if (refused !== undefined) yield `${placeOf(documentId, column, path)})`;
   }
 }
 
@@ -98,7 +100,7 @@ function htmlSources(config: unknown, model: DataContentModel | undefined): Arra
  * they are read as they are stored. A field the config names in `rawHtml` is left out. One finding per field, naming
  * entry, place and what cleaning takes out: for the first ten texts, or for each one with `isComplete`.
  *
- * `data/deep-html`: those of them whose elements nest deeper than `MARKUP_DEPTH_LIMIT` of
+ * `data/deep-html`: those of them that are over `MARKUP_DEPTH_LIMIT` or `MARKUP_FRAME_LIMIT` of
  * `kestrel-contracts/helpers/markup`, which a write refuses, in a finding of their own per field, and another one for the
  * texts of entries in the trash, which cannot be brought back with them.
  */
@@ -127,12 +129,12 @@ export function uncleanHtmlFindings(file: string, root: string, config: unknown,
         const deep: Named = { count: 0, texts: [] };
         const trashed: Named = { count: 0, texts: [] };
         for (const column of columns) {
-          for (const { isTooDeep, named } of uncleanIn(db, typeName, column, declared?.type === undefined || declared.type === "json", schema)) add(isTooDeep ? deep : unclean, named);
+          for (const { isRefused, named } of uncleanIn(db, typeName, column, declared?.type === undefined || declared.type === "json", schema)) add(isRefused ? deep : unclean, named);
         }
         if (keepsTrash) for (const named of deepInTrash(db, typeName, field, locales !== undefined, schema)) add(trashed, named);
         if (unclean.count > 0) report(UNCLEAN, target, `${unclean.count} stored text(s) of "${target}" lose markup when they are cleaned, and are read uncleaned until then: ${listed(unclean)}`, `look at each text, then save the entry through a pipeline that runs ${step}, which stores the cleaned text`);
-        if (deep.count > 0) report(DEEP, target, `${deep.count} stored text(s) of "${target}" have more than ${MARKUP_DEPTH_LIMIT} elements inside each other: a page still shows them, but a write of the field is refused with the reason markup-too-deep: ${listed(deep)}`, "paste each text again without its formatting, or take out the elements that only wrap others, before the entry is saved");
-        if (trashed.count > 0) report(DEEP, `${target}:trash`, `${trashed.count} text(s) of "${target}" in the trash have more than ${MARKUP_DEPTH_LIMIT} elements inside each other, so their entries cannot be brought back; the reason is markup-too-deep: ${listed(trashed)}`, "nothing to do, unless one of these entries is needed again: each goes for good when its time in the trash ends");
+        if (deep.count > 0) report(DEEP, target, `${deep.count} stored text(s) of "${target}" ${OVER_LIMIT}: a page still shows them, but a write of the field is refused with the reason ${REASONS}: ${listed(deep)}`, "paste each text again without its formatting, or take out the elements that only wrap others, before the entry is saved");
+        if (trashed.count > 0) report(DEEP, `${target}:trash`, `${trashed.count} text(s) of "${target}" in the trash ${OVER_LIMIT}, so their entries cannot be brought back; the reason is ${REASONS}: ${listed(trashed)}`, "nothing to do, unless one of these entries is needed again: each goes for good when its time in the trash ends");
       } catch (thrown) {
         report(UNCLEAN, `${target}:unread`, `the stored HTML of "${target}" was not checked, because its schema cannot be used: ${errorText(thrown)}`, "correct the schema, then run data again");
       }

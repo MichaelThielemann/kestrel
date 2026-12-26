@@ -7,7 +7,7 @@ import type { Completeness } from "@michaelthielemann/kestrel-contracts/complete
 import type { CorrectedAt } from "@michaelthielemann/kestrel-contracts/helpers/corrections";
 import type { Problem, Validate, Validation } from "@michaelthielemann/kestrel-contracts/validate";
 import { ADDRESS_MARK, FILLED_MARKS, HTML_MARK } from "@michaelthielemann/kestrel-contracts/helpers/schema-marks";
-import { MarkupTooDeep } from "@michaelthielemann/kestrel-contracts/helpers/markup";
+import { MarkupRefused } from "@michaelthielemann/kestrel-contracts/helpers/markup";
 import { schemaWalk, unreadMarksText, type ValuePath } from "@michaelthielemann/kestrel-contracts/helpers/schema-walk";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import type { ModuleWarningInput } from "@michaelthielemann/kestrel/defineModule";
@@ -47,15 +47,15 @@ export interface Inspection extends Validation {
   unknownProperties: UnknownProperty[];
   /** Where a stored value stands that its choice does not offer, as JSON Pointers into the inspected value; missing when there is none. */
   unoffered?: string[];
-  /** Set when a rule had to read HTML whose elements nest too deep; `problems` then names that text only. */
-  tooDeep?: MarkupTooDeep;
+  /** Set when a rule had to read HTML that cleaning refuses; `problems` then names that text only. */
+  refused?: MarkupRefused;
 }
 
 export interface Validator extends Validate, Completeness {
   inspect(target: string, value: unknown): Inspection;
   /** The check of a value that is stored already, such as one the trash brings back: `inspect`, but a bound of the schema and the options of a choice refuse nothing; `unoffered` names the values that are not offered. Throws when the schema does not compile without them. */
   storedInspector(target: string): (value: unknown) => Inspection;
-  /** `value` cleaned where its schema marks HTML. Throws `MarkupTooDeep` of `kestrel-contracts/helpers/markup`, as `sanitizeHtml` does. */
+  /** `value` cleaned where its schema marks HTML. Throws `MarkupRefused` of `kestrel-contracts/helpers/markup`, as `sanitizeHtml` does. */
   sanitize(target: string, value: unknown, onChange?: (path: ValuePath, cleaned: CleanedHtml) => void, keepsAddresses?: boolean): unknown;
   sanitizeHtml(html: string, keepsAddresses?: boolean): CleanedHtml;
   /** Whether the schema of `target` marks an address with `x-kestrel-address`. */
@@ -493,9 +493,9 @@ export async function createValidator(config: Config, root: string, logger: Logg
     try {
       ok = fn(value);
     } catch (thrown) {
-      if (!(thrown instanceof MarkupTooDeep)) throw thrown;
+      if (!(thrown instanceof MarkupRefused)) throw thrown;
       fn.errors = null;
-      return { ok: false, problems: [{ path: thrown.path === "" ? "/" : thrown.path, message: thrown.message }], unknownProperties: [], tooDeep: thrown };
+      return { ok: false, problems: [{ path: thrown.path === "" ? "/" : thrown.path, message: thrown.message }], unknownProperties: [], refused: thrown };
     }
     return ok ? { ok: true, problems: [], unknownProperties: [] } : { ok: false, problems: format(fn.errors), unknownProperties: unknownPropertiesOf(fn.errors, fn.schema) };
   }

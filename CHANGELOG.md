@@ -36,6 +36,10 @@ section and later are checked against the rule reference.
   `<b>` in a field with `format: "html"` kept the server busy for about 20 seconds, 512 KiB of `<g>` in an SVG upload as long, and no
   other request was answered meanwhile. Whoever may write such a field or upload an SVG could stop the server that way. The
   refusal takes a few milliseconds. See `docs/api.md` § Nesting limit.
+- `validate-jsonschema`: a text in HTML with more than 10,000 `<iframe>` elements and pieces of text directly in them is refused with
+  400 and `details.reason` `frames-too-complex`. Cleaning takes such an element out and cleans each piece of text in it on its own;
+  inside `<svg>` every `<` is one. In 5.0.0 to 6.1.0 1 MiB of them kept the server busy for about 7 seconds. `sanitize-svg` drops the text in
+  an `<iframe>` of an SVG file, where 2 MiB took about 16 seconds.
 - `delivery-static`: llms-full.txt lists a page whose elements nest so deep that the conversion to Markdown would take more than about
   two seconds without its text. A sentence in the file says so in place of the text, each export logs a warning with the page, the
   cause and the fix, and `withoutText` in `exports.llmsFull` of `delivery.readStaleStatus` and in `delivery.readTypeStatus` counts and
@@ -47,7 +51,7 @@ section and later are checked against the rule reference.
 
 - `validate-jsonschema`: `validate.sanitize` and `validate.sanitizeHtml` refuse a text with more than 512 elements inside each other
   with 400 and `details.reason` `markup-too-deep`, and so does `validate.check` where a rule reads the text. Elements that cleaning
-  takes out count as well. Stored texts are read and delivered as before; a write, a restore and an import with one are refused.
+  takes out count as well. With more than 10,000 `<iframe>` elements and pieces of text directly in them the reason is `frames-too-complex`. Stored texts are read and delivered as before; a write, a restore and an import with one are refused.
   See `docs/upgrading.md` § HTML and SVG that nest deep.
   Upgrade rule: `data/deep-html`
 - `sanitize-svg`: `sanitize.svg` refuses a file with more than 512 elements inside each other (`markup-too-deep`), with more than
@@ -997,10 +1001,13 @@ section and later are checked against the rule reference.
   whose HTML no step cleans, and the start that applies one warns with `migrated-html-not-cleaned`. The README shows how a
   plain text moves into a field with HTML.
 - `upgrade`: `data/unclean-html` reads `richtext` fields as well, whether or not a schema marks them.
-- `upgrade`: `data/deep-html` counts the stored texts with more than 512 elements inside each other, which a write refuses, and on
+- `upgrade`: `data/deep-html` counts the stored texts with more than 512 elements inside each other or more than 10,000 `<iframe>` elements and texts in them, which a write refuses, and on
   their own those of entries in the trash, which cannot be brought back.
 - `contracts`: `helpers/markup` has `nestingGuard`, the `onOpenTag` and `onCloseTag` for `sanitize-html` that stop reading below
-  `MARKUP_DEPTH_LIMIT` with a `MarkupTooDeep`, and `tooDeepFailure`, the refusal for it.
+  `MARKUP_DEPTH_LIMIT` with a `MarkupRefused`, `cleaningGuard`, which with its `textFilter` stops above `MARKUP_FRAME_LIMIT` too, and
+  `markupFailure`, the refusal for both. `MARKUP_REASONS` lists the reasons `markup-too-deep` and `frames-too-complex`, each with the
+  situation it stands for.
+- `sanitize-svg`: `SVG_REASONS` lists the reasons `style-too-complex` and `copied-styles-too-large`, each with the situation it stands for.
 - `contracts`: `helpers/schema-walk` with the walk through a JSON Schema that the sanitizer and the reference index share
   and the keywords it depends on (`WALK_KEYWORDS`), and `helpers/schema-marks` with the marks it looks for.
 - `redirects-default`: with `waitForDelivery: true`, `redirects.json` and `redirects.render` lead an old address only to one the

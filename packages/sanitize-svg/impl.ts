@@ -419,7 +419,7 @@ function namesOf(attribs: sanitizeHtml.Attributes): string[] {
 }
 
 const READING = {
-  nonTextTags: ["script", "style", "textarea", "option", "xmp", "foreignObject"],
+  nonTextTags: ["script", "style", "textarea", "option", "xmp", "foreignObject", "iframe"],
   parser: { lowerCaseTags: false, lowerCaseAttributeNames: false },
 };
 
@@ -446,7 +446,7 @@ function options(sheet: StyleSheet, tally: MarkupTally, copies: StyleCopies): sa
  * `style` counts only when a part of it was not carried over to the elements as attributes, a tag that is cut off at the
  * end of the file counts as an element, and comments, declarations and allowed attributes without a value count as nothing.
  * The text of a CDATA section is kept as escaped text. Throws `SvgRefused` for a file whose styles hold too many
- * rules, or take more than `maxBytes` once they are copied to the elements, and `MarkupTooDeep` for one whose elements
+ * rules, or take more than `maxBytes` once they are copied to the elements, and `MarkupRefused` for one whose elements
  * nest deeper than `MARKUP_DEPTH_LIMIT` of `kestrel-contracts/helpers/markup`.
  */
 export function cleanSvg(file: string, maxBytes = DEFAULT_MAX_BYTES): { svg: string; removed: MarkupPart[] } {

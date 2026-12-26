@@ -2,7 +2,7 @@ import type { Ajv2020, ErrorObject } from "ajv/dist/2020.js";
 import { HTML_ALLOWED_TAGS } from "@michaelthielemann/kestrel-contracts/helpers/html-allowlist";
 import { textLength } from "@michaelthielemann/kestrel-contracts/helpers/field-bounds";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
-import { MarkupTooDeep } from "@michaelthielemann/kestrel-contracts/helpers/markup";
+import { MarkupRefused } from "@michaelthielemann/kestrel-contracts/helpers/markup";
 import { brokenValueRules, patternRuleSentence, VALUE_RULES, valueRuleSentence, type PatternMatcher, type ValueRule } from "@michaelthielemann/kestrel-contracts/helpers/value-rules";
 import { compilePattern, matchesPattern } from "./patterns.ts";
 import { assertNodeOfType } from "./pointer.ts";
@@ -57,7 +57,7 @@ function sanitizedAt(path: string | undefined, value: string): string {
   try {
     return sanitize(value);
   } catch (thrown) {
-    throw thrown instanceof MarkupTooDeep ? new MarkupTooDeep(path) : thrown;
+    throw thrown instanceof MarkupRefused ? new MarkupRefused(thrown.reason, path) : thrown;
   }
 }
 

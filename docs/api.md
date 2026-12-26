@@ -303,8 +303,14 @@ without Nuxt: [`../examples/h3`](../examples/h3).
   { "reason": "markup-too-deep", "field": "body", "path": "/body/3/props/body", "depth": 513, "limit": 512 }
   ```
 
-  `depth` is the first level that was not read, so it is always one more than `limit`, however deep the text goes. An import
-  names such an entry in its check already, with this reason in `failure`. What is stored already is read and delivered as
+  `depth` is the first level that was not read, so it is always one more than `limit`, however deep the text goes.
+
+  A text in HTML may also have at most 10,000 `<iframe>` elements and pieces of text directly in them (`MARKUP_FRAME_LIMIT`).
+  Cleaning takes these elements out and keeps what stands in them, which it cleans on its own for each piece; inside `<svg>`
+  every `<` is one. Such a text is refused with `reason` `frames-too-complex` and `limit` 10000, without `depth`. An SVG file
+  has no such limit, because the text in its `<iframe>` elements is dropped.
+
+  An import names such an entry in its check already, with the reason in `failure`. What is stored already is read and delivered as
   before, and `kestrel upgrade data` counts it (`data/deep-html`); only a write that carries the text is refused. An entry in the
   trash with such a text cannot be brought back; the refusal then says that the text keeps the entry in the trash.
 - **Timestamps** are milliseconds since epoch (`createdAt`, `updatedAt`). `date` fields likewise; on

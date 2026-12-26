@@ -122,7 +122,7 @@ describe("data/unclean-html", () => {
       ["data/deep-html:notes.body", "warning", "notes.body", upgradingDocs("data-deep-html")],
       ["data/deep-html:notes.intro", "warning", "notes.intro", upgradingDocs("data-deep-html")],
     ]);
-    expect(found[0]?.message).toBe('2 stored text(s) of "notes.body" have more than 512 elements inside each other: a page still shows them, but a write of the field is refused with the reason markup-too-deep: a (body__de/1/text), b (body__en/0/text)');
+    expect(found[0]?.message).toBe('2 stored text(s) of "notes.body" have more than 512 elements inside each other, or more than 10000 iframe elements and pieces of text in them: a page still shows them, but a write of the field is refused with the reason markup-too-deep or frames-too-complex: a (body__de/1/text), b (body__en/0/text)');
     expect(found[0]?.suggestion).toBe("paste each text again without its formatting, or take out the elements that only wrap others, before the entry is saved");
     expect(found[1]?.message).toContain("a (intro)");
     expect(result.report?.findings.filter(({ rule }) => rule === "data/unclean-html").map(({ message }) => message)).toEqual([expect.stringMatching(/^1 stored text\(s\) of "notes.body" lose markup .*: a \(body__de\/0\/text: onclick on <p>, <script>\)$/)]);
@@ -158,8 +158,8 @@ describe("data/unclean-html", () => {
     const result = await runDataStep(file, root);
     const found = result.report?.findings.filter(({ rule }) => rule === "data/deep-html") ?? [];
     expect(found.map(({ id, where, message }) => [id, where.path, message])).toEqual([
-      ["data/deep-html:notes.body", "notes.body", `1 stored text(s) of "notes.body" have more than 512 elements inside each other: a page still shows them, but a write of the field is refused with the reason markup-too-deep: ${live} (body__de/1/text)`],
-      ["data/deep-html:notes.body:trash", "notes.body", `2 text(s) of "notes.body" in the trash have more than 512 elements inside each other, so their entries cannot be brought back; the reason is markup-too-deep: ${gone} (body__de/1/text), ${gone} (body__en/0/text)`],
+      ["data/deep-html:notes.body", "notes.body", `1 stored text(s) of "notes.body" have more than 512 elements inside each other, or more than 10000 iframe elements and pieces of text in them: a page still shows them, but a write of the field is refused with the reason markup-too-deep or frames-too-complex: ${live} (body__de/1/text)`],
+      ["data/deep-html:notes.body:trash", "notes.body", `2 text(s) of "notes.body" in the trash have more than 512 elements inside each other, or more than 10000 iframe elements and pieces of text in them, so their entries cannot be brought back; the reason is markup-too-deep or frames-too-complex: ${gone} (body__de/1/text), ${gone} (body__en/0/text)`],
     ]);
     expect(found[1]?.suggestion).toBe("nothing to do, unless one of these entries is needed again: each goes for good when its time in the trash ends");
     expect(result.report?.findings.filter(({ rule }) => rule === "data/unclean-html").map(({ message }) => message)).toEqual([expect.stringMatching(/^1 stored text\(s\) of "notes.body" .*\(body__de\/0\/text: /)]);

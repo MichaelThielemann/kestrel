@@ -80,7 +80,7 @@ describe("a write of a text that nests too deep", () => {
       code: "VALIDATION",
       status: 400,
       retryable: false,
-      message: "validate/jsonschema: the HTML at /body/1/text was not stored, because more than 512 of its elements stand inside each other, and reading it could keep the server busy",
+      message: "validate/jsonschema: the HTML at /body/1/text was not stored, because it has more than 512 elements inside each other, and reading it could keep the server busy",
       details: { ...details, path: "/body/1/text" },
       hint: "paste the text without its formatting, or take out elements that only wrap others",
     });
@@ -95,7 +95,7 @@ describe("a write of a text that nests too deep", () => {
         code: "VALIDATION",
         status: 400,
         retryable: false,
-        message: "validate/jsonschema: the HTML at /body keeps the entry in the trash, because more than 512 of its elements stand inside each other, and reading it could keep the server busy",
+        message: "validate/jsonschema: the HTML at /body keeps the entry in the trash, because it has more than 512 elements inside each other, and reading it could keep the server busy",
         details: { ...details, path: "/body" },
       });
     }
@@ -104,6 +104,21 @@ describe("a write of a text that nests too deep", () => {
   it("is refused where a field is one text", async () => {
     expect((await refusal("sanitizeHtml:body", { body: nested(LIMIT + 1) })).details).toEqual({ ...details, path: "/body" });
     expect((await refusal("sanitize:notes.body", { body: nested(LIMIT + 1) })).details).toEqual({ ...details, path: "/body" });
+  });
+
+  it("is refused with a cause and a fix of its own for its iframe elements and the text in them", async () => {
+    const body = `<p>a</p><svg><iframe>${"<".repeat(10_000)}`;
+    const refused = {
+      code: "VALIDATION",
+      status: 400,
+      retryable: false,
+      message: "validate/jsonschema: the HTML at /body was not stored, because it has more than 10000 iframe elements and pieces of text in them, and reading it could keep the server busy",
+      details: { reason: "frames-too-complex", field: "body", path: "/body", limit: 10_000 },
+      hint: "take out the iframe elements, which cleaning takes out as well",
+    };
+    for (const step of ["sanitizeHtml:body", "sanitize:notes.body"]) expect(await refusal(step, { body })).toEqual(refused);
+    expect(await refusal("check:notes.body", { body }, { ...html, "x-kestrel-rules": ["noEmptyContent"] })).toEqual(refused);
+    expect((await run("sanitizeHtml:body", { body: `<p>a</p>${"<iframe>a</iframe>".repeat(4000)}` })).ok).toBe(true);
   });
 
   it("is refused by the check already where a rule reads the text, but not for an entry of the trash", async () => {
@@ -132,8 +147,8 @@ describe("a stored text that nests too deep", () => {
     expect(cpuOf(() => void (found = uncleanTexts(schema, texts)))).toBeLessThan(1000);
     expect(found).toEqual([
       { path: [0], removed: ["<script>"] },
-      { path: [1], removed: [], isTooDeep: true },
-      { path: [2], removed: [], isTooDeep: true },
+      { path: [1], removed: [], refused: "markup-too-deep" },
+      { path: [2], removed: [], refused: "markup-too-deep" },
       { path: [3], removed: ["onclick on <i>"] },
     ]);
   });

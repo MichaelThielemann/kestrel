@@ -3,10 +3,12 @@ import type { Context, UploadedFile } from "@michaelthielemann/kestrel/context";
 import { defineModule } from "@michaelthielemann/kestrel/defineModule";
 import { ok } from "@michaelthielemann/kestrel/result";
 import { NOTES_CORRECTIONS, noteCorrections, pointerTo, unmergedCorrections, type CorrectedAt } from "@michaelthielemann/kestrel-contracts/helpers/corrections";
-import { MarkupTooDeep, tooDeepFailure } from "@michaelthielemann/kestrel-contracts/helpers/markup";
+import { markupFailure, MarkupRefused } from "@michaelthielemann/kestrel-contracts/helpers/markup";
 import { verifiedMediaType } from "@michaelthielemann/kestrel-contracts/helpers/mediaType";
 import { cleanSvg, DEFAULT_MAX_BYTES, isSvg } from "./impl.ts";
 import { SvgRefused } from "./refusal.ts";
+
+export { SVG_REASONS, type SvgReason } from "./reasons.ts";
 
 export const configSchema = z
   .object({
@@ -44,7 +46,7 @@ export default defineModule({
         } catch (err) {
           const place = { field: file.field, path: pointerTo("files", n) };
           if (err instanceof SvgRefused) return ctx.fail({ ...err.failure, details: { ...err.failure.details, ...place } });
-          if (err instanceof MarkupTooDeep) return ctx.fail(tooDeepFailure(`sanitize/svg: the SVG file at ${place.path} was not stored`, place, "ungroup the drawing, or export it again"));
+          if (err instanceof MarkupRefused) return ctx.fail(markupFailure(`sanitize/svg: the SVG file at ${place.path} was not stored`, err.reason, place, "ungroup the drawing, or export it again"));
           return ctx.fail("VALIDATION", `invalid svg: ${err instanceof Error ? err.message : String(err)}`);
         }
         files.push({ ...file, data: new TextEncoder().encode(cleaned.svg), contentType: "image/svg+xml" });

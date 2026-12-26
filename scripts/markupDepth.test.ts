@@ -1,7 +1,7 @@
 import { createRequire } from "node:module";
 import { describe, expect, it } from "vitest";
 import { boundaryCast } from "../packages/core/src/cast.ts";
-import { MARKUP_DEPTH_LIMIT, MarkupTooDeep } from "../packages/contracts/src/helpers/markup.ts";
+import { MARKUP_DEPTH_LIMIT, MARKUP_FRAME_LIMIT, MarkupRefused } from "../packages/contracts/src/helpers/markup.ts";
 import { cleanSvg } from "../packages/sanitize-svg/impl.ts";
 import { cleanHtml } from "../packages/validate-jsonschema/sanitize.ts";
 
@@ -18,18 +18,20 @@ interface MarkupParser {
 const { resolve } = createRequire(new URL("../packages/validate-jsonschema/sanitize.ts", import.meta.url));
 const { Parser } = boundaryCast<{ Parser: { prototype: MarkupParser } }>(createRequire(resolve("sanitize-html"))("htmlparser2"), "host");
 
-function mostOpen(work: () => void): number {
+function observed(work: () => void): { mostOpen: number; parsers: number } {
   const { write, end } = Parser.prototype;
   const reading: MarkupParser[] = [];
   const counted = new WeakSet<MarkupParser>();
-  let most = 0;
+  let mostOpen = 0;
+  let parsers = 0;
   const reads = (parser: MarkupParser, run: () => void): void => {
     if (!counted.has(parser)) {
       counted.add(parser);
+      parsers += 1;
       const { cbs } = parser;
       const { onopentag } = cbs;
       cbs.onopentag = (name, ...rest) => {
-        most = Math.max(most, reading.reduce((sum, { stack }) => sum + stack.length, parser.isVoidElement(name) ? 1 : 0));
+        mostOpen = Math.max(mostOpen, reading.reduce((sum, { stack }) => sum + stack.length, parser.isVoidElement(name) ? 1 : 0));
         onopentag(name, ...rest);
       };
     }
@@ -53,7 +55,7 @@ function mostOpen(work: () => void): number {
   } finally {
     Object.assign(Parser.prototype, { write, end });
   }
-  return most;
+  return { mostOpen, parsers };
 }
 
 function* randomTexts(pieces: readonly string[], { count, length, seed }: { count: number; length: number; seed: number }): Generator<string> {
@@ -79,15 +81,15 @@ describe("a text or a file whose elements nest", () => {
       let refused = 0;
       for (const text of randomTexts(from, { count, length: 40, seed: 7 })) {
         let isRefused = false;
-        const most = mostOpen(() => {
+        const { mostOpen } = observed(() => {
           try {
             clean(around + text + ENDS_ANY_TAG);
           } catch (thrown) {
-            if (!(thrown instanceof MarkupTooDeep)) throw thrown;
+            if (!(thrown instanceof MarkupRefused)) throw thrown;
             isRefused = true;
           }
         });
-        if (isRefused !== most > MARKUP_DEPTH_LIMIT) expect.fail(`${text} has ${most} open and is ${isRefused ? "" : "not "}refused`);
+        if (isRefused !== mostOpen > MARKUP_DEPTH_LIMIT) expect.fail(`${text} has ${mostOpen} open and is ${isRefused ? "" : "not "}refused`);
         if (isRefused) refused += 1;
       }
       expect(refused / count).toBeGreaterThan(0.2);
@@ -97,11 +99,30 @@ describe("a text or a file whose elements nest", () => {
 
   it("is refused where a tag is cut off inside each element", () => {
     const text = "<b><iframe><b </iframe>".repeat(MARKUP_DEPTH_LIMIT + 1);
-    expect(() => cleanHtml(text)).toThrow(MarkupTooDeep);
-    expect(() => cleanSvg(`<svg>${text}`)).toThrow(MarkupTooDeep);
+    expect(() => cleanHtml(text)).toThrow(MarkupRefused);
+    expect(() => cleanSvg(`<svg>${text}`)).toThrow(MarkupRefused);
   });
 
   it("opens no more for a tag that is cut off at the end than without it", () => {
-    for (const cut of ["", "<g", "</iframe></foreignObject><g"]) expect(mostOpen(() => void cleanSvg(`<svg><foreignObject><iframe>${"<b/>".repeat(2000)}${cut}`)), cut).toBeLessThan(10);
+    for (const cut of ["", "<g", "</iframe></foreignObject><g"]) expect(observed(() => void cleanSvg(`<svg><foreignObject><iframe>${"<b/>".repeat(2000)}${cut}`)).mostOpen, cut).toBeLessThan(10);
+  });
+});
+
+describe("text in an iframe", () => {
+  it("is cleaned on its own at most as often as the limit says, in a text in HTML", () => {
+    for (const { around, piece } of [
+      { around: "<svg><iframe>", piece: "<" },
+      { around: "<svg><iframe>", piece: "&lt;" },
+      { around: "<p>", piece: "<iframe></iframe>" },
+    ]) {
+      const text = (pieces: number): string => "<b>".repeat(10) + around + piece.repeat(pieces);
+      const allowed = around === "<p>" ? MARKUP_FRAME_LIMIT : MARKUP_FRAME_LIMIT - 1;
+      expect(observed(() => void cleanHtml(text(allowed))).parsers, piece).toBeLessThanOrEqual(MARKUP_FRAME_LIMIT + 1);
+      expect(observed(() => expect(() => cleanHtml(text(allowed + 1))).toThrow(new MarkupRefused("frames-too-complex"))).parsers, piece).toBeLessThanOrEqual(MARKUP_FRAME_LIMIT + 1);
+    }
+  });
+
+  it("is never cleaned on its own in an SVG file", () => {
+    for (const piece of ["<", "&lt;", "a<b"]) expect(observed(() => void cleanSvg(`<svg><g><iframe>${piece.repeat(5000)}</iframe></g></svg>`)).parsers, piece).toBeLessThan(5);
   });
 });

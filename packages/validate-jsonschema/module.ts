@@ -2,7 +2,7 @@ import { z } from "zod";
 import "@michaelthielemann/kestrel-contracts/authn";
 import "@michaelthielemann/kestrel-contracts/helpers/completeness";
 import { COMPLETENESS } from "@michaelthielemann/kestrel-contracts/completeness";
-import { MarkupTooDeep, tooDeepFailure } from "@michaelthielemann/kestrel-contracts/helpers/markup";
+import { markupFailure, MarkupRefused, type MarkupReason } from "@michaelthielemann/kestrel-contracts/helpers/markup";
 import { NOTES_CORRECTIONS, noteCorrections, pointerTo, unmergedCorrections, type CorrectedAt } from "@michaelthielemann/kestrel-contracts/helpers/corrections";
 import { VALIDATE } from "@michaelthielemann/kestrel-contracts/validate";
 import { stepFactory, type Context } from "@michaelthielemann/kestrel/context";
@@ -32,13 +32,17 @@ function summaryOf(arg: string, corrects: boolean): string {
   return `${first}${stored ? ", whose bounds and choice options refuse nothing here, since an entry of the trash was stored already" : ""}`;
 }
 
-const TOO_DEEP = { 400: "a text with more than 512 elements inside each other (`details.reason` `markup-too-deep`)" };
+const REFUSED = { 400: "a text with more than 512 elements inside each other, or more than 10,000 `<iframe>` elements and pieces of text in them (`details.reason` `markup-too-deep`, `frames-too-complex`)" };
+const FIXES: Record<MarkupReason, string> = {
+  "markup-too-deep": "paste the text without its formatting, or take out elements that only wrap others",
+  "frames-too-complex": "take out the iframe elements, which cleaning takes out as well",
+};
 
-function refusedDepth(field: string, stored: boolean, thrown: unknown): KestrelError {
-  if (!(thrown instanceof MarkupTooDeep)) throw thrown;
+function refusedMarkup(field: string, stored: boolean, thrown: unknown): KestrelError {
+  if (!(thrown instanceof MarkupRefused)) throw thrown;
   const path = pointerTo(field) + thrown.path;
-  if (stored) return tooDeepFailure(`validate/jsonschema: the HTML at ${path} keeps the entry in the trash`, { field, path });
-  return tooDeepFailure(`validate/jsonschema: the HTML at ${path} was not stored`, { field, path }, "paste the text without its formatting, or take out elements that only wrap others");
+  if (stored) return markupFailure(`validate/jsonschema: the HTML at ${path} keeps the entry in the trash`, thrown.reason, { field, path });
+  return markupFailure(`validate/jsonschema: the HTML at ${path} was not stored`, thrown.reason, { field, path }, FIXES[thrown.reason]);
 }
 
 export default defineModule({
@@ -70,7 +74,7 @@ export default defineModule({
         try {
           cleaned = v.sanitize(target, ctx.payload[field], (path, text) => void corrected.push(...correctedHtml(pointerTo(field, ...path), text)), stored);
         } catch (thrown) {
-          return ctx.fail(refusedDepth(field, stored, thrown));
+          return ctx.fail(refusedMarkup(field, stored, thrown));
         }
         return ok({ ...noteCorrections(ctx, corrected, ctx.params.id ?? type), payload: { ...ctx.payload, [field]: cleaned } });
       };
@@ -84,7 +88,7 @@ export default defineModule({
         try {
           cleaned = v.sanitizeHtml(value, stored);
         } catch (thrown) {
-          return ctx.fail(refusedDepth(field, stored, thrown));
+          return ctx.fail(refusedMarkup(field, stored, thrown));
         }
         return ok({ ...noteCorrections(ctx, correctedHtml(pointerTo(field), cleaned)), payload: { ...ctx.payload, [field]: cleaned.html } });
       };
@@ -104,7 +108,7 @@ export default defineModule({
         const ctx = corrects ? corrected(given) : given;
         const result = inspect(ctx.payload[field]);
         if (result.ok) return ok(result.unoffered === undefined ? ctx : { ...ctx, unofferedRestore: [...new Set([...(ctx.unofferedRestore ?? []), ...result.unoffered.map((path) => `${pointerTo(field)}${path}`)])] });
-        if (result.tooDeep !== undefined) return ctx.fail(refusedDepth(field, stored, result.tooDeep));
+        if (result.refused !== undefined) return ctx.fail(refusedMarkup(field, stored, result.refused));
         const message = `${target}: ${result.problems.map((p) => `${p.path} ${p.message}`).join("; ")}`;
         const details: Record<string, unknown> = { problems: result.problems };
         if (result.unknownProperties.length > 0) details.unknownProperties = result.unknownProperties;
@@ -118,11 +122,11 @@ export default defineModule({
   describe: (v) => ({
     sanitize: (arg: string) => {
       const { target, field, stored } = checkArgument(arg, "validate.sanitize");
-      return { errors: TOO_DEEP, effect: "none" as const, summary: `Sanitize HTML at format:"html" positions of payload field ${target}${stored ? KEEPS_ADDRESSES : ""}`, reads: [], writes: [`payload.${field}?`, NOTES_CORRECTIONS], input: { type: "object", additionalProperties: true }, atomicSafe: true };
+      return { errors: REFUSED, effect: "none" as const, summary: `Sanitize HTML at format:"html" positions of payload field ${target}${stored ? KEEPS_ADDRESSES : ""}`, reads: [], writes: [`payload.${field}?`, NOTES_CORRECTIONS], input: { type: "object", additionalProperties: true }, atomicSafe: true };
     },
     sanitizeHtml: (arg: string) => {
       const { target: field, stored } = checkArgument(arg, "validate.sanitizeHtml");
-      return { errors: TOO_DEEP, effect: "none" as const, summary: `Sanitize the HTML payload field ${field}${stored ? KEEPS_ADDRESSES : ""}`, reads: [], writes: [`payload.${field}?`, NOTES_CORRECTIONS], input: { type: "object", additionalProperties: true }, atomicSafe: true };
+      return { errors: REFUSED, effect: "none" as const, summary: `Sanitize the HTML payload field ${field}${stored ? KEEPS_ADDRESSES : ""}`, reads: [], writes: [`payload.${field}?`, NOTES_CORRECTIONS], input: { type: "object", additionalProperties: true }, atomicSafe: true };
     },
     check: (arg: string) => {
       const { target, field, stored } = checkArgument(arg);
