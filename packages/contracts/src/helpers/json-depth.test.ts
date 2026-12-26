@@ -1,3 +1,4 @@
+import { Session } from "node:inspector/promises";
 import { describe, expect, it } from "vitest";
 import { omitHiddenBlocks } from "./blocks.ts";
 import { storableTexts } from "./corrections.texts.ts";
@@ -27,7 +28,34 @@ const overflow = (): unknown => {
   }
 };
 
+async function allocatedBytes(work: () => unknown): Promise<number> {
+  const session = new Session();
+  session.connect();
+  try {
+    await session.post("HeapProfiler.enable");
+    const sampling = { samplingInterval: 16384, includeObjectsCollectedByMajorGC: true, includeObjectsCollectedByMinorGC: true };
+    await session.post("HeapProfiler.startSampling", sampling);
+    work();
+    const { profile } = await session.post("HeapProfiler.stopSampling");
+    const open = [profile.head];
+    let bytes = 0;
+    for (let node = open.pop(); node !== undefined; node = open.pop()) {
+      bytes += node.selfSize;
+      open.push(...node.children);
+    }
+    return bytes;
+  } finally {
+    session.disconnect();
+  }
+}
+
 describe("nestsTooDeep", () => {
+  it("allocates next to nothing per value of a long list", async () => {
+    const values = 200_000;
+    const value = Array.from({ length: values }, () => []);
+    expect((await allocatedBytes(() => nestsTooDeep(value))) / values).toBeLessThan(16);
+  });
+
   it("counts lists and objects alike and takes the limit itself", () => {
     expect(JSON_DEPTH_LIMIT).toBe(512);
     for (const nested of [lists, objects]) expect([nested(512), nested(513)].map(nestsTooDeep)).toEqual([false, true]);

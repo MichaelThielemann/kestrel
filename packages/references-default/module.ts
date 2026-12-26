@@ -194,9 +194,11 @@ export default defineModule({
       const defer = ctx.remap?.defer ?? [];
       const payload = await refs.remap(type, ctx.payload, ids, defer);
       if (isErr(payload)) return ctx.fail(payload.error);
-      const body = await refs.remap(type, ctx.body, ids, defer);
+      const same = new Set(Object.keys(ctx.body).filter((field) => ctx.body[field] === ctx.payload[field]));
+      const body = await refs.remap(type, Object.fromEntries(Object.entries(ctx.body).filter(([field]) => !same.has(field))), ids, defer);
       if (isErr(body)) return ctx.fail(body.error);
-      return ok({ ...ctx, payload: payload.value.data, body: body.value.data, foundRefs: payload.value.found });
+      const remapped = Object.fromEntries(Object.keys(ctx.body).map((field) => [field, same.has(field) ? payload.value.data[field] : body.value.data[field]]));
+      return ok({ ...ctx, payload: payload.value.data, body: remapped, foundRefs: payload.value.found });
     }),
     index: stepFactory((type: string) => async (ctx: Context) => {
       const result = boundaryCast<{ id?: unknown } | undefined>(ctx.result, "json");

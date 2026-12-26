@@ -17,18 +17,26 @@ export const TOO_DEEP_FIX = "take out the lists and objects that only wrap other
 
 /** Whether more than {@link JSON_DEPTH_LIMIT} lists and objects stand inside each other in `value`. It needs no call stack of that depth, and stops at the first place that has more. */
 export function nestsTooDeep(value: unknown): boolean {
-  const values: unknown[] = [value];
-  const depths: number[] = [1];
-  while (values.length > 0) {
-    const current = values.pop();
-    const depth = depths.pop() ?? 0;
-    if (typeof current !== "object" || current === null) continue;
-    if (depth > JSON_DEPTH_LIMIT) return true;
-    for (const member of Array.isArray(current) ? current : Object.values(current)) {
-      if (typeof member !== "object" || member === null) continue;
-      values.push(member);
-      depths.push(depth + 1);
+  if (typeof value !== "object" || value === null) return false;
+  const open: unknown[][] = [Array.isArray(value) ? value : Object.values(value)];
+  const next: number[] = [0];
+  while (open.length > 0) {
+    const top = open.length - 1;
+    const members = open[top] ?? [];
+    const index = next[top] ?? 0;
+    if (index >= members.length) {
+      open.pop();
+      next.pop();
+      continue;
     }
+    next[top] = index + 1;
+    const member = members[index];
+    if (typeof member !== "object" || member === null) continue;
+    if (open.length >= JSON_DEPTH_LIMIT) return true;
+    const inner: unknown[] = Array.isArray(member) ? member : Object.values(member);
+    if (inner.length === 0) continue;
+    open.push(inner);
+    next.push(0);
   }
   return false;
 }

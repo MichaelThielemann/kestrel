@@ -381,6 +381,12 @@ user, `uploadTtlSeconds`, `exportTtlSeconds`, `jobRetentionDays`, `maxAttempts`,
 below lists the defaults. Every entry costs one save, so a site of a few thousand entries takes minutes, plus whatever
 the site does after a save, such as rendering. An entry above `http.maxJsonBodyBytes` (default 1 MiB) imports, but its document can no longer be saved through a JSON route: keep `maxEntryBytes` at or below that limit, or raise the limit.
 
+`maxEntryBytes` is the only bound on what one entry costs, and the server answers nothing while it reads, checks or
+saves that entry. An entry of 8 MiB made of millions of small values takes several seconds and several hundred megabytes.
+One whose values break the schema of a field in very many places takes far longer, because the time then grows with the
+square of their number: 40,000 such values, 1.6 MiB, take about ten seconds. Lower `maxEntryBytes` for a container that
+cannot afford that.
+
 **Security.** There is no second write path: every entry is written by a pipeline derived from the project's own save
 pipeline, which at boot is compared with the booted manifest, and boot fails on a difference. Each entry therefore
 passes the project's authorization, validation, sanitizing and reference checks with the current roles of the user

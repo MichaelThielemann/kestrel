@@ -26,6 +26,9 @@ import { cleanHtml, HtmlReading, sanitizeBySchema, textsWithLoss, type CleanedHt
 import { declaredPart, undeclaredParts } from "./undeclared.ts";
 import { mixedTexts } from "./unions.ts";
 import { htmlFields, type HtmlField } from "./writes.ts";
+import { measure } from "./measure.ts";
+
+export { measure };
 
 export type { Problem, Validation };
 export type { UncleanText };
@@ -75,19 +78,6 @@ export interface Validator extends Validate, Completeness {
 }
 
 export class SchemaLoadError extends Error {}
-
-export function measure(value: unknown): { depth: number; nodes: number } {
-  const stack: Array<{ node: unknown; depth: number }> = [{ node: value, depth: 0 }];
-  let nodes = 0;
-  let depth = 0;
-  for (let entry = stack.pop(); entry !== undefined; entry = stack.pop()) {
-    nodes += 1;
-    if (entry.depth > depth) depth = entry.depth;
-    const children = Array.isArray(entry.node) ? entry.node : typeof entry.node === "object" && entry.node !== null ? Object.values(entry.node) : [];
-    for (const child of children) stack.push({ node: child, depth: entry.depth + 1 });
-  }
-  return { depth, nodes };
-}
 
 function reportsNothing(e: ErrorObject): boolean {
   if (e.keyword === "oneOf") return !Array.isArray((e.params as { passingSchemas?: unknown }).passingSchemas);

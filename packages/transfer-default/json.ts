@@ -3,6 +3,7 @@ import { JSON_DEPTH_LIMIT } from "@michaelthielemann/kestrel-contracts/helpers/j
 const ENVELOPE = ["the file", "content", "a collection", "an entry", "locales", "a language"];
 const MAX_DEPTH = JSON_DEPTH_LIMIT + ENVELOPE.length;
 const FORBIDDEN_KEYS: ReadonlySet<string> = new Set(["__proto__", "constructor", "prototype"]);
+const MAY_HOLD_FORBIDDEN_KEY = /"(?:__proto__|constructor|prototype)"[ \t\r\n]*:|\\u00[4-7][0-9a-f]/i;
 
 /** The outcome of reading untrusted JSON text. */
 export type JsonRead = { ok: true; value: unknown } | { ok: false; message: string };
@@ -37,10 +38,12 @@ export function readJson(text: string): JsonRead {
   const found: { key: string | null } = { key: null };
   let value: unknown;
   try {
-    value = JSON.parse(text, (key: string, inner: unknown) => {
-      if (FORBIDDEN_KEYS.has(key)) found.key ??= key;
-      return inner;
-    });
+    value = MAY_HOLD_FORBIDDEN_KEY.test(text)
+      ? JSON.parse(text, (key: string, inner: unknown) => {
+          if (FORBIDDEN_KEYS.has(key)) found.key ??= key;
+          return inner;
+        })
+      : JSON.parse(text);
   } catch (error) {
     const place = error instanceof Error ? /at position \d+/.exec(error.message)?.[0] : undefined;
     return { ok: false, message: place === undefined ? "not valid JSON" : `not valid JSON ${place}` };

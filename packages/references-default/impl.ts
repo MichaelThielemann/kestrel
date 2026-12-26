@@ -298,7 +298,8 @@ export function createReferencesDefault(config: Config, content: Content, db: Pe
     const reader = schemas.get(`${type}.${field}`);
     return reader === undefined ? undefined : reader();
   };
-  const walkRefs = (def: FieldDefinition, value: unknown, schema: Record<string, unknown> | undefined): FieldRef[] => fieldWalk.refs(def, value, schema).filter((ref) => def.type === "ref" || ref.target in config.targets);
+  const ofTargets = (def: FieldDefinition, refs: FieldRef[]): FieldRef[] => refs.filter((ref) => def.type === "ref" || ref.target in config.targets);
+  const walkRefs = (def: FieldDefinition, value: unknown, schema: Record<string, unknown> | undefined): FieldRef[] => ofTargets(def, fieldWalk.refs(def, value, schema));
 
   const entriesOf = async (type: string, id: string): Promise<Result<Array<Omit<IndexEntry, "id">>, ReferencesError>> => {
     const refs = refFields(type);
@@ -460,8 +461,9 @@ export function createReferencesDefault(config: Config, content: Content, db: Pe
         if (!Object.hasOwn(data, field)) continue;
         const schema = await schemaOf(type, field);
         const via: Via = def.type === "ref" ? "field" : "body";
-        for (const ref of walkRefs(def, data[field], schema)) found.push({ target: ref.target, id: ref.id, field, via, required: def.type === "ref" && def.required === true });
-        rewritten[field] = fieldWalk.rewrite(def, data[field], schema, lookup);
+        const walked = fieldWalk.remap(def, data[field], schema, lookup);
+        for (const ref of ofTargets(def, walked.refs)) found.push({ target: ref.target, id: ref.id, field, via, required: def.type === "ref" && def.required === true });
+        rewritten[field] = walked.value;
       }
       for (const field of defer) if (Object.hasOwn(data, field)) rewritten[field] = null;
       return ok({ data: rewritten, found });

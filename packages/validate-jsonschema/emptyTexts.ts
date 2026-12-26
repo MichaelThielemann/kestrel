@@ -5,7 +5,12 @@ import { matchesPattern } from "./patterns.ts";
 const isMarked = (node: SchemaNode): boolean =>
   Object.hasOwn(node, "enum") || Object.hasOwn(node, "const") || Object.hasOwn(node, "x-kestrel-ref") || (node.format !== undefined && node.format !== "html");
 
-const holdsEmptyText = (value: unknown): boolean => (typeof value === "object" && value !== null ? Object.values(value).some(holdsEmptyText) : value === "");
+const holdsEmptyText = (value: unknown): boolean => {
+  if (typeof value !== "object" || value === null) return value === "";
+  if (Array.isArray(value)) return value.some(holdsEmptyText);
+  for (const key in value) if (Object.hasOwn(value, key) && holdsEmptyText(Reflect.get(value, key))) return true;
+  return false;
+};
 
 /** Checks one value against a part of a schema, `null` for a part that does not compile. */
 export type PartCheck = (part: SchemaNode) => ((value: unknown) => boolean) | null;

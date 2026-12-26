@@ -71,7 +71,7 @@ export function schemaRefPositions(schema: Record<string, unknown>, value: unkno
       out.push({ target, id, path, ...(accept === undefined ? {} : { accept: acceptList(accept) }) });
     }
     return id;
-  }, isStored);
+  }, isStored, (judges) => judges.some((judge) => Boolean(nearest(judge, REF_KEYWORD))));
   return out;
 }
 

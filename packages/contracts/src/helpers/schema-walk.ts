@@ -1,6 +1,7 @@
 import { HIDDEN_BLOCK_KEY, isHiddenBlock } from "./blocks.ts";
 import { declaresType, isSchemaNode, typeTag, type SchemaNode } from "./json-schema.ts";
 import type { SchemaMark } from "./schema-marks.ts";
+import { stringMapper, type Shape } from "../internal/schema-walk-strings.ts";
 import type { PatternMatcher } from "./value-rules.ts";
 
 /** The keys and indexes that lead from a value down to one inside it. */
@@ -81,8 +82,11 @@ export interface SchemaWalk {
    *
    * The `readers` of a string are what `if`, `contains` and `x-kestrel-filled-unless` of the parts around it say about it,
    * wherever in the schemas of such a part they stand, and through every branch and every `not` of the condition.
+   *
+   * Answers `value` itself, and each part of it itself, where `visit` changes nothing. `visit` is asked only about a
+   * string whose judges `wants` accepts.
    */
-  mapStrings(value: unknown, visit: StringVisit, isStored?: boolean): unknown;
+  mapStrings(value: unknown, visit: StringVisit, isStored?: boolean, wants?: (judges: readonly Judge[]) => boolean): unknown;
   /**
    * The parts of `value` the schema does not declare, in the order of the value and each without the parts inside it:
    *
@@ -141,13 +145,6 @@ interface Lost {
   isKnown: boolean;
 }
 
-interface Shape {
-  own: Judge;
-  members: readonly SchemaNode[];
-  unions: ReadonlyArray<readonly unknown[]>;
-  tag: unknown;
-}
-
 type Beyond = UndeclaredPlace["kind"] | ReadonlyMap<string | number, Beyond>;
 
 const DECLARED: Beyond = new Map();
@@ -191,8 +188,6 @@ function placesOf(value: unknown, beyond: Beyond, path: ValuePath): UndeclaredPl
 
 const CONDITIONS = ["if", "x-kestrel-filled-unless"];
 const SAME_PLACE = ["allOf", "anyOf", "oneOf", "if", "then", "else", "not", "dependentSchemas", "dependencies", "x-kestrel-filled-unless"];
-const NOTHING: () => readonly SchemaNode[] = () => [];
-
 const LISTS: ReadonlySet<string> = new Set(["allOf", "anyOf", "oneOf", "prefixItems"]);
 const MAPS: ReadonlySet<string> = new Set(["properties", "patternProperties", "dependentSchemas", "dependencies"]);
 const FOLLOWED: ReadonlySet<string> = new Set(["allOf", "anyOf", "oneOf", "properties", "patternProperties", "additionalProperties", "prefixItems", "items"]);
@@ -531,6 +526,20 @@ function createWalk(given: SchemaNode, matches: PatternMatcher): SchemaWalk {
     }
   };
 
+  const mapStrings = stringMapper({
+    root,
+    distinct,
+    visitAll,
+    shapeOf,
+    fixedOf,
+    judgesOf,
+    mayBeNull,
+    membersOf,
+    restOf,
+    entryOf,
+    readersBelow,
+  });
+
   return {
     undeclared: (value) => placesOf(value, beyondOf(value), []),
     withoutUndeclared(value) {
@@ -541,21 +550,7 @@ function createWalk(given: SchemaNode, matches: PatternMatcher): SchemaWalk {
     fixedOf,
     membersOf,
     entryOf,
-    mapStrings(whole, visit, isStored = false) {
-      const map = (schemas: readonly unknown[], value: unknown, path: ValuePath, readers: () => readonly SchemaNode[]): unknown => {
-        if (typeof value !== "string" && (typeof value !== "object" || value === null)) return value;
-        const judges = judgesOf(schemas, value, isStored);
-        if (judges.length === 0) return value;
-        if (typeof value === "string") return visit(value, judges, path, () => mayBeNull(schemas), readers);
-        const nodes = [...new Set(judges.flat())];
-        const below = readersBelow(nodes, readers);
-        const entries = (index: number): unknown[] => [...nodes.map((node) => entryOf(node, index)), ...(isStored ? nodes.map((node) => node.items) : [])];
-        const members = (key: string): unknown[] => [...nodes.flatMap((node) => membersOf(node, key)), ...(isStored ? judges.flatMap((judge) => restOf(judge, key)) : [])];
-        if (Array.isArray(value)) return value.map((entry, index) => map(entries(index), entry, [...path, index], below(index)));
-        return Object.fromEntries(Object.entries(value).map(([key, member]) => [key, map(members(key), member, [...path, key], below(key))]));
-      };
-      return map([root], whole, [], NOTHING);
-    },
+    mapStrings,
     nodes() {
       const found: NodeAt[] = [];
       survey(FOLLOWED, { reached: (at) => found.push(at) });

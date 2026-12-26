@@ -2469,6 +2469,12 @@ section and later are checked against the rule reference.
 
 ### Fixed
 
+- `references-default`, `transfer-default`, `validate-jsonschema`, `contracts`: saving, checking and importing an entry
+  with a large `json` field takes less time and memory, with and without a schema for the field; a block body of 1 MiB
+  with a schema saves in about half the time. The walk along a schema built lists and copies for every value, the
+  reference walk ran up to four times in one step, and measuring the value and `transfer.stage` cost something for every
+  value in it. `mapStrings` of `contracts` now answers the value itself, not a copy, where nothing changes. A value that
+  breaks its schema in very many places is as slow as before. Affected: 6.1.0.
 - `transfer-default`: an import with `events-direct` lets the server answer between two entries, in the check and in the
   import; a pass ran up to `raiseBatch` entries in one go, during which no request was answered, the health check
   included. Affected: 6.1.0. The passes over all entries of a file (staging, the verdict of the check and the planning
