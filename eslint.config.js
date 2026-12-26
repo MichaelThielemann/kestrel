@@ -22,8 +22,8 @@ const hostFrameworkPattern = { group: ["h3", "nuxt", "nuxt/*", "\\#imports", "ni
 const opsPackages = ["!@michaelthielemann/kestrel-contracts", "!@michaelthielemann/kestrel-contracts/*", "!@michaelthielemann/kestrel-blobstore-s3", "!@michaelthielemann/kestrel-blobstore-s3/*", "!@michaelthielemann/kestrel-replication-sqlite", "!@michaelthielemann/kestrel-replication-sqlite/*"];
 const opsMessage = "kestrel-ops is a tool, not a module: it imports the core, the contracts, the blobstore and replication packages it depends on, its own files, Node and its dependencies.";
 
-const upgradePackages = ["!@michaelthielemann/kestrel-contracts", "!@michaelthielemann/kestrel-contracts/*", "!@michaelthielemann/kestrel-authz-roles", "!@michaelthielemann/kestrel-authz-roles/impl", "!@michaelthielemann/kestrel-persistence-sqlite", "!@michaelthielemann/kestrel-persistence-sqlite/impl", "!@michaelthielemann/kestrel-validate-jsonschema", "!@michaelthielemann/kestrel-validate-jsonschema/patterns"];
-const upgradeMessage = "kestrel-upgrade is a tool, not a module: it imports the core, the contracts, the rules of authz-roles' ./impl it runs on a checked manifest, the column check of persistence-sqlite's ./impl, the pattern engine of validate-jsonschema's ./patterns, its own files, Node and its dependencies.";
+const upgradePackages = ["!@michaelthielemann/kestrel-contracts", "!@michaelthielemann/kestrel-contracts/*", "!@michaelthielemann/kestrel-authz-roles", "!@michaelthielemann/kestrel-authz-roles/impl", "!@michaelthielemann/kestrel-persistence-sqlite", "!@michaelthielemann/kestrel-persistence-sqlite/impl", "!@michaelthielemann/kestrel-validate-jsonschema", "!@michaelthielemann/kestrel-validate-jsonschema/impl", "!@michaelthielemann/kestrel-validate-jsonschema/patterns"];
+const upgradeMessage = "kestrel-upgrade is a tool, not a module: it imports the core, the contracts, the rules of authz-roles' ./impl it runs on a checked manifest, the column check of persistence-sqlite's ./impl, the HTML cleaning of validate-jsonschema's ./impl and its pattern engine in ./patterns, its own files, Node and its dependencies.";
 
 const targetPackages = ["!@michaelthielemann/kestrel-contracts", "!@michaelthielemann/kestrel-contracts/*", "!@michaelthielemann/kestrel-ops"];
 const targetMessage = "A target adapter imports the core, the contracts, the kestrel-ops run that loads it, its own files, Node and its dependencies.";
@@ -117,7 +117,7 @@ export default tseslint.config(
     files: ["packages/upgrade/**/*.ts"],
     ignores: ["packages/upgrade/**/*.test.ts"],
     rules: {
-      "no-restricted-imports": ["error", { patterns: [{ group: ["@michaelthielemann/kestrel-*", ...upgradePackages, "../*"], message: upgradeMessage }, { regex: "^@michaelthielemann/kestrel-(?:authz-roles|persistence-sqlite)$", message: upgradeMessage }, { regex: "^@michaelthielemann/kestrel-validate-jsonschema(?!/patterns$)(?:/|$)", message: upgradeMessage }, hostFrameworkPattern] }],
+      "no-restricted-imports": ["error", { patterns: [{ group: ["@michaelthielemann/kestrel-*", ...upgradePackages, "../*"], message: upgradeMessage }, { regex: "^@michaelthielemann/kestrel-(?:authz-roles|persistence-sqlite)$", message: upgradeMessage }, { regex: "^@michaelthielemann/kestrel-validate-jsonschema(?!/(?:impl|patterns)$)(?:/|$)", message: upgradeMessage }, hostFrameworkPattern] }],
     },
   },
   {

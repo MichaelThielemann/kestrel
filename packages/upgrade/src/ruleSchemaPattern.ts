@@ -37,7 +37,8 @@ export function classEscapeIn(pattern: string): boolean {
   return escaped("[sS]").test(pattern);
 }
 
-function schemaAt(ctx: RuleContext, source: unknown): { schema: unknown; file: string } {
+/** The schema a module config gives for one field, inline or as a path beside the config file, and the file that holds it; without a schema when the file cannot be read. */
+export function schemaAt(ctx: RuleContext, source: unknown): { schema: unknown; file: string } {
   if (typeof source !== "string") return { schema: source, file: ctx.project.configFile };
   const file = resolve(dirname(ctx.project.configFile), source);
   const text = ctx.readFile(file);

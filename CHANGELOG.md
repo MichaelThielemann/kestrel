@@ -7,8 +7,29 @@ section and later are checked against the rule reference.
 
 ## Unreleased
 
+### Security
+
+- `validate-jsonschema`: `validate.sanitize` cleans HTML at every place a schema marks with `format: "html"`. In 5.0.0 to
+  6.1.0 it stored HTML as it was sent, a script or an event attribute included, where the mark stands in `allOf`,
+  `prefixItems` or `patternProperties`, in a branch of `oneOf` or `anyOf` behind another branch for the same type, in a
+  branch told by a `const` under `properties.type` when the value has no `type`, beside a union, or behind a `$ref` to
+  `#`, to an `$anchor` or beside `properties`, and where it stands in `additionalProperties`, for a member with a name
+  every object has, such as `constructor`. Whoever may write such a field could store a script that runs for everyone who
+  opens a page that shows it. Projects with a schema of one of these forms are concerned. A place the sanitizer does not
+  read, such as `then`, stops the start. `kestrel upgrade data` lists stored HTML that cleaning would change
+  (`data/unclean-html`). See `docs/upgrading.md` § HTML and references in composed schemas.
+
 ### Breaking
 
+- `validate-jsonschema`: the boot refuses a schema with `format: "html"` at a place `validate.sanitize` does not read
+  (`if`, `then`, `else`, `not`, `contains`, `dependentSchemas`, `propertyNames`, `unevaluatedProperties`, `unevaluatedItems`
+  and every keyword the module does not know), or with a `$ref` in it that is not by JSON Pointer or `$anchor`. State the
+  mark beside the condition. See `docs/upgrading.md` § HTML and references in composed schemas.
+  Upgrade rule: `validate/schema-mark`, `data/unclean-html`
+- `references-default`: setup refuses the same places for `x-kestrel-ref` and `x-kestrel-accept`, and a pattern of
+  `patternProperties` that is no RE2 syntax. An id there was missing from the index, so its target could be deleted. See
+  `docs/upgrading.md` § HTML and references in composed schemas.
+  Upgrade rule: `validate/schema-mark`
 - `validate-jsonschema`: `pattern` and `patternProperties` of the schemas in its config are run by re2js, the RE2 syntax,
   where JavaScript's `RegExp` ran them. A pattern with a lookahead, a lookbehind, a back reference, `\u…` or more than
   1000 repetitions stops the boot, and `\s`, `\S` and `.` differ. See `docs/upgrading.md` § Patterns of your own schemas.
@@ -876,6 +897,11 @@ section and later are checked against the rule reference.
 
 ### Added
 
+- `validate-jsonschema`: the boot and `kestrel check` report a union in which one branch takes a string as HTML and
+  another as plain text (`html-or-plain-text`), because such a string is cleaned. `uncleanTexts` of `./impl` lists what
+  cleaning would take out of a value.
+- `contracts`: `helpers/schema-walk` with the walk through a JSON Schema that the sanitizer and the reference index share,
+  and `helpers/schema-marks` with the marks it looks for.
 - `redirects-default`: a refusal of `redirects.validate` carries `details.fields`, `[{ field, path, message }]`, with the
   list field of its `field` config and the JSON Pointer to the refused value, such as `/rules/1/to`, or `/rules` for a
   list refused as a whole. The other members of `details` are unchanged.
@@ -2115,6 +2141,10 @@ section and later are checked against the rule reference.
 - `blobstore-filesystem`, `blobstore-s3`: a key with a name or a path longer than the storage allows, such as the file of a
   page whose address is too long, holds no file: `get` answers `null` and `remove` succeeds, where both failed up to 6.1.0.
   A `put` of one fails with the reason `storage-name-too-long`, which names the fix, where the request got 500.
+- `references-default`: an id marked with `x-kestrel-ref` in `prefixItems` or `patternProperties`, behind a `$ref` to `#`, to an
+  `$anchor` or beside `properties`, and in a branch told by a `const` under `properties.type` when the value has no `type` is
+  indexed, so its target cannot be deleted while it is used, and an import gives it the new id. 6.0.0 to 6.1.0 missed it.
+  The first start rebuilds the index once.
 - `content-default`: a `date` field written over HTTP as an ISO date or date-time is accepted, as documented; the
   declared input of the write steps refused every string with `expected number, got string`. The answer stays
   milliseconds. A step of a project's own behind `content.validate`, `content.planImport` or a write step now sees the

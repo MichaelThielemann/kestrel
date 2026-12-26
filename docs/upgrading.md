@@ -811,6 +811,44 @@ linear time. A pattern that does not compile as RE2 syntax does not boot, and so
 `<U+FEFF>` stands for that character itself, written `\uFEFF` in a JSON or JavaScript string. The forms of the last
 column work on 6.x as well, so you can change them before the update.
 
+### HTML and references in composed schemas
+
+`validate.sanitize` cleans HTML where a schema says `format: "html"`, and the reference index finds an id where one says
+`x-kestrel-ref`. 6.x missed both at some places of a schema. 7.0 reads them there, and refuses to start where it does not:
+
+| Place of the mark | HTML in 6.x | Reference in 6.x | From 7.0.0 |
+|---|---|---|---|
+| `properties`, `additionalProperties`, `items`, a `$ref` by JSON Pointer | read | read | read |
+| `additionalProperties`, for a member with a name every object has, such as `constructor` | not read | not read | read |
+| `allOf` | not read | read | read |
+| `patternProperties`, `prefixItems`, a `$ref` to `#`, to an `$anchor` or through a list | not read | not read | read |
+| the second branch of a union for the same type, a union in a branch without `type` | not read | read | read |
+| a branch with a `const` under `properties.type`, for a value without a `type` | not read | not read | read |
+| `properties` or `items` beside `oneOf` or `anyOf` | not read | read | read |
+| `properties` at the target of a `$ref` that has `properties` beside it | not read | not read | read |
+| `if`, `then`, `else`, `not`, `contains`, `dependentSchemas`, `propertyNames`, `unevaluatedProperties`, `unevaluatedItems`, an unknown keyword, a `$ref` by address | not read | not read | stops the start |
+
+[`validate/schema-mark`](#validate-schema-mark) lists the places of the last row before the update. State the mark beside
+the condition, which then only says what else holds. This form works on 6.x as well:
+
+```json
+{ "type": "object", "properties": { "text": { "type": "string", "format": "html" } }, "if": { "required": ["title"] }, "then": { "required": ["text"] } }
+```
+
+Definitions belong under `$defs`; a mark there counts where a `$ref` by JSON Pointer, such as `#/$defs/text`, names it.
+A pattern of `patternProperties` in a schema of `references-default` is RE2 syntax, as in
+[Patterns of your own schemas](#patterns-of-your-own-schemas).
+
+In 6.x `items` and `additionalProperties` also cleaned an entry `prefixItems` describes and a member `patternProperties`
+describes, although only the more specific schema counts for them; a plain text there now stays as it was sent.
+
+[`data/unclean-html`](#data-unclean-html) lists stored HTML that 7.0 would clean. The first start rebuilds the reference
+index once, so an id at a place 6.x did not read keeps its target from being deleted from then on.
+
+A string that one branch of a union takes as HTML and another as plain text is cleaned, which changes plain text such as
+`a <b`. `kestrel check` reports such a union as `html-or-plain-text`: tell the branches apart by a `const` under
+`properties.type` that both require, or give the plain text a property of its own.
+
 ### Time zone of cron expressions
 
 Nothing to change: without `cron.timezone` the expressions are read in the time zone of the process, as in 6.x. With
@@ -1646,6 +1684,7 @@ old entry's `defaults`, because they belong to the module being removed.
 | [`contracts/insights-v2`](#contracts-insights-v2) | source | manual (error) | a module of the project that provides, requires or optionally uses `insights@1` |
 | [`steps/effect`](#steps-effect) | source | manual (warning / error) | a step of a project module whose `describe()` entry declares no `effect`, or one other than `none`, `read` and `write` |
 | [`validate/schema-pattern`](#validate-schema-pattern) | load | manual (error / warning) | a `pattern` or `patternProperties` key of a `validate-jsonschema` schema that is no RE2 syntax (error) or uses `\s` or `\S` (warning) |
+| [`validate/schema-mark`](#validate-schema-mark) | load | manual (error) | `format: "html"`, `x-kestrel-filled` or `x-kestrel-filled-unless` in a `validate-jsonschema` schema, or `x-kestrel-ref` or `x-kestrel-accept` in a `references-default` one, at a place 7.0 refuses to start with |
 | [`authn/password-hash`](#authn-password-hash) | load | manual | a three-part `scrypt$` hash in authn-single's `passwordHash` or authn-multi's `bootstrap.passwordHash` that checks no password or has further parts |
 | [`authn/hash-format`](#authn-hash-format) | load | none (info) | authn-multi without `hashFormat`, which writes `scrypt2` from 7.0.0 on |
 | [`runtime/bus-subscriber-queue`](#runtime-bus-subscriber-queue) | source | none (info) | a local `events.on` subscriber under `events-queue` |
@@ -1655,6 +1694,7 @@ old entry's `defaults`, because they belong to the module being removed.
 | [`data/json-body-limit`](#data-json-body-limit) | data | none (warning) | a stored document of a content collection whose columns add up to more than the JSON body limit (`http.maxJsonBodyBytes`, 1 MiB by default, or `http.maxBodyBytes` if smaller), which no editor can save from 7.0 on |
 | [`data/slug-length`](#data-slug-length) | data | none (warning) | a stored value of a `slug` field longer than 255 characters, which 7.0 refuses on every write |
 | [`data/unstorable-characters`](#data-unstorable-characters) | data | manual (warning) / none (info) | a stored text with U+0000, which reads as ended there and loses the rest with its next save (warning, with the full text), or with a surrogate without its partner (info) |
+| [`data/unclean-html`](#data-unclean-html) | data | none (warning) | a stored text at a `format: "html"` place of a `validate-jsonschema` schema that loses markup, such as a script, when it is cleaned |
 | [`data/column-type`](#data-column-type) | data | none (error) | a field of the content model whose `persistence-sqlite` column is stored as the other kind of type, text against number, which 7.0 refuses to open |
 | [`data/password-hash`](#data-password-hash) | data | none (error / warning) | an `authn-multi` account whose stored password hash checks no password: a `scrypt$` hash with more than three parts, which can no longer sign in from 7.0 (error), or one that already fails on 6.x (warning) |
 | [`data/username-fold`](#data-username-fold) | data | none (error) | `authn-multi` accounts whose names differ only by letter case, Unicode form or surrounding spaces, for which the storage migration `authn-multi:username-key` of 7.0 refuses to run |
@@ -1787,6 +1827,13 @@ every `pattern` and `patternProperties` key as RE2 syntax, also behind a `$ref` 
 error: 7.0 refuses to start with it. One with `\s` or `\S` is a warning: it boots and matches ASCII white space only.
 The finding names the form to write; the table under [Patterns of your own schemas](#patterns-of-your-own-schemas) has
 them all. No fix is written. A schema file that cannot be read is left to the boot check.
+
+#### validate-schema-mark
+`validate/schema-mark` reads the `schemas` of the `validate-jsonschema` and the `references-default` entry, inline ones
+and files, and names each mark at a place 7.0 refuses to start with, and each `$ref` it cannot follow in a schema with a
+mark. The finding says under which keyword the mark stands;
+[HTML and references in composed schemas](#html-and-references-in-composed-schemas) shows what to write instead. No fix is
+written. A schema file that cannot be read is left to the boot check.
 
 #### authn-password-hash
 A three-part `scrypt$<salt>$<hash>` whose salt or hash is not hex of even length, whose hash is under 16 bytes, or
@@ -2204,6 +2251,16 @@ U+0000 or a surrogate without its partner:
 A collection of a module of your own is not read. For it, run
 `SELECT id FROM <table> WHERE instr(<column>, char(0)) > 0` on a copy. A plugin's `dataModel` gives the check the
 fields of its content; one without a `type` is read as text and as JSON. The tool reads the verified copy only.
+
+#### data-unclean-html
+`data/unclean-html` reads, for every field with a schema in the `validate-jsonschema` config, the stored values, one column
+per locale for a localized field, and cleans each text at a `format: "html"` place as `validate.sanitize` does in 7.0. One
+finding per field names the number of texts that lose something and the first ten with their entry `id`, place and what is
+taken out, such as `<script>` or `onclick on <p>`. 6.x stored HTML at some places of a composed schema as it was sent, see
+[HTML and references in composed schemas](#html-and-references-in-composed-schemas). Look at each entry, then save it once
+under 7.0, which stores the cleaned text; until then a page shows what is stored. Older versions of an entry are not read:
+restoring one runs `validate.sanitize` where the restore pipeline has it. A field whose schema cannot be used is named as
+not checked. The tool reads the verified copy only.
 
 #### data-json-body-limit
 `data/json-body-limit` sums, for every collection of the content model, the stored size of every column of each row
