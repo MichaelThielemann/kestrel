@@ -763,6 +763,12 @@ section and later are checked against the rule reference.
   `details.referrers` of the `CONFLICT` (409) of `references.guard`, and in `referrers()` and `referrersLive()`. A
   client of `GET /admin/references/to/...` or of the 409 reads `referrers` and `fields`.
   Upgrade rule: none, by hand
+- `references-default`: while `migrations-default` runs with `mode: "off"` and a migration is not applied, every delete a
+  reference can forbid, usage lists, the report of missing targets and `references.scan` are refused with 503 and
+  `details.reason` `reference-index-migration-pending` until somebody applies it. Up to 6.1.0 they answered without the
+  references such a migration moves. See `docs/upgrading.md` § references-default: a migration that is not applied refuses
+  deletes.
+  Upgrade rule: none, by hand
 - `site-default`: `site.indexPath` refuses three saves it accepted before: giving a page that has subpages the home
   slug (slug field, `reason: "homeHasSubpages"` with `count`), giving a page that holds a mounted collection the
   home slug (slug field, `reason: "homeHoldsMount"` with `collection`), and moving a page so that pages below it end
@@ -1994,11 +2000,9 @@ section and later are checked against the rule reference.
   build, and after the migrations of the same start. Until now a start whose module order put `references-default`
   first indexed the entries from before the migration, and a process that ended before `references.rebuild` ran kept that index.
   A site with an applied migration builds its index once at the first start with this version.
-- `references-default`: while a migration of `migrations-default` is not applied, and from the end of one applied at run
-  time until the index knows what it wrote, the steps that read the index refuse with 503. Until now they took media and
-  entries for unused that only such a migration, or a field the new model no longer has, references, so a delete went through. The module
-  notices the migration itself and builds the index anew; a pending one is refused as `reference-index-migration-pending`,
-  not retryable.
+- `references-default`: from the end of a migration applied at run time until the index knows what it wrote, and while one is
+  not applied, no delete takes media or entries for unused any more. The index is built anew without a call of
+  `references.rebuild`.
 - `blobstore-filesystem`, `blobstore-s3`: a key with a name or a path longer than the storage allows, such as the file of a
   page whose address is too long, holds no file: `get` answers `null` and `remove` succeeds, where both failed up to 6.1.0.
   A `put` of one fails with the reason `storage-name-too-long`, which names the fix, where the request got 500.

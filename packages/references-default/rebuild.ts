@@ -48,10 +48,12 @@ function buildingRefusal(building: Building): KestrelError<"TRANSIENT"> {
   });
 }
 
+const APPLY_HINT = "apply the migration: run a pipeline with `migrations.apply`, or start once with `mode: \"apply\"` in the config of the migrations module";
+
 function pendingRefusal(migrations: readonly PendingMigration[]): KestrelError<"TRANSIENT"> {
   const refused = failure("TRANSIENT", `references/default: the reference index cannot be read: ${pendingText(migrations)}`, {
     details: { reason: INDEX_MIGRATION_PENDING, migrations: migrations.map(({ id }) => id) },
-    hint: "apply the migration: run a pipeline with `migrations.apply`, or start once with `mode: \"apply\"` in the config of the migrations module",
+    hint: APPLY_HINT,
   });
   return { ...refused, retryable: false };
 }
@@ -78,17 +80,27 @@ export function progressText(subject: string, { done, total, failed }: Building)
   return total === 0 ? `${subject} is being built` : `${subject} is being built, ${done} of ${total} entries are done`;
 }
 
-/** What the index misses while `migrations` are not applied, as the message of a refusal and the note of the health say it. */
-export function pendingText(migrations: readonly PendingMigration[]): string {
+function missedText(migrations: readonly PendingMigration[]): string {
   const names = migrations.map(({ id, collection }) => `${id} (${collection})`).join(", ");
-  return `it misses the references in entries that wait for ${migrations.length === 1 ? "a migration that is" : "migrations that are"} not applied: ${names}`;
+  return `the references in entries that wait for ${migrations.length === 1 ? "a migration that is" : "migrations that are"} not applied: ${names}`;
 }
+
+/** What the index misses while `migrations` are not applied, as the message of a refusal and the note of the health say it. */
+export const pendingText = (migrations: readonly PendingMigration[]): string => `it misses ${missedText(migrations)}`;
 
 /** What decides whether the stored index is the complete one, apart from the entries themselves. */
 export interface IndexBasis {
   hash: string;
   /** The migrations that are not applied, so entries may hold references where the content model names no field. */
   pending: readonly PendingMigration[];
+}
+
+/** What a read of the index may find wrong with it. */
+export interface ReadFindings {
+  /** A migration was applied after the index was built, so it has to be built anew. */
+  outdated: () => void;
+  /** `migrations` are not applied, so the read is refused. */
+  pending: (migrations: readonly PendingMigration[]) => void;
 }
 
 export interface RebuildInput {
@@ -117,7 +129,7 @@ export function createRebuild({ db, content, basisNow, types, ready, write }: Re
   let building: Building | null = null;
   let pending: readonly PendingMigration[] = [];
   let builtWith: string | null = null;
-  let catchUp = (): void => {};
+  let findings: ReadFindings | null = null;
   let asked = 0;
   let newest: Promise<Result<Rebuilt, RebuildError> | null> = Promise.resolve(null);
   let stopping = false;
@@ -312,8 +324,8 @@ export function createRebuild({ db, content, basisNow, types, ready, write }: Re
     stopped,
     building: (): Building | null => (building === null ? null : { ...building }),
     pending: (): readonly PendingMigration[] => pending,
-    whenOutdated: (start: () => void): void => {
-      catchUp = start;
+    watchReads: (found: ReadFindings): void => {
+      findings = found;
     },
 
     /** Ok while the index is complete, else the refusal of a read of it. An index a migration has outdated is built anew. */
@@ -321,10 +333,13 @@ export function createRebuild({ db, content, basisNow, types, ready, write }: Re
       if (building !== null) return err(buildingRefusal(building));
       const basis = await readBasis();
       if (isErr(basis)) return basis;
-      if (basis.value.pending.length > 0) return err(pendingRefusal(basis.value.pending));
+      if (basis.value.pending.length > 0) {
+        findings?.pending(basis.value.pending);
+        return err(pendingRefusal(basis.value.pending));
+      }
       if (building === null) {
         if (builtWith === null || builtWith === basis.value.hash) return ok();
-        catchUp();
+        findings?.outdated();
       }
       return err(buildingRefusal(building ?? { done: 0, total: 0, failed: false }));
     },
@@ -365,7 +380,7 @@ interface Startable {
   reconcile(): Promise<Result<Reconciled, RebuildError>>;
   rebuild(): Promise<Result<Rebuilt, RebuildError>>;
   building(): Building | null;
-  whenOutdated(start: () => void): void;
+  watchReads(found: ReadFindings): void;
   stop(): Promise<void>;
 }
 
@@ -427,8 +442,16 @@ export async function keepBuilt(refs: Startable, logger: Logger): Promise<Upkeep
       .then(() => before);
   };
   const catchUp = AsyncResource.bind(() => goOn(refs.reconcile()));
-  refs.whenOutdated(() => {
-    if (!ended) catchUp();
+  let said = false;
+  refs.watchReads({
+    outdated: () => {
+      if (!ended) catchUp();
+    },
+    pending: (migrations) => {
+      if (said) return;
+      said = true;
+      logWarn(logger, `references/default: deletes, usage lists and the report of missing targets are refused with 503, because the reference index misses ${missedText(migrations)}`, { hint: APPLY_HINT });
+    },
   });
 
   const first = refs.reconcile();

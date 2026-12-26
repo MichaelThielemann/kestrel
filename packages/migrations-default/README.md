@@ -13,7 +13,8 @@ document count.
 Config: `migrations` (`{ id, collection, up }[]`, `id` matching `^[A-Za-z0-9][A-Za-z0-9._-]*$`,
 unique, `collection` naming a type in `content.model().types` — otherwise boot fails), `mode`
 (`"apply"` default, `"check"` fails boot with the boot error code `pending-migrations`, listing what's pending, `"off"` runs nothing at boot and warns with `migration-not-applied`
-when one is pending on a database that holds documents),
+when one is pending on a database that holds documents; on a new installation that is the second start, and
+until then `references-default` logs a warning at its first refusal),
 `chunk` (paging size, default 50), `liveWhen` (default `{}`).
 
 `liveWhen: { pages: { field: "status", equals: "published" }, settings: true, notes: false }` names per collection

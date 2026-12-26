@@ -10,7 +10,7 @@ import type { FoundRef } from "@michaelthielemann/kestrel-contracts/transferCont
 import { isGeneratedId } from "@michaelthielemann/kestrel-contracts/helpers/transfer";
 import { mediaTypeMatches } from "@michaelthielemann/kestrel-contracts/helpers/mediaType";
 import { acceptProblems, carriesAccept, isAcceptPattern, schemaRefPositions, walkedProjection, type ValuePath } from "./schema-refs.ts";
-import { createPacer, createRebuild, INDEX, META, type Building, type IndexBasis, type Rebuilt, type Reconciled } from "./rebuild.ts";
+import { createPacer, createRebuild, INDEX, META, type Building, type IndexBasis, type ReadFindings, type Rebuilt, type Reconciled } from "./rebuild.ts";
 import { fieldWalk, type FieldRef } from "./walk.ts";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 import { contentFieldDefinition } from "@michaelthielemann/kestrel-contracts/helpers/content-schema";
@@ -141,8 +141,8 @@ export interface References {
    * `TRANSIENT` with `retryable: false` and `details.reason` {@link INDEX_MIGRATION_PENDING}.
    */
   pending(): readonly PendingMigration[];
-  /** Sets what starts `reconcile` when a read finds that a migration was applied after the index was built. */
-  whenOutdated(start: () => void): void;
+  /** Sets what is told of a read that finds the index outdated, which has to start `reconcile`, or a migration pending. */
+  watchReads(found: ReadFindings): void;
   /** Ends a rebuild or a scan after the document or entry it is at; an index that is not complete is built anew at the next start. */
   stop(): Promise<void>;
 }
@@ -373,10 +373,11 @@ export function createReferencesDefault(config: Config, content: Content, db: Pe
 
   const referrersMany: References["referrersMany"] = async (target, ids) => {
     knownTarget(target);
+    const found = new Map<string, Referrer[]>();
+    if (ids.length === 0) return ok(found);
     await ready;
     const readable = await whole.readable();
     if (isErr(readable)) return readable;
-    const found = new Map<string, Referrer[]>();
     for (const id of new Set(ids)) {
       const referrers = await referrersOf(target, id);
       if (isErr(referrers)) return referrers;
@@ -505,7 +506,7 @@ export function createReferencesDefault(config: Config, content: Content, db: Pe
     reconcile: whole.reconcile,
     building: whole.building,
     pending: whole.pending,
-    whenOutdated: whole.whenOutdated,
+    watchReads: whole.watchReads,
     stop: whole.stop,
   };
 }

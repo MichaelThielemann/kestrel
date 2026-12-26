@@ -642,6 +642,28 @@ describe("a start after a migration", () => {
     expect(expectOk(await refs.referrers("media", "m2"))).toEqual([]);
   });
 
+  it("lets a request without ids pass while the index cannot be read, since it asks nothing of it", async () => {
+    const { refs } = await start(site(5).content, createFakePersistence(), silentLogger, {}, followed([], [{ id: "move", collection: "pages" }]));
+    const { guardAll, dropReferenced } = module.steps!(refs);
+    const guarded = contextOf({}, { result: { ids: [], folder: "f1" } });
+    expect(expectOk(await guardAll("media")(guarded)).result).toEqual({ ids: [], folder: "f1" });
+    expect(expectOk(await dropReferenced("media")(contextOf({}, { result: { ids: [] } }))).result).toEqual({ ids: [], skipped: [] });
+    expectErr(await guardAll("media")(contextOf({}, { result: { ids: ["m1"] } })), "TRANSIENT");
+  });
+
+  it("logs the first refusal over a migration that is not applied, once per process", async () => {
+    const warned: Array<{ message: string; hint: unknown }> = [];
+    const { refs } = await start(site(5).content, createFakePersistence(), { ...silentLogger, warn: (message, data) => warned.push({ message, hint: data?.hint }) }, {}, followed([], [{ id: "move", collection: "pages" }]));
+    expect(warned).toEqual([]);
+    for (let asked = 0; asked < 3; asked += 1) expectErr(await refs.referrers("media", "m1"), "TRANSIENT");
+    expect(warned).toEqual([
+      {
+        message: "references/default: deletes, usage lists and the report of missing targets are refused with 503, because the reference index misses the references in entries that wait for a migration that is not applied: move (pages)",
+        hint: expect.stringContaining("migrations.apply") as unknown,
+      },
+    ]);
+  });
+
   it("asks once per request which migrations are applied, and refuses when that cannot be read", async () => {
     const migrations = followed([]);
     const { refs } = await start(site(5).content, createFakePersistence(), silentLogger, {}, migrations);

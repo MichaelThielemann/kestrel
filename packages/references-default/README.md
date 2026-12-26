@@ -56,7 +56,10 @@ request, also for a list of ids. While one is not applied (`mode: "off"` of `mig
 running), entries can hold references at places the current model does not know, so the same steps refuse with
 `TRANSIENT` (503, not retryable, no `Retry-After`) and `details: { reason: "reference-index-migration-pending", migrations }`,
 the ids of the migrations; the reason is exported as `INDEX_MIGRATION_PENDING`, and `health()` stays ok and names them in
-its `note`. Only applying the migrations ends that. When a request finds a migration that was applied after the
+its `note`. The first refusal of a process logs a warning that names them. Applying the migrations ends that. Taking one that is
+not applied out of the config ends it as well, but then nothing protects what only the waiting entries refer to: do that only
+for a migration the content does not need. A request without ids, such as the purge of an empty trash or the delete of an empty
+folder, asks the index nothing and is not refused. When a request finds a migration that was applied after the
 index was built, it is refused with `reference-index-building` and the module builds the index anew by itself. So nothing is
 deleted as "not used" between the end of a migration and the end of the build, with or without a
 `references.rebuild` on `migrations.applied`, which only starts the build earlier.
