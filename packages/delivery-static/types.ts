@@ -379,13 +379,20 @@ export interface Work {
   hashes?: Record<string, string[]>;
 }
 
-/** What a render is about to store at a path, noted before its first upload and dropped once its status row and its files agree. */
+/** What a render is about to store at a path, noted before its first upload and dropped once its status row and its files agree and the pages that link to it are marked; without keys for a render that uploads nothing. */
 export interface RenderUpload {
   path: string;
   keys: string[];
   /** The sha256 (hex) of the content per key; of the unpacked content for a gzip copy. */
   hashes: Record<string, string>;
   output: { type: string; docId: string; locale: string };
+}
+
+/** The note of one render while its row is stored: `stored` when it lies in the database, `settled` while nothing is left to do for it. */
+export interface RenderNote {
+  readonly id: string;
+  stored: boolean;
+  settled: boolean;
 }
 
 export interface Change {

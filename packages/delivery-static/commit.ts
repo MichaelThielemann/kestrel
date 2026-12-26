@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { err, isErr, ok, type Result } from "@michaelthielemann/kestrel-contracts/errors";
 import { publishedLocale } from "@michaelthielemann/kestrel-contracts/helpers/content-locale";
 import { statusIdOf, type OutputRef } from "./keys.ts";
-import type { DeliveryError, Flight, PendingRemoval, RenderOutcome, StatusRow, Target, Work } from "./types.ts";
+import type { DeliveryError, Flight, PendingRemoval, RenderNote, RenderOutcome, StatusRow, Target, Work } from "./types.ts";
 import { ALL_OUTPUTS, DEPENDENCY_SETS, REMARKABLE, STATUS } from "./constants.ts";
 import { filesKept, hashesKnown, hashesOf, readsOf, sourceOf, transientOnly } from "./helpers.ts";
 import { atOnce, dueOf, filesPathOf, isRemovalMark, pendingOf, removalMark, UNMARKED } from "./leftfiles.ts";
@@ -33,13 +33,13 @@ export function createCommit(rt: Runtime) {
   };
 
   const commit = async (flight: Flight, output: OutputRef, before: StatusRow | null, renderId: string, target: Target, work: Work): Promise<Result<RenderOutcome, DeliveryError>> => {
-    const uploads = { settled: true };
-    const outcome = await write(flight, output, before, renderId, target, work, uploads);
-    if (work.upload !== undefined && uploads.settled && !isErr(outcome)) await rt.removal.dropUpload(renderId);
+    const note: RenderNote = { id: renderId, stored: work.upload !== undefined, settled: true };
+    const outcome = await write(flight, output, before, renderId, target, work, note);
+    if (note.stored && note.settled && !isErr(outcome)) await rt.removal.dropUpload(renderId);
     return outcome;
   };
 
-  const write = async (flight: Flight, output: OutputRef, before: StatusRow | null, renderId: string, target: Target, work: Work, uploads: { settled: boolean }): Promise<Result<RenderOutcome, DeliveryError>> => {
+  const write = async (flight: Flight, output: OutputRef, before: StatusRow | null, renderId: string, target: Target, work: Work, note: RenderNote): Promise<Result<RenderOutcome, DeliveryError>> => {
     const mayKeep = target.state === "withheld" && target.withheld.reason === "redirected" && config.redirectedFiles === "keep" && before !== null && filesPathOf(config.prefix, before) === target.path;
     const own = mayKeep ? await rt.removal.ownFiles(before) : ok({ kept: {}, hashes: {}, foreign: {}, unknown: [] });
     if (isErr(own)) return own;
@@ -115,7 +115,7 @@ export function createCommit(rt: Runtime) {
       await dropOwnSet();
       return moved;
     }
-    const left = moved.value ? ok() : await rt.servedat.leaves(output, before, target.path);
+    const left = moved.value ? ok() : await rt.servedat.leaves(output, before, target.path, note);
     if (isErr(left)) {
       await dropOwnSet();
       return left;
@@ -214,7 +214,7 @@ export function createCommit(rt: Runtime) {
       if (removeAt !== null) state.loop?.wake();
       const after = await db.findOne<StatusRow>(STATUS, { id: ownId });
       if (isErr(after)) return err(dbFailure(after.error));
-      await rt.servedat.settle(output, before, after.value);
+      await rt.servedat.settle(output, before, after.value, note);
       return ok({ status: after.value === null ? null : toPublic(after.value), failure: work.failure });
     }
 
@@ -223,13 +223,13 @@ export function createCommit(rt: Runtime) {
     const current = after.value;
     if (current === null && before?.state === "deleted") {
       await dropOwnSet();
-      return write(flight, output, null, renderId, target, work, uploads);
+      return write(flight, output, null, renderId, target, work, note);
     }
     const stillServed = current !== null && (current.state === "live" || current.state === "error");
     if (Object.keys(work.written).length > 0 && work.renderPath !== null && !(stillServed && current.path === work.renderPath)) {
       const settled: Result<unknown, DeliveryError> = work.upload === undefined ? ok() : await rt.removal.settleUpload({ ...work.upload, keys: Object.values(work.written) });
       if (isErr(settled)) {
-        uploads.settled = false;
+        note.settled = false;
         logger.error("delivery/static: could not remove the files of a render that lost, the recovery pass removes them", { ...output, path: work.renderPath, ...errorData(settled.error) });
         if (work.upload !== undefined) await rt.retries.noteLate({ ...work.upload, keys: Object.values(work.written) }, settled.error);
       }

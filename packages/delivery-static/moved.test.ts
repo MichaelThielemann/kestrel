@@ -11,8 +11,10 @@ import { expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
 import { createSiteDefault, createSitePaths, routesConfig, type Move } from "@michaelthielemann/kestrel-site-default/impl";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import { silentLogger } from "@michaelthielemann/kestrel/logger";
+import { DEPENDENCIES, STATE } from "./constants.ts";
 import { createDeliveryStatic, keyFor, STATUS, type Delivery, type StatusRow } from "./impl.ts";
 import { configSchema } from "./module.ts";
+import { processOn, type Process } from "./process.fixture.ts";
 
 const model: ContentModel = {
   locales: ["de", "en"],
@@ -81,11 +83,12 @@ const renderer: Renderer = {
   },
 };
 
-async function routedDelivery(failing: ReadonlySet<string> = new Set(), options: { sharedStore?: boolean; rendering?: (path: string) => Promise<void>; movedFilesSeconds?: number } = {}) {
+async function routedDelivery(failing: ReadonlySet<string> = new Set(), options: { sharedStore?: boolean; rendering?: (path: string) => Promise<void>; movedFilesSeconds?: number; redirected?: ReadonlySet<string> } = {}) {
   const refusing: Renderer = {
     ...renderer,
     async render(input) {
       await options.rendering?.(input.path);
+      if (options.redirected?.has(input.path) === true) return ok({ kind: "withheld", reason: "redirected", target: "/elsewhere" });
       return failing.has(input.path) ? err(customFailure("RENDER_FAILED", 502, `cannot render ${input.path}`)) : renderer.render(input);
     },
   };
@@ -98,19 +101,20 @@ async function routedDelivery(failing: ReadonlySet<string> = new Set(), options:
     },
     on: () => () => {},
   };
-  const paths = await createSitePaths(routesConfig({ routes: { pages: { home: "home", liveWhen: { status: "published" }, parentField: "parent" } } }), { content, db, events, logger: silentLogger });
+  const paths = await createSitePaths(routesConfig({ routes: { pages: { home: "home", liveWhen: { status: "published" }, parentField: "parent" }, posts: { liveWhen: { status: "published" } } } }), { content, db, events, logger: silentLogger });
   const site = createSiteDefault(content, paths);
   const blobs = memoryBlobs();
   const config = configSchema.parse({ movedFilesSeconds: options.movedFilesSeconds ?? 0, types: { pages: {} }, prefix: "site/", dependencies: { render: "background" } });
-  const delivery = await createDeliveryStatic(config, { content, site, renderer: refusing, blobs, db, sharedStore: options.sharedStore === true, logger: silentLogger, events: { emit: async () => {}, on: () => () => {} } });
+  const start = (stores: Pick<Process, "db" | "blobs"> = { db, blobs }): Promise<Delivery> => createDeliveryStatic(config, { content, site, renderer: refusing, db: stores.db, blobs: stores.blobs, sharedStore: options.sharedStore === true, logger: silentLogger, events: { emit: async () => {}, on: () => () => {} } });
+  const delivery = await start();
   instances.push(delivery);
 
-  const save = async (write: () => Promise<string>): Promise<string> => {
+  const save = async (write: () => Promise<string>, type = "pages"): Promise<string> => {
     const runId = randomUUID();
     let id = "";
     const outcome = await db.scope({ pipeline: "test", group: 1 }, async () => {
       id = await write();
-      expectOk(await paths.index("pages", id, runId));
+      expectOk(await paths.index(type, id, runId));
       return "commit";
     });
     expect(outcome).toEqual({ kind: "settled", verdict: "commit" });
@@ -130,7 +134,13 @@ async function routedDelivery(failing: ReadonlySet<string> = new Set(), options:
       await new Promise((resolve) => setTimeout(resolve, 5));
     }
   };
-  return { db, delivery, moves, create, update, html, marked, settle };
+  const restart = async (): Promise<Delivery> => {
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    const next = await start();
+    instances.push(next);
+    return next;
+  };
+  return { db, blobs, content, delivery, start, restart, moves, save, create, update, html, marked, settle };
 }
 
 describe("delivery/static: re-rendering moved outputs", () => {
@@ -241,6 +251,256 @@ describe("delivery/static: re-rendering moved outputs", () => {
     await h.settle();
     expect(rendered).toEqual(["/a-neu", "/a-drei", "/linker"]);
     expect([h.html("/a"), h.html("/a-neu")]).toEqual([null, null]);
+  });
+
+  it("a page linking to one that is published for the first time shows no link until that one is delivered", async () => {
+    const failing = new Set(["/a"]);
+    const h = await routedDelivery(failing);
+    const a = await h.create({ slug: "a", title: "A", status: "draft" });
+    const linker = await h.create({ slug: "linker", title: "Linker", status: "published", body: `<a href="kestrel:pages:${a}">A</a>` });
+    expectOk(await h.delivery.publish("pages", linker));
+    await h.update(a, { status: "published" });
+    expectOk(await h.delivery.publish("pages", a));
+    expectOk(await h.delivery.markDependents("pages", [a]));
+    expect(await h.marked()).toEqual([`${a}/de`]);
+    expect(h.html("/linker")).not.toContain('href="/a"');
+
+    failing.clear();
+    expectOk(await h.delivery.publish("pages", a));
+    await h.settle();
+    expect(h.html("/linker")).toContain('href="/a"');
+  });
+
+  it("a page linking to one that is published for the first time shows its address when a redirect answers there", async () => {
+    const h = await routedDelivery(new Set(), { redirected: new Set(["/a"]) });
+    const a = await h.create({ slug: "a", title: "A", status: "draft" });
+    const linkers = [];
+    for (const slug of ["before", "after"]) linkers.push(await h.create({ slug, title: slug, status: "published", body: `<a href="kestrel:pages:${a}">A</a>` }));
+    const [before = "", after = ""] = linkers;
+    expectOk(await h.delivery.publish("pages", before));
+    await h.update(a, { status: "published" });
+    expectOk(await h.delivery.markDependents("pages", [a]));
+    expectOk(await h.delivery.publish("pages", a));
+    await h.settle();
+    expect(h.html("/before")).toContain('href="/a"');
+
+    await h.update(a, { status: "draft" });
+    expectOk(await h.delivery.publish("pages", after));
+    await h.update(a, { status: "published" });
+    expectOk(await h.delivery.markDependents("pages", [a]));
+    await h.settle();
+    expect(h.html("/after")).toContain('href="/a"');
+  });
+
+  it("a page linking to a document of a type that is not delivered shows its address as soon as it is published", async () => {
+    const h = await routedDelivery();
+    const post = await h.save(async () => expectOk(await h.content.create("posts", { slug: "p", title: "P", status: "draft" })).id, "posts");
+    const linker = await h.create({ slug: "linker", title: "Linker", status: "published", body: `<a href="kestrel:posts:${post}">P</a>` });
+    expectOk(await h.delivery.publish("pages", linker));
+    expect(h.html("/linker")).not.toContain('href="/p"');
+    await h.save(async () => expectOk(await h.content.update("posts", post, { status: "published" }, { locale: "de" })).id, "posts");
+    expectOk(await h.delivery.markDependents("posts", [post]));
+    await h.settle();
+    expect(h.html("/linker")).toContain('href="/p"');
+  });
+
+  it("renders a linking page once when the linked one is delivered for the first time while that render runs", async () => {
+    const rendered: string[] = [];
+    let begin = () => {};
+    const begun = new Promise<void>((resolve) => (begin = resolve));
+    let deliver = () => {};
+    const delivered = new Promise<void>((resolve) => (deliver = resolve));
+    const h = await routedDelivery(new Set(), {
+      rendering: async (path) => {
+        rendered.push(path);
+        if (!rendered.includes("/a") || path !== "/linker") return;
+        begin();
+        await delivered;
+      },
+    });
+    const a = await h.create({ slug: "a", title: "A", status: "draft" });
+    const linker = await h.create({ slug: "linker", title: "Linker", status: "published", body: `<a href="kestrel:pages:${a}">A</a>` });
+    expectOk(await h.delivery.publish("pages", linker));
+    await h.update(a, { status: "published" });
+    rendered.length = 0;
+    const createOne = h.db.createOne.bind(h.db);
+    Object.assign(h.db, {
+      createOne: async (...args: Parameters<typeof createOne>) => {
+        if (args[0] === STATUS && args[1].path === "/a") await begun;
+        return createOne(...args);
+      },
+    });
+
+    expectOk(await h.delivery.publish("pages", a));
+    deliver();
+    await h.settle();
+    expect(rendered).toEqual(["/a", "/linker"]);
+    expect(h.html("/linker")).toContain('href="/a"');
+  });
+
+  it.each([
+    ["another process", true],
+    ["the same process", false],
+  ])("a linking page whose render %s ends while the first render of the linked one is stored shows the link", async (_who, sharedStore) => {
+    let finish = () => {};
+    const waiting = new Promise<void>((resolve) => (finish = resolve));
+    let started = () => {};
+    const rendering = new Promise<void>((resolve) => (started = resolve));
+    const h = await routedDelivery(new Set(), {
+      sharedStore,
+      rendering: async (path) => {
+        if (path !== "/linker") return;
+        started();
+        await waiting;
+      },
+    });
+    const a = await h.create({ slug: "a", title: "A", status: "draft" });
+    const linker = await h.create({ slug: "linker", title: "Linker", status: "published", body: `<a href="kestrel:pages:${a}">A</a>` });
+    const linking = h.delivery.publish("pages", linker);
+    await rendering;
+    await h.update(a, { status: "published" });
+    const createOne = h.db.createOne.bind(h.db);
+    Object.assign(h.db, {
+      createOne: async (...args: Parameters<typeof createOne>) => {
+        if (args[0] === STATUS && args[1].path === "/a") {
+          finish();
+          expectOk(await linking);
+          expectOk(await h.delivery.markDependents("pages", [a]));
+        }
+        return createOne(...args);
+      },
+    });
+
+    expectOk(await h.delivery.publish("pages", a));
+    await h.settle();
+    expect(h.html("/linker")).toContain('href="/a"');
+  });
+
+  async function linkingMeanwhile(options: { redirected?: ReadonlySet<string> } = {}) {
+    let finish = () => {};
+    const waiting = new Promise<void>((resolve) => (finish = resolve));
+    let started = () => {};
+    const rendering = new Promise<void>((resolve) => (started = resolve));
+    const h = await routedDelivery(new Set(), {
+      ...options,
+      rendering: async (path) => {
+        if (path !== "/linker") return;
+        started();
+        await waiting;
+      },
+    });
+    const a = await h.create({ slug: "a", title: "A", status: "draft" });
+    const linker = await h.create({ slug: "linker", title: "Linker", status: "published", body: `<a href="kestrel:pages:${a}">A</a>` });
+    const linking = h.delivery.publish("pages", linker);
+    await rendering;
+    await h.update(a, { status: "published" });
+    let ended: Promise<void> | null = null;
+    const linked = (): Promise<void> =>
+      (ended ??= (async () => {
+        finish();
+        expectOk(await linking);
+        expectOk(await h.delivery.markDependents("pages", [a]));
+      })());
+    const createOne = h.db.createOne.bind(h.db);
+    const stored = { before: linked, after: async () => {} };
+    Object.assign(h.db, {
+      createOne: async (...args: Parameters<typeof createOne>) => {
+        const isRow = args[0] === STATUS && args[1].path === "/a";
+        if (isRow) await stored.before();
+        const created = await createOne(...args);
+        if (isRow) await stored.after();
+        return created;
+      },
+    });
+    return { ...h, a, linker, linked, stored };
+  }
+
+  it("a linking page that waits for the removal of its files shows the link when its render ends while the first render of the linked one is stored", async () => {
+    const h = await linkingMeanwhile();
+    h.stored.before = async () => {
+      await h.linked();
+      expectOk(await h.db.updateMany<StatusRow>(STATUS, { docId: h.linker }, { staleToken: "removal:refused", staleAt: Date.now(), staleRetryAt: Date.now() + 3_600_000, staleAttempts: 1 }));
+    };
+
+    expectOk(await h.delivery.publish("pages", h.a));
+    await expect.poll(() => h.html("/linker")).toContain('href="/a"');
+  });
+
+  it.each([
+    ["delivered", new Set<string>()],
+    ["redirected", new Set(["/a"])],
+  ])("the recovery pass looks for the linking pages of a page that is %s for the first time until no look fails", async (_how, redirected) => {
+    const h = await linkingMeanwhile({ redirected });
+    const findMany = h.db.findMany.bind(h.db);
+    h.stored.after = async () => {
+      Object.assign(h.db, { findMany: async (...args: Parameters<typeof findMany>) => (args[0] === DEPENDENCIES ? err(customFailure("TRANSIENT", 503, "database is locked")) : findMany(...args)) });
+    };
+    expectOk(await h.delivery.publish("pages", h.a));
+    const next = await h.restart();
+    await next.resumeStale();
+    Object.assign(h.db, { findMany });
+    expect(h.html("/linker")).not.toContain('href="/a"');
+
+    expectOk(await next.resumeStale());
+    await expect.poll(() => h.html("/linker")).toContain('href="/a"');
+    await h.settle();
+    expect(expectOk(await h.db.count(STATE, { id: { like: "lost-render:%" } }))).toBe(0);
+  });
+
+  it.each([
+    ["delivered", new Set<string>()],
+    ["redirected", new Set(["/a"])],
+  ])("a linking page shows the link whichever write the process ends after that finds the linked one %s for the first time", async (_how, redirected) => {
+    const lost: number[] = [];
+    let writes = Infinity;
+    for (let dieAfter = 1; dieAfter <= writes; dieAfter += 1) {
+      const h = await linkingMeanwhile({ redirected });
+      const process = processOn(h.db, h.blobs);
+      const dying = await h.start(process);
+      process.interrupt({ dieAfter });
+      const published = dying.publish("pages", h.a).then(() => "published" as const);
+      const ended = await Promise.race([published, process.died.then(() => "died" as const)]);
+      if (ended === "published") writes = process.writes();
+      await h.linked();
+      const next = await h.restart();
+      expectOk(await next.resumeStale());
+      expectOk(await next.publish("pages", h.a));
+      await h.settle();
+      if (h.html("/linker")?.includes('href="/a"') !== true) lost.push(dieAfter);
+    }
+    expect(writes).toBeGreaterThan(4);
+    expect(lost).toEqual([]);
+  });
+
+  it("the recovery pass leaves a link at the old address of a page whose render at the new one was noted and never stored", async () => {
+    const failing = new Set<string>();
+    const h = await routedDelivery(failing);
+    const a = await h.create({ slug: "a", title: "A", status: "published" });
+    const linker = await h.create({ slug: "linker", title: "Linker", status: "published", body: `<a href="kestrel:pages:${a}">A</a>` });
+    for (const id of [a, linker]) expectOk(await h.delivery.publish("pages", id));
+    await h.update(a, { slug: "a-neu" });
+    const process = processOn(h.db, h.blobs);
+    const dying = await h.start(process);
+    const noting = h.db.createOne.bind(h.db);
+    let noted = () => {};
+    const isNoted = new Promise<void>((resolve) => (noted = resolve));
+    Object.assign(h.db, {
+      createOne: async (...args: Parameters<typeof noting>) => {
+        const created = await noting(...args);
+        if (args[0] !== STATE || !args[1].id?.toString().startsWith("lost-render:")) return created;
+        noted();
+        return new Promise<never>(() => {});
+      },
+    });
+    void dying.publish("pages", a);
+    await isNoted;
+    Object.assign(h.db, { createOne: noting });
+    failing.add("/a-neu");
+
+    const next = await h.restart();
+    expectOk(await next.resumeStale());
+    expect(await h.marked()).not.toContain(`${linker}/de`);
+    expect(h.html("/linker")).toContain('href="/a"');
   });
 
   it("renaming a parent re-renders its subpages at their new paths", async () => {

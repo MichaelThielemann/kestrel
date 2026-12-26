@@ -6,14 +6,19 @@ import { chunks, filesKept } from "./helpers.ts";
 import { statusIdOf, type OutputRef } from "./keys.ts";
 import { adoption, filesPathOf } from "./leftfiles.ts";
 import type { Runtime } from "./runtime.ts";
-import type { Delivery, DeliveryError, StatusRow } from "./types.ts";
+import type { Delivery, DeliveryError, RenderNote, StatusRow } from "./types.ts";
 
 type Served = Pick<StatusRow, "state" | "path" | "writtenKeys">;
 
-/** At which address the files of each output lie, and what follows when that changes: `leaves` runs before a render or a removal is stored, `settle` takes the row before and after it. */
+/**
+ * At which address the files of each output lie, and what follows when that changes: `leaves` runs before a render or a
+ * removal is stored, `settle` takes the row before and after it, and `lookAgain` marks the outputs a `settle` that never
+ * ran or failed has not marked. `isAwaited` tells whether an output that shows the address `linked` of a document, or none,
+ * waits until the document answers at `current`.
+ */
 export function createServedAt(rt: Runtime) {
   const { config, db, logger, deliveredTypes, deliveredLocales } = rt.env;
-  const { dbFailure, maskEarlierError, pagedRows, logged } = rt.base;
+  const { dbFailure, maskEarlierError, pagedRows, readRow, logged } = rt.base;
 
   const addressOf = (row: Served | null): string | null => {
     if (row === null) return null;
@@ -21,8 +26,18 @@ export function createServedAt(rt: Runtime) {
     return row.state === "withheld" && filesKept(row) ? row.path : null;
   };
 
+  const answersAt = (row: StatusRow | null): string | null => (row?.state === "withheld" ? row.path : addressOf(row));
+
+  const isDelivered = ({ type, locale }: OutputRef): boolean => deliveredTypes.includes(type) && deliveredLocales.includes(locale);
+
+  const isAwaited = async (output: OutputRef, linked: string | null, current: string): Promise<Result<boolean, DeliveryError>> => {
+    if (!isDelivered(output)) return ok(false);
+    const row = await readRow(output.type, output.docId, output.locale);
+    if (isErr(row)) return row;
+    return ok(linked === null ? answersAt(row.value) !== current : addressOf(row.value) === linked);
+  };
+
   const deliveredPaths: Delivery["deliveredPaths"] = async (documents) => {
-    const isDelivered = ({ type, locale }: OutputRef): boolean => deliveredTypes.includes(type) && deliveredLocales.includes(locale);
     const wanted = documents.filter(isDelivered);
     const found = new Map<string, string | null>();
     for (const type of new Set(wanted.map((document) => document.type))) {
@@ -69,17 +84,35 @@ export function createServedAt(rt: Runtime) {
     }
   };
 
-  const leaves = async (output: OutputRef, before: StatusRow | null, path: string | null): Promise<Result<void, DeliveryError>> => {
-    const served = addressOf(before);
-    return served === null || served === path ? ok() : rt.dependents.markLinking(output);
+  const leaves = async (output: OutputRef, before: StatusRow | null, path: string | null, note: RenderNote): Promise<Result<void, DeliveryError>> => {
+    if (answersAt(before) === path) return ok();
+    if (path !== null && !note.stored) {
+      const noted = await rt.removal.noteUpload(note.id, { path, keys: [], hashes: {}, output });
+      if (isErr(noted)) return noted;
+      note.stored = true;
+    }
+    return rt.dependents.markLinking(output);
   };
 
-  const settle = async (output: OutputRef, before: StatusRow | null, after: StatusRow | null): Promise<void> => {
+  const lookAgain = async (output: OutputRef): Promise<Result<void, DeliveryError>> => {
+    const row = await readRow(output.type, output.docId, output.locale);
+    if (isErr(row)) return row;
+    const answers = answersAt(row.value);
+    return answers === null ? ok() : rt.dependents.markLinking(output, answers);
+  };
+
+  const settle = async (output: OutputRef, before: StatusRow | null, after: StatusRow | null, note: RenderNote): Promise<void> => {
+    const answers = answersAt(after);
+    if (answers !== null && answers !== answersAt(before)) {
+      const looked = await rt.dependents.markLinking(output, answers);
+      note.settled &&= !isErr(looked);
+      logged("could not look again for the pages that link to a page at its new address, so one that was rendered at the same time may lead elsewhere until a recovery pass looks again", { ...output, path: answers })(looked);
+    }
     const now = addressOf(after);
     if (after === null || now === addressOf(before)) return;
     if (now !== null && after.state === "live") await takeOver(now, after.id);
     logged("could not announce that a page is served at another address, so a redirect to it waits for the next recovery pass", { ...output, path: now })(await rt.scheduler.announcePaths());
   };
 
-  return { deliveredPaths, isReplaced, leaves, settle };
+  return { deliveredPaths, isAwaited, isReplaced, leaves, settle, lookAgain };
 }

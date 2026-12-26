@@ -8,6 +8,7 @@ import { dataState, mediaChange } from "./mediachanges.ts";
 import type { Delivery, DeliveryError, DependencyRow, DependencySet, StatusRow } from "./types.ts";
 import { ALL_OUTPUTS, DEPENDENCIES, DEPENDENCY_SETS, MARKABLE, MARK_CHUNK, MOVED_CHANGE, PAGE, REMARKABLE, STATUS, WITHHELD_CHANGE } from "./constants.ts";
 import { chunks, idExcludes, transientOnly } from "./helpers.ts";
+import { WITHOUT_RENDER } from "./leftfiles.ts";
 import type { Runtime } from "./runtime.ts";
 
 interface LinkGroup {
@@ -41,14 +42,6 @@ export function createDependents(rt: Runtime) {
     return { path: link !== undefined && "path" in link && typeof link.path === "string" ? link.path : null };
   };
 
-  const isServedAt = async (type: string, id: string, group: LinkGroup): Promise<Result<boolean, DeliveryError>> => {
-    if (group.path === null) return ok(false);
-    const served = await rt.servedat.deliveredPaths([{ type, docId: id, locale: group.locale }]);
-    if (isErr(served)) return served;
-    const [answer] = served.value;
-    return ok(answer?.delivered === true && answer.path === group.path);
-  };
-
   const markReaders: Delivery["markDependents"] = async (type, ids) => {
     const changed = [...new Set(ids)];
     const recorded = await rt.changes.recordChange(type, changed);
@@ -64,7 +57,7 @@ export function createDependents(rt: Runtime) {
       for (const group of isModelType ? linkGroups(rows.value) : []) {
         const current = await linkedPath(type, id, group);
         if (current !== null && current.path === group.path) continue;
-        const kept = current === null || current.path === null ? ok(false) : await isServedAt(type, id, group);
+        const kept = current === null || current.path === null ? ok(false) : await rt.servedat.isAwaited({ type, docId: id, locale: group.locale }, group.path, current.path);
         if (isErr(kept)) return kept;
         for (const o of group.outputs) (kept.value ? held : readers).add(o);
       }
@@ -108,15 +101,16 @@ export function createDependents(rt: Runtime) {
     return ok({ marked: marked.value });
   };
 
-  const markLinking = async ({ type, docId, locale }: OutputRef): Promise<Result<void, DeliveryError>> => {
+  const markLinking = async ({ type, docId, locale }: OutputRef, answersAt?: string): Promise<Result<void, DeliveryError>> => {
     const rows = await scan<DependencyRow>(db, DEPENDENCIES, dependencyPrefix("document", type, docId));
     if (isErr(rows)) return err(dbFailure(rows.error));
     const outputs = new Set<string>();
     for (const group of linkGroups(rows.value).filter((candidate) => candidate.locale === locale)) {
       const current = await linkedPath(type, docId, group);
-      if (current === null || current.path !== group.path) for (const o of group.outputs) outputs.add(o);
+      if (current !== null && (current.path === group.path || (answersAt !== undefined && current.path !== answersAt))) continue;
+      for (const o of group.outputs) outputs.add(o);
     }
-    const marked = await rt.marking.markRows([...outputs], MARKABLE);
+    const marked = await rt.marking.markRows([...outputs], MARKABLE, answersAt === undefined ? undefined : WITHOUT_RENDER);
     return isErr(marked) ? marked : ok();
   };
 

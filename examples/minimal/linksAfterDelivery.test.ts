@@ -111,3 +111,51 @@ describe.each([["direct", false], ["queue", true]] as const)("the links of the s
     expect(staticAnswer(first.dir, "/new").status).toBe(200);
   }, 30_000);
 });
+
+describe.each([
+  ["direct", { queued: false }],
+  ["queue", { queued: true }],
+  ["queue, rendered by events", { queued: true, render: "events" }],
+] as const)("the links to a page that is published for the first time (%s)", (_mode, options) => {
+  async function site(dir: string, failing: ReadonlySet<string> = new Set()): Promise<MovedSite> {
+    const booted = await bootMovedSite({ dir, failing, shared: true, ...options });
+    running.push(booted);
+    return booted;
+  }
+
+  it("lead nowhere until the page is delivered", async () => {
+    const dir = tempDir("kestrel-links-first-");
+    const failing = new Set(["/new"]);
+    const booted = await site(dir, failing);
+    const id = await booted.create("new", { status: "draft" });
+    await booted.create("linking", linkTo(id));
+    await expect.poll(() => linksOf(dir, "/linking"), { timeout: 10_000 }).toEqual(["#"]);
+    await booted.run("updatePage", { id, payload: { status: "published" } });
+    await settled();
+    await booted.run("updatePage", { id, payload: { title: "again" } });
+    await settled();
+    expect(linksOf(dir, "/linking")).toEqual(["#"]);
+
+    failing.clear();
+    await booted.run("publishPage", { payload: { id } });
+    await expect.poll(() => linksOf(dir, "/linking"), { timeout: 10_000 }).toEqual(["/new"]);
+    expect(staticAnswer(dir, "/new").status).toBe(200);
+  });
+
+  it("lead there once another process has delivered the page", async () => {
+    const dir = tempDir("kestrel-links-first-");
+    const failing = new Set(["/new"]);
+    const saving = await site(dir, failing);
+    const delivering = await site(dir, failing);
+    const id = await saving.create("new", { status: "draft" });
+    await saving.create("linking", linkTo(id));
+    await expect.poll(() => linksOf(dir, "/linking"), { timeout: 10_000 }).toEqual(["#"]);
+    await saving.run("updatePage", { id, payload: { status: "published" } });
+    await settled();
+    expect(linksOf(dir, "/linking")).toEqual(["#"]);
+
+    failing.clear();
+    await delivering.run("publishPage", { payload: { id } });
+    await expect.poll(() => linksOf(dir, "/linking"), { timeout: 10_000 }).toEqual(["/new"]);
+  });
+});

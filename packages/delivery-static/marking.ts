@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { err, isErr, ok, type Result } from "@michaelthielemann/kestrel-contracts/errors";
+import type { Filter } from "@michaelthielemann/kestrel-contracts/query";
 import { errorData } from "@michaelthielemann/kestrel/logger";
 import { statusIdOf, type OutputRef } from "./keys.ts";
 import type { DeliveryError, RowState, StatusRow } from "./types.ts";
@@ -39,19 +40,21 @@ export function createMarking(rt: Runtime) {
     return ok(count);
   };
 
-  const writeMarks = async (ids: readonly string[], states: RowState[]): Promise<Result<string, DeliveryError>> => {
+  const writeMarks = async (ids: readonly string[], states: RowState[], only: readonly Filter[] = [{}]): Promise<Result<string, DeliveryError>> => {
     const token = randomUUID();
     const at = now();
     for (const chunk of chunks([...new Set(ids)], MARK_CHUNK)) {
-      const marked = await db.updateMany<StatusRow>(STATUS, { id: { in: chunk }, state: { in: states }, type: { in: deliveredTypes }, locale: { in: deliveredLocales } }, { staleAt: at, staleToken: token, staleRetryAt: at, staleAttempts: 0, staleError: null, staleReason: null });
-      if (isErr(marked)) return err(dbFailure(marked.error));
+      for (const rows of only) {
+        const marked = await db.updateMany<StatusRow>(STATUS, { id: { in: chunk }, state: { in: states }, type: { in: deliveredTypes }, locale: { in: deliveredLocales }, ...rows }, { staleAt: at, staleToken: token, staleRetryAt: at, staleAttempts: 0, staleError: null, staleReason: null });
+        if (isErr(marked)) return err(dbFailure(marked.error));
+      }
     }
     return ok(token);
   };
 
-  const markRows = async (ids: readonly string[], states: RowState[]): Promise<Result<number, DeliveryError>> => {
+  const markRows = async (ids: readonly string[], states: RowState[], only?: readonly Filter[]): Promise<Result<number, DeliveryError>> => {
     if (ids.length === 0) return ok(0);
-    const token = await writeMarks(ids, states);
+    const token = await writeMarks(ids, states, only);
     if (isErr(token)) return token;
     return dispatchToken(token.value);
   };

@@ -801,7 +801,7 @@ lists bounded by time ("upcoming events", `date >= now`), which change without a
 "Data files"). It marks every `live` or `error` output whose last render read one of those documents, any document
 of `<type>` as a whole, a list the store now puts one of them in (`content.list(<type>, { ...filter, id })` decides,
 so list filters are never evaluated here), or a link whose path or published state changed. An output with a link to a
-page that got a new path waits until that page is delivered there, see "Links to a moved page". Outputs with unknown
+page that got a new path, or its first one, waits until that page is delivered there, see "Links to a new or moved page". Outputs with unknown
 dependencies are marked by every change. Drafts are never marked, and a re-render raises no content event, so a
 change marks each dependent output once and a cycle of pages that show each other ends after one round.
 
@@ -832,19 +832,26 @@ triggers: [{ event: "site.pathsMoved", pipeline: "pathsMovedDelivery" }],
 definePipeline({ name: "pathsMovedDelivery", steps: ["delivery.markMoved"] });
 ```
 
-**Links to a moved page.** An output that links to a document keeps the old path while the stored files of the document lie
+**Links to a new or moved page.** An output that links to a document keeps the old path while the stored files of the document lie
 there, as `delivery.deliveredPaths` answers it, and is marked when they leave it: the document is delivered at its new
 path, another page has replaced its files, or it is withdrawn. So while a render fails at the new path, the links of the
 stored files still lead to the page, in each locale on its own, as long as nothing redirects its old address: with
 `redirects.export` that needs `waitForDelivery`, without which the old address is redirected at the move to one without a
-page. The mark is stored before the document's new address, so a process that ends in between loses none.
+page. The mark is stored before the document's new address, and the outputs are looked for once more when it is stored, since
+one may have been rendered in between. The note of the render in `delivery_state` stays until that second look is done, so
+when the process ends or a look fails, `delivery.resumeStale` repeats it, and no output is left with the old link.
+
+The same holds for a document that is published for the first time, or again after it was withdrawn: the outputs that link to
+it are marked once it is delivered, and show no link until then. An address that is redirected or gone counts as delivered.
+So does every address of a type or language this module does not deliver.
 
 An output is rendered with the current paths of all its links whatever marked it, and then shows the new path of a page that
 is not delivered there yet. The commonest case is a page that is moved together with its subpages and links to one of them:
 it is rendered at its own new path, and its link leads to nothing while the render of that subpage fails. The same holds for
 an output that is saved itself meanwhile, that shows another document which changes, or that links to a second moved page
 which is delivered. An output that read a whole type, such as a menu of all pages, or whose dependencies are unknown is
-marked at once.
+marked at once. So is a filtered list when a document it did not show before belongs to it: the list shows its link
+while the render of the document still waits or fails.
 
 **Where a page is served.** `delivery.deliveredPaths` lets the steps after it ask, at the moment they need it, at which
 address the last stored files of a document lie: `{ delivered: true, path }`, with `path` `null` while there are none, and
@@ -1043,8 +1050,8 @@ late render or a page that leaves the path, it counts as foreign. Damage from be
 every page once after the update repairs it, except at redirected addresses (see the upgrade guide).
 
 Before the first upload each render notes the path, the keys and the hashes in `delivery_state` (`lost-render:<id>`) and
-drops the note once its status row is written. A note that stays, because the process stopped in between or the blob
-store could not remove a file, is settled the same way by `delivery.resumeStale`: a note of an earlier process by the
+drops the note once its status row is written and the outputs that link to a new address are marked. A note that stays,
+because the process stopped in between, the blob store could not remove a file or the outputs could not be read, is settled the same way by `delivery.resumeStale`: a note of an earlier process by the
 first run after the start, any other once `claimTtlSeconds` have passed. With the usual cron of five minutes, a page such
 a stop damaged is rendered again after at most five minutes and the time the render waits. A note whose files are not all
 stored as noted stays until `claimTtlSeconds` have passed, so an upload that lands only after the first run is still

@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { KestrelError } from "@michaelthielemann/kestrel-contracts/errors";
 import { STORAGE_REASONS, storageFailure, storageReasonOf } from "@michaelthielemann/kestrel-contracts/helpers/storage-reason";
+import type { Filter } from "@michaelthielemann/kestrel-contracts/query";
 import { hashesOf, pageFileOf, sourceOf } from "./helpers.ts";
 import { deliveryReasonOf, storageCauseOf, type DeliveryReason } from "./reasons.ts";
 import type { DeliveryError, Failure, PendingRemoval, StatusRow } from "./types.ts";
@@ -26,6 +27,9 @@ export const UNMARKED = { staleToken: null, staleAt: null, staleRetryAt: null, s
 export function removalMark(): string {
   return `${REMOVAL_MARK}${randomUUID()}`;
 }
+
+/** The filters that find together the rows no render is owed for: those without a mark and those marked for the removal of files alone. */
+export const WITHOUT_RENDER = [{ staleToken: null }, { staleToken: { like: `${REMOVAL_MARK}%` } }] as const satisfies Filter[];
 
 export function isRemovalMark(token: string | null | undefined): token is string {
   return typeof token === "string" && token.startsWith(REMOVAL_MARK);

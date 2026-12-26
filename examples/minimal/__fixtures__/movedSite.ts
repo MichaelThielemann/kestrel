@@ -39,6 +39,8 @@ export interface MovedSiteOptions {
   shared?: boolean;
   /** Further settings of the delivery; by default the files of a moved page go at once. */
   delivery?: Record<string, unknown>;
+  /** Who renders an output that shows a changed document; `events` needs `queued`. */
+  render?: "background" | "events";
   logger?: Logger;
 }
 
@@ -77,6 +79,8 @@ function pipelinesOf(asking: boolean, queued: boolean) {
     definePipeline({ name: "publishAllPages", steps: ["delivery.publishAll:pages", ...ask, "redirects.export", "delivery.requestIndexes"] }),
     definePipeline({ name: "resumePaths", steps: ["site.resumePaths"] }),
     definePipeline({ name: "resumeStale", steps: ["delivery.resumeStale"] }),
+    definePipeline({ name: "republishOutput", steps: ["delivery.republishOutput"] }),
+    definePipeline({ name: "refreshIndexes", steps: ["delivery.exportIndexes"] }),
     definePipeline({ name: "pathsMovedDelivery", steps: ["delivery.markMoved"] }),
     definePipeline({ name: "pathsMovedRedirects", steps: ["redirects.recordMoves", "redirects.requestRefresh"] }),
     definePipeline({ name: "refreshRedirects", steps: [...ask, "redirects.skipCurrent", "redirects.export"] }),
@@ -90,7 +94,7 @@ function pipelinesOf(asking: boolean, queued: boolean) {
   ];
 }
 
-function triggersOf(asking: boolean): TriggerConfig[] {
+function triggersOf(asking: boolean, render: "background" | "events"): TriggerConfig[] {
   return [
     { event: "page.saved", pipeline: "publishPage" },
     { event: "page.saved", pipeline: "pageDependents" },
@@ -98,6 +102,7 @@ function triggersOf(asking: boolean): TriggerConfig[] {
     { event: "site.pathsMoved", pipeline: "pathsMovedDelivery" },
     { event: "redirects.stale", pipeline: "refreshRedirects" },
     ...(asking ? [{ event: "delivery.pathsChanged", pipeline: "refreshRedirects" }] : []),
+    ...(render === "events" ? [{ event: "delivery.outputStale", pipeline: "republishOutput" }, { event: "delivery.indexesStale", pipeline: "refreshIndexes" }] : []),
     { cron: "0 0 1 1 *", pipeline: "refreshRedirects" },
   ];
 }
@@ -128,7 +133,7 @@ export function letTimePass(dir: string, ms: number): void {
 }
 
 /** A site with published pages, their static files and the automatic redirects beside them, stored in `dir`. */
-export async function bootMovedSite({ dir, queued, failing = new Set(), asking = true, onRender = () => {}, delayMs = 50, locales, modules: replaced = {}, logger = silentLogger, shared = false, retrySeconds = 3600, delivery = { movedFilesSeconds: 0 } }: MovedSiteOptions): Promise<MovedSite> {
+export async function bootMovedSite({ dir, queued, failing = new Set(), asking = true, onRender = () => {}, delayMs = 50, locales, modules: replaced = {}, logger = silentLogger, shared = false, retrySeconds = 3600, delivery = { movedFilesSeconds: 0 }, render = "background" }: MovedSiteOptions): Promise<MovedSite> {
   const localized = locales === undefined ? {} : { localized: true };
   const fields = { slug: { type: "slug", required: true, ...localized }, title: { type: "text", required: true, ...localized }, body: { type: "richtext" }, parent: { type: "ref", to: "pages" }, status: { type: "enum", options: ["draft", "published"], ...localized } };
   const hook: [string, ModuleDefinition, Record<string, unknown>] = queued ? ["queue", eventsQueue, { pollMs: 10, lockTtlSeconds: 1, backoffSeconds: [1], relayPipelines: [], delayMs: { refreshRedirects: delayMs } }] : ["direct", eventsDirect, {}];
@@ -140,11 +145,11 @@ export async function bootMovedSite({ dir, queued, failing = new Set(), asking =
     ["content", contentModule, { ...(locales === undefined ? {} : { locales, defaultLocale: locales[0] }), types: { pages: { kind: "multi", fields }, redirects: { kind: "single", fields: { rules: { type: "json" } } } } }],
     ["site", replaced.site ?? siteModule, { routes: { pages: { parentField: "parent", liveWhen: { status: "published" } } } }],
     ["renderer", failingRenderer(rendererModule, failing, onRender), {}],
-    ["delivery", replaced.delivery ?? deliveryModule, { types: { pages: {} }, precompress: false, sitemap: false, robots: false, dependencies: { render: "background", indexesDelayMs: delayMs, backoffSeconds: [retrySeconds] }, ...delivery }],
+    ["delivery", replaced.delivery ?? deliveryModule, { types: { pages: {} }, precompress: false, sitemap: false, robots: false, dependencies: { render, indexesDelayMs: delayMs, backoffSeconds: [retrySeconds] }, ...delivery }],
     ["redirects", redirectsModule, { waitForDelivery: asking }],
   ];
   const kestrel = await boot({
-    config: { modules: modules.map(([use, , config]) => ({ use, config })), triggers: triggersOf(asking), http: null },
+    config: { modules: modules.map(([use, , config]) => ({ use, config })), triggers: triggersOf(asking, render), http: null },
     modules: Object.fromEntries(modules.map(([use, module]) => [use, module])),
     pipelines: pipelinesOf(asking, queued),
     logger,

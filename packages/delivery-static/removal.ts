@@ -323,7 +323,9 @@ export function createRemoval(rt: Runtime) {
           logger.error("delivery/static: could not remove the files of a render that lost, the next recovery pass tries again", { path: entry?.path, ...errorData(settled.error) });
           if (entry !== null && "output" in entry) await rt.retries.noteLate(entry, settled.error);
         }
-        if (isErr(settled) || (!settled.value.complete && !old)) {
+        const looked = entry !== null && "output" in entry ? await rt.servedat.lookAgain(entry.output) : ok();
+        if (isErr(looked)) logger.error("delivery/static: could not look again for the pages that link to a page, the next recovery pass tries again", { path: entry?.path, ...errorData(looked.error) });
+        if (isErr(settled) || isErr(looked) || (!settled.value.complete && !old)) {
           kept += 1;
           continue;
         }

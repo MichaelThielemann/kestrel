@@ -2595,7 +2595,7 @@ describe("delivery/static dependencies: the orphan sweep", () => {
 });
 
 describe("delivery/static dependencies: links by internal object reference", () => {
-  it("a broken link to a document whose id a kestrel: string cannot carry marks its reader once the target is published", async () => {
+  it("a broken link to a document whose id a kestrel: string cannot carry marks its reader once the target is delivered", async () => {
     const h = await harness();
     await seed(h);
     const targetId = "ziel_1";
@@ -2605,6 +2605,8 @@ describe("delivery/static dependencies: links by internal object reference", () 
     expect(h.html("/verweis")).toContain('"broken":true');
     expectOk(await h.content.update("pages", targetId, { status: "published" }, { locale: "de" }));
     expectOk(await h.delivery.markDependents("pages", [targetId]));
+    expect(await h.marked()).not.toContain(`${linker}/de`);
+    expectOk(await h.delivery.publish("pages", targetId));
     expect(await h.marked()).toContain(`${linker}/de`);
   });
 });
