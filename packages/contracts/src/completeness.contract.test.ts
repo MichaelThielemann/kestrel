@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import type { Completeness } from "./completeness.ts";
 
-/** What is required inside a value, and which places are texts, as the suite tells it to the provider under test. */
+/** What is required and what is declared inside a value, and which places are texts, as the suite tells it to the provider under test. */
 export interface RequiredPlaces {
   /** The members of an object that must hold a value. */
   required?: readonly string[];
@@ -12,6 +12,10 @@ export interface RequiredPlaces {
   entries?: RequiredPlaces;
   /** The members of an object that hold a text or `null`. */
   texts?: readonly string[];
+  /** The only members an object can have; without it every member is declared. */
+  known?: readonly string[];
+  /** What holds for an object by the text in its member `type`; an object with another text there is no part of the field. */
+  kinds?: Readonly<Record<string, RequiredPlaces>>;
 }
 
 /** A provider under test. */
@@ -30,6 +34,15 @@ const FIELDS: Readonly<Record<string, RequiredPlaces>> = {
   "notes.inherited": { required: ["toString", "constructor"] },
   "notes.remark": { members: { rows: { entries: {} } } },
   "notes.cards": { entries: { required: ["title"], texts: ["title", "caption"], members: { link: { texts: ["label"] }, rows: { entries: { texts: ["label"] } } } } },
+  "notes.blocks": {
+    entries: {
+      kinds: {
+        text: { known: ["type", "text", "rows"], required: ["text"], members: { rows: { entries: { known: ["label", "a/b"] } } } },
+        box: { known: ["type", "children"], members: { children: { entries: { kinds: { text: { known: ["type", "text"] } } } } } },
+      },
+    },
+  },
+  "notes.link": { known: ["url", "label"] },
 };
 
 const FULL = { title: "Hours", count: 0, done: false, tags: ["a"] };
@@ -201,6 +214,63 @@ export function completenessContractTests(make: (fields: Readonly<Record<string,
         if (!Array.isArray(oversized)) return;
         const value = [{ title: "" }, ...boundaryCast<unknown[]>(oversized, "host")];
         expect(without(value)).toBe(value);
+      });
+    });
+
+    describe("withoutUndeclared", () => {
+      const declared = (value: unknown, target = "notes.blocks") => completeness.withoutUndeclared(target, value);
+
+      it("leaves out an entry of a kind that is gone, at every depth, with all that stands inside it", () => {
+        const text = { type: "text", text: "a" };
+        expect(declared([text, { type: "gone", children: [text] }, { type: "box", children: [{ type: "box", children: [] }, text] }])).toEqual({ value: [text, { type: "box", children: [text] }] });
+      });
+
+      it("leaves out a member the object around it does not know, in a row too", () => {
+        expect(declared([{ type: "text", text: "a", old: { deep: [1] }, rows: [{ label: "x", old: 1 }, { "a/b": 1, old: null }] }])).toEqual({ value: [{ type: "text", text: "a", rows: [{ label: "x" }, { "a/b": 1 }] }] });
+        expect(declared({ url: "/a", old: "" }, "notes.link")).toEqual({ value: { url: "/a" } });
+      });
+
+      it("leaves out a hidden block as a whole when it does not know the mark `hidden`, so that no hidden block comes back as a visible one", () => {
+        const text = (name: string, hidden?: unknown) => ({ type: "text", text: name, ...(hidden === undefined ? {} : { hidden }) });
+        const value = [text("a"), text("b", true), { type: "box", children: [text("c", true), text("d", false)], hidden: "true" }, { type: "box", children: [text("e")], hidden: true }];
+        expect(declared(value)).toEqual({ value: [text("a"), { type: "box", children: [text("d")] }] });
+        expect(declared([{ type: "text", text: "a", rows: [{ label: "x", hidden: true }] }])).toEqual({ value: [{ type: "text", text: "a", rows: [{ label: "x" }] }] });
+        expect(declared([{ title: "a", hidden: true }], "notes.body")).toEqual({ value: [{ title: "a", hidden: true }] });
+      });
+
+      it("keeps what breaks another rule: an empty required place, an entry of another shape, an object without a kind", () => {
+        const value = [{ type: "text", text: "" }, "loose", 3, null, { text: "a" }];
+        expect(declared(value)).toEqual({ value });
+      });
+
+      it("keeps every member of an object that is open", () => {
+        const value = [{ title: "a", anything: { inside: [{ type: "gone" }] } }];
+        expect(declared(value, "notes.body")).toEqual({ value });
+      });
+
+      it("answers the same object where there is nothing to leave out, and an empty value as it is", () => {
+        const value = [{ type: "text", text: "a" }];
+        expect(declared(value)).toHaveProperty("value", value);
+        const answer = declared(value);
+        expect("value" in answer && answer.value).toBe(value);
+        for (const empty of [null, undefined, "", []]) expect(declared(empty)).toEqual({ value: empty });
+      });
+
+      it("leaves the value as it was", () => {
+        const value = [{ type: "gone" }, { type: "text", text: "a", old: 1 }];
+        const before = structuredClone(value);
+        expect(declared(value)).toEqual({ value: [{ type: "text", text: "a" }] });
+        expect(value).toEqual(before);
+      });
+
+      it("answers a value larger than it looks into as unread, with a cause and a fix", () => {
+        if (oversized === undefined) return;
+        for (const target of ["notes.blocks", "notes.remark"]) expect(declared(oversized, target)).toEqual({ unread: { cause: expect.stringMatching(/\S/) as unknown, fix: expect.stringMatching(/\S/) as unknown } });
+      });
+
+      it("throws for a target it does not know, also for a null value", () => {
+        expect(() => declared([], "notes.nope")).toThrow();
+        expect(() => declared(null, "notes.nope")).toThrow();
       });
     });
   });

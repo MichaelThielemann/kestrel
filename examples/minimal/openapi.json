@@ -11644,6 +11644,7 @@
                                 "asset-invalid",
                                 "reserved",
                                 "no-path",
+                                "value-too-large",
                                 "paths-replaced"
                               ],
                               "description": "why the error beside it came about; absent when the cause is not known. A later minor release may add values, and a client treats one it does not know as an absent one"
@@ -11702,6 +11703,7 @@
                                 "asset-invalid",
                                 "reserved",
                                 "no-path",
+                                "value-too-large",
                                 "paths-replaced"
                               ],
                               "description": "why the error beside it came about; absent when the cause is not known. A later minor release may add values, and a client treats one it does not know as an absent one"
@@ -11764,6 +11766,7 @@
                                 "asset-invalid",
                                 "reserved",
                                 "no-path",
+                                "value-too-large",
                                 "paths-replaced"
                               ],
                               "description": "why the error beside it came about; absent when the cause is not known. A later minor release may add values, and a client treats one it does not know as an absent one"
@@ -11822,6 +11825,7 @@
                                 "asset-invalid",
                                 "reserved",
                                 "no-path",
+                                "value-too-large",
                                 "paths-replaced"
                               ],
                               "description": "why the error beside it came about; absent when the cause is not known. A later minor release may add values, and a client treats one it does not know as an absent one"
@@ -12120,6 +12124,7 @@
                                   "asset-invalid",
                                   "reserved",
                                   "no-path",
+                                  "value-too-large",
                                   "paths-replaced"
                                 ],
                                 "description": "why the error beside it came about; absent when the cause is not known. A later minor release may add values, and a client treats one it does not know as an absent one"
@@ -12448,6 +12453,7 @@
                           "asset-invalid",
                           "reserved",
                           "no-path",
+                          "value-too-large",
                           "paths-replaced"
                         ],
                         "description": "why the error beside it came about; absent when the cause is not known. A later minor release may add values, and a client treats one it does not know as an absent one"
@@ -12563,6 +12569,7 @@
                           "asset-invalid",
                           "reserved",
                           "no-path",
+                          "value-too-large",
                           "paths-replaced"
                         ],
                         "description": "why the error beside it came about; absent when the cause is not known. A later minor release may add values, and a client treats one it does not know as an absent one"
@@ -22772,7 +22779,7 @@
     "/pages": {
       "get": {
         "operationId": "listPages",
-        "summary": "Identify the caller if a valid token is present; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account → Requires permission pages.read → List pages → Leave every hidden block (hidden: true) and its subtree out of body of the pages result, one document or each item of a list; everything else passes through → Add _paths (locale → path) to the pages result, reachable paths only → Keep only the pages fields the caller may see: anonymousFields.pages without an identity or a configured role; otherwise everything when one of its roles has no field grant for pages, else the union of its roles' grants and the anonymous one; a caller kept to a grant may sort only by a field it names whole or by id, createdAt and updatedAt, and may search only the fields it names whole when the listing before this step reports the fields it searched",
+        "summary": "Identify the caller if a valid token is present; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account → Requires permission pages.read → List pages → Leave every hidden block (hidden: true) and its subtree out of body of the pages result, one document or each item of a list; everything else passes through → Leave out of the pages result, one document or each item of a list, what the schemas of its json fields no longer declare: blocks of a type that is gone, and members taken out of a block, a row or a slot. For what visitors read, never for a read somebody edits from: a save would delete what it left out → Add _paths (locale → path) to the pages result, reachable paths only → Keep only the pages fields the caller may see: anonymousFields.pages without an identity or a configured role; otherwise everything when one of its roles has no field grant for pages, else the union of its roles' grants and the anonymous one; a caller kept to a grant may sort only by a field it names whole or by id, createdAt and updatedAt, and may search only the fields it names whole when the listing before this step reports the fields it searched",
         "tags": [
           "pages"
         ],
@@ -22782,6 +22789,7 @@
           "authz.require:pages.read",
           "content.list:pages?status=published",
           "site.omitHiddenBlocks:pages?field=body",
+          "content.dropUndeclared:pages",
           "site.attachPaths:pages?reachable",
           "authz.fields:pages?shape=list"
         ],
@@ -22872,6 +22880,16 @@
           },
           "403": {
             "description": "a state-changing request authenticated by the session cookie is not from the same origin; missing permission pages.read; no field grant on pages for a caller without an identity or a configured role",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "a value of the document is too large to look for such parts (`details.reason` `value-too-large`, with `type`, `id` and `field`); a list goes without the document",
             "content": {
               "application/json": {
                 "schema": {
@@ -23597,7 +23615,7 @@
       },
       "get": {
         "operationId": "readPage",
-        "summary": "Identify the caller if a valid token is present; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account → Requires permission pages.read → One pages document → Leave every hidden block (hidden: true) and its subtree out of body of the pages result, one document or each item of a list; everything else passes through → Add _paths (locale → path) to the pages result, reachable paths only → Keep only the pages fields the caller may see: anonymousFields.pages without an identity or a configured role; otherwise everything when one of its roles has no field grant for pages, else the union of its roles' grants and the anonymous one",
+        "summary": "Identify the caller if a valid token is present; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account → Requires permission pages.read → One pages document → Leave every hidden block (hidden: true) and its subtree out of body of the pages result, one document or each item of a list; everything else passes through → Leave out of the pages result, one document or each item of a list, what the schemas of its json fields no longer declare: blocks of a type that is gone, and members taken out of a block, a row or a slot. For what visitors read, never for a read somebody edits from: a save would delete what it left out → Add _paths (locale → path) to the pages result, reachable paths only → Keep only the pages fields the caller may see: anonymousFields.pages without an identity or a configured role; otherwise everything when one of its roles has no field grant for pages, else the union of its roles' grants and the anonymous one",
         "tags": [
           "pages"
         ],
@@ -23607,6 +23625,7 @@
           "authz.require:pages.read",
           "content.get:pages?status=published",
           "site.omitHiddenBlocks:pages?field=body",
+          "content.dropUndeclared:pages",
           "site.attachPaths:pages?reachable",
           "authz.fields:pages?shape=item"
         ],
@@ -23686,7 +23705,7 @@
             }
           },
           "404": {
-            "description": "not found",
+            "description": "not found; a value of the document is too large to look for such parts (`details.reason` `value-too-large`, with `type`, `id` and `field`); a list goes without the document",
             "content": {
               "application/json": {
                 "schema": {
@@ -25506,7 +25525,7 @@
     "/settings": {
       "get": {
         "operationId": "getSettings",
-        "summary": "Identify the caller if a valid token is present; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account → Requires permission settings.read → One settings document → Keep only the settings fields the caller may see: anonymousFields.settings without an identity or a configured role; otherwise everything when one of its roles has no field grant for settings, else the union of its roles' grants and the anonymous one",
+        "summary": "Identify the caller if a valid token is present; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account → Requires permission settings.read → One settings document → Leave out of the settings result, one document or each item of a list, what the schemas of its json fields no longer declare: blocks of a type that is gone, and members taken out of a block, a row or a slot. For what visitors read, never for a read somebody edits from: a save would delete what it left out → Keep only the settings fields the caller may see: anonymousFields.settings without an identity or a configured role; otherwise everything when one of its roles has no field grant for settings, else the union of its roles' grants and the anonymous one",
         "tags": [
           "settings"
         ],
@@ -25515,6 +25534,7 @@
           "authn.identifyUser",
           "authz.require:settings.read",
           "content.get:settings",
+          "content.dropUndeclared:settings",
           "authz.fields:settings?shape=item"
         ],
         "parameters": [
@@ -25576,6 +25596,16 @@
           },
           "403": {
             "description": "a state-changing request authenticated by the session cookie is not from the same origin; missing permission settings.read; no field grant on settings for a caller without an identity or a configured role",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "a value of the document is too large to look for such parts (`details.reason` `value-too-large`, with `type`, `id` and `field`); a list goes without the document",
             "content": {
               "application/json": {
                 "schema": {
@@ -26030,7 +26060,7 @@
     "/site/{path}": {
       "get": {
         "operationId": "resolvePage",
-        "summary": "Identify the caller if a valid token is present; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account → Requires permission pages.read → End the pipeline with { redirect: { to, status, maxAge? } } on an editor rule or an automatic redirect (a moved document's old path); maxAge is on automatic ones only; pass through otherwise → Resolve a site path to a pages document (default locale unprefixed) → Leave every hidden block (hidden: true) and its subtree out of body of the pages result, one document or each item of a list; everything else passes through → Replace internal kestrel:<type>:<id> references in the pages document with public paths (_links map added) → Keep only the pages fields the caller may see: anonymousFields.pages without an identity or a configured role; otherwise everything when one of its roles has no field grant for pages, else the union of its roles' grants and the anonymous one",
+        "summary": "Identify the caller if a valid token is present; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account → Requires permission pages.read → End the pipeline with { redirect: { to, status, maxAge? } } on an editor rule or an automatic redirect (a moved document's old path); maxAge is on automatic ones only; pass through otherwise → Resolve a site path to a pages document (default locale unprefixed) → Leave every hidden block (hidden: true) and its subtree out of body of the pages result, one document or each item of a list; everything else passes through → Leave out of the pages result, one document or each item of a list, what the schemas of its json fields no longer declare: blocks of a type that is gone, and members taken out of a block, a row or a slot. For what visitors read, never for a read somebody edits from: a save would delete what it left out → Replace internal kestrel:<type>:<id> references in the pages document with public paths (_links map added) → Keep only the pages fields the caller may see: anonymousFields.pages without an identity or a configured role; otherwise everything when one of its roles has no field grant for pages, else the union of its roles' grants and the anonymous one",
         "tags": [
           "site"
         ],
@@ -26041,6 +26071,7 @@
           "redirects.lookup",
           "site.resolve:pages?home=home&status=published&fallback=true",
           "site.omitHiddenBlocks:pages?field=body",
+          "content.dropUndeclared:pages",
           "site.resolveLinks:pages?home=home&status=published&fallback=true",
           "authz.fields:pages?shape=item"
         ],
@@ -26107,7 +26138,7 @@
             }
           },
           "404": {
-            "description": "no page at this path",
+            "description": "no page at this path; a value of the document is too large to look for such parts (`details.reason` `value-too-large`, with `type`, `id` and `field`); a list goes without the document",
             "content": {
               "application/json": {
                 "schema": {
@@ -30635,8 +30666,7 @@
             },
             "description": "per locale: required localized fields present"
           }
-        },
-        "required": []
+        }
       },
       "getSettings.anonymous": {
         "type": "object",

@@ -28,6 +28,7 @@ export const DELIVERY_REASONS = {
   "asset-invalid": "an asset of the renderer has no path, an empty one or one that contains `..`",
   reserved: "the path lies under a reserved path",
   "no-path": "the document has no address in the language",
+  "value-too-large": "a field of the document is too large to look for parts the site no longer declares, so the document stands in no output",
   "paths-replaced": "the stored paths are being replaced, by this process or another one; the render waits, counts no attempt and goes on by itself",
 } as const;
 

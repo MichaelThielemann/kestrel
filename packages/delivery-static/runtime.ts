@@ -11,6 +11,7 @@ import type { Config } from "./types.ts";
 import { createBase } from "./base.ts";
 import { createChanges } from "./changes.ts";
 import { createCommit } from "./commit.ts";
+import type { unreadReport } from "@michaelthielemann/kestrel-contracts/helpers/declared";
 import { createCopies } from "./copies.ts";
 import { createDatafiles } from "./datafiles.ts";
 import type { MediaProviders } from "./datamedia.ts";
@@ -128,6 +129,8 @@ export interface Env extends MediaProviders {
   searchCollections: readonly SearchCollectionPlan[];
   uploadedAssets: Set<string>;
   warnedUnread: Set<string>;
+  /** Logs that an entry stands in no output because of a value that is too large. */
+  leftOut: ReturnType<typeof unreadReport>;
   state: RuntimeState;
 }
 

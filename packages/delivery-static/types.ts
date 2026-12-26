@@ -1,5 +1,6 @@
 import type { z } from "zod";
 import type { Blobstore } from "@michaelthielemann/kestrel-contracts/blobstore";
+import type { Completeness } from "@michaelthielemann/kestrel-contracts/completeness";
 import type { Content } from "@michaelthielemann/kestrel-contracts/content";
 import type { DeliveredPath, DocumentLocale } from "@michaelthielemann/kestrel-contracts/deliveredPaths";
 import type { KestrelError, Result } from "@michaelthielemann/kestrel-contracts/errors";
@@ -298,6 +299,8 @@ export interface MovedPath {
 
 export interface DeliveryDeps {
   content: Content;
+  /** Knows what the site declares inside `json` fields: anything else in them stands in no output. Without it everything counts as declared. */
+  completeness?: Completeness | undefined;
   /** With `pathsCurrent`, no links are resolved while it fails, so nothing is rendered from older paths. */
   site: Site & { pathsCurrent?: () => Promise<Result<void, SiteError>> };
   renderer: Renderer;

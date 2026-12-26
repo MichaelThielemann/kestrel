@@ -22,6 +22,13 @@ A type's `omitHiddenBlocks` (`types: { pages: { omitHiddenBlocks: ["body"] } }`)
 renderer gets the document without the blocks marked `hidden: true` there, filtered before the links are resolved, so
 neither the page nor `_links` names what only a hidden block holds. Without it every block is passed on. Setup fails for
 a named field that is not a `json` field of the type.
+With a `completeness@1` provider, such as `validate-jsonschema`, everything this module writes, the pages, `_links`, the data
+files, the search index and `llms-full.txt`, goes without what the schemas of the `json` fields no longer declare: blocks of
+a type that is gone and members taken out of a block, a row or a slot. A block that is hidden without its schema declaring
+`hidden` is left out as a whole, and a page whose `seo.noindex` is not declared stays out of the index files. A document with a value above `maxDepth` or `maxNodes` of
+the provider cannot be looked through. It stands in none of these files, neither does an entry of a data file that would
+inherit such a value from the default language. Its page goes offline with `state: "error"` and `reason` `value-too-large`, and
+the `error` and the log name the field, the cause and the fix. A raised limit alone brings no page back: publish it again.
 `delivery.publish` takes the document id from `result.id` when present, else from the event
 payload's `id`, so it also runs as the first step of a pipeline an event triggers; it merges
 `_delivery` into the result instead of replacing it. `delivery.unpublish` does the same with
@@ -1246,7 +1253,7 @@ address that is still online, and the entry may no longer exist, so that no edit
 `error` is the text the publish status shows, since a renderer can name one failed part per line: as many lines as fit
 into 1000 characters, then `<n> more` for the others. `reason` is that of this `error`, one of the [reasons](#reasons), and
 is left out when the cause is not known. `failedPath` and `failedAsset` are those of the publish status, and are left out for a `"removal"`. `attemptsLeft: 0` means that no attempt is planned, because they
-are used up or because the failure is not repeated (`no public path`); a `"removal"` is still tried by every recovery
+are used up or because the failure is not repeated (`no public path` and `value-too-large`); a `"removal"` is still tried by every recovery
 pass. `withoutText` names the pages that llms-full.txt, as its last export wrote it, lists without their text because their
 elements nest too deep to be converted: the first 20 as `{ type, docId, locale, path }`, and `total` counts all of them.
 
@@ -1272,7 +1279,7 @@ Not included: CDN invalidation, a sitemap index for more than 50 000 URLs.
 
 <!-- kestrel-docs:start -->
 ## Generated from the manifest
-`@michaelthielemann/kestrel-delivery-static` – module `delivery/static`: provides no contract; requires `content@1`, `renderer@2`, `blobstore@1`, `persistence@2`, `site@1`; optional `events@1`, `media@1`, `media-view@1`, `images@1`.
+`@michaelthielemann/kestrel-delivery-static` – module `delivery/static`: provides no contract; requires `content@1`, `renderer@2`, `blobstore@1`, `persistence@2`, `site@1`; optional `events@1`, `media@1`, `media-view@1`, `images@1`, `completeness@1`.
 
 | Config | Type | Required | Default |
 |---|---|---|---|
@@ -1389,6 +1396,7 @@ renderer that throws gives `render-threw`.
 | `asset-invalid` | an asset of the renderer has no path, an empty one or one that contains `..` |
 | `reserved` | the path lies under a reserved path |
 | `no-path` | the document has no address in the language |
+| `value-too-large` | a field of the document is too large to look for parts the site no longer declares, so the document stands in no output |
 | `paths-replaced` | the stored paths are being replaced, by this process or another one; the render waits, counts no attempt and goes on by itself |
 
 `PUBLISH_ALL_REASONS` lists the values of `details.reason` when `delivery.publishAll` answers 503 and rendered nothing, because

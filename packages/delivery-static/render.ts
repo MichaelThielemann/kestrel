@@ -1,12 +1,13 @@
 import { randomUUID } from "node:crypto";
 import { publishedLocale } from "@michaelthielemann/kestrel-contracts/helpers/content-locale";
-import { omitHiddenBlocksIn } from "@michaelthielemann/kestrel-contracts/helpers/blocks";
+import { unreadSentence, VALUE_TOO_LARGE } from "@michaelthielemann/kestrel-contracts/helpers/declared";
 import { err, isErr, ok, type KestrelError, type Result } from "@michaelthielemann/kestrel-contracts/errors";
 import type { RenderInput, RenderOutcome as RendererOutcome, RenderOutput, RendererError } from "@michaelthielemann/kestrel-contracts/renderer2";
 import { errorData, logWarn } from "@michaelthielemann/kestrel/logger";
 import { observeReads, type ObservedRead } from "@michaelthielemann/kestrel/reads";
 import { copyKeyOf, gzipBytes, isCompressible } from "./compress.ts";
 import { sha256 } from "./encoding.ts";
+import { PUBLISH_AGAIN, unreadOf } from "./declared.ts";
 import { statusIdOf, type OutputRef } from "./keys.ts";
 import { KEPT_HASHES, STATUS } from "./constants.ts";
 import type { Delivery, DeliveryError, Failure, Flight, PublishStatus, RenderOutcome, RenderUpload, StatusRow, Withheld, Work } from "./types.ts";
@@ -136,7 +137,6 @@ export function createRender(rt: Runtime) {
   };
 
   const renderLocale = async (flight: Flight, type: string, id: string, locale: string | undefined): Promise<Result<RenderOutcome, DeliveryError>> => {
-    const tc = typeConfig(type);
     const output: OutputRef = { type, docId: id, locale: locale ?? "" };
     const found = await readRow(type, id, output.locale);
     if (isErr(found)) return found;
@@ -145,10 +145,15 @@ export function createRender(rt: Runtime) {
     const rules = siteRules(type);
     const viewResult = await publishedLocale(content, type, id, locale, rules.filter, { fallback: config.fallback });
     if (isErr(viewResult)) return err(transientOnly(viewResult.error, "content@1"));
-    const view = viewResult.value === null || tc.omitHiddenBlocks === undefined ? viewResult.value : omitHiddenBlocksIn(viewResult.value, tc.omitHiddenBlocks);
+    const view = viewResult.value;
     if (!view) {
       if (before?.state === "deleted") return ok({ status: null, failure: null });
       return rt.commit.commit(flight, output, before, renderId, { state: "draft", path: null, error: null }, { renderPath: null, written: {}, set: { kind: "none" }, failure: null });
+    }
+    const unread = unreadOf(view);
+    if (unread !== undefined) {
+      rt.env.leftOut({ type, id, ...(locale === undefined ? {} : { locale }) }, unread, view.updatedAt);
+      return rt.commit.commit(flight, output, before, renderId, { state: "error", path: null, error: unreadSentence({ type, id }, unread, PUBLISH_AGAIN), reason: VALUE_TOO_LARGE }, { renderPath: null, written: {}, set: { kind: "empty" }, failure: null });
     }
     const options = { ...(locale === undefined ? {} : { locale }), rules };
     const linkScope = await observeReads(() => site.resolveLinks(type, view, options));

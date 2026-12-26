@@ -49,6 +49,7 @@ describe("site wiring", { timeout: 30_000 }, () => {
       "redirects.lookup",
       "site.resolve:pages?home=home&status=published&fallback=true",
       "site.omitHiddenBlocks:pages?field=body",
+      "content.dropUndeclared:pages",
       "site.resolveLinks:pages?home=home&status=published&fallback=true",
       "authz.fields:pages?shape=item",
     ]);

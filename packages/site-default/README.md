@@ -31,7 +31,8 @@ above and the module stores nothing.
 fields of the result, with its subtree, using `omitHiddenBlocks` from `@michaelthielemann/kestrel-contracts/helpers/blocks`;
 it reads one document or each item of a `{ items }` list and changes nothing else. `field` is its only argument, given once; an
 unknown key, type or field, a repeated `field` and a field that is not `json` fail the boot, and so does the step when it runs after
-`site.resolveLinks` in a pipeline. It needs no `routes`. Put it in public reads only, never in a read an editor saves
+`site.resolveLinks` in a pipeline. `content.dropUndeclared` of `content-default` has to stand between the two, since it can
+take the mark `hidden` off a block, and the boot refuses every other order. It needs no `routes`. Put it in public reads only, never in a read an editor saves
 from; hidden means not delivered, not confidential (see `docs/contracts.md`).
 Not included: rendering, redirects (see delivery-static, redirects-default).
 

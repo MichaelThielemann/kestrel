@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { err, isErr, ok, type Result } from "@michaelthielemann/kestrel-contracts/errors";
 import { publishedLocale } from "@michaelthielemann/kestrel-contracts/helpers/content-locale";
+import { unreadOf } from "./declared.ts";
 import { statusIdOf, type OutputRef } from "./keys.ts";
 import type { DeliveryError, Flight, PendingRemoval, RenderNote, RenderOutcome, StatusRow, Target, Work } from "./types.ts";
 import { ALL_OUTPUTS, DEPENDENCY_SETS, REMARKABLE, STATUS } from "./constants.ts";
@@ -19,7 +20,7 @@ export function createCommit(rt: Runtime) {
     const options = { ...(output.locale === "" ? {} : { locale: output.locale }), rules };
     const view = await publishedLocale(content, output.type, output.docId, options.locale, rules.filter, { fallback: config.fallback });
     if (isErr(view)) return err(transientOnly(view.error, "content@1"));
-    if (view.value === null) return ok(path !== null);
+    if (view.value === null || unreadOf(view.value) !== undefined) return ok(path !== null);
     const linked = await site.resolveLinks(output.type, view.value, options);
     if (isErr(linked)) return err(transientOnly(linked.error, "site@1"));
     return ok(site.pathOf(output.type, linked.value, options) !== path);

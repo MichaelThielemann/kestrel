@@ -8,10 +8,12 @@ import { observeReads, unobserved, type ObservedRead } from "@michaelthielemann/
 import { DATA_FORMAT_VERSION, type DataItem, type DataMedia, type DataValue } from "./data-format.ts";
 import type { ReadMedia } from "./datamedia.ts";
 import { cutJson, plainCopy, type CollectionPlan, type DataSource, type FieldPlan } from "./dataplan.ts";
+import { unreadOf } from "./declared.ts";
 import { canonicalJson } from "./dependencies.ts";
 import { nextTurn } from "./encoding.ts";
 import { chunks } from "./helpers.ts";
 import { stoppedFailure } from "./ownedfiles.ts";
+import type { Env } from "./runtime.ts";
 
 const READ_PAGE = 500;
 const LINK_CHUNK = 200;
@@ -34,6 +36,8 @@ export interface DataItemsDeps {
   /** Told once per file about a named json member that held more than a plain value. */
   unnamed(collection: string, path: string): void;
   media: ReadMedia;
+  /** Told about each entry the file goes without because of a value that is too large. */
+  leftOut: Env["leftOut"];
   stopping(): boolean;
 }
 
@@ -98,16 +102,26 @@ export function createDataItems(deps: DataItemsDeps): ReadItems {
     }
     const entries: Entry[] = [];
     for (const doc of docs) {
+      const unread = unreadOf(doc);
+      if (unread !== undefined) {
+        deps.leftOut({ type: plan.type, id: doc.id, ...at(locale) }, unread, doc.updatedAt);
+        continue;
+      }
       const path = paths.get(doc.id);
       if (plan.page && path === undefined) continue;
       const filled: Record<string, string> = {};
+      const theirs = inherited.get(doc.id);
+      const inherits = (name: string): boolean => theirs !== undefined && isEmpty(doc[name]) && plan.localized.has(name);
       const read = (name: string): unknown => {
-        const own = doc[name];
-        if (!isEmpty(own) || !plan.localized.has(name) || source === undefined) return own;
-        const theirs = inherited.get(doc.id)?.[name];
-        if (!isEmpty(theirs)) filled[name] = source;
-        return theirs;
+        if (theirs === undefined || source === undefined || !inherits(name)) return doc[name];
+        if (!isEmpty(theirs[name])) filled[name] = source;
+        return theirs[name];
       };
+      const lost = theirs === undefined ? undefined : [...plan.required, ...wanted].flatMap((name) => (inherits(name) ? (unreadOf(theirs, name) ?? []) : []))[0];
+      if (theirs !== undefined && lost !== undefined) {
+        deps.leftOut({ type: plan.type, id: doc.id, ...at(source ?? "") }, lost, theirs.updatedAt);
+        continue;
+      }
       if (plan.required.some((name) => isEmpty(read(name)))) continue;
       entries.push({ id: doc.id, values: Object.fromEntries(wanted.map((name) => [name, read(name)])), filled, path });
     }

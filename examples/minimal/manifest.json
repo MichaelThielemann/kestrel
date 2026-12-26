@@ -2449,6 +2449,7 @@
         "content.selectAllTrash",
         "content.selectExpiredTrash",
         "content.purgeTrash",
+        "content.dropUndeclared",
         "content.expect",
         "content.complete",
         "content.planComplete",
@@ -3596,7 +3597,8 @@
         "events@1",
         "media@1",
         "media-view@1",
-        "images@1"
+        "images@1",
+        "completeness@1"
       ],
       "config": {
         "schema": {
@@ -19511,6 +19513,30 @@
       }
     },
     {
+      "name": "content.dropUndeclared",
+      "module": "content/default",
+      "factory": true,
+      "description": {
+        "effect": "none",
+        "summary": "Leave out of the <arg> result, one document or each item of a list, what the schemas of its json fields no longer declare: blocks of a type that is gone, and members taken out of a block, a row or a slot. For what visitors read, never for a read somebody edits from: a save would delete what it left out",
+        "reads": [
+          "result"
+        ],
+        "writes": [
+          "result"
+        ],
+        "extendsItems": {
+          "type": "object",
+          "properties": {},
+          "required": []
+        },
+        "errors": {
+          "404": "a value of the document is too large to look for such parts (`details.reason` `value-too-large`, with `type`, `id` and `field`); a list goes without the document"
+        },
+        "atomicSafe": true
+      }
+    },
+    {
       "name": "content.expect",
       "module": "content/default",
       "factory": true,
@@ -22880,6 +22906,7 @@
                       "asset-invalid",
                       "reserved",
                       "no-path",
+                      "value-too-large",
                       "paths-replaced"
                     ],
                     "description": "why the error beside it came about; absent when the cause is not known. A later minor release may add values, and a client treats one it does not know as an absent one"
@@ -22995,6 +23022,7 @@
                       "asset-invalid",
                       "reserved",
                       "no-path",
+                      "value-too-large",
                       "paths-replaced"
                     ],
                     "description": "why the error beside it came about; absent when the cause is not known. A later minor release may add values, and a client treats one it does not know as an absent one"
@@ -23126,6 +23154,7 @@
                   "asset-invalid",
                   "reserved",
                   "no-path",
+                  "value-too-large",
                   "paths-replaced"
                 ],
                 "description": "why the error beside it came about; absent when the cause is not known. A later minor release may add values, and a client treats one it does not know as an absent one"
@@ -23241,6 +23270,7 @@
                   "asset-invalid",
                   "reserved",
                   "no-path",
+                  "value-too-large",
                   "paths-replaced"
                 ],
                 "description": "why the error beside it came about; absent when the cause is not known. A later minor release may add values, and a client treats one it does not know as an absent one"
@@ -23915,6 +23945,7 @@
                         "asset-invalid",
                         "reserved",
                         "no-path",
+                        "value-too-large",
                         "paths-replaced"
                       ],
                       "description": "why the error beside it came about; absent when the cause is not known. A later minor release may add values, and a client treats one it does not know as an absent one"
@@ -23973,6 +24004,7 @@
                         "asset-invalid",
                         "reserved",
                         "no-path",
+                        "value-too-large",
                         "paths-replaced"
                       ],
                       "description": "why the error beside it came about; absent when the cause is not known. A later minor release may add values, and a client treats one it does not know as an absent one"
@@ -24035,6 +24067,7 @@
                         "asset-invalid",
                         "reserved",
                         "no-path",
+                        "value-too-large",
                         "paths-replaced"
                       ],
                       "description": "why the error beside it came about; absent when the cause is not known. A later minor release may add values, and a client treats one it does not know as an absent one"
@@ -24093,6 +24126,7 @@
                         "asset-invalid",
                         "reserved",
                         "no-path",
+                        "value-too-large",
                         "paths-replaced"
                       ],
                       "description": "why the error beside it came about; absent when the cause is not known. A later minor release may add values, and a client treats one it does not know as an absent one"
@@ -24316,6 +24350,7 @@
                           "asset-invalid",
                           "reserved",
                           "no-path",
+                          "value-too-large",
                           "paths-replaced"
                         ],
                         "description": "why the error beside it came about; absent when the cause is not known. A later minor release may add values, and a client treats one it does not know as an absent one"
@@ -33454,6 +33489,7 @@
                             "asset-invalid",
                             "reserved",
                             "no-path",
+                            "value-too-large",
                             "paths-replaced"
                           ],
                           "description": "why the error beside it came about; absent when the cause is not known. A later minor release may add values, and a client treats one it does not know as an absent one"
@@ -33512,6 +33548,7 @@
                             "asset-invalid",
                             "reserved",
                             "no-path",
+                            "value-too-large",
                             "paths-replaced"
                           ],
                           "description": "why the error beside it came about; absent when the cause is not known. A later minor release may add values, and a client treats one it does not know as an absent one"
@@ -33574,6 +33611,7 @@
                             "asset-invalid",
                             "reserved",
                             "no-path",
+                            "value-too-large",
                             "paths-replaced"
                           ],
                           "description": "why the error beside it came about; absent when the cause is not known. A later minor release may add values, and a client treats one it does not know as an absent one"
@@ -33632,6 +33670,7 @@
                             "asset-invalid",
                             "reserved",
                             "no-path",
+                            "value-too-large",
                             "paths-replaced"
                           ],
                           "description": "why the error beside it came about; absent when the cause is not known. A later minor release may add values, and a client treats one it does not know as an absent one"
@@ -35822,6 +35861,30 @@
             },
             "errors": {
               "400": "unknown locale"
+            },
+            "atomicSafe": true
+          }
+        },
+        {
+          "spec": "content.dropUndeclared:settings",
+          "name": "content.dropUndeclared",
+          "module": "content/default",
+          "description": {
+            "effect": "none",
+            "summary": "Leave out of the settings result, one document or each item of a list, what the schemas of its json fields no longer declare: blocks of a type that is gone, and members taken out of a block, a row or a slot. For what visitors read, never for a read somebody edits from: a save would delete what it left out",
+            "reads": [
+              "result"
+            ],
+            "writes": [
+              "result"
+            ],
+            "extendsItems": {
+              "type": "object",
+              "properties": {},
+              "required": []
+            },
+            "errors": {
+              "404": "a value of the document is too large to look for such parts (`details.reason` `value-too-large`, with `type`, `id` and `field`); a list goes without the document"
             },
             "atomicSafe": true
           }
@@ -40701,6 +40764,30 @@
           }
         },
         {
+          "spec": "content.dropUndeclared:pages",
+          "name": "content.dropUndeclared",
+          "module": "content/default",
+          "description": {
+            "effect": "none",
+            "summary": "Leave out of the pages result, one document or each item of a list, what the schemas of its json fields no longer declare: blocks of a type that is gone, and members taken out of a block, a row or a slot. For what visitors read, never for a read somebody edits from: a save would delete what it left out",
+            "reads": [
+              "result"
+            ],
+            "writes": [
+              "result"
+            ],
+            "extendsItems": {
+              "type": "object",
+              "properties": {},
+              "required": []
+            },
+            "errors": {
+              "404": "a value of the document is too large to look for such parts (`details.reason` `value-too-large`, with `type`, `id` and `field`); a list goes without the document"
+            },
+            "atomicSafe": true
+          }
+        },
+        {
           "spec": "site.attachPaths:pages?reachable",
           "name": "site.attachPaths",
           "module": "site/default",
@@ -42610,6 +42697,7 @@
                       "asset-invalid",
                       "reserved",
                       "no-path",
+                      "value-too-large",
                       "paths-replaced"
                     ],
                     "description": "why the error beside it came about; absent when the cause is not known. A later minor release may add values, and a client treats one it does not know as an absent one"
@@ -42725,6 +42813,7 @@
                       "asset-invalid",
                       "reserved",
                       "no-path",
+                      "value-too-large",
                       "paths-replaced"
                     ],
                     "description": "why the error beside it came about; absent when the cause is not known. A later minor release may add values, and a client treats one it does not know as an absent one"
@@ -43984,6 +44073,7 @@
                               "asset-invalid",
                               "reserved",
                               "no-path",
+                              "value-too-large",
                               "paths-replaced"
                             ],
                             "description": "why the error beside it came about; absent when the cause is not known. A later minor release may add values, and a client treats one it does not know as an absent one"
@@ -45102,6 +45192,7 @@
                           "asset-invalid",
                           "reserved",
                           "no-path",
+                          "value-too-large",
                           "paths-replaced"
                         ],
                         "description": "why the error beside it came about; absent when the cause is not known. A later minor release may add values, and a client treats one it does not know as an absent one"
@@ -45217,6 +45308,7 @@
                           "asset-invalid",
                           "reserved",
                           "no-path",
+                          "value-too-large",
                           "paths-replaced"
                         ],
                         "description": "why the error beside it came about; absent when the cause is not known. A later minor release may add values, and a client treats one it does not know as an absent one"
@@ -46471,6 +46563,30 @@
               "properties": {},
               "required": []
             }
+          }
+        },
+        {
+          "spec": "content.dropUndeclared:pages",
+          "name": "content.dropUndeclared",
+          "module": "content/default",
+          "description": {
+            "effect": "none",
+            "summary": "Leave out of the pages result, one document or each item of a list, what the schemas of its json fields no longer declare: blocks of a type that is gone, and members taken out of a block, a row or a slot. For what visitors read, never for a read somebody edits from: a save would delete what it left out",
+            "reads": [
+              "result"
+            ],
+            "writes": [
+              "result"
+            ],
+            "extendsItems": {
+              "type": "object",
+              "properties": {},
+              "required": []
+            },
+            "errors": {
+              "404": "a value of the document is too large to look for such parts (`details.reason` `value-too-large`, with `type`, `id` and `field`); a list goes without the document"
+            },
+            "atomicSafe": true
           }
         },
         {
@@ -49875,6 +49991,30 @@
               "properties": {},
               "required": []
             }
+          }
+        },
+        {
+          "spec": "content.dropUndeclared:pages",
+          "name": "content.dropUndeclared",
+          "module": "content/default",
+          "description": {
+            "effect": "none",
+            "summary": "Leave out of the pages result, one document or each item of a list, what the schemas of its json fields no longer declare: blocks of a type that is gone, and members taken out of a block, a row or a slot. For what visitors read, never for a read somebody edits from: a save would delete what it left out",
+            "reads": [
+              "result"
+            ],
+            "writes": [
+              "result"
+            ],
+            "extendsItems": {
+              "type": "object",
+              "properties": {},
+              "required": []
+            },
+            "errors": {
+              "404": "a value of the document is too large to look for such parts (`details.reason` `value-too-large`, with `type`, `id` and `field`); a list goes without the document"
+            },
+            "atomicSafe": true
           }
         },
         {

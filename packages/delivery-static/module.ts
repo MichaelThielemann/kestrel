@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { BLOBSTORE } from "@michaelthielemann/kestrel-contracts/blobstore";
+import { COMPLETENESS } from "@michaelthielemann/kestrel-contracts/completeness";
 import { CONTENT } from "@michaelthielemann/kestrel-contracts/content";
 import type { DocumentLocale } from "@michaelthielemann/kestrel-contracts/deliveredPaths";
 import { EVENTS } from "@michaelthielemann/kestrel-contracts/events";
@@ -203,14 +204,14 @@ export default defineModule({
   name: "delivery/static",
   provides: [],
   requires: [CONTENT, RENDERER, BLOBSTORE, PERSISTENCE, SITE],
-  optional: [EVENTS, MEDIA, MEDIA_VIEW, IMAGES],
+  optional: [EVENTS, MEDIA, MEDIA_VIEW, IMAGES, COMPLETENESS],
   instanceState: DELIVERY_INSTANCE_STATE,
   emits: [OUTPUT_STALE, INDEXES_STALE, LLMS_STALE, SEARCH_STALE, DATA_STALE, PATHS_CHANGED],
   configSchema,
 
   async setup(config, deps): Promise<Instance> {
     const db = maskedPersistence(deps.get(PERSISTENCE));
-    const delivery = await createDeliveryStatic(config, { content: deps.get(CONTENT), site: deps.get(SITE), renderer: deps.get(RENDERER), blobs: deps.get(BLOBSTORE), db, sharedStore: db.exclusive === false, logger: deps.logger, events: deps.find(EVENTS), media: deps.find(MEDIA), mediaView: deps.find(MEDIA_VIEW), images: deps.find(IMAGES), localStart: deps.localStart === true });
+    const delivery = await createDeliveryStatic(config, { content: deps.get(CONTENT), completeness: deps.find(COMPLETENESS), site: deps.get(SITE), renderer: deps.get(RENDERER), blobs: deps.get(BLOBSTORE), db, sharedStore: db.exclusive === false, logger: deps.logger, events: deps.find(EVENTS), media: deps.find(MEDIA), mediaView: deps.find(MEDIA_VIEW), images: deps.find(IMAGES), localStart: deps.localStart === true });
     return { ...delivery, logger: deps.logger, render: config.dependencies.render, llmsFull: config.llms.full, search: config.search.enabled, dataCollections: Object.keys(config.data.collections), dataMedia: mediaFieldsOf(planData(config, deps.get(CONTENT).model())) };
   },
 

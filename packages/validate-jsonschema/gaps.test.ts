@@ -6,6 +6,7 @@ import { completenessContractTests, type RequiredPlaces } from "@michaelthielema
 import { createFakeCompleteness } from "@michaelthielemann/kestrel-contracts/testing/fakeCompleteness";
 import { VALIDATE } from "@michaelthielemann/kestrel-contracts/validate";
 import { boot, defineModule } from "@michaelthielemann/kestrel";
+import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import { silentLogger } from "@michaelthielemann/kestrel/logger";
 import { z } from "zod";
 import { createValidator, SchemaLoadError, type Validator } from "./impl.ts";
@@ -20,6 +21,8 @@ type Schema = Record<string, unknown>;
 const make = (schemas: Record<string, Schema | string>, limits: { maxDepth?: number; maxNodes?: number; watch?: boolean } = {}): Promise<Validator> =>
   createValidator({ schemas, maxDepth: 32, maxNodes: 20_000, ...limits }, dir, silentLogger);
 
+const ofKind = (type: string, kind: Schema): Schema => ({ ...kind, type: "object", properties: { ...boundaryCast<Schema>(kind.properties, "host"), type: { const: type } } });
+
 function schemaOf(places: RequiredPlaces): Schema {
   const properties = Object.fromEntries<Schema>([
     ...(places.texts ?? []).map((name): [string, Schema] => [name, { type: ["string", "null"] }]),
@@ -27,7 +30,9 @@ function schemaOf(places: RequiredPlaces): Schema {
   ]);
   return {
     ...(places.required === undefined ? {} : { "x-kestrel-filled": places.required }),
-    ...(places.members === undefined && places.texts === undefined ? {} : { properties }),
+    ...(places.members === undefined && places.known === undefined && places.texts === undefined ? {} : { properties: { ...Object.fromEntries((places.known ?? []).map((name) => [name, {}])), ...properties } }),
+    ...(places.known === undefined ? {} : { additionalProperties: false }),
+    ...(places.kinds === undefined ? {} : { oneOf: Object.entries(places.kinds).map(([type, kind]) => ofKind(type, schemaOf(kind))) }),
     ...(places.entries === undefined ? {} : { items: schemaOf(places.entries) }),
   };
 }

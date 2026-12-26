@@ -39,11 +39,11 @@
       "addedIn": "6.0.1"
     },
     "completeness.contract.test.ts": {
-      "hash": "ad1d7a667f784a181484b62ad4ac8740c6fc95a6e06d53fb8b13b58cd741bd06",
+      "hash": "a4b0e567c601d0c7436a33082cb697879008f2906f91c07501f01cf671787f2f",
       "addedIn": "Unreleased"
     },
     "completeness.ts": {
-      "hash": "293b8a5dccd5505d3bc4c0ab60203fc27f4ec6438903506c4388f8cc0437dd62",
+      "hash": "5317c8d036273bff27a1918973235d883d11a5ac779a7214d4f3eafac06adb07",
       "addedIn": "Unreleased"
     },
     "content.contract.test.ts": {

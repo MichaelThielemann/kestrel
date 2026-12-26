@@ -14,6 +14,7 @@ import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import { stepFactory, type Context } from "@michaelthielemann/kestrel/context";
 import { defineModule } from "@michaelthielemann/kestrel/defineModule";
 import { KestrelBootError } from "@michaelthielemann/kestrel/errors";
+import type { Logger } from "@michaelthielemann/kestrel/logger";
 import { isErr, ok } from "@michaelthielemann/kestrel/result";
 import "@michaelthielemann/kestrel-contracts/transferContext";
 import "@michaelthielemann/kestrel-contracts/authn";
@@ -21,6 +22,7 @@ import "@michaelthielemann/kestrel-contracts/searchedFields";
 import "@michaelthielemann/kestrel-contracts/keptFields";
 import { createContentDefault, LOCALE_CODE, SYSTEM_FIELDS, type ContentDefault } from "./impl.ts";
 import { expectStep } from "./expect.step.ts";
+import { dropUndeclaredStep, dropUndeclaredTexts } from "./undeclared.step.ts";
 import { planCompleteStep } from "./complete.plan.ts";
 import { completeStep, completeTexts, INCOMPLETE_OUTPUT } from "./complete.step.ts";
 import { checkCompleteWiring } from "./complete.wiring.ts";
@@ -75,7 +77,7 @@ export const configSchema = z
     for (const problem of [...liveWhenConfigProblems(model, config), ...indexConfigProblems(model, config.indexes), ...acknowledgementProblems(model, config)]) ctx.addIssue({ code: "custom", path: problem.path, message: problem.message });
   });
 
-type ContentInstance = ContentDefault & { settling: Settling; maxLimit: number; defaultLimit: number; rejectNullRequired: boolean; liveWhen: LiveWhenConfig; completeness?: Completeness; deletePipelineRuns?: DeletePipelineRuns };
+type ContentInstance = ContentDefault & { logger: Logger; settling: Settling; maxLimit: number; defaultLimit: number; rejectNullRequired: boolean; liveWhen: LiveWhenConfig; completeness?: Completeness; deletePipelineRuns?: DeletePipelineRuns };
 
 function argumentProblems(model: ContentModel, type: string, raw: Record<string, string>, verb: string): string[] {
   const definition = Object.hasOwn(model.types, type) ? model.types[type] : undefined;
@@ -321,6 +323,15 @@ function describeContent(content: ContentInstance) {
       errors: { 400: expectArgument(arg).optional ? `missing id for a given ${EXPECTED}` : `missing id, or missing ${EXPECTED}`, 404: "not found", 409: STALE },
       atomicSafe: true,
     }),
+    dropUndeclared: (type: string) => ({
+      effect: "none" as const,
+      summary: dropUndeclaredTexts(type).summary,
+      reads: ["result"],
+      writes: ["result"],
+      extendsItems: { type: "object", properties: {}, required: [] },
+      errors: { 404: dropUndeclaredTexts(type).refusal },
+      atomicSafe: true,
+    }),
     complete: (arg: string) => completeTexts(arg).origin === "import" ? ({
       effect: "read" as const,
       summary: completeTexts(arg).summary,
@@ -378,7 +389,7 @@ export default defineModule({
     const emptyTexts = emptyTextsOf(model, completeness, true);
     const created = await createContentDefault(model, db, Date.now, { emptyTexts, rejectNullRequired: config.rejectNullRequired, indexes: config.indexes, acknowledged: { renames: config.renames, dropped: config.dropped, droppedLocales: config.droppedLocales }, ...(config.trashRetentionDays === undefined ? {} : { trashRetentionDays: config.trashRetentionDays, trashRecordsActor: config.trashRecordsActor }) });
     const settling = await createSettling({ model, db, completeness, emptyTexts, logger: deps.logger });
-    return { ...created, settling, ...(completeness === undefined ? {} : { completeness }), maxLimit: config.maxLimit, defaultLimit: config.defaultLimit ?? config.maxLimit, rejectNullRequired: config.rejectNullRequired, liveWhen: { liveWhen: config.liveWhen, unfilteredPipelines: config.unfilteredPipelines } };
+    return { ...created, logger: deps.logger, settling, ...(completeness === undefined ? {} : { completeness }), maxLimit: config.maxLimit, defaultLimit: config.defaultLimit ?? config.maxLimit, rejectNullRequired: config.rejectNullRequired, liveWhen: { liveWhen: config.liveWhen, unfilteredPipelines: config.unfilteredPipelines } };
   },
 
   attach: (content, kestrel) => {
@@ -502,6 +513,7 @@ export default defineModule({
     selectAllTrash: selectAllTrashStep(content),
     selectExpiredTrash: selectExpiredTrashStep(content),
     purgeTrash: purgeTrashStep(content),
+    dropUndeclared: dropUndeclaredStep(content),
     expect: expectStep(content),
     complete: completeStep(content),
     planComplete: planCompleteStep(content),

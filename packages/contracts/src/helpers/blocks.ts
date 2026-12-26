@@ -21,20 +21,17 @@ export function isHiddenBlock(node: unknown): boolean {
   return isObject(node) && Object.hasOwn(node, HIDDEN_BLOCK_KEY) && node[HIDDEN_BLOCK_KEY] === true;
 }
 
-function withVisibleSlots<T>(node: T): T {
-  if (!isObject(node) || !isObject(node.slots)) return node;
-  let changed = false;
-  const slots: Record<string, unknown> = {};
-  for (const [name, children] of Object.entries(node.slots)) {
-    if (!Array.isArray(children)) {
-      slots[name] = children;
-      continue;
+function visibleParents(nodes: readonly unknown[]): Record<string, unknown>[] {
+  const parents: Record<string, unknown>[] = [];
+  const open: (readonly unknown[])[] = [nodes];
+  for (let list = open.pop(); list !== undefined; list = open.pop()) {
+    for (const node of list) {
+      if (isHiddenBlock(node) || !isObject(node) || !isObject(node.slots)) continue;
+      parents.push(node);
+      for (const children of Object.values(node.slots)) if (Array.isArray(children)) open.push(children);
     }
-    const kept = omitHiddenBlocks(children);
-    if (kept.length !== children.length || kept.some((child, index) => child !== children[index])) changed = true;
-    slots[name] = kept;
   }
-  return changed ? { ...node, slots } : node;
+  return parents;
 }
 
 /**
@@ -42,10 +39,30 @@ function withVisibleSlots<T>(node: T): T {
  * its hidden nodes: every node {@link isHiddenBlock} answers `true` for is removed together with its whole subtree,
  * at any depth of `slots`. Everything else is kept as it is: a slot whose children are all hidden stays as an empty
  * array, and a value that is not a node, a `slots` that is not an object and a slot that is not an array pass through.
- * The input is never changed; a node whose subtree changed is a copy, every other node is the same object.
+ * The input is never changed; a node whose subtree changed is a copy, every other node is the same object. It needs no
+ * call stack of the depth of the tree.
  */
 export function omitHiddenBlocks<T>(nodes: readonly T[]): T[] {
-  return nodes.filter((node) => !isHiddenBlock(node)).map(withVisibleSlots);
+  const changedSlots = new Map<unknown, Record<string, unknown>>();
+  const visible = <N>(children: readonly N[]): N[] =>
+    children
+      .filter((node) => !isHiddenBlock(node))
+      .map((node) => {
+        const slots = changedSlots.get(node);
+        return slots === undefined || !isObject(node) ? node : { ...node, slots };
+      });
+  for (const parent of visibleParents(nodes).reverse()) {
+    if (!isObject(parent.slots)) continue;
+    const slots: Record<string, unknown> = {};
+    let changed = false;
+    for (const [name, children] of Object.entries(parent.slots)) {
+      const kept = Array.isArray(children) ? visible<unknown>(children) : children;
+      if (Array.isArray(children) && Array.isArray(kept) && (kept.length !== children.length || kept.some((child, index) => child !== children[index]))) changed = true;
+      slots[name] = kept;
+    }
+    if (changed) changedSlots.set(parent, slots);
+  }
+  return visible(nodes);
 }
 
 /**

@@ -6,7 +6,7 @@ import eventsInmemory from "@michaelthielemann/kestrel-events-inmemory";
 import { createContentDefault } from "@michaelthielemann/kestrel-content-default/impl";
 import type { ContentModel } from "@michaelthielemann/kestrel-contracts/content";
 import { createFakePersistence } from "@michaelthielemann/kestrel-contracts/testing/fakePersistence";
-import { expectErr } from "@michaelthielemann/kestrel-contracts/testing/result";
+import { expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
 import persistenceSqlite from "@michaelthielemann/kestrel-persistence-sqlite";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import { createContext } from "@michaelthielemann/kestrel/context";
@@ -129,13 +129,15 @@ describe("site/default: site.omitHiddenBlocks", () => {
     expect(items).toEqual([expect.objectContaining({ body: [text("a")], _paths: { "": "/start" } })]);
   });
 
-  it("names the entry and the field when the blocks of a stored value nest too deep to be read", async () => {
+  it("takes blocks of any depth", async () => {
     const levels = 100_000;
-    const body: unknown = JSON.parse(`${'[{"type":"box","slots":{"main":'.repeat(levels)}[]${"}}]".repeat(levels)}`);
+    const body: unknown = JSON.parse(`${'[{"type":"box","slots":{"main":'.repeat(levels)}[{"hidden":true}]${"}}]".repeat(levels)}`);
     const site = createSiteDefault(await createContentDefault(MODEL, createFakePersistence()));
     const step = siteModule.steps!(site).omitHiddenBlocks("pages?field=body");
-    const failed = expectErr(await step({ ...createContext({ trigger: http }), result: { items: [{ id: "p0", body: [] }, { id: "p1", body }], total: 2 } }), "INTERNAL");
-    expect(failed).toMatchObject({ message: expect.stringContaining('site/default: pages/p1 cannot be read because of its field "body"') as unknown, details: { reason: "value-too-deep", type: "pages", id: "p1", field: "body", limit: 512 } });
+    const { result } = boundaryCast<{ result: unknown }>(expectOk(await step({ ...createContext({ trigger: http }), result: { items: [{ id: "p1", body }], total: 1 } })), "host");
+    let left = boundaryCast<{ items: { body: unknown }[] }>(result, "json").items[0]?.body;
+    for (let level = 0; level < levels; level += 1) left = boundaryCast<{ slots: { main: unknown } }[]>(left, "json")[0]?.slots.main;
+    expect(left).toEqual([]);
   });
 
   it("passes a document through whose field holds no array", async () => {
@@ -175,5 +177,18 @@ describe("site/default: site.omitHiddenBlocks wiring", () => {
   it("refuses a pipeline where it runs after site.resolveLinks", async () => {
     const late = definePipeline({ name: "resolvePage", steps: [`site.resolve:pages?${PUBLISHED}`, `site.resolveLinks:pages?${PUBLISHED}`, "site.omitHiddenBlocks:pages?field=body"] });
     await expect(bootWith([late])).rejects.toThrow(/pipeline "resolvePage": site\.omitHiddenBlocks:pages\?field=body must run before site\.resolveLinks:pages\?home=home&status=published/);
+  });
+
+  it("takes content.dropUndeclared only between the two, and refuses every other order with the reason", async () => {
+    const [omit, drop, links] = ["site.omitHiddenBlocks:pages?field=body", "content.dropUndeclared:pages", `site.resolveLinks:pages?${PUBLISHED}`];
+    const pipeline = (...rest: string[]) => definePipeline({ name: "resolvePage", steps: [`site.resolve:pages?${PUBLISHED}`, ...rest] });
+    await expect(bootWith([pipeline(links, drop)])).rejects.toThrow(`pipeline "resolvePage": ${drop} must run before ${links}, or _links names targets that only content the site no longer declares links to`);
+    await expect(bootWith([pipeline(drop, omit, links)])).rejects.toThrow(`pipeline "resolvePage": ${omit} must run before ${drop}, which can take the mark "hidden" off a block`);
+    for (const steps of [[omit, drop, links], [drop, links], [omit, links]]) await (await bootWith([pipeline(...steps)])).stop();
+  });
+
+  it("takes the steps of two types in any order", async () => {
+    const steps = ["content.get:settings", "content.dropUndeclared:settings", `site.resolveLinks:settings?${PUBLISHED}`, `site.resolve:pages?${PUBLISHED}`, "site.omitHiddenBlocks:pages?field=body", "content.dropUndeclared:pages"];
+    await (await bootWith([definePipeline({ name: "resolvePage", steps })])).stop();
   });
 });

@@ -1,3 +1,4 @@
+import { HIDDEN_BLOCK_KEY, isHiddenBlock } from "./blocks.ts";
 import { declaresType, isSchemaNode, typeTag, type SchemaNode } from "./json-schema.ts";
 import type { SchemaMark } from "./schema-marks.ts";
 import type { PatternMatcher } from "./value-rules.ts";
@@ -97,7 +98,9 @@ export interface SchemaWalk {
   undeclared(value: unknown): UndeclaredPlace[];
   /**
    * `value` without the parts {@link SchemaWalk.undeclared} names: members and entries are left out, and a `value` that
-   * is such a part itself becomes `null`. Nothing to leave out answers `value` itself, which is never changed.
+   * is such a part itself becomes `null`. A hidden block whose mark `hidden` is such a member is left out as a whole, or
+   * it would be taken for a visible one, also at a place of `prefixItems`, where the entries behind it move up. So the
+   * answer is for giving out, never for saving. Nothing to leave out answers `value` itself, which is never changed.
    */
   withoutUndeclared(value: unknown): unknown;
   /** The nodes `node` leads to by `$ref`, itself first. */
@@ -159,13 +162,19 @@ function beyondAny(a: Beyond, b: Beyond): Beyond {
   return new Map([...a].map(([key, inner]): [string | number, Beyond] => [key, beyondAny(inner, b.get(key) ?? DECLARED)]).filter(([, beyond]) => isWhole(beyond) || beyond.size > 0));
 }
 
+const LEFT_OUT = Symbol("a part that is left out as a whole");
+
+function losesItsHiddenMark(value: unknown, beyond: ReadonlyMap<string | number, Beyond>): boolean {
+  return isWhole(beyond.get(HIDDEN_BLOCK_KEY) ?? DECLARED) && isHiddenBlock(value) && isSchemaNode(value) && typeof value.type === "string";
+}
+
 function without(value: unknown, beyond: Beyond): unknown {
-  if (isWhole(beyond)) return null;
+  if (isWhole(beyond) || losesItsHiddenMark(value, beyond)) return LEFT_OUT;
   if (beyond.size === 0 || typeof value !== "object" || value === null) return value;
-  const isKept = (key: string | number): boolean => !isWhole(beyond.get(key) ?? DECLARED);
-  const inner = (key: string | number, part: unknown): unknown => without(part, beyond.get(key) ?? DECLARED);
-  if (Array.isArray(value)) return value.flatMap((entry: unknown, index) => (isKept(index) ? [inner(index, entry)] : []));
-  return Object.fromEntries(Object.entries(value).filter(([key]) => isKept(key)).map(([key, member]: [string, unknown]) => [key, inner(key, member)]));
+  const kept = Object.entries(value)
+    .map(([name, part]: [string, unknown]): [string, unknown] => [name, without(part, beyond.get(Array.isArray(value) ? Number(name) : name) ?? DECLARED)])
+    .filter(([, part]) => part !== LEFT_OUT);
+  return Array.isArray(value) ? kept.map(([, part]) => part) : Object.fromEntries(kept);
 }
 
 function placesOf(value: unknown, beyond: Beyond, path: ValuePath): UndeclaredPlace[] {
@@ -521,7 +530,10 @@ function createWalk(given: SchemaNode, matches: PatternMatcher): SchemaWalk {
 
   return {
     undeclared: (value) => placesOf(value, beyondOf(value), []),
-    withoutUndeclared: (value) => without(value, beyondOf(value)),
+    withoutUndeclared(value) {
+      const kept = without(value, beyondOf(value));
+      return kept === LEFT_OUT ? null : kept;
+    },
     chainOf,
     fixedOf,
     membersOf,

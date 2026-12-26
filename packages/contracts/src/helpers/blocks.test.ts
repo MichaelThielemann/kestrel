@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import { blockFieldProblem, countHiddenBlocks, HIDDEN_BLOCK_KEY, HIDDEN_BLOCK_SCHEMA, hiddenBlockArgument, hiddenBlockCounts, isHiddenBlock, OMIT_HIDDEN_BLOCKS_STEP, omitHiddenBlocks, omitHiddenBlocksIn } from "./blocks.ts";
 
 const text = (id: string, extra: Record<string, unknown> = {}) => ({ id, type: "text", props: { text: id }, ...extra });
@@ -74,6 +75,14 @@ describe("helpers/blocks", () => {
     expect(result).not.toBe(tree);
     expect(result[0]).toBe(untouched);
     expect(result[1]).not.toBe(tree[1]);
+  });
+
+  it("takes a tree of any depth", () => {
+    let tree: unknown[] = [{ type: "text", hidden: true }, { type: "text" }];
+    for (let level = 0; level < 100_000; level += 1) tree = [{ type: "box", slots: { main: tree } }];
+    let kept: unknown = omitHiddenBlocks(tree);
+    for (let level = 0; level < 100_000; level += 1) kept = boundaryCast<{ slots: { main: unknown } }[]>(kept, "json")[0]?.slots.main;
+    expect(kept).toEqual([{ type: "text" }]);
   });
 
   it("filters the named array fields of a document and keeps every other field", () => {

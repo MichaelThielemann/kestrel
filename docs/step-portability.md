@@ -140,6 +140,7 @@ prefix).
 | `content.selectAllTrash` | none |
 | `content.selectExpiredTrash` | none |
 | `content.purgeTrash` | none |
+| `content.dropUndeclared` | none |
 | `content.expect` | none |
 | `content.complete` | none |
 | `content.planComplete` | none |

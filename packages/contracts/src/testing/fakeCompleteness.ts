@@ -1,5 +1,6 @@
-import type { Completeness } from "../completeness.ts";
+import type { Completeness, Declared } from "../completeness.ts";
 import type { RequiredPlaces } from "../completeness.contract.test.ts";
+import { HIDDEN_BLOCK_KEY, isHiddenBlock } from "../helpers/blocks.ts";
 import { isEmptyMember } from "../helpers/completeness.ts";
 import { isRecord } from "../helpers/guards.ts";
 
@@ -13,8 +14,34 @@ function sizeOf(value: unknown): number {
   return Object.values(value).reduce<number>((sum, child) => sum + sizeOf(child), 1);
 }
 
-function asksForPlaces({ required = [], members = {}, entries }: RequiredPlaces): boolean {
-  return required.length > 0 || Object.values(members).some(asksForPlaces) || (entries !== undefined && asksForPlaces(entries));
+function asksForPlaces({ required = [], members = {}, entries, kinds = {} }: RequiredPlaces): boolean {
+  return required.length > 0 || Object.values(members).some(asksForPlaces) || Object.values(kinds).some(asksForPlaces) || (entries !== undefined && asksForPlaces(entries));
+}
+
+const GONE = Symbol("a part of a kind the field does not have");
+
+function kindOf(places: RequiredPlaces, value: Readonly<Record<string, unknown>>): RequiredPlaces | typeof GONE {
+  if (places.kinds === undefined || typeof value.type !== "string") return places;
+  return Object.hasOwn(places.kinds, value.type) ? (places.kinds[value.type] ?? GONE) : GONE;
+}
+
+function declaredPart(places: RequiredPlaces, value: unknown): unknown {
+  if (Array.isArray(value)) {
+    const { entries } = places;
+    if (entries === undefined) return value;
+    const kept = value.map((entry: unknown) => declaredPart(entries, entry));
+    return kept.some((entry, index) => entry !== value[index]) ? kept.filter((entry) => entry !== GONE) : value;
+  }
+  if (!isRecord(value)) return value;
+  const kind = kindOf(places, value);
+  if (kind === GONE || (kind.known?.includes(HIDDEN_BLOCK_KEY) === false && isHiddenBlock(value) && typeof value.type === "string")) return GONE;
+  const members = Object.entries(value).flatMap(([name, member]): [string, unknown][] => {
+    if (kind.known?.includes(name) === false) return [];
+    const inside = kind.members !== undefined && Object.hasOwn(kind.members, name) ? kind.members[name] : undefined;
+    const kept = inside === undefined ? member : declaredPart(inside, member);
+    return kept === GONE ? [] : [[name, kept]];
+  });
+  return members.length < Object.keys(value).length || members.some(([name, member]) => member !== value[name]) ? Object.fromEntries(members) : value;
 }
 
 const escaped = (name: string): string => name.replaceAll("~", "~0").replaceAll("/", "~1");
@@ -25,12 +52,14 @@ function emptyPlaces(places: RequiredPlaces, value: unknown, at: string): string
     return entries === undefined ? [] : value.flatMap((entry, index) => emptyPlaces(entries, entry, `${at}/${index}`));
   }
   if (!isRecord(value)) return [];
-  const required = places.required ?? [];
+  const kind = kindOf(places, value);
+  if (kind === GONE) return [];
+  const required = kind.required ?? [];
   const names = [...Object.keys(value), ...required.filter((name) => !Object.hasOwn(value, name)).sort()];
   return names.flatMap((name) => {
     const path = `${at}/${escaped(name)}`;
     if (isEmptyMember(value, name)) return required.includes(name) ? [path] : [];
-    const member = places.members !== undefined && Object.hasOwn(places.members, name) ? places.members[name] : undefined;
+    const member = kind.members !== undefined && Object.hasOwn(kind.members, name) ? kind.members[name] : undefined;
     return member === undefined ? [] : emptyPlaces(member, value[name], path);
   });
 }
@@ -70,6 +99,12 @@ export function createFakeCompleteness(fields: Readonly<Record<string, RequiredP
     withoutEmptyTexts(target, value) {
       const places = placesOf(target);
       return options.maxNodes !== undefined && sizeOf(value) > options.maxNodes ? value : replaceEmptyTexts(places, value);
+    },
+    withoutUndeclared(target, value): Declared {
+      const places = placesOf(target);
+      if (options.maxNodes !== undefined && sizeOf(value) > options.maxNodes) return { unread: { cause: `holds more than ${options.maxNodes} values`, fix: "shorten it" } };
+      const kept = declaredPart(places, value);
+      return { value: kept === GONE ? null : kept };
     },
   };
 }

@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { createContentDefault } from "@michaelthielemann/kestrel-content-default/impl";
+import type { Completeness } from "@michaelthielemann/kestrel-contracts/completeness";
 import type { Blobstore } from "@michaelthielemann/kestrel-contracts/blobstore";
 import type { Content, ContentModel } from "@michaelthielemann/kestrel-contracts/content";
 import { customFailure, err, failure, ok, type Result } from "@michaelthielemann/kestrel-contracts/errors";
@@ -51,7 +52,8 @@ async function setUp(config: Record<string, unknown> = {}) {
   };
   const start = async () => {
     const refuses: { write?: unknown; delete?: unknown } = {};
-    const answers: { render: (format: string) => Promise<Answer>; read?: () => Promise<Result<never, DeliveryError>>; pathless: boolean } = { render: async () => html(), pathless: false };
+    const answers: { render: (format: string) => Promise<Answer>; read?: () => Promise<Result<never, DeliveryError>>; pathless: boolean; tooLarge: boolean } = { render: async () => html(), pathless: false, tooLarge: false };
+    const completeness: Completeness = { targets: () => ["pages.title"], gaps: () => ({ paths: [], total: 0 }), withoutEmptyTexts: (_target, value) => value, withoutUndeclared: (_target, value) => (answers.tooLarge ? { unread: { cause: "it is too large", fix: "shorten it" } } : { value }) };
     const blobs: Blobstore = {
       ...stored,
       put: async (...args) => ("write" in refuses ? err(storageFailure("blobstore: could not write the file", refuses.write)) : stored.put(...args)),
@@ -62,7 +64,7 @@ async function setUp(config: Record<string, unknown> = {}) {
     const site: Site = { ...paths, pathOf: (...args) => (answers.pathless ? null : paths.pathOf(...args)) };
     const renderer: Renderer = { formats: () => ["html", "pdf"], render: ({ format }) => answers.render(format) };
     const parsed = configSchema.parse({ movedFilesSeconds: 0, types: { pages: {} }, prefix: "site/", siteUrl: "https://example.org", reservedPaths: ["/media"], robots: { policy: "allow" }, llms: { full: true }, search: { enabled: true }, data: { collections: { pages: { liveWhen: { status: "published" }, fields: ["title"] } } }, orphanScanSeconds: null, ...config, dependencies: { render: "events", renderTimeoutSeconds: 1, claimTtlSeconds: 60, maxAttempts: 9 } });
-    const delivery = await createDeliveryStatic(parsed, { content: read, site, renderer, blobs, db, logger: silentLogger, events }, () => clock.at);
+    const delivery = await createDeliveryStatic(parsed, { content: read, completeness, site, renderer, blobs, db, logger: silentLogger, events }, () => clock.at);
     instances.push(delivery);
     const status = async (id: string): Promise<PublishStatus | undefined> => expectOk(await delivery.status("pages", id))[0];
     const listed = async () => expectOk(await delivery.readTypeStatus("pages")).failures.outputs;
@@ -90,6 +92,7 @@ const RENDERS: Array<[reason: string, slug: string, breaks: (s: Harness) => void
   ["asset-invalid", "a", (s) => void (s.answers.render = async () => html([{ path: "/../x.js", data: "1", contentType: "text/javascript" }]))],
   ["reserved", "media", () => {}],
   ["no-path", "a", (s) => void (s.answers.pathless = true)],
+  ["value-too-large", "a", (s) => void (s.answers.tooLarge = true)],
 ];
 
 describe("the reason of a failed render", () => {
@@ -105,7 +108,7 @@ describe("the reason of a failed render", () => {
     const failed = await s.publish(id);
     expect(failed).toMatchObject({ state: "error", error: expect.any(String) as unknown, reason });
     expect(await s.status(id)).toEqual(failed);
-    if (reason === "no-path") expect(failed).not.toHaveProperty("staleReason");
+    if (reason === "no-path" || reason === "value-too-large") expect(failed).not.toHaveProperty("staleReason");
     else expect(failed).toMatchObject({ staleError: expect.any(String) as unknown, staleReason: reason });
     expect(await s.listed()).toMatchObject([{ docId: id, what: "render", error: failed?.error, reason }]);
   });
@@ -121,7 +124,7 @@ describe("the reason of a failed render", () => {
     expect(await s.publish(id)).toMatchObject({ error: "a block failed", reason: "render-failed", staleError: "a block failed", staleReason: "render-failed" });
   });
 
-  it.each(["no-path", "reserved", "asset-reserved", "asset-invalid", "formats-disagree"])("is not %s because the renderer says so, which only the delivery can tell", async (reason) => {
+  it.each(["no-path", "value-too-large", "reserved", "asset-reserved", "asset-invalid", "formats-disagree"])("is not %s because the renderer says so, which only the delivery can tell", async (reason) => {
     const s = await setUp();
     const id = await s.create();
     s.answers.render = async () => err(customFailure("RENDER_FAILED", 500, "a block failed", { details: { reason } }));

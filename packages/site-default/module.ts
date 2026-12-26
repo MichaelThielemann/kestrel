@@ -26,7 +26,7 @@ import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 import { unreadableDepth } from "@michaelthielemann/kestrel-contracts/helpers/json-depth";
 import { isKept, refusedKept } from "@michaelthielemann/kestrel-contracts/helpers/kept-fields";
 import "@michaelthielemann/kestrel-contracts/keptFields";
-import { checkHiddenBlockOrder, hiddenBlockFields, omitHiddenBlocksFromResult } from "./hidden-blocks.ts";
+import { checkLeftOutOrder, hiddenBlockFields, omitHiddenBlocksFromResult } from "./hidden-blocks.ts";
 import { SITE_INSTANCE_STATE } from "./instanceState.ts";
 import { hidesAddress, namedFor, shownConflicts, withoutAddress } from "./shown.ts";
 import type { SiteReason } from "./reasons.ts";
@@ -337,7 +337,7 @@ export default defineModule({
   attach: (site, kestrel) => {
     const manifest = kestrel.describe();
     site.deletePipelineRuns = deletePipelineSteps(manifest, "site/default", ["site.refusals", "site.translationRefusals"]);
-    checkHiddenBlockOrder(manifest);
+    checkLeftOutOrder(manifest);
     if (site.paths) checkPathWiring(manifest, site.paths.config);
     const paths = site.paths;
     if (!paths) return;
@@ -508,14 +508,7 @@ export default defineModule({
     }),
     omitHiddenBlocks: stepFactory((arg: string) => {
       const fields = hiddenBlockFields(site.model(), arg);
-      const { target: type } = parseStepArgument(arg);
-      return async (ctx: Context) => {
-        try {
-          return ok({ ...ctx, result: omitHiddenBlocksFromResult(ctx.result, fields) });
-        } catch (thrown) {
-          return ctx.fail(unreadableDepth("site/default", type, ctx.result, thrown));
-        }
-      };
+      return async (ctx: Context) => ok({ ...ctx, result: omitHiddenBlocksFromResult(ctx.result, fields) });
     }),
     attachPaths: stepFactory((arg: string) => {
       const { target: type, fixed } = parseStepArgument(arg);

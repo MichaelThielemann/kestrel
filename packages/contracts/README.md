@@ -34,7 +34,8 @@ conditions: `createFakeWorkflow()` returns the contract plus the `transition` an
 `testing/fakeCompleteness` is an in-memory `completeness@1`: `createFakeCompleteness(fields, { maxNodes? })` looks into
 exactly the given fields, each described as `RequiredPlaces` (`required` members, `texts`, the members that are a text
 or `null`, `members` and `entries` below them),
-and it passes `completenessContractTests`. A value of more than `maxNodes` values counts as too large to look into.
+and it passes `completenessContractTests`. A value of more than `maxNodes` values counts as too large to look into. `known`
+members and the `kinds` of entries by `type` say what `withoutUndeclared` keeps; a place without them declares everything.
 `testing/inputFields` compares how like input fields treat the same values, at whatever level a test can reach: a schema,
 an endpoint, a form. `INPUT_PROBES` are the values (left out, `null`, blanks, HTML, control characters, one over the
 limit, a foreign type and more), `DATE_PROBES` two more for a field that takes a date. `probeInputField(field, send)` sends
@@ -198,6 +199,12 @@ that no validator judges, corrects it and answers `tooLong(where, field, text, l
 that carries one, with the reason `value-too-deep`; both are fast at any depth. A step that walks a stored value by recursion
 catches the `RangeError` of a deeper one and answers with `unreadableDepth(where, type, entry, thrown)`, which names the entry
 and the field; `visitValues(value, visit)` walks one of any depth.
+`helpers/declared` cuts a document down to what the site still declares: `declaredCut(completeness, type)` answers for a
+document `{ document, unread }`, with every field the `completeness@1` provider looks into without its undeclared parts, and
+in `unread` the fields that were too large for that, which hold `null`. A document with one must not be given out as if it
+were whole: `unreadSentence(entry, unread, afterwards?)` says why it is missing, and `unreadReport(logger, where, afterwards?)`
+logs that once for a state of an entry with the reason `VALUE_TOO_LARGE`; `afterwards` names a step that has to follow the
+fix. `DROP_UNDECLARED_STEP` names the step `content.dropUndeclared`.
 `helpers/blocks` is not a contract either: `HIDDEN_BLOCK_KEY` names the node key `hidden` of the page builder's block
 tree and `HIDDEN_BLOCK_SCHEMA` its schema `{ "const": true }`; `isHiddenBlock` holds only for an own `hidden` that is
 exactly `true`; `omitHiddenBlocks` answers a tree without its hidden nodes and their subtrees, at any depth of `slots`,

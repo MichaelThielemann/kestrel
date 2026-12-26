@@ -102,6 +102,7 @@ single type, `set` on a multi type, a filter on an unknown field).
 | `content.remove:<t>` | `params.id` | `result` | VALIDATION (missing id), TRANSIENT |
 | `content.removeTranslation:<t>` | `params.id` | `result` | VALIDATION, NOT_FOUND, CONFLICT, TRANSIENT |
 | `content.expect:<t>[?optional]` | `params.id` | – | VALIDATION, NOT_FOUND, CONFLICT (stale), TRANSIENT |
+| `content.dropUndeclared:<t>` | `result` | `result` | NOT_FOUND (`details.reason` `value-too-large`) |
 | `content.complete:<t>` | `params.id` (when there is one) | `payload`, for an entry from the trash only | VALIDATION (`details.reason` `incomplete`), TRANSIENT |
 
 `set`, `update` and `removeTranslation` take `?expectedUpdatedAt=` in the query: the `updatedAt` of the
@@ -486,13 +487,14 @@ rewriting (see site-default), versioning.
 | `content.selectAllTrash:<arg>` | Select every <arg> trash entry into result.entries for content.purgeTrash | – | `result` | – | { entries: object[], skipped: object[], … } | – | – | yes |
 | `content.selectExpiredTrash:<arg>` | Select the <arg> trash entries whose trashRetentionDays have run out into result.entries for content.purgeTrash | – | `result` | – | { entries: object[], skipped: object[], … } | – | – | yes |
 | `content.purgeTrash:<arg>` | Delete the <arg> entries a select step put in result.entries for good, and answer their ids in result.ids | `result` | `result` | – | { ids: string[], skipped: object[], … } | 400 no selection before it | – | yes |
+| `content.dropUndeclared:<arg>` | Leave out of the <arg> result, one document or each item of a list, what the schemas of its json fields no longer declare: blocks of a type that is gone, and members taken out of a block, a row or a slot. For what visitors read, never for a read somebody edits from: a save would delete what it left out | `result` | `result` | – | { … } | 404 a value of the document is too large to look for such parts (`details.reason` `value-too-large`, with `type`, `id` and `field`); a list goes without the document | – | yes |
 | `content.expect:<arg>` | Refuse the run unless the stored <arg> still has the updatedAt the caller read; writes nothing | `params.id` | – | ?expectedUpdatedAt (required): integer | – | 400 missing id, or missing expectedUpdatedAt; 404 not found; 409 expectedUpdatedAt is stale (details.reason "stale", details.updatedAt) | – | yes |
 | `content.complete:<arg>` | Refuse a write of <arg> after which a document stands live with an empty required field, its own or one inside a field; a draft and a document taken offline pass | `params.id?`, `params.locale?`, `payload` | `payload?`, `incompleteRestore?` | ?locale: "de" \| "en" | – | 400 a required field of a live document is empty (`details.reason` `incomplete`, the places in `details.gaps`), a text in HTML that a rule of its field cannot read (`details.reason` `markup-too-deep`, `frames-too-complex`), a `json` field with more than 512 lists and objects inside each other (`value-too-deep`), or an unknown locale | – | yes |
 | `content.planComplete:<arg>` | Judge a <arg> to import as content.complete with origin=import will, over the document importCheck names, and write the empty required fields of what would stand live to importGaps, with what becomes of the entry: it is written in the initial state, or not at all | `params.locale?`, `payload`, `importCheck`, `importedDocument?` | `importGaps?` | ?locale: "de" \| "en" | – | 400 unknown locale | – | yes |
 | `content.translationRefusals:<arg>` | With ?locale=, start result.translation: what the pipeline ?deletedBy names refuses the removal of that <arg> translation for | `params.id?`, `payload.locale?`, `result?` | `result.translation?` | ?locale: string | { translation?: object, … } | 400 unknown locale | – | yes |
 | `content.removeTranslation:<arg>` | Remove one translation of a <arg> (locale from the route or ?locale=); the document stays in its other locales | `params.id` | `result` | ?locale: "de" \| "en", expectedUpdatedAt: integer | { id: string, createdAt: number, updatedAt: number, _locales?: object, _translations?: object, … } | 400 unknown or missing locale; 404 document or translation not found; 409 last translation – remove the document; or expectedUpdatedAt is stale (details.reason "stale", details.updatedAt) | – | yes |
 
-Used by 21 of 150 pipelines in `examples/minimal`.
+Used by 22 of 150 pipelines in `examples/minimal`.
 
 <!-- kestrel-docs:end -->
 

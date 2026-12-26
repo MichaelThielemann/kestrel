@@ -12,6 +12,7 @@ export const CONTENT_REASONS = {
   incomplete: "a required field would hold nothing in a document that stands live",
   lastTranslation: "the translation to remove is the only one of its document",
   "value-too-deep": `more than ${JSON_DEPTH_LIMIT} lists and objects stand inside each other in a field`,
+  "value-too-large": "a field is too large to look for parts the site no longer declares, so the entry is not given out",
   "invalid-filter-value": "a filter value does not parse for its field",
   "unsupported-filter-operator": "a field does not take the filter operator",
   "conflicting-filter-operators": "one field is filtered by two operators",

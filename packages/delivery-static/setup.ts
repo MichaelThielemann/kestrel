@@ -1,9 +1,11 @@
 import type { Site } from "@michaelthielemann/kestrel-contracts/site";
 import { blockFieldProblem } from "@michaelthielemann/kestrel-contracts/helpers/blocks";
 import { isErr } from "@michaelthielemann/kestrel-contracts/errors";
+import { unreadReport } from "@michaelthielemann/kestrel-contracts/helpers/declared";
 import { logWarn } from "@michaelthielemann/kestrel/logger";
 import { DATA_DIRECTORY } from "./data-format.ts";
 import { checkMediaProviders } from "./datamedia.ts";
+import { declaredContent, PUBLISH_AGAIN } from "./declared.ts";
 import { planData } from "./dataplan.ts";
 import { planSearch } from "./searchplan.ts";
 import { validateLlmsConfig } from "./llms.ts";
@@ -26,7 +28,8 @@ function currentSite(site: DeliveryDeps["site"]): Site {
 }
 
 export async function prepareEnv(config: Config, deps: DeliveryDeps, now: () => number): Promise<Env> {
-  const { content, site, renderer, blobs, db, logger } = deps;
+  const { site, renderer, blobs, db, logger } = deps;
+  const content = declaredContent(deps.content, deps.completeness, { hiddenIn: (type) => (Object.hasOwn(config.types, type) ? config.types[type]?.omitHiddenBlocks : undefined), seoField: config.llms.seoField });
   const dependencies = config.dependencies;
   const model = content.model();
   const locales = model.locales ?? [];
@@ -134,6 +137,7 @@ export async function prepareEnv(config: Config, deps: DeliveryDeps, now: () => 
     searchCollections,
     uploadedAssets: new Set<string>(),
     warnedUnread: new Set<string>(),
+    leftOut: unreadReport(logger, "delivery/static", PUBLISH_AGAIN),
     state: createState(),
   };
 }

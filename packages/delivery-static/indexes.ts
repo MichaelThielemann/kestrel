@@ -7,6 +7,7 @@ import type { Filter } from "@michaelthielemann/kestrel-contracts/query";
 import { logWarn, type Logger } from "@michaelthielemann/kestrel/logger";
 import { createFileComparison, type FileComparison } from "./comparefiles.ts";
 import { ROBOTS_KEY, SITEMAP_KEY } from "./constants.ts";
+import { isNoindex } from "./declared.ts";
 import { nextTurn, sha256InSlices } from "./encoding.ts";
 import { createLlmsFull } from "./llmsfull.ts";
 import { createOwnedFiles, filesDigest, recordedDigest, stoppedFailure, WRITE_ROUNDS, type OwnedFileRecord, type OwnedFileRecords, type OwnedFilesConfig, type OwnedFilesDeps } from "./ownedfiles.ts";
@@ -256,7 +257,7 @@ export function createIndexFiles(config: IndexFilesConfig, deps: IndexFilesDeps)
     const field = (name: string): unknown => own[name] ?? inherited?.[name];
     const seo = field(config.llms.seoField);
     const meta = isRecord(seo) ? seo : {};
-    if (meta.noindex === true) return null;
+    if (isNoindex(own, config.llms.seoField) ?? isNoindex(inherited, config.llms.seoField)) return null;
     const description = text(meta.description);
     return {
       ...candidate,

@@ -1058,9 +1058,23 @@ section and later are checked against the rule reference.
   already are read as before, but an export with one fails and names the entry and the field. See `docs/upgrading.md`
   § JSON fields that nest deep.
   Upgrade rule: `data/deep-json`
+- `delivery-static`: with a `completeness@1` provider such as `validate-jsonschema`, the pages, the search index, `llms-full.txt`
+  and the data files go without what the schema of a `json` field does not declare: blocks of a type that is gone, and members
+  taken out of a block, a row or a slot. A component that shows a member nobody declared shows it no longer. Hidden blocks
+  and `noindex` pages stay out of the files they were kept out of, also where the schema does not declare the mark. An entry whose
+  value is above `maxDepth` or `maxNodes` of the provider is not delivered; its page goes offline with the reason
+  `value-too-large`, and the log names the entry, the field, the cause and the fix. Files written before keep the old content
+  until the page is rendered again. See `docs/upgrading.md` § Content the schemas no longer declare is not delivered.
+  Upgrade rule: none, by hand
 
 ### Added
 
+- `content-default`: the step `content.dropUndeclared:<type>` leaves out of a result, one document or a list, what the schemas of
+  its `json` fields do not declare any more. It belongs in every read of a visitor, behind `site.omitHiddenBlocks` and before
+  `site.resolveLinks`, and in none an editor saves from. A hidden block whose mark `hidden` is not declared is left out as a
+  whole. A document with a value too large to look into answers 404 with `details.reason` `value-too-large`.
+- `contracts`: `helpers/declared` has `declaredCut`, which cuts a document down to what the site declares, and
+  `unreadSentence` and `unreadReport` for an entry that cannot be given out.
 - `bulk-default`: `bulk.job` lists in `incomplete` and `unoffered` the restored entries that came back with empty required
   places or with values their choices do not offer, each with the places and the `documentId`.
 - `references-default`: the boot and `kestrel check` report a pipeline that saves a type with a `ref` field without
@@ -1408,7 +1422,8 @@ section and later are checked against the rule reference.
   many there are, `targets()` the fields it looks into. A missing member, `null`, `""` and `[]` hold nothing; `false`, `0`
   and blank text are values. The shared suite is `@michaelthielemann/kestrel-contracts/completeness.contract.test`,
   `testing/fakeCompleteness` an in-memory provider. `withoutEmptyTexts(target, value)` answers the value with `null` for
-  each empty text at a place that may be `null`. `helpers/completeness` has the rule itself, `isEmptyValue`,
+  each empty text at a place that may be `null`, `withoutUndeclared(target, value)` without the parts its schema does not
+  declare, or why the value is too large to look for them. `helpers/completeness` has the rule itself, `isEmptyValue`,
   `documentGaps` for a whole document and `incompleteIn` for one in several languages; it runs in a browser too.
 - `validate-jsonschema`: provides `completeness@1` beside `validate@1`, from two keywords of its schemas:
   `x-kestrel-filled` names the members of an object that must be filled before content goes live,

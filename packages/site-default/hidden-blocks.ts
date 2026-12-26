@@ -1,5 +1,6 @@
 import type { ContentModel } from "@michaelthielemann/kestrel-contracts/content";
 import { blockFieldProblem, hiddenBlockArgument, OMIT_HIDDEN_BLOCKS_STEP, omitHiddenBlocksIn } from "@michaelthielemann/kestrel-contracts/helpers/blocks";
+import { DROP_UNDECLARED_STEP } from "@michaelthielemann/kestrel-contracts/helpers/declared";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 import type { Introspection } from "@michaelthielemann/kestrel/defineModule";
 
@@ -24,14 +25,31 @@ export function omitHiddenBlocksFromResult(result: unknown, fields: readonly str
   return omitHiddenBlocksIn(result, fields);
 }
 
-/** Boot errors for a pipeline where `site.omitHiddenBlocks` runs after `site.resolveLinks`, whose `_links` would then name targets that only hidden blocks link to. */
-export function checkHiddenBlockOrder(manifest: ReturnType<Introspection["describe"]>): void {
-  const problems: string[] = [];
-  for (const pipeline of manifest.pipelines) {
-    const names = pipeline.steps.map((step) => step.spec.split(/[:?]/, 1)[0]);
-    const links = names.indexOf("site.resolveLinks");
-    const omit = names.lastIndexOf(OMIT_HIDDEN_BLOCKS_STEP);
-    if (links >= 0 && omit > links) problems.push(`pipeline "${pipeline.name}": ${pipeline.steps[omit]?.spec ?? OMIT_HIDDEN_BLOCKS_STEP} must run before ${pipeline.steps[links]?.spec ?? "site.resolveLinks"}, or _links names targets that only hidden blocks link to`);
-  }
+type PipelineStep = ReturnType<Introspection["describe"]>["pipelines"][number]["steps"][number];
+
+const ORDER: readonly { first: string; then: string; why: string }[] = [
+  { first: OMIT_HIDDEN_BLOCKS_STEP, then: DROP_UNDECLARED_STEP, why: 'which can take the mark "hidden" off a block' },
+  { first: OMIT_HIDDEN_BLOCKS_STEP, then: "site.resolveLinks", why: "or _links names targets that only hidden blocks link to" },
+  { first: DROP_UNDECLARED_STEP, then: "site.resolveLinks", why: "or _links names targets that only content the site no longer declares links to" },
+];
+
+const stepAndType = ({ spec }: PipelineStep): string => spec.split("?", 1)[0] ?? spec;
+
+/**
+ * Boot errors for a pipeline where a step that leaves blocks of a type out runs after `site.resolveLinks` of that type, whose
+ * `_links` would then name targets that only those blocks link to, and for one that leaves out undeclared content before
+ * the hidden blocks, although the mark of a hidden block can be among it. Steps of two types run in any order.
+ */
+export function checkLeftOutOrder(manifest: ReturnType<Introspection["describe"]>): void {
+  const problems = manifest.pipelines.flatMap(({ name, steps }) => {
+    const specs = steps.map(stepAndType);
+    const types = [...new Set(specs.map((spec) => spec.slice(spec.indexOf(":") + 1)))];
+    return types.flatMap((type) =>
+      ORDER.flatMap(({ first, then, why }) => {
+        const [last, next] = [specs.lastIndexOf(`${first}:${type}`), specs.indexOf(`${then}:${type}`)];
+        return next >= 0 && last > next ? [`pipeline "${name}": ${steps[last]?.spec} must run before ${steps[next]?.spec}, ${why}`] : [];
+      }),
+    );
+  });
   if (problems.length > 0) throw new Error(`site/default: ${problems.join("; ")}`);
 }

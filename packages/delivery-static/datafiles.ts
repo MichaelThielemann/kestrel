@@ -88,6 +88,7 @@ export function createDatafiles(rt: Runtime): Datafiles {
   const readItems = createDataItems({
     content,
     site,
+    leftOut: rt.env.leftOut,
     defaultLocale: model.defaultLocale,
     delivered: () => {
       const visitWaiting = rt.waitingpages.walk();

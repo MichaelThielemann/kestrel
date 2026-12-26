@@ -22,6 +22,7 @@ import { compilePattern, matchesPattern, PatternError, schemaPatterns, unfollowe
 import { isNode, targetOf, unescapePointer, type Node } from "./pointer.ts";
 import { addRulesKeyword } from "./rules.ts";
 import { cleanHtml, HtmlReading, sanitizeBySchema, textsWithLoss, type CleanedHtml, type UncleanText } from "./sanitize.ts";
+import { declaredPart } from "./undeclared.ts";
 import { mixedTexts } from "./unions.ts";
 import { htmlFields, type HtmlField } from "./writes.ts";
 
@@ -568,6 +569,10 @@ export async function createValidator(config: Config, root: string, logger: Logg
       const { depth, nodes } = measure(value);
       if (depth > config.maxDepth || nodes > config.maxNodes) return value;
       return nullForEmptyTexts(schema, value, (one) => accepts(compiled, one), (one) => accepts(compiled.unbounded(), one), partCheckOf(schema));
+    },
+    withoutUndeclared(target, value) {
+      const { schema, ...compiled } = compiledFor(target);
+      return declaredPart(schema, value, measure(value), config, (one) => accepts(compiled, one));
     },
     close() {
       for (const watcher of dirWatchers.values()) watcher.close();

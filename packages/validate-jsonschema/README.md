@@ -306,6 +306,17 @@ schema, place and cause, also one behind a `$ref`. The formats of `ajv-formats` 
 `<U+FEFF>` stands for that character itself, written `\uFEFF` in a JSON or JavaScript string; these forms mean the same to
 both engines.
 
+### Values a schema no longer declares
+
+`withoutUndeclared()` of `completeness@1` answers a stored value without the parts its schema does not declare, which is what
+`content.dropUndeclared` of `content-default` and `delivery-static` give to visitors. Left out are the entries of a list
+whose `type` no branch of the union has, and members no schema for their place knows where `additionalProperties` is `false`.
+A block with `hidden: true` is left out as a whole where `hidden` is such a member. An object closed by
+`unevaluatedProperties: false` alone counts as open: `check()` refuses a member it does not declare, and `withoutUndeclared()`
+keeps it. A value that breaks another rule, an `enum`, a `maxLength` or a `maxItems`, stays as it is.
+A value above `maxDepth`, `maxNodes` or 512 levels is not looked into; the answer is `{ unread: { cause, fix } }` with the
+limit and what the value has.
+
 ### Places that must be filled before content goes live
 
 JSON Schema's `required` asks for a member at every write, and an empty text passes it. Two keywords say what must be

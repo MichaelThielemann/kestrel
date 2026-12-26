@@ -14,8 +14,16 @@ export interface Gaps {
 }
 
 /**
- * Looks inside stored values for places that hold nothing: the required ones among them, and the empty texts. A place holds nothing when its object has no own
- * member of that name, or one that is `null`, `""` or `[]`; `false`, `0` and blank text are values. Which places are
+ * What `completeness@1` left of a value: `value` without the undeclared parts, the same object when it has none. Or, for
+ * a value larger than the provider looks into, `unread` with what is wrong and what to do, each as the end of a
+ * sentence about the value.
+ */
+export type Declared = { value: unknown } | { unread: { cause: string; fix: string } };
+
+/**
+ * Looks inside stored values for places that hold nothing, the required ones among them and the empty texts, and for
+ * parts the site no longer declares. A place holds nothing when its object has no own member of that name, or one that
+ * is `null`, `""` or `[]`; `false`, `0` and blank text are values. Which places are
  * required, and when, is the provider's knowledge. Whether the field itself may be empty is the content model's, so it
  * is not judged here. A value of the wrong type or shape is no gap; `validate@1` judges that.
  */
@@ -42,6 +50,17 @@ export interface Completeness {
    * that is not in {@link Completeness.targets}.
    */
   withoutEmptyTexts(target: string, value: unknown): unknown;
+  /**
+   * `value` without the parts the provider does not know as parts of the field, such as a block of a type the site no
+   * longer has or a member that was taken out of a block. They leave as a whole, at every depth, and a `value` that is
+   * such a part itself becomes `null`. A block, that is an object with a `type`, that `hidden: true` hides leaves as a
+   * whole where the provider does not know that member: without the mark it would come back as a visible one. A value that
+   * breaks another rule stays: a choice that is not offered any more, a text over its limit, an empty required place.
+   * `value` itself is never changed. A value larger than the provider looks into is answered as `unread`, never as it is,
+   * so that a caller that gives it out leaves it away. The answer is for giving out and never for saving, which would
+   * delete such a hidden block with everything in it. Throws for a target that is not in {@link Completeness.targets}.
+   */
+  withoutUndeclared(target: string, value: unknown): Declared;
 }
 
-export const COMPLETENESS = defineContract<Completeness>()("completeness@1", ["targets", "gaps", "withoutEmptyTexts"]);
+export const COMPLETENESS = defineContract<Completeness>()("completeness@1", ["targets", "gaps", "withoutEmptyTexts", "withoutUndeclared"]);

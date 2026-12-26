@@ -1085,6 +1085,28 @@ SELECT type, locale, COUNT(*) FROM delivery_publish_status WHERE state <> 'delet
 Rows of a type missing from `types` or of a locale missing from the model's `locales` go offline. Add the type or
 locale back to keep it, or run `delivery.publishAll` for it after the update to deliver the pages again.
 
+### Content the schemas no longer declare is not delivered
+
+A block type or a member taken out of the schema of a `json` field stays in the stored entries. 6.x gave it out with the rest:
+in the JSON of a public read, in the state of a hydrated page, in the search index and in the data files. In 7.0
+`delivery-static` leaves it out of everything it writes, without a setting. Three things remain:
+
+- Add `content.dropUndeclared:<type>` to every pipeline a visitor reads documents from. It stands after the read
+  (`site.resolve`, `content.get` or `content.list`) and after `site.omitHiddenBlocks`, and before `site.resolveLinks`. Leave it
+  out of every read an editor saves from: the save would delete what the read left out.
+- Files written by 6.x keep the old content until the page is rendered again. Publish every page once, as described in the
+  next section; the search index, `llms-full.txt` and the data files follow once the pages are done.
+- A page that shows something the schema does not know, because its component reads a member nobody declared, loses it. Declare
+  the member before the update. This goes for `noindex` in the `seo` field too: a page that has it stored stays out of the
+  sitemap, the llms files and the search index, but its own robots meta is gone when the schema does not declare `noindex`.
+
+A block that is hidden stays hidden: where the schema does not declare `hidden`, the block is left out as a whole.
+
+An entry with a value above `maxDepth` or `maxNodes` of `validate-jsonschema` can no longer be delivered, because nothing can say
+what in it is undeclared. Writes refuse such a value in 6.x already, so it is only there when the limit was lowered or the
+value was stored before the field had a schema. Its page goes offline, and the log and the state of the page name the field,
+the cause and the fix.
+
 ### delivery-static: publish every page once
 
 In 6.0.0 to 6.1.0 a page that was withdrawn or moved while it was being rendered could overwrite the file of the page that

@@ -2,6 +2,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { VALUE_TOO_LARGE } from "@michaelthielemann/kestrel-contracts/helpers/declared";
 import { STORAGE_REASONS } from "@michaelthielemann/kestrel-contracts/helpers/storage-reason";
 import { DELIVERY_REASONS } from "./module.ts";
 
@@ -11,6 +12,7 @@ const sources = readdirSync(dir)
   .map((file) => readFileSync(join(dir, file), "utf8"))
   .join("\n");
 
+const FROM_HELPERS: readonly string[] = [VALUE_TOO_LARGE];
 const OF_A_WITHHELD_ADDRESS: readonly string[] = ["gone", "redirected"];
 
 function written(): string[] {
@@ -25,7 +27,7 @@ describe("delivery/static: the reasons of failed outputs", () => {
   it("uses every listed reason that is not one of the storage", () => {
     const own = Object.keys(DELIVERY_REASONS).filter((reason) => !Object.hasOwn(STORAGE_REASONS, reason));
     expect(own.length).toBeGreaterThan(5);
-    expect(own.filter((reason) => !written().includes(reason))).toEqual([]);
+    expect(own.filter((reason) => !FROM_HELPERS.includes(reason) && !written().includes(reason))).toEqual([]);
   });
 
   it("holds every reason of the storage with its text, except that the cause is unknown", () => {

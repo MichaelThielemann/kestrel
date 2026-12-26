@@ -447,7 +447,11 @@ redirects (single): rules (json, list of {from, to, status}, order = priority)
 array of blocks `{ id, type, props, slots?, hidden? }`). A block with `hidden: true` stays stored and in
 `/admin/pages`, but `/site/*`, `/pages`, `/pages/:id` and the static pages leave it out with its subtree
 (`site.omitHiddenBlocks:pages?field=body` in `resolvePage`, `listPages` and `readPage`, `omitHiddenBlocks: ["body"]`
-in `delivery-static`; see [contracts.md](contracts.md#content-is-configuration-not-modules)). A violation answers `400 pages.body: /0 must have
+in `delivery-static`; see [contracts.md](contracts.md#content-is-configuration-not-modules)). What the block library no longer
+declares, a block of a type that is gone or a member taken out of one, stays stored too, and the same answers and pages leave it
+out (`content.dropUndeclared:pages`, for `/settings` `content.dropUndeclared:settings`; see
+[pipelines.md](pipelines.md#content-the-site-no-longer-declares)); an entry with a value too large to look for it answers 404 with
+`details.reason` `value-too-large`. A violation answers `400 pages.body: /0 must have
 required property 'type'` (path + message per problem); a body deeper than 32 levels or larger
 than 20,000 nodes also answers 400. If `body` is missing from the payload or is `null`,
 `validate.check` checks nothing — the step only validates a field that is present, required-field
@@ -1074,7 +1078,7 @@ waits for the render of its own save is described in the
 `state`: `live` = delivered, `draft` = not published in that language, `error` = rendering or saving
 failed (`error` names the cause; the last `live` output stays in place). A failed render also marks
 the page for a re-render (`stale: true`, the cause in `staleError`), which runs after `backoffSeconds`,
-up to `maxAttempts` times; a page without a public path (`error: "no public path"`, `reason: "no-path"`) is not marked.
+up to `maxAttempts` times; a page without a public path (`error: "no public path"`, `reason: "no-path"`) and one with a value too large to look for what the site no longer declares (`reason: "value-too-large"`) are not marked.
 `reason` and `staleReason` say as one word why `error` and `staleError` came about, such as `storage-full` or
 `render-timeout`, as `reason` does in the list of a type and in each of `exports`; the field is left out when the cause is
 not known. The words are listed in the `delivery-static` README, "Reasons".
