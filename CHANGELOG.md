@@ -832,7 +832,10 @@ section and later are checked against the rule reference.
 - `kestrel-ops`: `status` names what the running app still builds in the background, as a warning and as `building` in `--json`.
   A target passes the URL it reads this from as the optional `readyUrl` of `Target`; the local and the Cloud Foundry target do.
 - `references-default`: `References` has `building()`, how far a build of the index is, and `stop()`, which ends a rebuild or a
-  scan. The reason `reference-index-building` is exported as `INDEX_BUILDING` from `/impl`.
+  scan. The reason `reference-index-building` is exported as `INDEX_BUILDING` from `/impl`, and
+  `reference-index-migration-pending` as `INDEX_MIGRATION_PENDING`. `referrersMany(target, ids)` answers for several ids at once.
+- `migrations-default`: a start in `mode: "off"` warns with `migration-not-applied` when a migration is pending on a database
+  that holds documents. `kestrel check --db` shows the same warning for every migration that database lacks.
 - `upgrade`: `DataContentField.slug` marks a `slug` field in a plugin's `dataModel`, for `data/slug-length`.
 - `core`: `testing/nestedRepetition` with `findNestedRepetition(pattern)`, which names a nested repetition in the
   `pattern` of a step declaration, for a test.
@@ -1991,6 +1994,11 @@ section and later are checked against the rule reference.
   build, and after the migrations of the same start. Until now a start whose module order put `references-default`
   first indexed the entries from before the migration, and a process that ended before `references.rebuild` ran kept that index.
   A site with an applied migration builds its index once at the first start with this version.
+- `references-default`: while a migration of `migrations-default` is not applied, and from the end of one applied at run
+  time until the index knows what it wrote, the steps that read the index refuse with 503. Until now they took media and
+  entries for unused that only such a migration, or a field the new model no longer has, references, so a delete went through. The module
+  notices the migration itself and builds the index anew; a pending one is refused as `reference-index-migration-pending`,
+  not retryable.
 - `blobstore-filesystem`, `blobstore-s3`: a key with a name or a path longer than the storage allows, such as the file of a
   page whose address is too long, holds no file: `get` answers `null` and `remove` succeeds, where both failed up to 6.1.0.
   A `put` of one fails with the reason `storage-name-too-long`, which names the fix, where the request got 500.

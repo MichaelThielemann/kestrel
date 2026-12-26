@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { CONTENT, type Content } from "@michaelthielemann/kestrel-contracts/content";
 import { failure } from "@michaelthielemann/kestrel-contracts/errors";
 import { MEDIA } from "@michaelthielemann/kestrel-contracts/media";
-import { MIGRATIONS, type Migrations } from "@michaelthielemann/kestrel-contracts/migrations";
+import { MIGRATIONS, type Migrations, type PendingMigration } from "@michaelthielemann/kestrel-contracts/migrations";
 import { PERSISTENCE, type Persistence } from "@michaelthielemann/kestrel-contracts/persistence2";
 import { createFakeMedia } from "@michaelthielemann/kestrel-contracts/testing/fakeMedia";
 import { createFakePersistence } from "@michaelthielemann/kestrel-contracts/testing/fakePersistence";
@@ -217,6 +217,12 @@ async function start(content: Content, db: Persistence, logger: Logger = silentL
   running.push(started);
   return started;
 }
+
+const followed = (applied: readonly string[], pending: PendingMigration[] = []): Migrations => ({
+  list: async () => ok({ applied: applied.map((id) => ({ id, appliedAt: 1, documents: 0, durationMs: 1 })), pending: [...pending] }),
+  check: () => Promise.reject(new Error("not needed")),
+  apply: () => Promise.reject(new Error("not needed")),
+});
 
 const contextOf = (params: Record<string, string>, more: Partial<Context> = {}): Context => ({ ...createContext({ trigger: { kind: "http", name: "t" }, params }), ...more });
 
@@ -570,11 +576,93 @@ describe("a start after a migration", () => {
     for (const started of running.splice(0)) await started.stop();
   });
 
-  const ledger = (...ids: string[]): Migrations => ({
-    list: async () => ok({ applied: ids.map((id) => ({ id, appliedAt: 1, documents: 0, durationMs: 1 })), pending: [{ id: "pending", collection: "pages" }] }),
-    check: () => Promise.reject(new Error("not needed")),
-    apply: () => Promise.reject(new Error("not needed")),
+  it("has the index built by itself once a read finds a migration that was applied since, one build for all reads", async () => {
+    const made = site(40);
+    const db = createFakePersistence();
+    const applied: string[] = [];
+    const lines: string[] = [];
+    const { refs } = await start(made.content, db, { ...silentLogger, info: (message) => lines.push(message) }, {}, followed(applied));
+    lines.length = 0;
+    for (const [id, doc] of made.docs) made.docs.set(id, { ...doc, hero: "m2" });
+    applied.push("move");
+    const { guard, guardAll } = module.steps!(refs);
+    const answers = await Promise.all([guard("media")(contextOf({ id: "m2" })), guardAll("media")(contextOf({}, { result: { ids: ["m2"] } })), guard("media")(contextOf({ id: "m2" }))]);
+    for (const answer of answers) expect(expectErr(answer, "TRANSIENT").details).toMatchObject({ reason: "reference-index-building" });
+    await vi.waitFor(() => expect(refs.building()).toBeNull());
+    expectErr(await guard("media")(contextOf({ id: "m2" })), "CONFLICT");
+    expectOk(await guard("media")(contextOf({ id: "m1" })));
+    expect(lines).toEqual(["references/default: index rebuilt"]);
   });
+
+  it("tries the build a read has started again when it fails", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const made = site(5);
+    const applied: string[] = [];
+    const errors: string[] = [];
+    const { refs } = await start(made.content, createFakePersistence(), { ...silentLogger, error: (message) => errors.push(message) }, {}, followed(applied));
+    applied.push("move");
+    made.hooks.list = () => err(failure("TRANSIENT", "the store does not answer"));
+    expectErr(await refs.referrers("media", "m1"), "TRANSIENT");
+    await vi.waitFor(() => expect(errors).toHaveLength(1));
+    expect(refs.building()).toMatchObject({ failed: true });
+    made.hooks.list = undefined;
+    await vi.advanceTimersByTimeAsync(5000);
+    await vi.waitFor(() => expect(refs.building()).toBeNull());
+    expect(expectOk(await refs.referrers("media", "m1"))).toHaveLength(5);
+    vi.useRealTimers();
+  });
+
+  it("refuses to read the index while a migration is not applied, and says which one", async () => {
+    const pending = [{ id: "move", collection: "pages" }];
+    const applied: string[] = [];
+    const { refs, health } = await start(site(5).content, createFakePersistence(), silentLogger, {}, followed(applied, pending));
+    const text = "the reference index cannot be read: it misses the references in entries that wait for a migration that is not applied: move (pages)";
+    expect(health()).toEqual({ ok: true, note: text });
+    const refused = expectErr(await module.steps!(refs).guard("media")(contextOf({ id: "m1" })), "TRANSIENT");
+    expect(refused).toMatchObject({ status: 503, retryable: false, message: `references/default: ${text}`, hint: expect.stringContaining("migrations.apply") as unknown });
+    expect(refused.details).toEqual({ reason: "reference-index-migration-pending", migrations: ["move"] });
+    applied.push(...pending.splice(0).map(({ id }) => id));
+    expect(expectErr(await refs.referrers("media", "m1"), "TRANSIENT").details).toMatchObject({ reason: "reference-index-building" });
+    await vi.waitFor(() => expect(refs.building()).toBeNull());
+    expect(health()).toEqual({ ok: true });
+    expect(expectOk(await refs.referrers("media", "m1"))).toHaveLength(5);
+  });
+
+  it("refuses a request that asks for the applied migrations when a rebuild is asked for", async () => {
+    const migrations = followed([]);
+    const { refs } = await start(site(5).content, createFakePersistence(), silentLogger, {}, migrations);
+    let rebuilding: Promise<unknown> | undefined;
+    const answer = await migrations.list();
+    vi.spyOn(migrations, "list").mockImplementationOnce(async () => {
+      rebuilding = refs.rebuild();
+      return answer;
+    });
+    expect(expectErr(await refs.referrers("media", "m2"), "TRANSIENT").details).toMatchObject({ reason: "reference-index-building" });
+    await rebuilding;
+    expect(expectOk(await refs.referrers("media", "m2"))).toEqual([]);
+  });
+
+  it("asks once per request which migrations are applied, and refuses when that cannot be read", async () => {
+    const migrations = followed([]);
+    const { refs } = await start(site(5).content, createFakePersistence(), silentLogger, {}, migrations);
+    const list = vi.spyOn(migrations, "list");
+    const { guard, guardAll, dropReferenced, referrersMany } = module.steps!(refs);
+    const ids = ["m2", "m3", "m4"];
+    for (const run of [
+      () => guard("media")(contextOf({ id: "m2" })),
+      () => guardAll("media")(contextOf({}, { result: { ids } })),
+      () => dropReferenced("media")(contextOf({}, { result: { ids } })),
+      () => referrersMany("media")(contextOf({}, { payload: { ids } })),
+    ]) {
+      list.mockClear();
+      expectOk(await run());
+      expect(list).toHaveBeenCalledTimes(1);
+      list.mockResolvedValueOnce(err(failure("TRANSIENT", "the store does not answer")));
+      expect(expectErr(await run(), "TRANSIENT").message).toBe("references/default: the applied migrations could not be read: the store does not answer");
+    }
+  });
+
+  const ledger = (...ids: string[]): Migrations => followed(ids);
 
   it.each(["a rebuild that was asked for", "the build of a start"])("indexes everything again after %s ended with the process, whatever it had written by then", async (kind) => {
     const asked = kind === "a rebuild that was asked for";

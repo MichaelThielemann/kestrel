@@ -501,7 +501,9 @@ format; the steps-only module `references-default` takes care of the rest with i
 - `references.report` lists them.
 - `references.rebuild` reindexes every document in place and drops the entries of documents that no
   longer exist. From its call until it succeeds, the guards and every other step that reads the index
-  refuse with 503 (`details.reason` `reference-index-building`), also after a restart in between.
+  refuse with 503 (`details.reason` `reference-index-building`), also after a restart in between. With a
+  `migrations@1` provider they also refuse while a migration is not applied (`reference-index-migration-pending`), and
+  from the end of a migration until the index knows what it wrote.
 
 Targets are declared by its config: content types by name, everything else (media) by persistence
 collection.

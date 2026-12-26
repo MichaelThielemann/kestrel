@@ -1,6 +1,8 @@
+import { AsyncResource } from "node:async_hooks";
 import type { Content } from "@michaelthielemann/kestrel-contracts/content";
 import { err, failure, isErr, ok, type KestrelError, type Result } from "@michaelthielemann/kestrel-contracts/errors";
 import { eachPage } from "@michaelthielemann/kestrel-contracts/helpers/paging";
+import type { PendingMigration } from "@michaelthielemann/kestrel-contracts/migrations";
 import type { Document, Persistence } from "@michaelthielemann/kestrel-contracts/persistence2";
 import { errorData, logWarn, type Logger } from "@michaelthielemann/kestrel/logger";
 
@@ -9,6 +11,9 @@ export const META = "references_meta";
 
 /** `details.reason` of the refusal every read of the index answers with while the index is not complete. */
 export const INDEX_BUILDING = "reference-index-building";
+
+/** `details.reason` of the refusal while a migration is not applied, which only applying it ends. */
+export const INDEX_MIGRATION_PENDING = "reference-index-migration-pending";
 
 const EXTRACTION = "extraction";
 const UNFINISHED = "";
@@ -35,6 +40,22 @@ export interface Rebuilt {
   entries: number;
 }
 
+function buildingRefusal(building: Building): KestrelError<"TRANSIENT"> {
+  const { failed, ...progress } = building;
+  return failure("TRANSIENT", `references/default: the reference index cannot be read: ${progressText("it", building)}`, {
+    details: { reason: INDEX_BUILDING, ...progress, ...(failed ? { failed } : {}), retryAfterSeconds: RETRY_AFTER_SECONDS },
+    hint: failed ? "remove the cause the log line \"references/default: the reference index could not be built\" names; the next attempt starts by itself" : "wait until the index is built and send the request again; `kestrel status` shows how far it is",
+  });
+}
+
+function pendingRefusal(migrations: readonly PendingMigration[]): KestrelError<"TRANSIENT"> {
+  const refused = failure("TRANSIENT", `references/default: the reference index cannot be read: ${pendingText(migrations)}`, {
+    details: { reason: INDEX_MIGRATION_PENDING, migrations: migrations.map(({ id }) => id) },
+    hint: "apply the migration: run a pipeline with `migrations.apply`, or start once with `mode: \"apply\"` in the config of the migrations module",
+  });
+  return { ...refused, retryable: false };
+}
+
 export type Reconciled = { rebuilt: false } | ({ rebuilt: true } & Rebuilt);
 
 const nextTurn = (): Promise<void> => new Promise((resolve) => setImmediate(resolve));
@@ -57,11 +78,23 @@ export function progressText(subject: string, { done, total, failed }: Building)
   return total === 0 ? `${subject} is being built` : `${subject} is being built, ${done} of ${total} entries are done`;
 }
 
+/** What the index misses while `migrations` are not applied, as the message of a refusal and the note of the health say it. */
+export function pendingText(migrations: readonly PendingMigration[]): string {
+  const names = migrations.map(({ id, collection }) => `${id} (${collection})`).join(", ");
+  return `it misses the references in entries that wait for ${migrations.length === 1 ? "a migration that is" : "migrations that are"} not applied: ${names}`;
+}
+
+/** What decides whether the stored index is the complete one, apart from the entries themselves. */
+export interface IndexBasis {
+  hash: string;
+  /** The migrations that are not applied, so entries may hold references where the content model names no field. */
+  pending: readonly PendingMigration[];
+}
+
 export interface RebuildInput {
   db: Persistence;
   content: Content;
-  /** Answers the hash of all that decides which rows a complete index holds, apart from the entries themselves. */
-  hashNow: () => Promise<Result<string, RebuildError>>;
+  basisNow: () => Promise<Result<IndexBasis, RebuildError>>;
   /** The types whose entries have rows. */
   types: readonly string[];
   ready: Promise<void>;
@@ -78,10 +111,13 @@ export interface RebuildInput {
  * stored hash that matches none, written ahead of the first changed row. Only the build of the newest call ends that,
  * and its result is the answer to every call that is still open.
  */
-export function createRebuild({ db, content, hashNow, types, ready, write }: RebuildInput) {
+export function createRebuild({ db, content, basisNow, types, ready, write }: RebuildInput) {
   const saves = new Map<string, Promise<void>>();
   let own: { key: string; overtaken: boolean } | null = null;
   let building: Building | null = null;
+  let pending: readonly PendingMigration[] = [];
+  let builtWith: string | null = null;
+  let catchUp = (): void => {};
   let asked = 0;
   let newest: Promise<Result<Rebuilt, RebuildError> | null> = Promise.resolve(null);
   let stopping = false;
@@ -186,6 +222,12 @@ export function createRebuild({ db, content, hashNow, types, ready, write }: Reb
     });
   };
 
+  const readBasis = async (): Promise<Result<IndexBasis, RebuildError>> => {
+    const basis = await basisNow();
+    if (!isErr(basis)) pending = basis.value.pending;
+    return basis;
+  };
+
   const readHash = async (): Promise<Result<string | null, RebuildError>> => {
     const row = await db.findOne<Document & { hash: string }>(META, { id: EXTRACTION });
     return isErr(row) ? row : ok(row.value?.hash ?? null);
@@ -207,13 +249,14 @@ export function createRebuild({ db, content, hashNow, types, ready, write }: Reb
       if (isErr(stored)) return stored;
       const written = stored.value === null ? await db.createOne(META, { id: EXTRACTION, hash }) : await db.updateOne(META, EXTRACTION, { hash });
       if (isErr(written)) return written;
+      builtWith = hash;
       if (turn === asked) building = null;
       return ok();
     });
 
   const build = async (turn: number, progress: Building): Promise<Result<Rebuilt, RebuildError>> => {
-    const hash = await hashNow();
-    if (isErr(hash)) return hash;
+    const basis = await readBasis();
+    if (isErr(basis)) return basis;
     const total = await countEntries();
     if (isErr(total)) return total;
     Object.assign(progress, { done: 0, total: total.value, failed: false });
@@ -225,7 +268,7 @@ export function createRebuild({ db, content, hashNow, types, ready, write }: Reb
     if (isErr(walked)) return walked;
     const dropped = await dropOrphans(pace);
     if (isErr(dropped)) return dropped;
-    const complete = await markComplete(turn, hash.value);
+    const complete = await markComplete(turn, basis.value.hash);
     return isErr(complete) ? complete : walked;
   };
 
@@ -268,15 +311,22 @@ export function createRebuild({ db, content, hashNow, types, ready, write }: Reb
     rebuild,
     stopped,
     building: (): Building | null => (building === null ? null : { ...building }),
+    pending: (): readonly PendingMigration[] => pending,
+    whenOutdated: (start: () => void): void => {
+      catchUp = start;
+    },
 
-    /** The refusal of a read of the index while it is not complete, else `null`. */
-    refusal: (): KestrelError<"TRANSIENT"> | null => {
-      if (building === null) return null;
-      const { failed, ...progress } = building;
-      return failure("TRANSIENT", `references/default: the reference index cannot be read: ${progressText("it", building)}`, {
-        details: { reason: INDEX_BUILDING, ...progress, ...(failed ? { failed } : {}), retryAfterSeconds: RETRY_AFTER_SECONDS },
-        hint: failed ? "remove the cause the log line \"references/default: the reference index could not be built\" names; the next attempt starts by itself" : "wait until the index is built and send the request again; `kestrel status` shows how far it is",
-      });
+    /** Ok while the index is complete, else the refusal of a read of it. An index a migration has outdated is built anew. */
+    readable: async (): Promise<Result<void, RebuildError>> => {
+      if (building !== null) return err(buildingRefusal(building));
+      const basis = await readBasis();
+      if (isErr(basis)) return basis;
+      if (basis.value.pending.length > 0) return err(pendingRefusal(basis.value.pending));
+      if (building === null) {
+        if (builtWith === null || builtWith === basis.value.hash) return ok();
+        catchUp();
+      }
+      return err(buildingRefusal(building ?? { done: 0, total: 0, failed: false }));
     },
 
     reconcile: (): Promise<Result<Reconciled, RebuildError>> => {
@@ -287,10 +337,13 @@ export function createRebuild({ db, content, hashNow, types, ready, write }: Reb
           await ready;
           const stored = await readHash();
           if (isErr(stored)) return stored;
-          const hash = await hashNow();
-          if (isErr(hash)) return hash;
-          const matches = stored.value === hash.value;
-          if (matches && asked === before) building = null;
+          const basis = await readBasis();
+          if (isErr(basis)) return basis;
+          const matches = stored.value === basis.value.hash;
+          if (matches && asked === before) {
+            builtWith = basis.value.hash;
+            building = null;
+          }
           return ok(matches);
         });
         if (isErr(current)) return current;
@@ -312,6 +365,7 @@ interface Startable {
   reconcile(): Promise<Result<Reconciled, RebuildError>>;
   rebuild(): Promise<Result<Rebuilt, RebuildError>>;
   building(): Building | null;
+  whenOutdated(start: () => void): void;
   stop(): Promise<void>;
 }
 
@@ -355,22 +409,33 @@ export async function keepBuilt(refs: Startable, logger: Logger): Promise<Upkeep
     }
   };
 
-  const retry = (error: unknown): void => {
+  const retry = AsyncResource.bind((error: unknown): void => {
     if (ended) return;
     attempts ??= tryAgain(error).finally(() => {
       attempts = undefined;
     });
+  });
+
+  let beside: Promise<void> | undefined;
+  const goOn = (work: Promise<Result<Reconciled, RebuildError>>): void => {
+    const before = beside;
+    beside = work
+      .then((done) => {
+        if (!done.ok) retry(done.error);
+        else if (done.value.rebuilt) built(done.value);
+      }, retry)
+      .then(() => before);
   };
+  const catchUp = AsyncResource.bind(() => goOn(refs.reconcile()));
+  refs.whenOutdated(() => {
+    if (!ended) catchUp();
+  });
 
   const first = refs.reconcile();
   const done = await Promise.race([first, sleep(BOOT_WAIT_MS)]).finally(() => clearTimeout(timer));
-  let beside: Promise<void> | undefined;
   if (done === null) {
     logWarn(logger, "references/default: the reference index is still being built, so deletes, usage lists and the report of missing targets are refused with 503 until it is complete", { hint: "wait for the line \"references/default: index rebuilt\"; `kestrel status` shows how far it is" });
-    beside = first.then((late) => {
-      if (!late.ok) retry(late.error);
-      else if (late.value.rebuilt) built(late.value);
-    }, retry);
+    goOn(first);
   } else if (isErr(done)) {
     throw new Error(`references/default: the reference index could not be rebuilt: ${done.error.message}`);
   } else if (done.value.rebuilt) {

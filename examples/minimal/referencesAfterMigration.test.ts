@@ -62,7 +62,7 @@ async function booted(file: string, stage: "one image" | "apply" | "off"): Promi
       }),
     },
     pipelines: [
-      definePipeline({ name: "remove", steps: ["references.guard:media"] }),
+      definePipeline({ name: "remove", steps: [{ atomic: ["references.guard:media"] }] }),
       definePipeline({ name: "rebuild", steps: ["references.rebuild"] }),
       ...(first ? [] : [definePipeline({ name: "migrate", steps: ["migrations.apply"] })]),
     ],
@@ -115,4 +115,30 @@ it.each(["apply", "off"] as const)("allows no delete of media in use when the re
   await built(next);
   expect({ atOnce, inTheMiddle, atTheNextStart, afterIt: await allowed(next, mediaIds) }).toEqual({ atOnce: 0, inTheMiddle: 0, atTheNextStart: 0, afterIt: 0 });
   expect((await run(next, "remove", { id: "unused" })).status).toBe(200);
+});
+
+it("allows no delete of media in use while a migration is not applied, while it runs and until the index knows what it wrote, without anybody asking for a rebuild", async () => {
+  const file = join(tempDir("references-migration-"), "site.db");
+  copyFileSync(seeded, file);
+  const site = await booted(file, "off");
+  await built(site);
+  expect(site.warnings).toContainEqual(expect.objectContaining({ code: "module-warning", module: "migrations/default", check: "migration-not-applied", message: expect.stringContaining("image-to-images (pages)") as unknown }));
+  const refused = await run(site, "remove", { id: "m0" });
+  const notApplied = await allowed(site, mediaIds);
+
+  let applied = false;
+  const migrating = run(site, "migrate").then(({ status }) => {
+    applied = true;
+    return status;
+  });
+  let whileItRuns = 0;
+  let asked = 0;
+  for (; !applied; asked += 1) whileItRuns += await allowed(site, [mediaIds[(asked * 7) % COUNT]!]);
+  expect(asked).toBeGreaterThan(100);
+  expect(await migrating).toBe(200);
+  const atItsEnd = await allowed(site, mediaIds);
+  await built(site);
+  expect({ notApplied, whileItRuns, atItsEnd, afterIt: await allowed(site, mediaIds) }).toEqual({ notApplied: 0, whileItRuns: 0, atItsEnd: 0, afterIt: 0 });
+  expect(refused).toMatchObject({ status: 503, code: "TRANSIENT", retryable: false, details: { reason: "reference-index-migration-pending", migrations: ["image-to-images"] } });
+  expect((await run(site, "remove", { id: "unused" })).status).toBe(200);
 });

@@ -4,13 +4,13 @@ import type { Content, ContentDocument, ContentModel, FieldDefinition, FieldType
 import { err, failure, isErr, ok, type KestrelError, type Result } from "@michaelthielemann/kestrel-contracts/errors";
 import { eachPage } from "@michaelthielemann/kestrel-contracts/helpers/paging";
 import type { MediaFiles } from "@michaelthielemann/kestrel-contracts/media";
-import type { Migrations } from "@michaelthielemann/kestrel-contracts/migrations";
+import type { Migrations, PendingMigration } from "@michaelthielemann/kestrel-contracts/migrations";
 import type { Document, Persistence } from "@michaelthielemann/kestrel-contracts/persistence2";
 import type { FoundRef } from "@michaelthielemann/kestrel-contracts/transferContext";
 import { isGeneratedId } from "@michaelthielemann/kestrel-contracts/helpers/transfer";
 import { mediaTypeMatches } from "@michaelthielemann/kestrel-contracts/helpers/mediaType";
 import { acceptProblems, carriesAccept, isAcceptPattern, schemaRefPositions, walkedProjection, type ValuePath } from "./schema-refs.ts";
-import { createPacer, createRebuild, INDEX, META, type Building, type Rebuilt, type Reconciled } from "./rebuild.ts";
+import { createPacer, createRebuild, INDEX, META, type Building, type IndexBasis, type Rebuilt, type Reconciled } from "./rebuild.ts";
 import { fieldWalk, type FieldRef } from "./walk.ts";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 import { contentFieldDefinition } from "@michaelthielemann/kestrel-contracts/helpers/content-schema";
@@ -23,7 +23,7 @@ export const MEDIA_TYPE_NOT_ACCEPTED = "MEDIA_TYPE_NOT_ACCEPTED";
 /** The status of {@link MEDIA_TYPE_NOT_ACCEPTED}. */
 export const MEDIA_TYPE_NOT_ACCEPTED_STATUS = 400;
 
-export { INDEX, INDEX_BUILDING, META, type Building } from "./rebuild.ts";
+export { INDEX, INDEX_BUILDING, INDEX_MIGRATION_PENDING, META, type Building } from "./rebuild.ts";
 
 /** Part of the extraction hash; changes whenever what the index extracts from a document changes. */
 export const EXTRACTOR_VERSION = 2;
@@ -116,6 +116,8 @@ export interface References {
   remap(type: string, data: Record<string, unknown>, ids: Readonly<Record<string, string>>, defer?: readonly string[]): Promise<Result<{ data: Record<string, unknown>; found: FoundRef[] }, ReferencesError>>;
   unindex(type: string, id: string): Promise<Result<number, ReferencesError>>;
   referrers(target: string, id: string): Promise<Result<Referrer[], ReferencesError>>;
+  /** The referrers of each of `ids`, as `referrers` answers them, with one check for all that the index is complete. */
+  referrersMany(target: string, ids: readonly string[]): Promise<Result<Map<string, Referrer[]>, ReferencesError>>;
   scan(): Promise<Result<{ checked: number; broken: number }, ReferencesError>>;
   report(target?: string): Promise<Result<IndexEntry[], ReferencesError>>;
   /**
@@ -134,6 +136,13 @@ export interface References {
   reconcile(): Promise<Result<Reconciled, ReferencesError>>;
   /** How far the running or failed build is, or `null` while the index is complete. */
   building(): Building | null;
+  /**
+   * The migrations that were not applied when the index was last built or read. Until they are, reads of the index answer
+   * `TRANSIENT` with `retryable: false` and `details.reason` {@link INDEX_MIGRATION_PENDING}.
+   */
+  pending(): readonly PendingMigration[];
+  /** Sets what starts `reconcile` when a read finds that a migration was applied after the index was built. */
+  whenOutdated(start: () => void): void;
   /** Ends a rebuild or a scan after the document or entry it is at; an index that is not complete is built anew at the next start. */
   stop(): Promise<void>;
 }
@@ -342,14 +351,39 @@ export function createReferencesDefault(config: Config, content: Content, db: Pe
 
   const types = Object.keys(model.types).filter((type) => refFields(type).length > 0 || bodyFields(type).length > 0);
   const extraction = extractionHash(config, model);
-  const hashNow = async (): Promise<Result<string, ReferencesError>> => {
+  const basisNow = async (): Promise<Result<IndexBasis, ReferencesError>> => {
     const listed = await migrations?.list();
-    if (listed === undefined) return ok(extraction);
+    if (listed === undefined) return ok({ hash: extraction, pending: [] });
     if (isErr(listed)) return err(failure("TRANSIENT", `references/default: the applied migrations could not be read: ${listed.error.message}`, { cause: listed.error }));
     const applied = listed.value.applied.map(({ id }) => id).sort();
-    return ok(applied.length === 0 ? extraction : createHash("sha256").update(JSON.stringify([extraction, applied])).digest("hex"));
+    return ok({ hash: applied.length === 0 ? extraction : createHash("sha256").update(JSON.stringify([extraction, applied])).digest("hex"), pending: listed.value.pending });
   };
-  const whole = createRebuild({ db, content, hashNow, types, ready, write });
+  const whole = createRebuild({ db, content, basisNow, types, ready, write });
+
+  const referrersOf = async (target: string, id: string): Promise<Result<Referrer[], ReferencesError>> => {
+    const page = await db.findMany<IndexEntry>(INDEX, { toTarget: target, toId: id }, { sort: { fromType: "asc", fromId: "asc" } });
+    if (isErr(page)) return page;
+    const found = referrerRows();
+    for (const row of page.value.items.map(withVia)) {
+      if (row.fromType === target && row.fromId === id) continue;
+      found.add(row.fromType, row.fromId, row.via, row.field, row.locale);
+    }
+    return ok(found.referrers());
+  };
+
+  const referrersMany: References["referrersMany"] = async (target, ids) => {
+    knownTarget(target);
+    await ready;
+    const readable = await whole.readable();
+    if (isErr(readable)) return readable;
+    const found = new Map<string, Referrer[]>();
+    for (const id of new Set(ids)) {
+      const referrers = await referrersOf(target, id);
+      if (isErr(referrers)) return referrers;
+      found.set(id, referrers.value);
+    }
+    return ok(found);
+  };
 
   return {
     async missing(type, data) {
@@ -425,24 +459,14 @@ export function createReferencesDefault(config: Config, content: Content, db: Pe
       return whole.saving(type, id, () => db.deleteMany(INDEX, { fromType: type, fromId: id }));
     },
     async referrers(target, id) {
-      knownTarget(target);
-      const refused = whole.refusal();
-      if (refused !== null) return err(refused);
-      await ready;
-      const page = await db.findMany<IndexEntry>(INDEX, { toTarget: target, toId: id }, { sort: { fromType: "asc", fromId: "asc" } });
-      if (isErr(page)) return page;
-      const rows = page.value.items.map(withVia);
-      const found = referrerRows();
-      for (const row of rows) {
-        if (row.fromType === target && row.fromId === id) continue;
-        found.add(row.fromType, row.fromId, row.via, row.field, row.locale);
-      }
-      return ok(found.referrers());
+      const found = await referrersMany(target, [id]);
+      return isErr(found) ? found : ok(found.value.get(id) ?? []);
     },
+    referrersMany,
     async scan() {
-      const refused = whole.refusal();
-      if (refused !== null) return err(refused);
       await ready;
+      const readable = await whole.readable();
+      if (isErr(readable)) return readable;
       return whole.alone(async () => {
         const known = new Map<string, boolean>();
         const pace = createPacer();
@@ -470,9 +494,9 @@ export function createReferencesDefault(config: Config, content: Content, db: Pe
     },
     async report(target) {
       if (target !== undefined && !Object.hasOwn(config.targets, target)) return err(failure("VALIDATION", `references/default: unknown target "${target}"`));
-      const refused = whole.refusal();
-      if (refused !== null) return err(refused);
       await ready;
+      const readable = await whole.readable();
+      if (isErr(readable)) return readable;
       const page = await db.findMany<IndexEntry>(INDEX, target === undefined ? { broken: true } : { broken: true, toTarget: target }, { sort: { fromType: "asc", fromId: "asc" } });
       if (isErr(page)) return page;
       return ok(page.value.items.map(withVia));
@@ -480,6 +504,8 @@ export function createReferencesDefault(config: Config, content: Content, db: Pe
     rebuild: whole.rebuild,
     reconcile: whole.reconcile,
     building: whole.building,
+    pending: whole.pending,
+    whenOutdated: whole.whenOutdated,
     stop: whole.stop,
   };
 }

@@ -1297,7 +1297,9 @@ The same refusal now holds from a call of `references.rebuild` until it is compl
 such a call blocked the server instead. The start also builds the index anew when `migrations/default` has applied a
 migration since the last build, and `references-default` is set up after it whatever the order in the config. The
 index of 6.x does not record which migrations it knows, so every site with an applied migration, however old, builds
-its index once at the first start with this major, even when nothing else changed. A cron that is refused during a
+its index once at the first start with this major, even when nothing else changed. While a migration is not applied, which only
+`mode: "off"` lets a start pass with, the same steps refuse with `reference-index-migration-pending` and `retryable: false`, and the
+start warns; in 6.x they answered without the references that migration moves. Apply the migration to end it. A cron that is refused during a
 build does its work at its next schedule, and the report of missing targets is empty until the next
 `references.scan`. A host with a health route of its own passes the state on with
 `publicProgress(kestrel.health().modules)`. See `docs/operations.md` § The reference index after an update.

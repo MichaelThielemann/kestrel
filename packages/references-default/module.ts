@@ -14,7 +14,7 @@ import { logWarn } from "@michaelthielemann/kestrel/logger";
 import { isErr, ok, type Result } from "@michaelthielemann/kestrel/result";
 import { customFailure } from "@michaelthielemann/kestrel/errors";
 import { createReferencesDefault, INDEX_BUILDING, MEDIA_TYPE_NOT_ACCEPTED, MEDIA_TYPE_NOT_ACCEPTED_STATUS, readSchemaFile, type IndexEntry, type References, type Referrer, type Refused, type SchemaSource } from "./impl.ts";
-import { keepBuilt, progressText, type Upkeep } from "./rebuild.ts";
+import { INDEX_MIGRATION_PENDING, keepBuilt, pendingText, progressText, type Upkeep } from "./rebuild.ts";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 import { DELETE_REFUSAL_SCHEMA, deletePipelineSteps, type DeletePipelineRuns, type DeleteRefusal } from "@michaelthielemann/kestrel-contracts/helpers/deleteRefusals";
 import { parseStepArgument } from "@michaelthielemann/kestrel-contracts/helpers/step-argument";
@@ -45,7 +45,7 @@ function refusalReason(refused: Refused): string {
 
 type Instance = References & { upkeep: Upkeep; reportAccess?: (identity: Identity, type: string) => Promise<Result<boolean, AuthzError>>; reportTypes?: () => string[]; deletePipelineRuns?: DeletePipelineRuns };
 
-const BUILDING = { 503: `the reference index is being built after an update, a change of its configuration or a call of \`references.rebuild\` (\`details.reason\` \`${INDEX_BUILDING}\`, with \`done\` and \`total\`)` };
+const BUILDING = { 503: `the reference index is being built after an update, a change of its configuration or a call of \`references.rebuild\` (\`details.reason\` \`${INDEX_BUILDING}\`, with \`done\` and \`total\`), or a migration is not applied (\`${INDEX_MIGRATION_PENDING}\`, with the ids in \`migrations\`)` };
 
 const guardSpec = (target: string): string => `references.guard:${target}`;
 
@@ -140,7 +140,8 @@ export default defineModule({
 
   health(refs) {
     const building = refs.building();
-    if (building === null) return { ok: true };
+    const pending = refs.pending();
+    if (building === null) return pending.length === 0 ? { ok: true } : { ok: true, note: `the reference index cannot be read: ${pendingText(pending)}` };
     const { failed, ...progress } = building;
     return { ok: true, note: progressText("the reference index", building), progress: { what: "reference index", ...progress, ...(failed ? { failed } : {}) } };
   },
@@ -219,12 +220,9 @@ export default defineModule({
         const ids = [...new Set(raw.flatMap((id) => id.split(",")).map((id) => id.trim()).filter((id) => id !== ""))];
         if (ids.length === 0) return ctx.fail("VALIDATION", "references: missing ids");
         if (ids.length > 200) return ctx.fail("VALIDATION", "references: at most 200 ids");
-        const result: Record<string, Referrer[]> = {};
-        for (const id of ids) {
-          const referrers = await refs.referrers(target, id);
-          if (isErr(referrers)) return ctx.fail(referrers.error);
-          result[id] = referrers.value;
-        }
+        const found = await refs.referrersMany(target, ids);
+        if (isErr(found)) return ctx.fail(found.error);
+        const result: Record<string, Referrer[]> = Object.fromEntries(found.value);
         const refusals = refusalsFor(refs, deletedBy, target);
         return ok({ ...ctx, result: { referrers: result, ...(refusals === undefined ? {} : { refusals: Object.fromEntries(Object.entries(result).map(([id, referrers]) => [id, refusals(referrers)])) }) } });
       };
@@ -233,12 +231,10 @@ export default defineModule({
       const result = boundaryCast<{ ids?: unknown } | undefined>(ctx.result, "json");
       const ids = result?.ids;
       if (!Array.isArray(ids)) throw new Error(`references.guardAll:${target}: no ids in result`);
-      const referenced: string[] = [];
-      for (const id of boundaryCast<string[]>(ids, "json")) {
-        const referrers = await refs.referrers(target, id);
-        if (isErr(referrers)) return ctx.fail(referrers.error);
-        if (referrers.value.length > 0) referenced.push(id);
-      }
+      const wanted = boundaryCast<string[]>(ids, "json");
+      const found = await refs.referrersMany(target, wanted);
+      if (isErr(found)) return ctx.fail(found.error);
+      const referenced = wanted.filter((id) => (found.value.get(id) ?? []).length > 0);
       if (referenced.length > 0) return ctx.fail("CONFLICT", `${referenced.length} ${target} item(s) are still referenced: ${referenced.slice(0, 5).map((id) => `${target}/${id}`).join(", ")}${referenced.length > 5 ? ", …" : ""}`, { referenced });
       return ok(ctx);
     }),
@@ -247,10 +243,11 @@ export default defineModule({
       if (!Array.isArray(result?.ids)) throw new Error(`references.dropReferenced:${target}: no ids in result`);
       const kept: string[] = [];
       const skipped: unknown[] = Array.isArray(result.skipped) ? result.skipped.map((entry: unknown) => entry) : [];
-      for (const id of result.ids.filter((value): value is string => typeof value === "string")) {
-        const referrers = await refs.referrers(target, id);
-        if (isErr(referrers)) return ctx.fail(referrers.error);
-        if (referrers.value.length > 0) skipped.push({ id, reason: "referenced" });
+      const wanted = result.ids.filter((value): value is string => typeof value === "string");
+      const found = await refs.referrersMany(target, wanted);
+      if (isErr(found)) return ctx.fail(found.error);
+      for (const id of wanted) {
+        if ((found.value.get(id) ?? []).length > 0) skipped.push({ id, reason: "referenced" });
         else kept.push(id);
       }
       return ok({ ...ctx, result: { ...result, ids: kept, skipped } });

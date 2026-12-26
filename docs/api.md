@@ -1180,7 +1180,8 @@ A migration `{ id, collection, up(document, locale) }` from the consumer's `migr
 applied exactly once — per document and per stored language (from `_translations`), the result is
 checked against the model and the JSON Schema, and the ledger entry is written only after success.
 At boot: `mode: "apply"` applies whatever is pending (dev), `"check"` refuses to start and lists
-what's pending (production; a deploy deliberately sets `apply`), `"off"` does nothing; the routes
+what's pending (production; a deploy deliberately sets `apply`), `"off"` applies nothing, warns, and
+leaves every delete a reference can forbid refused until the migration is applied; the routes
 work in every mode. No `<type>.updated` event fires per document, but `migrations.applied` fires
 once after a run (`{ migrations: [id], documents }`). There is no `down` — the way back is a restore:
 `kestrel restore --backup <id>`, or on a persistent disk a point-in-time restore from the replica.
@@ -1344,7 +1345,9 @@ After an update that changes the content model, the reference index can still be
 `POST /admin/references/rebuild` builds it on request. From then until it is complete,
 `/admin/references/broken`, `/admin/references/to/…` and every delete a reference can forbid answer 503 (`TRANSIENT`) with
 `Retry-After` and `details: { reason: "reference-index-building", done, total, retryAfterSeconds }`, in entries of the content model, plus `failed: true` after a failed
-attempt. A client shows that the index is being built and how far it is, never that nothing refers to the item.
+attempt. A client shows that the index is being built and how far it is, never that nothing refers to the item. While a content migration
+is not applied, they answer 503 with `retryable: false`, without `Retry-After` and with
+`details: { reason: "reference-index-migration-pending", migrations: ["<id>"] }`: a client names the migration and does not try again by itself.
 
 ### Event queue
 

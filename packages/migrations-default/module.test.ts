@@ -11,11 +11,11 @@ import { createFakePersistence, type FakePersistence } from "@michaelthielemann/
 import { ok } from "@michaelthielemann/kestrel-contracts/errors";
 import { expectErr, expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
 import { VALIDATE, type Validate, type Validation } from "@michaelthielemann/kestrel-contracts/validate";
-import { boot as bootKestrel } from "@michaelthielemann/kestrel";
+import { boot as bootKestrel, type Kestrel } from "@michaelthielemann/kestrel";
 import type { Contract } from "@michaelthielemann/kestrel/defineContract";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import { createContext, type Context, type Step } from "@michaelthielemann/kestrel/context";
-import type { Deps, ModuleDefinition } from "@michaelthielemann/kestrel/defineModule";
+import type { Deps, ModuleDefinition, ModuleWarningInput } from "@michaelthielemann/kestrel/defineModule";
 import { definePipeline } from "@michaelthielemann/kestrel/definePipeline";
 import type { Logger } from "@michaelthielemann/kestrel/logger";
 import { runPipeline } from "@michaelthielemann/kestrel/testing/runPipeline";
@@ -138,6 +138,24 @@ describe("migrations/default boot modes", () => {
     const { instance } = await boot([{ id: "m1", collection: "pages", up }], { mode: "off" });
     expect(expectOk(await instance.list()).pending).toEqual([{ id: "m1", collection: "pages" }]);
     expect(up).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["warns", "off", true, ["migration-not-applied"]],
+    ["says nothing on a database without documents", "off", false, []],
+    ["says nothing after applying", "apply", true, []],
+  ] as const)('%s in mode "%s"', async (_what, mode, filled, checks) => {
+    const db = createFakePersistence();
+    const content = await createContentDefault(MIGRATIONS_TEST_MODEL, db);
+    if (filled) expectOk(await content.create("pages", { slug: "a", title: "A", status: "draft" }));
+    const { instance } = await boot([{ id: "m1", collection: "pages", up: () => null }], { mode, db, content });
+    const warnings: ModuleWarningInput[] = [];
+    module.attach?.(instance, boundaryCast<Kestrel>({ warn: (warning: ModuleWarningInput) => warnings.push(warning) }, "host"));
+    expect(warnings.map(({ check }) => check)).toEqual(checks);
+    for (const { message, hint } of warnings) {
+      expect(message).toContain("not applied to the stored content: m1 (pages)");
+      expect(hint).toContain("migrations.apply");
+    }
   });
 
   it('mode "apply" applies every pending migration at boot', async () => {

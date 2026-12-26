@@ -856,7 +856,14 @@ the state with its percentage as a warning and in `building` of `--json`, when t
 answer passes on the `progress` of the health path, as `http.healthPath` does. A process that ends meanwhile
 starts over at its next start.
 
-The same holds from every call of `references.rebuild`, by a route or on `migrations.applied`, until it is complete.
+The same holds from every call of `references.rebuild`, by a route or on `migrations.applied`, until it is complete,
+and after a migration that was applied while the server runs, whether or not anything calls `references.rebuild`.
+
+While a migration is not applied, which only `mode: "off"` of `migrations-default` lets a start pass with, the same requests are
+refused with the `details.reason` `reference-index-migration-pending`, and the start warns with `migration-not-applied`.
+This does not end by itself: apply the migration with a start in `mode: "apply"` or a pipeline with `migrations.apply`.
+`kestrel check --db <copy>` names every migration that database lacks with the same warning, also for a project whose next
+start applies it.
 
 The build needs nothing from you, but two things wait for a scheduled run, since a refused one is not repeated:
 

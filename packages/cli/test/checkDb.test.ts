@@ -2,11 +2,14 @@ import { createHash } from "node:crypto";
 import { mkdirSync, readdirSync, readFileSync, renameSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import type { ContentModel } from "@michaelthielemann/kestrel-contracts/content";
+import { expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
+import { loadConfig } from "@michaelthielemann/kestrel/load";
 import { createContentDefault } from "@michaelthielemann/kestrel-content-default/impl";
 import { createPersistenceSqlite } from "@michaelthielemann/kestrel-persistence-sqlite/impl";
 import type { CheckReport } from "../src/commands/check.ts";
-import { copyProject, FIXTURES, removeDir, runCli } from "./harness.ts";
+import { copyProject, FIXTURES, MINIMAL, removeDir, runCli } from "./harness.ts";
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -63,6 +66,20 @@ describe("kestrel check --db", { timeout: 60_000 }, () => {
     const parsed = report(result.stdout);
     expect(parsed.db).toBeUndefined();
     expect(parsed.warnings).toEqual([]);
+  });
+
+  it("names a migration the database lacks as a warning, and only with --db", async () => {
+    const dir = copyProject(MINIMAL, "check-db-migration");
+    dirs.push(dir);
+    const { modules } = await loadConfig(join(MINIMAL, "kestrel.config.ts"));
+    const model = boundaryCast<ContentModel>(modules.find(({ use }) => use === "@michaelthielemann/kestrel-content-default")?.config, "host");
+    const file = join(dir, "stored.db");
+    const db = createPersistenceSqlite({ file });
+    expectOk(await (await createContentDefault(model, db)).create("news", { title: "Opening", status: "draft" }));
+    db.close();
+    const notApplied = (stdout: string) => report(stdout).warnings.filter((warning) => warning.code === "module-warning" && warning.check === "migration-not-applied");
+    expect(notApplied((await runCli(["check", "--json", "--root", dir, "--db", file])).stdout)).toEqual([expect.objectContaining({ module: "migrations/default", message: expect.stringContaining("(pages)") as unknown, hint: expect.stringContaining("migrations.apply") as unknown })]);
+    expect(notApplied((await runCli(["check", "--json", "--root", dir])).stdout)).toEqual([]);
   });
 
   it("exits 2 for a path that is not a file", async () => {

@@ -2,7 +2,7 @@ import { z } from "zod";
 import { COMPLETENESS } from "@michaelthielemann/kestrel-contracts/completeness";
 import { CONTENT, type Content } from "@michaelthielemann/kestrel-contracts/content";
 import { EVENTS } from "@michaelthielemann/kestrel-contracts/events";
-import { MIGRATIONS, type Migration } from "@michaelthielemann/kestrel-contracts/migrations";
+import { MIGRATIONS, type Migration, type PendingMigration } from "@michaelthielemann/kestrel-contracts/migrations";
 import { PERSISTENCE } from "@michaelthielemann/kestrel-contracts/persistence2";
 import { REVISIONS, type Revisions } from "@michaelthielemann/kestrel-contracts/revisions";
 import { VALIDATE } from "@michaelthielemann/kestrel-contracts/validate";
@@ -37,6 +37,20 @@ const APPLIED_SCHEMA = { type: "object", properties: { applied: { type: "array",
 export interface MigrationsInstance extends MigrationsDefault {
   content: Content;
   revisions?: Revisions;
+  /** The migrations a start in mode `"off"` left unapplied on a database that holds documents. */
+  waiting?: readonly PendingMigration[];
+}
+
+async function waitingFor(instance: MigrationsDefault, content: Content): Promise<PendingMigration[]> {
+  const pending = await instance.check();
+  if (isErr(pending)) throw new Error(pending.error.message);
+  if (pending.value.length === 0) return [];
+  for (const type of Object.keys(content.model().types)) {
+    const stored = await content.list(type, {}, { limit: 1 });
+    if (isErr(stored)) throw new Error(`migrations: ${type} could not be read: ${stored.error.message}`);
+    if (stored.value.total > 0) return pending.value;
+  }
+  return [];
 }
 
 export default defineModule({
@@ -61,7 +75,17 @@ export default defineModule({
       ...(validate === undefined ? {} : { validate }),
     });
     await instance.runBoot(config.mode);
-    return { ...instance, content, ...(revisions === undefined ? {} : { revisions }) };
+    const waiting = config.mode === "off" ? await waitingFor(instance, content) : [];
+    return { ...instance, content, waiting, ...(revisions === undefined ? {} : { revisions }) };
+  },
+
+  attach(m, kestrel) {
+    if (m.waiting === undefined || m.waiting.length === 0) return;
+    kestrel.warn?.({
+      check: "migration-not-applied",
+      message: `migrations: not applied to the stored content: ${m.waiting.map(({ id, collection }) => `${id} (${collection})`).join(", ")}; until then the documents keep the shape these migrations change, and with references-default every delete a reference can forbid is refused`,
+      hint: "start once with `mode: \"apply\"`, or run a pipeline with `migrations.apply`",
+    });
   },
 
   steps: (m) => ({
