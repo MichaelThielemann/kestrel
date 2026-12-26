@@ -25,7 +25,7 @@ export function restoreStep(content: ContentDefault, step: string, type: string,
     if (entry === null || entry.type !== type || entry.kind !== kind) return ctx.fail("NOT_FOUND", `the trash of ${type} has no ${kind} "${entryId}"`);
     const expected = expectedOf(ctx);
     if (isErr(expected)) return expected;
-    const written = await content.restoreEntry(entry, payloadOf(ctx), expected.value);
+    const written = await content.restoreEntry(entry, payloadOf(ctx), { ...expected.value, keptFields: ctx.keptFields });
     if (isErr(written)) return ctx.fail(written.error);
     return answered(ctx, type, written.value);
   };

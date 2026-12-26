@@ -1,6 +1,7 @@
-import type { ContentDocument } from "@michaelthielemann/kestrel-contracts/content";
+import type { ContentDocument, ContentModel } from "@michaelthielemann/kestrel-contracts/content";
 import { withCorrections } from "@michaelthielemann/kestrel-contracts/helpers/corrections";
 import { correctSentTexts, storableTexts } from "@michaelthielemann/kestrel-contracts/helpers/corrections.texts";
+import { refusedSentFields, withoutKeptCorrections } from "@michaelthielemann/kestrel-contracts/helpers/kept-fields";
 import { first, type Context } from "@michaelthielemann/kestrel/context";
 import type { KestrelError } from "@michaelthielemann/kestrel/errors";
 import { isErr, ok, type Result } from "@michaelthielemann/kestrel/result";
@@ -17,10 +18,16 @@ export function payloadOf(ctx: Context): Record<string, unknown> {
   return data;
 }
 
+/** {@link payloadOf}, or the refusal of a request that sends a field of `type` it must not change. */
+export function writtenOf(ctx: Context, model: ContentModel, type: string): Result<Record<string, unknown>, KestrelError> {
+  const refusal = refusedSentFields(ctx, type, Object.keys(model.types[type]?.fields ?? {}));
+  return refusal === undefined ? ok(payloadOf(ctx)) : ctx.fail(refusal);
+}
+
 /** The answer of a write that stored `document` of `type`: the document, with the texts of the request that were stored in another form under `_corrected`. */
 export function answered(ctx: Context, type: string, document: ContentDocument): Result<Context, KestrelError> {
   const noted = correctSentTexts(ctx, { document: ctx.params.id ?? type });
-  return ok({ ...noted, result: withCorrections(noted, document) });
+  return ok({ ...noted, result: withCorrections(withoutKeptCorrections(noted), document) });
 }
 
 /** The locale a request names, in its route or its payload. */

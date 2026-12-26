@@ -1,7 +1,10 @@
 import type { Completeness } from "@michaelthielemann/kestrel-contracts/completeness";
 import type { ContentError, ContentModel } from "@michaelthielemann/kestrel-contracts/content";
 import { failure } from "@michaelthielemann/kestrel-contracts/errors";
-import { incompleteIn, isEmptyMember, isEmptyValue, type Incomplete, type JudgedDocument } from "@michaelthielemann/kestrel-contracts/helpers/completeness";
+import { isEmptyMember, isEmptyValue, type Incomplete, type JudgedDocument } from "@michaelthielemann/kestrel-contracts/helpers/completeness";
+import { fieldAt } from "@michaelthielemann/kestrel-contracts/helpers/corrections";
+import { heldFields, isKept, keptFailure, partedGaps } from "@michaelthielemann/kestrel-contracts/helpers/kept-fields";
+import type { KeptFields } from "@michaelthielemann/kestrel-contracts/keptFields";
 import { contentFieldDefinition, decisiveFields } from "@michaelthielemann/kestrel-contracts/helpers/content-schema";
 import { deepEqual } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 import { MARKUP_FIXES, MarkupRefused, unjudgedFailure } from "@michaelthielemann/kestrel-contracts/helpers/markup";
@@ -87,11 +90,17 @@ export interface Save {
   elsewhere?: readonly string[];
   /** Whether another write stores the document first, so that a shared field this one leaves out may be filled by then. */
   follows?: boolean;
+  /** The fields the write leaves as they are: they are judged by what is stored, and their gaps stand apart. */
+  keptFields?: KeptFields | undefined;
 }
 
 /** What a write leaves empty in live content, and the languages whose gaps only a value closes, since removing them is not possible. */
 export interface Judgement {
   incomplete: Incomplete | null;
+  /** The part of `incomplete` an answer may name. */
+  shown: Incomplete | null;
+  /** The fields with a gap that no answer may name. */
+  hidden: string[];
   kept: string[];
 }
 
@@ -105,16 +114,23 @@ export interface Judge {
   judge: (save: Save) => Judgement;
 }
 
+/** How a refusal of a write that would be live with a gap begins; with `unstated` it does not say that the entry would be live. */
+export const refusedEntry = (name: string, unstated: boolean): string => (unstated ? `nothing of ${name} was written` : `${name} cannot stand live`);
+
 /**
- * What `judge` gives, or the refusal where the rule of a field cannot read a text in HTML. `name` is the entry that cannot
- * stand live for it; without it the entry stays in the trash, where nobody can change the text.
+ * What `judge` gives, or the refusal where the rule of a field cannot read a text in HTML; one in a field a run with
+ * `keptFields` must leave as it is stays unnamed. `name` is the entry that cannot stand live for it, which `unstated`
+ * leaves unsaid; without it the entry stays in the trash, where nobody can change the text.
  */
-export function judged<T>(judge: () => T, name?: string): Result<T, KestrelError<"VALIDATION">> {
+export function judged<T>(judge: () => T, { name, unstated = false, keptFields }: { name?: string; unstated?: boolean; keptFields: KeptFields | undefined }): Result<T, KestrelError<"VALIDATION">> {
   try {
     return ok(judge());
   } catch (thrown) {
     if (!(thrown instanceof MarkupRefused)) throw thrown;
-    return err(name === undefined ? unjudgedFailure("content/default", thrown, "keeps the entry in the trash") : unjudgedFailure("content/default", thrown, `keeps ${name} from standing live`, MARKUP_FIXES[thrown.reason]));
+    const refusal = name === undefined ? unjudgedFailure("content/default", thrown, "keeps the entry in the trash") : unjudgedFailure("content/default", thrown, `keeps ${name} from ${unstated ? "being written" : "standing live"}`, MARKUP_FIXES[thrown.reason]);
+    const field = fieldAt(thrown.path);
+    if (!isKept(keptFields, field)) return err(refusal);
+    return err(keptFailure("kept-invalid", `content/default: ${name === undefined ? "the entry stays in the trash" : refusedEntry(name, unstated)}`, [field], { refusal: refusal.message }));
   }
 }
 
@@ -196,12 +212,17 @@ export function createJudge(content: JudgingInstance, { type, status, address }:
       return ok(shared.size < names.length ? (locale ?? model.defaultLocale) : model.defaultLocale);
     },
 
-    judge(save) {
+    judge(sent) {
+      const { keptFields } = sent;
+      const save = { ...sent, given: { ...heldFields(keptFields, names, sent.stored?.(sent.saved) ?? null, sent.given), ...sent.given } };
       const judged = standingLive(save);
       const kept = [save.saved, model.defaultLocale, ...judged.flatMap((document) => (document.only === undefined ? [] : [document.locale]))];
-      const found = incompleteIn({ type, fields, ...(completeness === undefined ? {} : { completeness }) }, judged);
+      const found = partedGaps(keptFields, { type, fields, ...(completeness === undefined ? {} : { completeness }) }, judged);
+      const lacking = partedGaps(keptFields, { type, fields: needed }, address === undefined ? [] : unserved(address, save, found.all));
       return {
-        incomplete: address === undefined ? found : joined(found, incompleteIn({ type, fields: needed }, unserved(address, save, found))),
+        incomplete: joined(found.all, lacking.all),
+        shown: joined(found.shown, lacking.shown),
+        hidden: [...new Set([...found.hidden, ...lacking.hidden])],
         kept: kept.filter((language) => language !== undefined),
       };
     },

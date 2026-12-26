@@ -2,6 +2,8 @@ import "@michaelthielemann/kestrel-contracts/importGaps";
 import "@michaelthielemann/kestrel-contracts/transferContext";
 import { stepFactory, type Context } from "@michaelthielemann/kestrel/context";
 import { isErr, ok } from "@michaelthielemann/kestrel/result";
+import { isKept } from "@michaelthielemann/kestrel-contracts/helpers/kept-fields";
+import { NOT_NAMED } from "./complete.step.ts";
 import { completeArgument, createJudge, judged, refuseArgument, type JudgingInstance } from "./complete.judge.ts";
 import { localeOf, payloadOf } from "./request.ts";
 
@@ -34,17 +36,17 @@ export function planCompleteStep(content: JudgingInstance) {
       const state = status === undefined ? null : (before?.[status.field] ?? null);
       const given = { ...payloadOf(ctx), ...(status !== undefined && extra.guarded === "true" && state !== null ? { [status.field]: state } : {}) };
       const elsewhere = (ctx.importedDocument?.locales ?? []).filter((locale) => locale !== saved.value);
-      const save = { saved: saved.value, stored, elsewhere, follows: before === null && ctx.importedDocument?.locales[0] !== undefined && ctx.importedDocument.locales[0] !== saved.value };
+      const save = { saved: saved.value, stored, elsewhere, keptFields: ctx.keptFields, follows: before === null && ctx.importedDocument?.locales[0] !== undefined && ctx.importedDocument.locales[0] !== saved.value };
 
       const judgement = judged(() => {
-        const { incomplete } = judge.judge({ ...save, given });
+        const { incomplete, shown } = judge.judge({ ...save, given });
         const offline = incomplete !== null && status !== undefined && !judge.isLive(before) && judge.judge({ ...save, given: { ...given, [status.field]: status.initial } }).incomplete === null;
-        return { incomplete, offline };
-      }, "the entry");
+        return { incomplete, shown, offline };
+      }, { name: "the entry", unstated: status !== undefined && isKept(ctx.keptFields, status.field), keptFields: ctx.keptFields });
       if (isErr(judgement)) return ctx.fail(judgement.error);
-      const { incomplete, offline } = judgement.value;
+      const { incomplete, shown, offline } = judgement.value;
       if (incomplete === null) return ok(ctx);
-      const { gaps, total } = incomplete;
+      const { gaps, total } = shown ?? NOT_NAMED;
       return ok({ ...ctx, importGaps: offline ? { action: "offline" as const, ...(status?.perLocale === true ? {} : { shared: true as const }), gaps, total } : { action: "skip" as const, gaps, total } });
     };
   });

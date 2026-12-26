@@ -1,6 +1,8 @@
 import { z } from "zod";
 import { correctedOutput, noteCorrections, NOTES_CORRECTIONS, unmergedCorrections, withCorrections } from "@michaelthielemann/kestrel-contracts/helpers/corrections";
 import { correctTexts } from "@michaelthielemann/kestrel-contracts/helpers/corrections.texts";
+import { refusedSentFields } from "@michaelthielemann/kestrel-contracts/helpers/kept-fields";
+import "@michaelthielemann/kestrel-contracts/keptFields";
 import { databaseLossState, withoutRestartWhileUnsaved, type DatabaseLossState } from "@michaelthielemann/kestrel-contracts/helpers/database-file";
 import { lockDatabaseFile, withLockHealth, type ProcessLock } from "@michaelthielemann/kestrel-contracts/helpers/process-lock";
 import { PERSISTENCE } from "@michaelthielemann/kestrel-contracts/persistence2";
@@ -109,6 +111,8 @@ export default defineModule({
     checkpoint: async (ctx: Context) => (await guard(ctx, () => db.checkpoint())) ?? ok(ctx),
     snapshot: stepFactory((file: string) => async (ctx: Context) => (await guard(ctx, () => db.snapshot(file))) ?? ok({ ...ctx, result: { file } })),
     createOne: stepFactory((collection: string) => async (sent: Context) => {
+      const refusal = refusedSentFields({ ...sent, body: sent.payload }, collection, Object.keys(sent.payload));
+      if (refusal !== undefined) return sent.fail(refusal);
       const ctx = correctedPayload(sent);
       const created = await db.createOne(collection, ctx.payload);
       if (isErr(created)) return ctx.fail(created.error);
@@ -126,6 +130,8 @@ export default defineModule({
       return ok({ ...ctx, result: page.value });
     }),
     updateOne: stepFactory((collection: string) => async (sent: Context) => {
+      const refusal = refusedSentFields({ ...sent, body: sent.payload }, collection, Object.keys(sent.payload));
+      if (refusal !== undefined) return sent.fail(refusal);
       const ctx = correctedPayload(sent);
       if (!ctx.params.id) return ctx.fail("VALIDATION", "missing id");
       const doc = await db.updateOne(collection, ctx.params.id, ctx.payload);
@@ -156,7 +162,7 @@ export default defineModule({
       writes: ["result", "payload?", NOTES_CORRECTIONS],
       input: { type: "object", additionalProperties: true },
       output: correctedOutput({ type: "object" }),
-      errors: { 409: "a document with that id or a unique value already exists" },
+      errors: { 400: "a field the caller must not change (details.reason \"kept-field\", named in details.fields)", 409: "a document with that id or a unique value already exists" },
     }),
     findOne: (collection: string) => ({
       effect: "read" as const,
@@ -180,7 +186,7 @@ export default defineModule({
       writes: ["result", "payload?", NOTES_CORRECTIONS],
       input: { type: "object", additionalProperties: true },
       output: correctedOutput({ type: "object" }),
-      errors: { 400: "missing id", 404: "no such document", 409: "a unique value already exists" },
+      errors: { 400: "missing id, or a field the caller must not change (details.reason \"kept-field\", named in details.fields)", 404: "no such document", 409: "a unique value already exists" },
     }),
     deleteOne: (collection: string) => ({
       effect: "write" as const,

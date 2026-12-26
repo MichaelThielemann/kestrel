@@ -18,6 +18,7 @@ import { isErr, ok } from "@michaelthielemann/kestrel/result";
 import "@michaelthielemann/kestrel-contracts/transferContext";
 import "@michaelthielemann/kestrel-contracts/authn";
 import "@michaelthielemann/kestrel-contracts/searchedFields";
+import "@michaelthielemann/kestrel-contracts/keptFields";
 import { createContentDefault, LOCALE_CODE, SYSTEM_FIELDS, type ContentDefault } from "./impl.ts";
 import { expectStep } from "./expect.step.ts";
 import { planCompleteStep } from "./complete.plan.ts";
@@ -25,8 +26,9 @@ import { completeStep, completeTexts, INCOMPLETE_OUTPUT } from "./complete.step.
 import { checkCompleteWiring } from "./complete.wiring.ts";
 import { refusesEmpty, type Presence } from "./modelRules.ts";
 import { createArgument, EXPECTED, expectArgument, planArgument, writeArgument } from "./writeArguments.ts";
-import { checkRestoreWiring, restoreStep } from "./trash.restore.ts";
-import { answered, expectedOf, idsOf, listOptions, localeOf, payloadOf } from "./request.ts";
+import { checkRestoreWiring } from "./trash.restore.ts";
+import { expectedOf, idsOf, listOptions, localeOf } from "./request.ts";
+import { createStep, createWithIdStep, planImportStep, setStep, updateStep, validateStep } from "./write.steps.ts";
 import { assertNoFallbackWithFilter, emptyDocument } from "./stepDefaults.ts";
 import { TRANSLATION_REFUSALS_STEP, translationRefusalsArgument, translationRefusalsStep } from "./translationRefusals.ts";
 import { acknowledgementProblems, acknowledgementShape } from "./model.ts";
@@ -129,6 +131,8 @@ function checked<S>(content: ContentInstance, verb: string, build: (arg: string)
 
 const MAX_STATE_IDS = 200;
 const WRITES = ["result", "payload?", NOTES_CORRECTIONS];
+const KEPT = "keptFields";
+const SENDS_KEPT = "; or, by `details.reason`, the request sends a field its caller must not change (`kept-field`, named in `details.fields`), a required one of these is empty (`kept-required`) or refused (`kept-invalid`)";
 
 function assertTranslatable(content: ContentInstance, step: string, type: string): void {
   const model = content.model();
@@ -198,8 +202,8 @@ function describeContent(content: ContentInstance) {
   };
 
   return {
-    validate: (arg: string) => ({ effect: "none" as const, summary: `Validate a ${typeOf(arg)} payload`, reads: [], writes: [], input: writeSchema(typeOf(arg), "create"), query: localeQuery(), errors: { 400: "validation failed" }, atomicSafe: true }),
-    create: (arg: string) => ({ effect: "write" as const, summary: `Create a ${typeOf(arg)}`, reads: [], writes: WRITES, input: writeSchema(typeOf(arg), "create"), query: localeQuery(), output: answerSchema(typeOf(arg)), errors: { 400: "validation failed", 409: "a document with that id already exists" }, atomicSafe: true }),
+    validate: (arg: string) => ({ effect: "none" as const, summary: `Validate a ${typeOf(arg)} payload`, reads: [], writes: [], input: writeSchema(typeOf(arg), "create"), requiredUnless: KEPT, query: localeQuery(), errors: { 400: `validation failed${SENDS_KEPT}` }, atomicSafe: true }),
+    create: (arg: string) => ({ effect: "write" as const, summary: `Create a ${typeOf(arg)}`, reads: [], writes: WRITES, input: writeSchema(typeOf(arg), "create"), requiredUnless: KEPT, query: localeQuery(), output: answerSchema(typeOf(arg)), errors: { 400: `validation failed${SENDS_KEPT}`, 409: "a document with that id already exists" }, atomicSafe: true }),
     createWithId: (arg: string) => createArgument(arg).origin === "trash" ? ({
       effect: "write" as const,
       summary: `Store the deleted ${typeOf(arg)} of the trash entry params.entry again under its id; a required field may be empty, everything else is checked as in content.create`,
@@ -216,9 +220,10 @@ function describeContent(content: ContentInstance) {
       reads: ["params.id"],
       writes: WRITES,
       input: writeSchema(typeOf(arg), createArgument(arg).origin === "import" ? "draft" : "create"),
+      requiredUnless: KEPT,
       query: localeQuery(),
       output: answerSchema(typeOf(arg)),
-      errors: { 400: "validation failed, or params.id is not a lower-case UUID", 409: "the id is taken (`details.reason` `exists`)" },
+      errors: { 400: `validation failed, or params.id is not a lower-case UUID${SENDS_KEPT}`, 409: "the id is taken (`details.reason` `exists`)" },
       atomicSafe: true,
     }),
     planImport: (arg: string) => ({
@@ -228,10 +233,10 @@ function describeContent(content: ContentInstance) {
       writes: ["importCheck"],
       input: writeSchema(typeOf(arg), "update", true),
       query: localeQuery(),
-      errors: { 400: "validation failed, an unknown locale, or params.id is not a lower-case UUID" },
+      errors: { 400: `validation failed, an unknown locale, or params.id is not a lower-case UUID${SENDS_KEPT}` },
       atomicSafe: true,
     }),
-    set: (arg: string) => ({ effect: "write" as const, summary: `Replace the ${typeOf(arg)} document`, reads: [], writes: WRITES, input: writeSchema(typeOf(arg), "create"), query: writeQuery(", or 0 for a single that was never stored"), requiredQuery: requiredQuery("set", arg), output: answerSchema(typeOf(arg)), errors: { 400: `validation failed${missing("set", arg)}`, 409: STALE }, atomicSafe: true }),
+    set: (arg: string) => ({ effect: "write" as const, summary: `Replace the ${typeOf(arg)} document`, reads: [], writes: WRITES, input: writeSchema(typeOf(arg), "create"), requiredUnless: KEPT, query: writeQuery(", or 0 for a single that was never stored"), requiredQuery: requiredQuery("set", arg), output: answerSchema(typeOf(arg)), errors: { 400: `validation failed${missing("set", arg)}${SENDS_KEPT}`, 409: STALE }, atomicSafe: true }),
     get: (arg: string) => ({
       effect: "read" as const,
       summary: `One ${typeOf(arg)} document`,
@@ -252,7 +257,7 @@ function describeContent(content: ContentInstance) {
       errors: { 400: listFilterSpec(model, arg) === undefined ? "invalid limit, offset, sort or locale" : "invalid limit, offset, sort, locale or filter value (details.reason invalid-filter-value, unsupported-filter-operator or conflicting-filter-operators)" },
       atomicSafe: true,
     }),
-    update: (arg: string) => ({ effect: "write" as const, summary: writeArgument("update", arg).restores ? `Put the translation of the trash entry params.entry back into the stored ${typeOf(arg)}; neither an empty required field nor completeWhen refuses it` : `Update a ${typeOf(arg)}`, reads: writeArgument("update", arg).restores ? ["params.entry"] : ["params.id"], writes: WRITES, input: writeSchema(typeOf(arg), writeArgument("update", arg).restores ? "restore" : "update"), query: writeQuery(), requiredQuery: requiredQuery("update", arg), output: writeArgument("update", arg).restores ? restoredSchema(typeOf(arg)) : answerSchema(typeOf(arg)), errors: { 400: `validation failed${missing("update", arg)}`, 404: "not found", 409: STALE }, atomicSafe: true }),
+    update: (arg: string) => ({ effect: "write" as const, summary: writeArgument("update", arg).restores ? `Put the translation of the trash entry params.entry back into the stored ${typeOf(arg)}; neither an empty required field nor completeWhen refuses it` : `Update a ${typeOf(arg)}`, reads: writeArgument("update", arg).restores ? ["params.entry"] : ["params.id"], writes: WRITES, input: writeSchema(typeOf(arg), writeArgument("update", arg).restores ? "restore" : "update"), query: writeQuery(), requiredQuery: requiredQuery("update", arg), output: writeArgument("update", arg).restores ? restoredSchema(typeOf(arg)) : answerSchema(typeOf(arg)), errors: { 400: `validation failed${missing("update", arg)}${SENDS_KEPT}`, 404: "not found", 409: STALE }, atomicSafe: true }),
     remove: (arg: string) => ({ effect: "write" as const, summary: `Delete a ${typeOf(arg)}`, reads: ["params.id"], writes: ["result"], output: { type: "object", properties: { ok: { type: "boolean" } }, required: ["ok"] }, errors: { 400: "missing id" }, atomicSafe: true }),
     removeTranslation: (arg: string) => ({
       effect: "write" as const,
@@ -337,7 +342,7 @@ function describeContent(content: ContentInstance) {
     trash: (arg: string) => ({ effect: "write" as const, summary: `Keep the stored ${typeOf(arg)} document of params.id, every locale of it, in the trash; the document stays until a step removes it`, reads: ["params.id", "identity?"], writes: [], errors: { 400: "missing id", 404: "not found" }, atomicSafe: true }),
     trashTranslation: (arg: string) => ({ effect: "write" as const, summary: `Keep one locale of the stored ${typeOf(arg)} document of params.id in the trash; a locale that holds nothing keeps nothing`, reads: ["params.id", "params.locale?", "identity?"], writes: [], query: localeQuery(), errors: { 400: "missing id or locale, or an unknown locale", 404: "not found" }, atomicSafe: true }),
     listTrash: (arg: string) => ({ effect: "read" as const, summary: `One page of the ${typeOf(arg)} trash, newest first: a deleted document, with the entries of its other locales, or a translation removed from a document`, reads: [], writes: ["result"], query: { limit: { type: "integer", minimum: 1, maximum: content.maxLimit }, offset: { type: "integer", minimum: 0 } }, output: { type: "object", properties: { items: { type: "array", items: ITEM_SCHEMA }, total: { type: "number" }, recordsActor: { type: "boolean", description: "whether the entries record who deleted them (trashRecordsActor); without it every deletedBy is empty" } }, required: ["items", "total", "recordsActor"] }, errors: { 400: "invalid limit or offset" }, atomicSafe: true }),
-    loadTrash: (arg: string) => ({ effect: "read" as const, summary: `Put the ${parseStepArgument(arg).raw.kind ?? "trash"} entry of params.entry into the body and set params.id to its document, so the steps behind it write it back like a save; the entry stays until content.dropTrash. params.entry names it by its id, or a deleted document as <document id>@<updatedAt>, the version it was deleted in, and holds the id of the entry from here on`, reads: ["params.entry"], writes: ["params.entry", "params.id", "body", "payload", "unofferedRestore?"], errors: { 400: "missing entry", 404: "no such entry of this type and kind" }, atomicSafe: true }),
+    loadTrash: (arg: string) => ({ effect: "read" as const, summary: `Put the ${parseStepArgument(arg).raw.kind ?? "trash"} entry of params.entry into the body and set params.id to its document, so the steps behind it write it back like a save; the entry stays until content.dropTrash. params.entry names it by its id, or a deleted document as <document id>@<updatedAt>, the version it was deleted in, and holds the id of the entry from here on`, reads: ["params.entry"], writes: ["params.entry", "params.id", "body", "payload", `${KEPT}?`, "unofferedRestore?"], errors: { 400: "missing entry", 404: "no such entry of this type and kind" }, atomicSafe: true }),
     requireRestorable: (arg: string) => ({ effect: "read" as const, summary: `Refuse to write back the entry of params.entry when importCheck names a conflict (a taken or reserved public path, a value that must be unique), or, for a deleted document, when it exists again; with the argument liveField and live, also a document, or a translation of a document, whose liveField holds live, and with always every document and translation, unless the request carries confirmed; with initial it says which entry comes back in that state, because a required field is empty, and with address, the slug field, also because a language would stand live under it without its texts`, reads: ["params.entry", "importCheck?"], writes: [], query: { confirmed: { type: "boolean", description: "admits an entry the argument liveField and live, or always, mark as live" } }, errors: { 400: "missing entry", 404: `no such ${typeOf(arg)} entry`, 409: "details.reason names why: path, unique, exists, confirm; with confirm, `details.gaps` lists the empty required fields and `details.written` the state the entry comes back in instead of the live one" }, atomicSafe: true }),
     dropTrash: (arg: string) => ({ effect: "write" as const, summary: `Remove the ${typeOf(arg)} entry of params.entry once it is written back, and put back the translation state the locale had when it was trashed; the entries of a restored document's other locales stay as translations to restore, and detachedTranslations names them`, reads: ["params.entry", "incompleteRestore?", "unofferedRestore?", "result?"], writes: ["detachedTranslations", "result._incomplete?", "result._unoffered?"], extendsOutput: INCOMPLETE_OUTPUT, errors: { 400: "missing entry", 404: "no such entry" }, atomicSafe: true }),
     anonymizeTrashActor: { effect: "write" as const, summary: "Clear the recorded deleter of every trash entry that names the user in `params.id` or the event payload's `id`; the entries stay", reads: ["params.id", "payload"], writes: ["result"], output: { type: "object", properties: { entries: { type: "number" } }, required: ["entries"] }, errors: { 400: "no user id, or the module has no trash" }, atomicSafe: true },
@@ -395,44 +400,11 @@ export default defineModule({
   teardown: (content) => content.settling.end(),
 
   steps: (content) => ({
-    validate: stepFactory(checked(content, "validate", (type: string) => async (ctx: Context) => {
-      const result = content.validate(type, payloadOf(ctx), "create", localeOf(ctx));
-      if (!result.ok) return ctx.fail("VALIDATION", `${type}: ${result.errors.map((e) => `${e.field} ${e.message}`).join("; ")}`, { fields: result.errors });
-      return ok(ctx);
-    })),
-    create: stepFactory(checked(content, "create", (type: string) => async (ctx: Context) => {
-      const created = await content.create(type, payloadOf(ctx), localeOf(ctx));
-      if (isErr(created)) return ctx.fail(created.error);
-      return answered(ctx, type, created.value);
-    })),
-    createWithId: stepFactory(checked(content, "createWithId", (arg: string) => {
-      const { type, origin } = createArgument(arg);
-      if (origin === "trash") return restoreStep(content, `content.createWithId:${arg}`, type, "document");
-      return async (ctx: Context) => {
-        if (!ctx.params.id) return ctx.fail("VALIDATION", "missing id");
-        const created = await content.imports.createWithId(type, ctx.params.id, payloadOf(ctx), { ...localeOf(ctx), draft: origin === "import" });
-        if (isErr(created)) return ctx.fail(created.error);
-        return answered(ctx, type, created.value);
-      };
-    })),
-    planImport: stepFactory(checked(content, "planImport", (arg: string) => {
-      const { type, creates, completes } = planArgument(arg);
-      const single = content.model().types[type]?.kind === "single";
-      return async (ctx: Context) => {
-        if (!single && !ctx.params.id) return ctx.fail("VALIDATION", "missing id");
-        const planned = await content.imports.planImport(type, single ? undefined : ctx.params.id, payloadOf(ctx), { ...localeOf(ctx), creates, completes, stored: ctx.unofferedRestore !== undefined });
-        if (isErr(planned)) return ctx.fail(planned.error);
-        return ok({ ...ctx, importCheck: planned.value });
-      };
-    })),
-    set: stepFactory(checked(content, "set", (arg: string) => async (ctx: Context) => {
-      const { type } = writeArgument("set", arg);
-      const expected = expectedOf(ctx);
-      if (isErr(expected)) return expected;
-      const stored = await content.guarded.set(type, payloadOf(ctx), { ...localeOf(ctx), ...expected.value });
-      if (isErr(stored)) return ctx.fail(stored.error);
-      return answered(ctx, type, stored.value);
-    })),
+    validate: stepFactory(checked(content, "validate", validateStep(content))),
+    create: stepFactory(checked(content, "create", createStep(content))),
+    createWithId: stepFactory(checked(content, "createWithId", createWithIdStep(content))),
+    planImport: stepFactory(checked(content, "planImport", planImportStep(content))),
+    set: stepFactory(checked(content, "set", setStep(content))),
     get: stepFactory(checked(content, "get", (arg: string) => {
       const { target: type, fixed } = parseStepArgument(arg);
       const { fallback: fallbackFlag, ...filter } = fixed;
@@ -473,18 +445,7 @@ export default defineModule({
         return ok({ ...ctx, ...(searchedFields === undefined ? {} : { searchedFields }), result: { items: narrowed.value, total: page.value.total } });
       };
     })),
-    update: stepFactory(checked(content, "update", (arg: string) => {
-      const { type, restores } = writeArgument("update", arg);
-      if (restores) return restoreStep(content, `content.update:${arg}`, type, "translation");
-      return async (ctx: Context) => {
-        if (!ctx.params.id) return ctx.fail("VALIDATION", "missing id");
-        const expected = expectedOf(ctx);
-        if (isErr(expected)) return expected;
-        const updated = await content.guarded.update(type, ctx.params.id, payloadOf(ctx), { ...localeOf(ctx), ...expected.value });
-        if (isErr(updated)) return ctx.fail(updated.error);
-        return answered(ctx, type, updated.value);
-      };
-    })),
+    update: stepFactory(checked(content, "update", updateStep(content))),
     remove: stepFactory(checked(content, "remove", (type: string) => async (ctx: Context) => {
       if (!ctx.params.id) return ctx.fail("VALIDATION", "missing id");
       const removed = await content.remove(type, ctx.params.id);

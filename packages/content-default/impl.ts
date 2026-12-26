@@ -1,21 +1,24 @@
 import { createHash } from "node:crypto";
-import type { Content, ContentDocument, ContentError, ContentModel, FieldDefinition, FieldError, FieldType, LocaleOptions, TypeDefinition, Validation } from "@michaelthielemann/kestrel-contracts/content";
+import type { Content, ContentDocument, ContentError, ContentModel, FieldDefinition, FieldError, FieldType, LocaleOptions, Validation } from "@michaelthielemann/kestrel-contracts/content";
 import { err, failure, isErr, ok, type KestrelError, type Result } from "@michaelthielemann/kestrel-contracts/errors";
-import { localizedColumn } from "@michaelthielemann/kestrel-contracts/helpers/content-locale";
-import { BASED_ON, CHANGED, numberOrNull, stampColumn, stampsOf, stateOf, translatedLocales, type TranslationStates } from "./state.ts";
+import { BASED_ON, CHANGED, numberOrNull, stampColumn, stateOf, translatedLocales, type TranslationStates } from "./state.ts";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import { noteRead } from "@michaelthielemann/kestrel/reads";
 import type { Err } from "@michaelthielemann/kestrel/result";
-import type { Document, Filter, FindOptions, Persistence, PersistenceError, Schema } from "@michaelthielemann/kestrel-contracts/persistence2";
+import type { Document, FindOptions, Persistence, PersistenceError, Schema } from "@michaelthielemann/kestrel-contracts/persistence2";
 import type { Completeness } from "@michaelthielemann/kestrel-contracts/completeness";
-import { contentFieldDefinition } from "@michaelthielemann/kestrel-contracts/helpers/content-schema";
+import { contentFieldDefinition, isTextField } from "@michaelthielemann/kestrel-contracts/helpers/content-schema";
 import { storableTexts } from "@michaelthielemann/kestrel-contracts/helpers/corrections.texts";
 import { deepEqual } from "@michaelthielemann/kestrel-contracts/helpers/guards";
+import { heldFields, isKept } from "@michaelthielemann/kestrel-contracts/helpers/kept-fields";
+import type { KeptFields } from "@michaelthielemann/kestrel-contracts/keptFields";
 import { isGeneratedId } from "@michaelthielemann/kestrel-contracts/helpers/transfer";
 import type { ImportCheck } from "@michaelthielemann/kestrel-contracts/transferContext";
 import { collectionIndexes, type TypeIndexes } from "./indexes.ts";
 import { check, FIELD_STORAGE } from "./check.ts";
 import { emptyTextsOf, type EmptyTexts } from "./emptyTexts.ts";
+import { fieldFailure, NOTHING_HELD, refusedFields, type Held, type KeepingOptions } from "./keeping.ts";
+import { createRows } from "./rows.ts";
 import { loadModelPlan, refuseStoredValues, settleRenames, writeModel, type Acknowledgements, type ModelFinding } from "./model.ts";
 import { SYSTEM_FIELDS, validateModel, refusesEmpty, type Presence } from "./modelRules.ts";
 import { createContentTrash, type ContentTrash, type TrashEntry, type TrashOptions } from "./trash.ts";
@@ -25,12 +28,8 @@ export { CONTENT_REASONS, type ContentReason } from "./reasons.ts";
 export { LOCALE_CODE, RESERVED_FIELDS, SYSTEM_FIELDS, validateModel } from "./modelRules.ts";
 export { FIELD_STORAGE, translatedLocales };
 
-function fieldFailure(type: string, errors: FieldError[]): Err<KestrelError<"VALIDATION">> {
-  return err(failure("VALIDATION", `${type}: ${errors.map((e) => `${e.field} ${e.message}`).join("; ")}`, { details: { fields: errors } }));
-}
-
 /** Options of a {@link GuardedWrites} write: `expectedUpdatedAt` is the `updatedAt` of the document as the caller last read it. */
-export interface WriteOptions extends LocaleOptions {
+export interface WriteOptions extends LocaleOptions, KeepingOptions {
   expectedUpdatedAt?: number;
 }
 
@@ -52,6 +51,7 @@ export function singleId(type: string): string {
  * persistence statement. Without `expectedUpdatedAt` they behave like the `content@1` methods of the same name.
  */
 export interface GuardedWrites {
+  create(type: string, data: Record<string, unknown>, options?: LocaleOptions & KeepingOptions): Promise<Result<ContentDocument, ContentError>>;
   set(type: string, data: Record<string, unknown>, options?: WriteOptions): Promise<Result<ContentDocument, ContentError>>;
   update(type: string, id: string, patch: Record<string, unknown>, options?: WriteOptions): Promise<Result<ContentDocument, ContentError>>;
   removeTranslation(type: string, id: string, locale: string, options?: { expectedUpdatedAt?: number }): Promise<Result<ContentDocument, ContentError>>;
@@ -64,7 +64,7 @@ export interface ImportWrites {
    * `details.reason: "exists"`. With `draft` it takes a `null` in a required field where an update takes it: not in a
    * field without languages under `rejectNullRequired`.
    */
-  createWithId(type: string, id: string, data: Record<string, unknown>, options?: LocaleOptions & { draft?: boolean }): Promise<Result<ContentDocument, ContentError>>;
+  createWithId(type: string, id: string, data: Record<string, unknown>, options?: LocaleOptions & KeepingOptions & { draft?: boolean }): Promise<Result<ContentDocument, ContentError>>;
   /**
    * Compares `data` with the stored document of `id` (the one document of a single type), else with the document
    * holding the same value in a unique field, and answers the verdict. Only the fields `data` names are compared, in
@@ -74,7 +74,7 @@ export interface ImportWrites {
    * `completes`, one that would change the stored document is refused as `completeWhen` refuses the write. An entry
    * that is `stored` already, as one of the trash, is not held to the options of a choice. Writes nothing.
    */
-  planImport(type: string, id: string | undefined, data: Record<string, unknown>, options?: LocaleOptions & { creates?: boolean; completes?: boolean; stored?: boolean }): Promise<Result<ImportCheck, ContentError>>;
+  planImport(type: string, id: string | undefined, data: Record<string, unknown>, options?: LocaleOptions & KeepingOptions & { creates?: boolean; completes?: boolean; stored?: boolean }): Promise<Result<ImportCheck, ContentError>>;
 }
 
 /** The write that brings an entry of the trash back; not part of `content@1`. */
@@ -84,7 +84,7 @@ export interface TrashRestores {
    * stored document. Neither a required field without a value nor `completeWhen` refuses it, since an entry that cannot
    * come back ends in the purge; unknown fields, types, unique values and a taken id are checked as in every write.
    */
-  restoreEntry(entry: Pick<TrashEntry, "type" | "documentId" | "kind" | "locale">, data: Record<string, unknown>, options?: { expectedUpdatedAt?: number }): Promise<Result<ContentDocument, ContentError>>;
+  restoreEntry(entry: Pick<TrashEntry, "type" | "documentId" | "kind" | "locale">, data: Record<string, unknown>, options?: KeepingOptions & { expectedUpdatedAt?: number }): Promise<Result<ContentDocument, ContentError>>;
 }
 
 /** What `removeTranslation` finds before it writes: no such translation, the last one of its document, or one it removes. */
@@ -118,23 +118,14 @@ export async function createContentDefault(model: ContentModel, db: Persistence,
   const defaultLocale = model.defaultLocale;
   const rejectNullRequired = options.rejectNullRequired === true;
   const emptyTexts = options.emptyTexts ?? emptyTextsOf(model, options.completeness);
+  const { typeOf, column, isTracked, toRow, translationsOf, stampPatch, fromRow, toFilter } = createRows(model, emptyTexts);
 
-  const typeOf = (name: string): TypeDefinition => {
-    const type = Object.hasOwn(model.types, name) ? model.types[name] : undefined;
-    if (!type) throw new Error(`content/default: unknown type "${name}"`);
-    return type;
-  };
   const localeOf = (options?: LocaleOptions): Result<string | undefined, KestrelError<"VALIDATION">> => {
     if (options?.locale === undefined) return ok(defaultLocale);
     if (!locales.includes(options.locale)) return err(failure("VALIDATION", `content/default: unknown locale "${options.locale}"`));
     return ok(options.locale);
   };
-  const column = (field: string, def: FieldDefinition, locale: string | undefined): string => (def.localized ? localizedColumn(field, locale ?? "") : field);
-
-  const localizedFieldsOf = (typeName: string): Array<[string, FieldDefinition]> =>
-    Object.entries(typeOf(typeName).fields).map(([f, raw]) => [f, contentFieldDefinition(raw)] as [string, FieldDefinition]).filter(([, def]) => def.localized);
-  const isTracked = (typeName: string): boolean => defaultLocale !== undefined && locales.length > 0 && localizedFieldsOf(typeName).length > 0;
-
+  const refused = (typeName: string, errors: FieldError[], kept: KeptFields | undefined): Err<KestrelError<"VALIDATION">> => refusedFields(typeName, typeOf(typeName).fields, errors, kept);
   const { plan, rows } = await loadModelPlan(db, model, options.acknowledged);
 
   for (const [name, type] of Object.entries(model.types)) {
@@ -159,7 +150,7 @@ export async function createContentDefault(model: ContentModel, db: Persistence,
   await settleRenames(db, plan, rows);
   await writeModel(db, plan, rows);
 
-  const validate = (typeName: string, data: Record<string, unknown>, presence: Presence, localeOptions?: LocaleOptions, stored = presence === "restore"): Validation => {
+  const judge = (typeName: string, data: Record<string, unknown>, presence: Presence, localeOptions: LocaleOptions | undefined, held: Held, row: Document | null, stored = presence === "restore"): Validation => {
     const type = typeOf(typeName);
     const errors: FieldError[] = [];
     if (localeOptions?.locale !== undefined && !locales.includes(localeOptions.locale)) errors.push({ field: "locale", message: `unknown locale "${localeOptions.locale}"` });
@@ -170,6 +161,11 @@ export async function createContentDefault(model: ContentModel, db: Persistence,
     }
     for (const [field, raw] of Object.entries(type.fields)) {
       const def = contentFieldDefinition(raw);
+      if (Object.hasOwn(held, field)) {
+        const emptied = row !== null && def.localized !== true && isTextField(def.type);
+        if ((held[field] ?? null) === null && !emptied && refusesEmpty(def, undefined, presence, rejectNullRequired)) errors.push({ field, message: "required" });
+        continue;
+      }
       const value = emptyTexts.stored(typeName, field, storableTexts(data[field]), localeOptions?.locale);
       if (value === undefined || value === null) {
         if (refusesEmpty(def, value, presence, rejectNullRequired)) errors.push({ field, message: "required" });
@@ -182,64 +178,12 @@ export async function createContentDefault(model: ContentModel, db: Persistence,
     }
     return errors.length > 0 ? { ok: false, errors } : { ok: true, data: out };
   };
+  const validate = (typeName: string, data: Record<string, unknown>, presence: Presence, localeOptions?: LocaleOptions): Validation => judge(typeName, data, presence, localeOptions, NOTHING_HELD, null);
 
-  const toRow = (typeName: string, fields: Record<string, unknown>, locale: string | undefined): Record<string, unknown> => {
-    const type = typeOf(typeName);
-    const row: Record<string, unknown> = {};
-    for (const [field, value] of Object.entries(fields)) row[column(field, contentFieldDefinition(boundaryCast<FieldType | FieldDefinition>(type.fields[field], "host")), locale)] = value;
-    return row;
-  };
+  const heldOf = (typeName: string, kept: KeptFields | undefined, row: Document | null, given: Record<string, unknown>, locale: string | undefined): Held =>
+    kept === undefined ? NOTHING_HELD : heldFields(kept, Object.keys(typeOf(typeName).fields), row === null ? null : fromRow(typeName, row, locale), given);
 
-  const translationsOf = (typeName: string, row: Document): Record<string, boolean> => translatedLocales(typeOf(typeName), row, locales);
-
-  const stampPatch = (typeName: string, existing: Document | null, fields: Record<string, unknown>, locale: string | undefined, at: number, replace: boolean): Record<string, unknown> => {
-    if (locale === undefined || defaultLocale === undefined || !isTracked(typeName)) return {};
-    const changed = localizedFieldsOf(typeName).some(([field, def]) => def.type !== "enum" && (replace || Object.hasOwn(fields, field)) && !deepEqual(fields[field] ?? null, emptyTexts.stored(typeName, field, existing?.[column(field, def, locale)], locale) ?? null));
-    if (!changed) return {};
-    return stampsOf(existing, locale, defaultLocale, at);
-  };
-
-  const fromRow = (typeName: string, row: Document, locale: string | undefined, fallback = false): ContentDocument => {
-    const type = typeOf(typeName);
-    const doc: Record<string, unknown> = { id: row.id, createdAt: row.createdAt, updatedAt: row.updatedAt };
-    const origins: Record<string, string> = {};
-    for (const [field, raw] of Object.entries(type.fields)) {
-      const def = contentFieldDefinition(raw);
-      if (!def.localized) {
-        doc[field] = emptyTexts.shown(typeName, field, row[field], undefined) ?? null;
-        continue;
-      }
-      const own = emptyTexts.shown(typeName, field, row[column(field, def, locale)], locale);
-      if (own !== undefined && own !== null) {
-        doc[field] = own;
-        if (fallback && locale !== undefined) origins[field] = locale;
-        continue;
-      }
-      const inherited = fallback ? emptyTexts.shown(typeName, field, row[column(field, def, defaultLocale)], defaultLocale) : undefined;
-      doc[field] = inherited ?? null;
-      if (fallback && inherited !== undefined && inherited !== null && defaultLocale !== undefined) origins[field] = defaultLocale;
-    }
-    if (fallback) doc._locales = origins;
-    if (locales.length > 0) doc._translations = translationsOf(typeName, row);
-    return boundaryCast<ContentDocument>(doc, "host");
-  };
-
-  const toFilter = (typeName: string, filter: Filter, locale: string | undefined): Filter => {
-    const type = typeOf(typeName);
-    const out: Filter = {};
-    for (const [field, value] of Object.entries(filter)) {
-      if (SYSTEM_FIELDS.has(field)) {
-        out[field] = value;
-        continue;
-      }
-      const raw = Object.hasOwn(type.fields, field) ? type.fields[field] : undefined;
-      if (!raw) throw new Error(`content/default: unknown field "${field}" in filter for "${typeName}"`);
-      out[column(field, contentFieldDefinition(raw), locale)] = value;
-    }
-    return out;
-  };
-
-  const assertComplete = (typeName: string, merged: Record<string, unknown>, locale: string | undefined): Result<void, ContentError> => {
+  const assertComplete = (typeName: string, merged: Record<string, unknown>, locale: string | undefined, kept: KeptFields | undefined): Result<void, ContentError> => {
     const type = typeOf(typeName);
     const rule = type.completeWhen;
     if (!rule || locale === undefined) return ok();
@@ -249,26 +193,27 @@ export async function createContentDefault(model: ContentModel, db: Persistence,
       .map(([f, raw]) => [f, contentFieldDefinition(raw)] as [string, FieldDefinition])
       .filter(([f, def]) => def.localized && def.required && f !== rule.field && (merged[column(f, def, locale)] === null || merged[column(f, def, locale)] === undefined))
       .map(([f]) => f);
-    if (missing.length > 0) return fieldFailure(typeName, [{ field: rule.field, message: `cannot be "${rule.equals}" for ${locale}: ${missing.join(", ")} missing` }]);
-    return ok();
+    if (missing.length === 0) return ok();
+    if ([rule.field, ...missing].some((field) => isKept(kept, field))) return refused(typeName, missing.map((field) => ({ field, message: "required" })), kept);
+    return refused(typeName, [{ field: rule.field, message: `cannot be "${rule.equals}" for ${locale}: ${missing.join(", ")} missing` }], kept);
   };
 
-  const uniqueConflict = (typeName: string, error: PersistenceError, fields: Record<string, unknown>): Err<ContentError> => {
+  const uniqueConflict = (typeName: string, error: PersistenceError, fields: Record<string, unknown>, kept: KeptFields | undefined): Err<ContentError> => {
     const column = error.details?.field;
     if (error.code !== "CONFLICT" || typeof column !== "string") return err(error);
     const field = column.split("__")[0] ?? column;
     if (!Object.hasOwn(typeOf(typeName).fields, field)) return err(error);
-    return fieldFailure(typeName, [{ field, message: `must be unique, ${JSON.stringify(fields[field])} exists` }]);
+    return refused(typeName, [{ field, message: `must be unique, ${JSON.stringify(fields[field])} exists` }], kept);
   };
 
-  const assertUnique = async (typeName: string, fields: Record<string, unknown>, locale: string | undefined, exceptId?: string): Promise<Result<void, ContentError>> => {
+  const assertUnique = async (typeName: string, fields: Record<string, unknown>, locale: string | undefined, kept: KeptFields | undefined, exceptId?: string): Promise<Result<void, ContentError>> => {
     const type = typeOf(typeName);
     for (const [field, raw] of Object.entries(type.fields)) {
       const def = contentFieldDefinition(raw);
       if (!def.unique || fields[field] === undefined || fields[field] === null) continue;
       const existing = await db.findOne<Document>(typeName, { [column(field, def, locale)]: fields[field] });
       if (isErr(existing)) return existing;
-      if (existing.value && existing.value.id !== exceptId) return fieldFailure(typeName, [{ field, message: `must be unique, ${JSON.stringify(fields[field])} exists` }]);
+      if (existing.value && existing.value.id !== exceptId) return refused(typeName, [{ field, message: `must be unique, ${JSON.stringify(fields[field])} exists` }], kept);
     }
     return ok();
   };
@@ -292,18 +237,20 @@ export async function createContentDefault(model: ContentModel, db: Persistence,
     return stale(typeName, existing.id, row.value.updatedAt);
   };
 
-  const setDocument = async (typeName: string, data: Record<string, unknown>, options: LocaleOptions | undefined, expected: number | undefined): Promise<Result<ContentDocument, ContentError>> => {
+  const setDocument = async (typeName: string, data: Record<string, unknown>, options: (LocaleOptions & KeepingOptions) | undefined, expected: number | undefined): Promise<Result<ContentDocument, ContentError>> => {
     const type = typeOf(typeName);
     if (type.kind !== "single") throw new Error(`content/default: set() is only for single types, "${typeName}" is multi (use create)`);
     const locale = localeOf(options);
     if (isErr(locale)) return locale;
-    const validation = validate(typeName, data, "create", options);
-    if (!validation.ok) return fieldFailure(typeName, validation.errors);
-    const fields = validation.data;
-    const complete = assertComplete(typeName, toRow(typeName, fields, locale.value), locale.value);
-    if (isErr(complete)) return complete;
     let existing = await single(typeName);
     if (isErr(existing)) return existing;
+    const held = heldOf(typeName, options?.keptFields, existing.value, data, locale.value);
+    const validation = judge(typeName, data, "create", options, held, existing.value);
+    if (!validation.ok) return refused(typeName, validation.errors, options?.keptFields);
+    const fields = validation.data;
+    const whole = { ...held, ...fields };
+    const complete = assertComplete(typeName, toRow(typeName, whole, locale.value), locale.value, options?.keptFields);
+    if (isErr(complete)) return complete;
     if (existing.value === null) {
       if (expected !== undefined && expected !== NEVER_STORED) return err(failure("CONFLICT", `${typeName} was never stored`, { details: { reason: "stale" satisfies ContentReason, updatedAt: null } }));
       const at = now();
@@ -319,23 +266,24 @@ export async function createContentDefault(model: ContentModel, db: Persistence,
     const stored = existing.value;
     if (expected !== undefined && stored.updatedAt !== expected) return stale(typeName, stored.id, stored.updatedAt);
     const cleared: Record<string, unknown> = {};
-    for (const [field, raw] of Object.entries(type.fields)) cleared[column(field, contentFieldDefinition(raw), locale.value)] = null;
+    for (const [field, raw] of Object.entries(type.fields)) if (!Object.hasOwn(held, field)) cleared[column(field, contentFieldDefinition(raw), locale.value)] = null;
     const at = touched(stored);
-    const row = await write(typeName, stored, { ...cleared, ...toRow(typeName, fields, locale.value), ...stampPatch(typeName, stored, fields, locale.value, at, true), updatedAt: at }, expected);
+    const row = await write(typeName, stored, { ...cleared, ...toRow(typeName, fields, locale.value), ...stampPatch(typeName, stored, whole, locale.value, at, true), updatedAt: at }, expected);
     if (isErr(row)) return row.error.code === "NOT_FOUND" && expected !== undefined ? stale(typeName, stored.id, null) : row;
     return ok(fromRow(typeName, row.value, locale.value));
   };
 
-  const createDocument = async (typeName: string, data: Record<string, unknown>, options: LocaleOptions | undefined, id: string | undefined, presence: Presence = "create"): Promise<Result<ContentDocument, ContentError>> => {
+  const createDocument = async (typeName: string, data: Record<string, unknown>, options: (LocaleOptions & KeepingOptions) | undefined, id: string | undefined, presence: Presence = "create"): Promise<Result<ContentDocument, ContentError>> => {
     if (typeOf(typeName).kind !== "multi") throw new Error(`content/default: create() is only for multi types, "${typeName}" is single (use set)`);
     const locale = localeOf(options);
     if (isErr(locale)) return locale;
-    const validation = validate(typeName, data, presence, options);
-    if (!validation.ok) return fieldFailure(typeName, validation.errors);
+    const held = heldOf(typeName, options?.keptFields, null, data, locale.value);
+    const validation = judge(typeName, data, presence, options, held, null);
+    if (!validation.ok) return refused(typeName, validation.errors, options?.keptFields);
     const fields = validation.data;
-    const unique = await assertUnique(typeName, fields, locale.value);
+    const unique = await assertUnique(typeName, fields, locale.value, options?.keptFields);
     if (isErr(unique)) return unique;
-    const complete = presence === "restore" ? ok() : assertComplete(typeName, toRow(typeName, fields, locale.value), locale.value);
+    const complete = presence === "restore" ? ok() : assertComplete(typeName, toRow(typeName, fields, locale.value), locale.value, options?.keptFields);
     if (isErr(complete)) return complete;
     if (id !== undefined) {
       const taken = await db.findOne<Document>(typeName, { id });
@@ -344,11 +292,11 @@ export async function createContentDefault(model: ContentModel, db: Persistence,
     }
     const at = now();
     const row = await db.createOne<Document>(typeName, { ...(id === undefined ? {} : { id }), ...toRow(typeName, fields, locale.value), ...stampPatch(typeName, null, fields, locale.value, at, true), createdAt: at, updatedAt: at });
-    if (isErr(row)) return id !== undefined && row.error.code === "CONFLICT" && typeof row.error.details?.field !== "string" ? idTaken(typeName, id) : uniqueConflict(typeName, row.error, fields);
+    if (isErr(row)) return id !== undefined && row.error.code === "CONFLICT" && typeof row.error.details?.field !== "string" ? idTaken(typeName, id) : uniqueConflict(typeName, row.error, fields, options?.keptFields);
     return ok(fromRow(typeName, row.value, locale.value));
   };
 
-  const createUnder = async (typeName: string, id: string, data: Record<string, unknown>, options: LocaleOptions | undefined, presence: Presence): Promise<Result<ContentDocument, ContentError>> =>
+  const createUnder = async (typeName: string, id: string, data: Record<string, unknown>, options: (LocaleOptions & KeepingOptions) | undefined, presence: Presence): Promise<Result<ContentDocument, ContentError>> =>
     isGeneratedId(id) ? createDocument(typeName, data, options, id, presence) : err(failure("VALIDATION", `content/default: the id of a ${typeName} taken from outside must be a lower-case UUID`));
 
   const matchingDocument = async (typeName: string, id: string | undefined, fields: Record<string, unknown>, locale: string | undefined): Promise<Result<{ stored: Document | null; clash: boolean }, ContentError>> => {
@@ -376,18 +324,22 @@ export async function createContentDefault(model: ContentModel, db: Persistence,
     if (id !== undefined && !isGeneratedId(id)) return err(failure("VALIDATION", `content/default: the id of a ${typeName} taken from outside must be a lower-case UUID`));
     const locale = localeOf(options);
     if (isErr(locale)) return locale;
-    const validation = validate(typeName, data, typeOf(typeName).kind === "single" ? "create" : "update", options, options?.stored);
-    if (!validation.ok) return fieldFailure(typeName, validation.errors);
+    const isSingle = typeOf(typeName).kind === "single";
+    const before = isSingle && options?.keptFields !== undefined ? await single(typeName) : ok(null);
+    if (isErr(before)) return before;
+    const validation = judge(typeName, data, isSingle ? "create" : "update", options, heldOf(typeName, options?.keptFields, before.value, data, locale.value), before.value, options?.stored);
+    if (!validation.ok) return refused(typeName, validation.errors, options?.keptFields);
     const fields = validation.data;
     const match = await matchingDocument(typeName, id, fields, locale.value);
     if (isErr(match)) return match;
     const { stored, clash } = match.value;
     if (clash) return ok({ status: "conflict", ...(stored === null ? {} : { existingId: stored.id }), reason: "unique" });
-    const completes = (before: Document | null) => (options?.completes === true ? assertComplete(typeName, { ...(typeOf(typeName).kind === "single" ? {} : before), ...toRow(typeName, fields, locale.value) }, locale.value) : ok());
+    const held = heldOf(typeName, options?.keptFields, stored, data, locale.value);
+    const completes = (row: Document | null) => (options?.completes === true ? assertComplete(typeName, { ...(isSingle ? {} : row), ...toRow(typeName, { ...held, ...fields }, locale.value) }, locale.value, options.keptFields) : ok());
     if (stored === null) {
-      const first = options?.creates === true ? validate(typeName, data, "draft", options) : validation;
+      const first = options?.creates === true ? judge(typeName, data, "draft", options, held, null) : validation;
       const complete = completes(null);
-      return !first.ok ? fieldFailure(typeName, first.errors) : isErr(complete) ? complete : ok({ status: "new" });
+      return !first.ok ? refused(typeName, first.errors, options?.keptFields) : isErr(complete) ? complete : ok({ status: "new" });
     }
     const current: Record<string, unknown> = fromRow(typeName, stored, locale.value);
     const same = Object.keys(fields).every((field) => deepEqual(fields[field] ?? null, emptyTexts.stored(typeName, field, current[field], locale.value) ?? null));
@@ -396,24 +348,24 @@ export async function createContentDefault(model: ContentModel, db: Persistence,
     return isErr(complete) ? complete : ok({ status: "changed", existingId: stored.id, reason: "differs" });
   };
 
-  const updateDocument = async (typeName: string, id: string, patch: Record<string, unknown>, options: LocaleOptions | undefined, expected: number | undefined, presence: Presence = "update"): Promise<Result<ContentDocument, ContentError>> => {
+  const updateDocument = async (typeName: string, id: string, patch: Record<string, unknown>, options: (LocaleOptions & KeepingOptions) | undefined, expected: number | undefined, presence: Presence = "update"): Promise<Result<ContentDocument, ContentError>> => {
     typeOf(typeName);
     const locale = localeOf(options);
     if (isErr(locale)) return locale;
     const validation = validate(typeName, patch, presence, options);
-    if (!validation.ok) return fieldFailure(typeName, validation.errors);
+    if (!validation.ok) return refused(typeName, validation.errors, options?.keptFields);
     const fields = validation.data;
-    const unique = await assertUnique(typeName, fields, locale.value, id);
+    const unique = await assertUnique(typeName, fields, locale.value, options?.keptFields, id);
     if (isErr(unique)) return unique;
     const existing = await db.findOne<Document>(typeName, { id });
     if (isErr(existing)) return existing;
     if (existing.value === null) return err(failure("NOT_FOUND", `${typeName}/${id} not found`));
     if (expected !== undefined && existing.value.updatedAt !== expected) return stale(typeName, id, existing.value.updatedAt);
-    const complete = presence === "restore" ? ok() : assertComplete(typeName, { ...existing.value, ...toRow(typeName, fields, locale.value) }, locale.value);
+    const complete = presence === "restore" ? ok() : assertComplete(typeName, { ...existing.value, ...toRow(typeName, fields, locale.value) }, locale.value, options?.keptFields);
     if (isErr(complete)) return complete;
     const at = touched(existing.value);
     const row = await write(typeName, existing.value, { ...toRow(typeName, fields, locale.value), ...stampPatch(typeName, existing.value, fields, locale.value, at, false), updatedAt: at }, expected);
-    if (isErr(row)) return uniqueConflict(typeName, row.error, fields);
+    if (isErr(row)) return uniqueConflict(typeName, row.error, fields, options?.keptFields);
     return ok(fromRow(typeName, row.value, locale.value));
   };
 
@@ -569,13 +521,14 @@ export async function createContentDefault(model: ContentModel, db: Persistence,
       planImport,
     },
     restoreEntry(entry, data, options) {
-      const locale = entry.locale === null ? undefined : { locale: entry.locale };
+      const locale = { ...(entry.locale === null ? {} : { locale: entry.locale }), keptFields: options?.keptFields };
       if (entry.kind === "document") return createUnder(entry.type, entry.documentId, data, locale, "restore");
       return updateDocument(entry.type, entry.documentId, data, locale, options?.expectedUpdatedAt, "restore");
     },
     translations,
     stored,
     guarded: {
+      create: (typeName, data, options) => createDocument(typeName, data, options, undefined),
       set: (typeName, data, options) => setDocument(typeName, data, options, options?.expectedUpdatedAt),
       update: (typeName, id, patch, options) => updateDocument(typeName, id, patch, options, options?.expectedUpdatedAt),
       removeTranslation: (typeName, id, locale, options) => removeTranslationOf(typeName, id, locale, options?.expectedUpdatedAt),

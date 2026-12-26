@@ -1,5 +1,6 @@
 import { failure } from "@michaelthielemann/kestrel-contracts/errors";
 import { incompleteCause, incompleteHint, type Incomplete } from "@michaelthielemann/kestrel-contracts/helpers/completeness";
+import { isKept, keptFailure } from "@michaelthielemann/kestrel-contracts/helpers/kept-fields";
 import { parseStepArgument } from "@michaelthielemann/kestrel-contracts/helpers/step-argument";
 import "@michaelthielemann/kestrel-contracts/importGaps";
 import "@michaelthielemann/kestrel-contracts/revisions";
@@ -8,9 +9,9 @@ import { stepFactory, type Context } from "@michaelthielemann/kestrel/context";
 import type { JsonSchema } from "@michaelthielemann/kestrel/defineModule";
 import { isErr, ok } from "@michaelthielemann/kestrel/result";
 import { NEVER_STORED } from "./impl.ts";
-import { addressOf, completeArgument, createJudge, judged, refuseArgument, restoredAs, type Judge, type Judgement, type JudgingInstance, type Save, type Status } from "./complete.judge.ts";
+import { addressOf, completeArgument, createJudge, judged, refusedEntry, refuseArgument, restoredAs, type Judge, type Judgement, type JudgingInstance, type Save, type Status } from "./complete.judge.ts";
 import type { ContentReason } from "./reasons.ts";
-import { expectedOf, localeOf, payloadOf } from "./request.ts";
+import { expectedOf, localeOf, writtenOf } from "./request.ts";
 
 declare global {
   namespace Kestrel {
@@ -22,6 +23,8 @@ declare global {
 }
 
 const STEP = "content.complete";
+/** What an answer says of gaps in fields alone that its caller may not see: that there are some, and none by name. */
+export const NOT_NAMED: Incomplete = { gaps: [], total: 0 };
 const ORIGINS = ["new", "trash", "revision", "import"] as const;
 const KEEPS_OFFLINE: readonly string[] = ["trash", "import"];
 
@@ -60,6 +63,8 @@ export function completeStep(content: JudgingInstance) {
     const judge = createJudge(content, { type, ...(status === undefined ? {} : { status }), address });
 
     return async (ctx: Context) => {
+      const given = writtenOf(ctx, model, type);
+      if (isErr(given)) return given;
       const id = judge.single || origin === "new" ? undefined : ctx.params.id;
       const saved = judge.savedLocale(localeOf(ctx).locale);
       if (isErr(saved)) return ctx.fail(saved.error);
@@ -72,28 +77,30 @@ export function completeStep(content: JudgingInstance) {
       const current = stored?.().updatedAt ?? NEVER_STORED;
       if ((stored !== null || judge.single) && (expected.value.expectedUpdatedAt ?? current) !== current) return ok(ctx);
 
-      const save = { saved: saved.value, stored, given: payloadOf(ctx) };
+      const save = { saved: saved.value, stored, given: given.value, keptFields: ctx.keptFields };
       const name = judge.single ? type : id === undefined ? `a new ${type} entry` : `${type}/${id}`;
+      const unstated = status !== undefined && isKept(ctx.keptFields, status.field);
       const imported = { offline: ctx.importedDocument?.offline === true, fileState: status === undefined ? undefined : ctx.body[status.field], keepsState: ctx.transferJob?.mode === "migration" };
-      const judgement = judged(() => (origin === "import" ? judgeImported(judge, status, save, imported) : judge.judge(save)), origin === "trash" ? undefined : name);
+      const judgement = judged(() => (origin === "import" ? judgeImported(judge, status, save, imported) : judge.judge(save)), { ...(origin === "trash" ? {} : { name, unstated }), keptFields: ctx.keptFields });
       if (isErr(judgement)) return ctx.fail(judgement.error);
       if (judgement.value === "offline") {
         if (status?.initial === undefined) return ok(ctx);
         ctx.transferJob?.report({ reason: "incomplete" satisfies ContentReason, document: id ?? stored?.().id ?? type, ...(saved.value === undefined ? {} : { locale: saved.value }), field: status.field, value: status.live, written: status.initial });
         return ok({ ...ctx, payload: { ...ctx.payload, [status.field]: status.initial } });
       }
-      const { incomplete, kept } = judgement.value;
+      const { incomplete, shown, hidden, kept } = judgement.value;
       if (incomplete === null) return ok(ctx);
 
       if (origin === "trash") {
         const state = restoredAs(status, stored);
-        return ok({ ...ctx, ...(status === undefined || state === undefined ? {} : { payload: { ...ctx.payload, [status.field]: state } }), incompleteRestore: incomplete });
+        return ok({ ...ctx, ...(status === undefined || state === undefined ? {} : { payload: { ...ctx.payload, [status.field]: state } }), incompleteRestore: shown ?? NOT_NAMED });
       }
       const outcome = origin === "import" ? "; the entry was not imported" : origin === "revision" && ctx.revisionParent !== undefined ? `; nothing was restored, revision ${ctx.revisionParent} stays in the history` : "";
+      if (shown === null || hidden.length > 0) return ctx.fail(keptFailure("kept-required", `content/default: ${refusedEntry(name, unstated)}`, hidden, { outcome }));
       return ctx.fail(
-        failure("VALIDATION", `content/default: ${name} cannot stand live: ${incompleteCause(incomplete)}${outcome}`, {
-          details: { reason: "incomplete" satisfies ContentReason, ...incomplete },
-          hint: incompleteHint(incomplete, kept),
+        failure("VALIDATION", `content/default: ${refusedEntry(name, unstated)}: ${incompleteCause(shown)}${outcome}`, {
+          details: { reason: "incomplete" satisfies ContentReason, ...shown },
+          hint: incompleteHint(shown, kept),
         }),
       );
     };
@@ -109,7 +116,7 @@ const GAP_LIST_SCHEMA = { locale: { type: "string" }, gaps: GAPS_SCHEMA, total: 
 export const INCOMPLETE_OUTPUT: JsonSchema = {
   type: "object",
   properties: {
-    _incomplete: { type: "object", description: "the empty required fields the restored entry has, one entry of gaps per language; missing when it has none or did not stand live", properties: GAP_LIST_SCHEMA, required: ["gaps", "total"] },
+    _incomplete: { type: "object", description: "the empty required fields the restored entry has, one entry of gaps per language; missing when it has none or did not stand live, and without gaps when only fields are empty that the caller may not see", properties: GAP_LIST_SCHEMA, required: ["gaps", "total"] },
     _unoffered: { type: "object", description: "where the restored entry holds a value its choice does not offer, in the form of _incomplete; the next save of the field refuses it; missing when there is none", properties: GAP_LIST_SCHEMA, required: ["gaps", "total"] },
   },
   required: [],

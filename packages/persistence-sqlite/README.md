@@ -248,10 +248,10 @@ Not included: migrations beyond adding columns, savepoints or nested groups, ful
 |---|---|---|---|---|---|---|---|---|
 | `persistence.checkpoint` | Fold the write-ahead log into the main database file | – | – | – | – | – | – | no |
 | `persistence.snapshot:<arg>` | Write a transactionally consistent copy of the database to <arg> | – | `result` | – | { file: string, … } | – | – | no |
-| `persistence.createOne:<arg>` | Create one <arg> document from the payload | – | `result`, `payload?`, `corrections?` | object | { _corrected?: object, … } | 409 a document with that id or a unique value already exists | – | no |
+| `persistence.createOne:<arg>` | Create one <arg> document from the payload | – | `result`, `payload?`, `corrections?` | object | { _corrected?: object, … } | 400 a field the caller must not change (details.reason "kept-field", named in details.fields); 409 a document with that id or a unique value already exists | – | no |
 | `persistence.findOne:<arg>` | Read the <arg> document named by params.id | `params.id` | `result` | – | object | 404 no such document | – | no |
 | `persistence.findMany:<arg>` | List every <arg> document | – | `result` | – | { items: object[], total: number, … } | – | – | no |
-| `persistence.updateOne:<arg>` | Patch the <arg> document named by params.id from the payload | `params.id` | `result`, `payload?`, `corrections?` | object | { _corrected?: object, … } | 400 missing id; 404 no such document; 409 a unique value already exists | – | no |
+| `persistence.updateOne:<arg>` | Patch the <arg> document named by params.id from the payload | `params.id` | `result`, `payload?`, `corrections?` | object | { _corrected?: object, … } | 400 missing id, or a field the caller must not change (details.reason "kept-field", named in details.fields); 404 no such document; 409 a unique value already exists | – | no |
 | `persistence.deleteOne:<arg>` | Delete the <arg> document named by params.id | `params.id` | `result` | – | { ok: true, … } | 400 missing id | – | no |
 
 <!-- kestrel-docs:end -->

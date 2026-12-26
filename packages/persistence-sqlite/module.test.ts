@@ -9,13 +9,16 @@ import { acquireInstanceLock } from "@michaelthielemann/kestrel-contracts/helper
 import { endForeignLocks, holdForeignLock } from "@michaelthielemann/kestrel-contracts/testing/foreignLock";
 import { expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
+import type { Context } from "@michaelthielemann/kestrel/context";
 import type { Contract } from "@michaelthielemann/kestrel/defineContract";
 import type { Deps } from "@michaelthielemann/kestrel/defineModule";
 import { definePipeline } from "@michaelthielemann/kestrel/definePipeline";
 import { isKestrelBootError } from "@michaelthielemann/kestrel/errors";
 import { instanceLockFile, type InstanceLock } from "@michaelthielemann/kestrel/instanceLock";
 import { silentLogger } from "@michaelthielemann/kestrel/logger";
+import { ok } from "@michaelthielemann/kestrel/result";
 import { runPipeline } from "@michaelthielemann/kestrel/testing/runPipeline";
+import "@michaelthielemann/kestrel-contracts/keptFields";
 import type { PersistenceSqlite } from "./impl.ts";
 import module, { configSchema, type PersistenceSqliteInstance } from "./module.ts";
 import { tempDir as makeTempDir } from "../../test-fixtures/tempDir.ts";
@@ -78,6 +81,24 @@ describe("persistence/sqlite module via runPipeline", () => {
     const { id } = boundaryCast<{ id: string }>(created.result, "host");
     const update = definePipeline({ name: "update", steps: ["persistence.updateOne:t"] });
     expect(await runPipeline(update, { params: { id }, query: { a: "x\u0000y" } }, { modules: [{ module, instance }] })).toMatchObject({ status: 200, result: { a: "xy", _corrected } });
+    instance.close();
+  });
+
+  it("createOne and updateOne store nothing for a caller that sends a column it does not see, in the body or in the query", async () => {
+    const instance = await boot();
+    await instance.ensureCollection("u", { a: "string", secret: "string" });
+    const row = expectOk(await instance.createOne("u", { a: "x", secret: "kept" }));
+    const keep = { "test.keep": async (ctx: Context) => ok({ ...ctx, keptFields: { except: ["a"] } }) };
+    const run = (step: string, input: Record<string, unknown>) => runPipeline(definePipeline({ name: "write", steps: ["test.keep", `persistence.${step}:u`] }), input, { modules: [{ module, instance }], steps: keep, writes: { "test.keep": ["keptFields"] } });
+    const sent = [{ body: { a: "y", secret: "z" } }, { body: { a: "y" }, query: { secret: "z" } }];
+    for (const input of sent) {
+      for (const step of ["createOne", "updateOne"]) {
+        expect(await run(step, { params: { id: row.id }, ...input })).toMatchObject({ status: 400, details: { reason: "kept-field", fields: [{ field: "secret" }] } });
+      }
+    }
+    expect(expectOk(await instance.findMany("u", {})).items).toEqual([row]);
+    expect((await run("updateOne", { params: { id: row.id }, body: { a: "y" } })).status).toBe(200);
+    expect(expectOk(await instance.findOne("u", { id: String(row.id) }))).toEqual({ ...row, a: "y" });
     instance.close();
   });
 

@@ -8,6 +8,9 @@ import { isErr, ok } from "@michaelthielemann/kestrel/result";
 import type { ContentModel } from "@michaelthielemann/kestrel-contracts/content";
 import { GAP_LIMIT, incompleteCause, type Incomplete } from "@michaelthielemann/kestrel-contracts/helpers/completeness";
 import { pointerTo } from "@michaelthielemann/kestrel-contracts/helpers/corrections";
+import { isKept } from "@michaelthielemann/kestrel-contracts/helpers/kept-fields";
+import type { KeptFields } from "@michaelthielemann/kestrel-contracts/keptFields";
+import { NOT_NAMED } from "./complete.step.ts";
 import { addressOf, createJudge, judged, restoredAs, statusOf, type JudgingInstance, type Status } from "./complete.judge.ts";
 import { TRASH_MAX_IDS, type ContentTrash, type TrashActor, type TrashEntry } from "./trash.ts";
 import type { ContentReason } from "./reasons.ts";
@@ -137,7 +140,7 @@ export function loadTrashStep(content: Instance) {
       const entry = read.value;
       if (entry === null || entry.type !== type || (kind !== undefined && entry.kind !== kind)) return ctx.fail("NOT_FOUND", `the trash of ${type} has no ${kind ?? "entry"} "${entryId}"`);
       const fields = { ...entry.fields, ...(entry.locale === null ? {} : { locale: entry.locale }) };
-      return ok({ ...ctx, params: { ...ctx.params, entry: entry.id, id: entry.documentId }, body: fields, payload: fields, unofferedRestore: [] });
+      return ok({ ...ctx, ...(ctx.keptFields === undefined ? {} : { keptFields: { ...ctx.keptFields, whole: true as const } }), params: { ...ctx.params, entry: entry.id, id: entry.documentId }, body: fields, payload: fields, unofferedRestore: [] });
     };
   });
 }
@@ -152,6 +155,8 @@ async function holderOf(content: Instance, entry: TrashEntry): Promise<string | 
   }
   return undefined;
 }
+
+const withoutPath = (check: ImportCheck): ImportCheck => (check.path === undefined ? check : { ...check, path: { ...check.path, path: null } });
 
 function conflictCause(check: ImportCheck, holder: string | undefined): string {
   if (check.reason !== "path") return `${holder ?? "another entry"} holds a value that must be unique`;
@@ -176,7 +181,8 @@ export function requireRestorableStep(content: Instance) {
       if (isErr(read)) return ctx.fail(read.error);
       const entry: TrashEntry | null = read.value;
       if (entry === null || entry.type !== type) return ctx.fail("NOT_FOUND", `the trash of ${type} has no entry "${entryId}"`);
-      const check: ImportCheck = ctx.importCheck ?? { status: "new" };
+      const { keptFields: kept, importCheck = { status: "new" } } = ctx;
+      const check: ImportCheck = kept === undefined || (address !== undefined && !isKept(kept, address)) ? importCheck : withoutPath(importCheck);
       if (entry.kind === "document" && check.existingId === entry.documentId) {
         return ctx.fail("CONFLICT", `${type}/${entry.documentId} cannot be restored: it exists again`, { reason: "exists" satisfies ContentReason, existingId: entry.documentId });
       }
@@ -198,17 +204,18 @@ export function requireRestorableStep(content: Instance) {
         if (comesBackLive) {
           const stored = await content.stored(type, entry.documentId);
           if (isErr(stored)) return ctx.fail(stored.error);
-          const judgement = judged(() => judge?.judge({ saved: entry.locale ?? content.model().defaultLocale, stored: stored.value, given: entry.fields }));
+          const judgement = judged(() => judge?.judge({ saved: entry.locale ?? content.model().defaultLocale, stored: stored.value, given: entry.fields, keptFields: kept }), { keptFields: kept });
           if (isErr(judgement)) return ctx.fail(judgement.error);
-          const incomplete = judgement.value?.incomplete ?? null;
+          const { incomplete = null, shown = null } = judgement.value ?? {};
           const written = incomplete === null ? undefined : restoredAs(status, stored.value);
-          const cause = incomplete === null ? "" : incompleteCause(incomplete);
-          const what = written !== undefined ? `was live and comes back in the state ${written}: ${cause}` : `is live and comes back live${incomplete === null ? "" : `, although ${cause}`}`;
+          const cause = shown === null ? "a required field is empty that this account may not see" : incompleteCause(shown);
+          const state = written === undefined || (status !== undefined && isKept(kept, status.field)) ? undefined : written;
+          const what = written !== undefined ? `was live and comes back ${state === undefined ? "offline" : `in the state ${state}`}: ${cause}` : `is live and comes back live${incomplete === null ? "" : `, although ${cause}`}`;
           return ctx.fail("CONFLICT", `${type}/${entry.documentId} ${what}; restore it with confirmed=true`, {
             reason: "confirm" satisfies ContentReason,
-            ...(live === undefined ? {} : { field: live.field, value: live.value }),
-            ...(written === undefined ? {} : { written }),
-            ...incomplete,
+            ...(live === undefined || isKept(kept, live.field) ? {} : { field: live.field, value: live.value }),
+            ...(state === undefined ? {} : { written: state }),
+            ...(incomplete === null ? {} : (shown ?? NOT_NAMED)),
           });
         }
       }
@@ -217,8 +224,9 @@ export function requireRestorableStep(content: Instance) {
   });
 }
 
-function unofferedIn(model: ContentModel, type: string, held: Readonly<Record<string, unknown>>, written: Readonly<Record<string, unknown>>, inside: readonly string[], locale: string | undefined): Incomplete | undefined {
+function unofferedIn(model: ContentModel, type: string, held: Readonly<Record<string, unknown>>, written: Readonly<Record<string, unknown>>, inside: readonly string[], locale: string | undefined, kept: KeptFields | undefined): Incomplete | undefined {
   const paths = Object.entries(model.types[type]?.fields ?? {}).flatMap(([name, raw]) => {
+    if (isKept(kept, name)) return [];
     const { type: kind, options = [] } = contentFieldDefinition(raw);
     const pointer = pointerTo(name);
     const value = held[name] === written[name] ? written[name] : undefined;
@@ -248,7 +256,7 @@ export function dropTrashStep(content: Instance) {
       const dropped = await trash.drop(entryId);
       if (isErr(dropped)) return ctx.fail(dropped.error);
       const left = { ...ctx, detachedTranslations: dropped.value };
-      const unoffered = unofferedIn(content.model(), type, fields, isRecord(ctx.result) ? ctx.result : {}, ctx.unofferedRestore ?? [], locale ?? content.model().defaultLocale);
+      const unoffered = unofferedIn(content.model(), type, fields, isRecord(ctx.result) ? ctx.result : {}, ctx.unofferedRestore ?? [], locale ?? content.model().defaultLocale, ctx.keptFields);
       if (ctx.incompleteRestore === undefined && unoffered === undefined) return ok(left);
       return ok({ ...left, result: { ...(isRecord(ctx.result) ? ctx.result : {}), ...(ctx.incompleteRestore === undefined ? {} : { _incomplete: ctx.incompleteRestore }), ...(unoffered === undefined ? {} : { _unoffered: unoffered }) } });
     };
