@@ -113,8 +113,8 @@ function findingsOf(target: string, isTrash: boolean, { parts, unhidden, names, 
   const [id, whose] = isTrash ? [`${target}:trash`, `"${target}" in the trash`] : [target, `"${target}"`];
   const counted = [...names].sort(([, a], [, b]) => b - a).map(([name, count]) => `${name} (${count})`);
   const shown = unhidden === 0 ? "" : `. ${unhidden} block(s) are hidden only by the member "hidden" among them: they become visible to visitors once their entry is saved without it`;
-  const again = "declare a name again that was taken out or changed by mistake";
-  const todo = isTrash ? "nothing has to be done, unless one of these entries is needed again with such a part: declare its name before that" : unhidden === 0 ? `nothing has to be done: the parts stay stored, and saving an entry asks before it deletes them; ${again}` : `delete each of these hidden blocks or declare "hidden" for its type before its entry is saved; ${again}. The other parts stay stored, and saving an entry asks before it deletes them`;
+  const again = "declare a name again that was taken out or changed by mistake, then run kestrel upgrade data on a new copy, which names the HTML under it that was never cleaned (data/unclean-html)";
+  const todo = isTrash ? `nothing has to be done: an entry that is brought back keeps them; ${again}` : unhidden === 0 ? `nothing has to be done: the parts stay stored, and saving an entry asks before it deletes them; ${again}` : `delete each of these hidden blocks or declare "hidden" for its type before its entry is saved; ${again}. The other parts stay stored, and saving an entry asks before it deletes them`;
   return [
     ...(parts === 0 ? [] : [finding(id, target, "info", `${parts} part(s) of ${entries.length} stored value(s) of ${whose} are no longer declared: ${listed(counted, isComplete)}; in ${listed(entries, isComplete)}${shown}`, todo)]),
     ...(unread.length === 0

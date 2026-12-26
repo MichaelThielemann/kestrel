@@ -1,7 +1,7 @@
 import type { Declared, Undeclared } from "@michaelthielemann/kestrel-contracts/completeness";
 import { pointerTo } from "@michaelthielemann/kestrel-contracts/helpers/corrections";
 import { JSON_DEPTH_LIMIT } from "@michaelthielemann/kestrel-contracts/helpers/json-depth";
-import { schemaWalk } from "@michaelthielemann/kestrel-contracts/helpers/schema-walk";
+import { schemaWalk, type ValuePath } from "@michaelthielemann/kestrel-contracts/helpers/schema-walk";
 import { matchesPattern } from "./patterns.ts";
 
 interface Size {
@@ -17,7 +17,8 @@ export interface SizeLimits {
 
 const OF_THE_MODULE = "of validate-jsonschema";
 
-function unreadOf(size: Size, limits: SizeLimits): { cause: string; fix: string } | undefined {
+/** Why a value of this size is not looked into and what to do, or `undefined` for one within `limits`. */
+export function unreadOf(size: Size, limits: SizeLimits): { cause: string; fix: string } | undefined {
   const deepest = Math.min(limits.maxDepth, JSON_DEPTH_LIMIT);
   if (size.depth > deepest) {
     const isOwn = limits.maxDepth <= JSON_DEPTH_LIMIT;
@@ -25,6 +26,15 @@ function unreadOf(size: Size, limits: SizeLimits): { cause: string; fix: string 
   }
   if (size.nodes > limits.maxNodes) return { cause: `it holds ${size.nodes} values and maxNodes ${OF_THE_MODULE} allows ${limits.maxNodes}`, fix: "spread the content over several entries, or raise maxNodes" };
   return undefined;
+}
+
+/** Tells whether a path into `value` leads to, or into, a part `schema` does not declare; it looks for them at the first path it is asked about. */
+export function undeclaredPaths(schema: Readonly<Record<string, unknown>>, value: unknown): (path: ValuePath) => boolean {
+  let found: ReadonlySet<string> | undefined;
+  return (path) => {
+    found ??= new Set(schemaWalk(schema, matchesPattern).undeclared(value).map((place) => pointerTo(...place.path)));
+    return found.size > 0 && path.some((_, index) => found?.has(pointerTo(...path.slice(0, index + 1))));
+  };
 }
 
 type Accepts = (value: unknown) => boolean;

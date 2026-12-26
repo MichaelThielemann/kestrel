@@ -165,7 +165,7 @@ describe("a stored text that nests too deep", () => {
   it("is not given the choices the entry before it had", async () => {
     const schema = { type: "object", properties: { tone: { enum: ["info"], "x-kestrel-choice": true }, text: { ...html, "x-kestrel-rules": ["noEmptyContent"] } } };
     const validator = await createValidator(configSchema.parse({ schemas: { "notes.body": schema } }), process.cwd(), silentLogger);
-    const judge = validator.storedInspector("notes.body");
+    const judge = validator.restoredInspector("notes.body", "trash");
     expect(judge({ tone: "old", text: "a" })).toMatchObject({ ok: true, unoffered: ["/tone"] });
     expect(judge({ tone: "info", text: `<x>${nested(LIMIT)}</x>` })).toEqual({ ok: true, problems: [], unknownProperties: [] });
   });

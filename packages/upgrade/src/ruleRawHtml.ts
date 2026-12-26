@@ -13,12 +13,11 @@ const ID = "validate/raw-html";
 const MODULE = "validate/jsonschema";
 const CONTENT = "content/default";
 const BEFORE_UPDATE = "from 7.0.0 on the start fails with it: add the steps before the update, 6.x runs them as well; rawHtml exists from 7.0 on and goes in with the update";
-const WITH_UPDATE = "from 7.0.0 on the start fails with it: add the steps, or rawHtml, together with the update, since 6.x does not start with these steps in an atomic group";
-const ONLY_FROM_7 = "together with the update, since 6.x does not start with these steps in an atomic group";
 
-function suggestionOf({ certain, inGroup, hint }: UncleanedWrite): string {
-  if (certain) return inGroup ? WITH_UPDATE : BEFORE_UPDATE;
-  return inGroup ? `${hint}, ${ONLY_FROM_7}` : hint;
+function suggestionOf({ certain, inGroup, takesOrigin, hint }: UncleanedWrite): string {
+  if (!inGroup && !takesOrigin) return certain ? BEFORE_UPDATE : hint;
+  const onlyFrom7 = `together with the update, since 6.x does not start with ${inGroup ? "these steps in an atomic group" : "an origin in these steps"}`;
+  return certain ? `from 7.0.0 on the start fails with it: add the steps, or rawHtml, ${onlyFrom7}` : `${hint}, ${onlyFrom7}`;
 }
 
 const STORES = /^(content|persistence)@/;

@@ -1137,6 +1137,14 @@ section and later are checked against the rule reference.
   `removeUndeclared`.
 - `validate-jsonschema`: the refusal of `validate.check` for a value with undeclared parts says to leave them out and that the save
   takes `dropUndeclared`.
+- `validate-jsonschema`, `content-default`, `revisions-default`, `bulk-default`: an entry of the trash, a translation there and an
+  older version that hold blocks or members the site no longer declares can be restored. `validate.check` and `validate.sanitize`
+  take `?origin=revision` behind `revisions.restore`, beside `?origin=trash` behind `content.loadTrash`; both leave such parts as
+  they were stored and judge everything else. `content.dropTrash` and `revisions.reportRestore` name them in `_undeclared` of
+  the answer, and `bulk.job` lists the entries in `undeclared`. A step without the origin behind `revisions.restore` is a boot
+  warning (`undeclared-in-version`), and so is a `validate.check` without it behind `content.loadTrash` (`trash-entry-refused`).
+- `contracts`: `declaredRest` of `helpers/schema-walk` answers a value without its undeclared parts together with the place each
+  part of the rest has in it; `helpers/declared` has `undeclaredRestored`, which makes the `_undeclared` of an answer.
 - `contracts`: `helpers/declared` has `declaredCut`, which cuts a document down to what the site declares, and
   `unreadSentence` and `unreadReport` for an entry that cannot be given out.
 - `bulk-default`: `bulk.job` lists in `incomplete` and `unoffered` the restored entries that came back with empty required

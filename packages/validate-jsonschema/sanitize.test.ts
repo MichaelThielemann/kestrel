@@ -69,15 +69,15 @@ describe("sanitizeBySchema for what the schema does not declare", () => {
   const value = [gone, { type: "hero", props: { text: "a <b and c", old: "a <b and c" } }, { type: "image", props: { text: "a <b and c" } }];
 
   it("leaves the texts of a restored block whose type or field is gone, whatever a block of another type says about a field of that name", () => {
-    expect(sanitizeBySchema(schema, value, undefined, false, true)).toEqual([gone, { type: "hero", props: { text: "a ", old: "a <b and c" } }, value[2]]);
+    expect(sanitizeBySchema(schema, value, undefined, false, "trash")).toEqual([gone, { type: "hero", props: { text: "a ", old: "a <b and c" } }, value[2]]);
   });
 
   it("refuses a restored text that nests too deep only where the schema declares its place", () => {
     const deep = `${"<b>".repeat(600)}x`;
     const restored = [{ type: "quote", props: { text: deep } }];
-    expect(sanitizeBySchema(schema, restored, undefined, false, true)).toEqual(restored);
+    expect(sanitizeBySchema(schema, restored, undefined, false, "trash")).toEqual(restored);
     expect(() => sanitizeBySchema(schema, restored)).toThrow(MarkupRefused);
-    expect(() => sanitizeBySchema(schema, [{ type: "hero", props: { text: deep } }], undefined, false, true)).toThrow(MarkupRefused);
+    expect(() => sanitizeBySchema(schema, [{ type: "hero", props: { text: deep } }], undefined, false, "trash")).toThrow(MarkupRefused);
   });
 
   it("cleans the texts of an unknown block by its neighbours otherwise, and reports them", () => {

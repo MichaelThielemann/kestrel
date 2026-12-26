@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import { failure } from "@michaelthielemann/kestrel/errors";
+import { GAP_LIMIT } from "@michaelthielemann/kestrel-contracts/helpers/completeness";
 import { localizedColumn } from "@michaelthielemann/kestrel-contracts/helpers/content-locale";
 import { CORRECTIONS_LIMIT } from "@michaelthielemann/kestrel-contracts/helpers/corrections";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
@@ -9,7 +10,7 @@ import { createFakePersistence } from "@michaelthielemann/kestrel-contracts/test
 import { expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
 import { configSchema } from "./config.ts";
 import { createBulkDefault } from "./impl.ts";
-import { gapsWith } from "./corrections.ts";
+import { gapsWith, undeclaredWith } from "./corrections.ts";
 import { bootSite, ROUTES, server, stopSites, type Site, type SiteOptions } from "./__fixtures__/site.ts";
 import { ENTRIES, JOBS } from "./store.ts";
 
@@ -654,5 +655,22 @@ describe("the places the runs of one entry answered", () => {
   it("stay as they are for a run that answered none", () => {
     expect(gapsWith(null, undefined)).toBeNull();
     expect(gapsWith(gapsWith(null, answered("en", 1)), undefined)?.total).toBe(1);
+  });
+});
+
+describe("the undeclared parts the runs of one entry answered", () => {
+  const answered = (locale: string, count: number) => ({ locale, places: Array.from({ length: count }, (_, n) => ({ path: `/blocks/${n}`, kind: "type", name: "gone" })), total: count });
+
+  it("are kept with the language of each, as many as one restore names, and all of them counted", () => {
+    const merged = undeclaredWith(undeclaredWith(null, answered("en", GAP_LIMIT - 1)), answered("de", 3));
+    expect(merged?.places).toHaveLength(GAP_LIMIT);
+    expect(merged?.places.at(-1)).toEqual({ locale: "de", path: "/blocks/0", kind: "type", name: "gone" });
+    expect(merged?.total).toBe(GAP_LIMIT + 2);
+  });
+
+  it("stay as they are for a run that answered none, and carry no language where the collection has none", () => {
+    expect(undeclaredWith(null, undefined)).toBeNull();
+    expect(undeclaredWith(undeclaredWith(null, answered("en", 1)), undefined)?.total).toBe(1);
+    expect(undeclaredWith(null, { places: [{ path: "/a", kind: "member", name: "a" }, { path: 1 }], total: 1 })).toEqual({ places: [{ path: "/a", kind: "member", name: "a" }], total: 1 });
   });
 });

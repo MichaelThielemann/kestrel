@@ -293,6 +293,7 @@ export default defineModule({
         corrected: ctx.corrections,
         incomplete: answer._incomplete,
         unoffered: answer._unoffered,
+        undeclared: answer._undeclared,
         ...(isText(ctx.body.locale) ? { locale: ctx.body.locale } : {}),
       });
       if (isErr(recorded)) return ctx.fail(recorded.error);
@@ -406,7 +407,7 @@ export default defineModule({
     },
     recordRestore: {
       effect: "write",
-      summary: "Note in the transaction of the write that the entry this run holds is back from the trash, with its document params.id and the translations content.dropTrash left, which the next runs of the entry bring back, the texts the write corrected and the places result._incomplete and result._unoffered name, which bulk.job answers; refuses a run that lost its entry, which undoes the transaction. deriveBulkPipelines puts it behind content.dropTrash",
+      summary: "Note in the transaction of the write that the entry this run holds is back from the trash, with its document params.id and the translations content.dropTrash left, which the next runs of the entry bring back, the texts the write corrected and the places result._incomplete, result._unoffered and result._undeclared name, which bulk.job answers; refuses a run that lost its entry, which undoes the transaction. deriveBulkPipelines puts it behind content.dropTrash",
       reads: ["params.id", "detachedTranslations", "query", "body", "result?", "corrections?"],
       writes: [],
       atomicSafe: true,

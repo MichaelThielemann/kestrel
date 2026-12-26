@@ -19065,7 +19065,8 @@
           "body",
           "payload",
           "keptFields?",
-          "unofferedRestore?"
+          "unofferedRestore?",
+          "undeclaredRestore?"
         ],
         "errors": {
           "400": "missing entry",
@@ -19111,12 +19112,14 @@
           "params.entry",
           "incompleteRestore?",
           "unofferedRestore?",
+          "undeclaredRestore?",
           "result?"
         ],
         "writes": [
           "detachedTranslations",
           "result._incomplete?",
-          "result._unoffered?"
+          "result._unoffered?",
+          "result._undeclared?"
         ],
         "extendsOutput": {
           "type": "object",
@@ -19200,6 +19203,49 @@
               },
               "required": [
                 "gaps",
+                "total"
+              ]
+            },
+            "_undeclared": {
+              "type": "object",
+              "description": "what the restored entry holds although the site no longer declares it: blocks of a type that is gone (kind type) and members that were taken out (kind member); visitors do not get it, a save that leaves it out asks first; missing when there is none",
+              "properties": {
+                "locale": {
+                  "type": "string"
+                },
+                "places": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "path": {
+                        "type": "string",
+                        "description": "JSON Pointer into the document, such as /body/2 or /body/0/props/old"
+                      },
+                      "kind": {
+                        "type": "string",
+                        "enum": [
+                          "type",
+                          "member"
+                        ]
+                      },
+                      "name": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "path",
+                      "kind",
+                      "name"
+                    ]
+                  }
+                },
+                "total": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "places",
                 "total"
               ]
             }
@@ -21434,7 +21480,8 @@
           "body",
           "payload",
           "revisionParent",
-          "restoreReport?"
+          "restoreReport?",
+          "undeclaredRestore?"
         ],
         "errors": {
           "400": "missing id or revisionId; the restored fields fail validation",
@@ -21499,13 +21546,15 @@
       "factory": false,
       "description": {
         "effect": "none",
-        "summary": "Add what the restore of this run left out to the result as `restore`; without a known content model the result stays as it is",
+        "summary": "Add to the result what the restore of this run left out, as `restore`, where the content model is known, and what it brought back although the site no longer declares it, as `_undeclared`, where the steps that judge the fields ran with origin=revision",
         "reads": [
           "restoreReport?",
-          "revisionParent?"
+          "revisionParent?",
+          "undeclaredRestore?"
         ],
         "writes": [
-          "result.restore?"
+          "result.restore?",
+          "result._undeclared?"
         ],
         "extendsOutput": {
           "type": "object",
@@ -21552,6 +21601,49 @@
                 "revisionId",
                 "dropped",
                 "missing"
+              ]
+            },
+            "_undeclared": {
+              "type": "object",
+              "description": "what the restored entry holds although the site no longer declares it: blocks of a type that is gone (kind type) and members that were taken out (kind member); visitors do not get it, a save that leaves it out asks first; missing when there is none",
+              "properties": {
+                "locale": {
+                  "type": "string"
+                },
+                "places": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "path": {
+                        "type": "string",
+                        "description": "JSON Pointer into the document, such as /body/2 or /body/0/props/old"
+                      },
+                      "kind": {
+                        "type": "string",
+                        "enum": [
+                          "type",
+                          "member"
+                        ]
+                      },
+                      "name": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "path",
+                      "kind",
+                      "name"
+                    ]
+                  }
+                },
+                "total": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "places",
+                "total"
               ]
             }
           },
@@ -50756,7 +50848,8 @@
               "body",
               "payload",
               "revisionParent",
-              "restoreReport?"
+              "restoreReport?",
+              "undeclaredRestore?"
             ],
             "errors": {
               "400": "missing id or revisionId; the restored fields fail validation",
@@ -50790,14 +50883,17 @@
           }
         },
         {
-          "spec": "validate.check:pages.body",
+          "spec": "validate.check:pages.body?origin=revision",
           "name": "validate.check",
           "module": "validate/jsonschema",
           "description": {
             "effect": "none",
-            "summary": "Correct the link addresses that the JSON Schema of payload field pages.body marks, then validate the field against it",
-            "reads": [],
+            "summary": "Correct the link addresses that the JSON Schema of payload field pages.body marks, then validate the field against it, where what the schema does not declare any more refuses nothing, since an older version was stored already",
+            "reads": [
+              "undeclaredRestore?"
+            ],
             "writes": [
+              "undeclaredRestore?",
               "payload.body?",
               "corrections?"
             ],
@@ -50812,7 +50908,7 @@
           }
         },
         {
-          "spec": "validate.sanitize:pages.body",
+          "spec": "validate.sanitize:pages.body?origin=revision",
           "name": "validate.sanitize",
           "module": "validate/jsonschema",
           "description": {
@@ -50820,7 +50916,7 @@
               "400": "a text with more than 512 elements inside each other, or a field with more than 1,000 `<iframe>` elements and pieces of text in them (`details.reason` `markup-too-deep`, `frames-too-complex`)"
             },
             "effect": "none",
-            "summary": "Sanitize HTML at format:\"html\" positions of payload field pages.body",
+            "summary": "Sanitize HTML at format:\"html\" positions of payload field pages.body, leaving alone what the schema does not declare any more",
             "reads": [],
             "writes": [
               "payload.body?",
@@ -50834,14 +50930,17 @@
           }
         },
         {
-          "spec": "validate.check:pages.body",
+          "spec": "validate.check:pages.body?origin=revision",
           "name": "validate.check",
           "module": "validate/jsonschema",
           "description": {
             "effect": "none",
-            "summary": "Correct the link addresses that the JSON Schema of payload field pages.body marks, then validate the field against it",
-            "reads": [],
+            "summary": "Correct the link addresses that the JSON Schema of payload field pages.body marks, then validate the field against it, where what the schema does not declare any more refuses nothing, since an older version was stored already",
+            "reads": [
+              "undeclaredRestore?"
+            ],
             "writes": [
+              "undeclaredRestore?",
               "payload.body?",
               "corrections?"
             ],
@@ -51350,13 +51449,15 @@
           "module": "revisions/default",
           "description": {
             "effect": "none",
-            "summary": "Add what the restore of this run left out to the result as `restore`; without a known content model the result stays as it is",
+            "summary": "Add to the result what the restore of this run left out, as `restore`, where the content model is known, and what it brought back although the site no longer declares it, as `_undeclared`, where the steps that judge the fields ran with origin=revision",
             "reads": [
               "restoreReport?",
-              "revisionParent?"
+              "revisionParent?",
+              "undeclaredRestore?"
             ],
             "writes": [
-              "result.restore?"
+              "result.restore?",
+              "result._undeclared?"
             ],
             "extendsOutput": {
               "type": "object",
@@ -51403,6 +51504,49 @@
                     "revisionId",
                     "dropped",
                     "missing"
+                  ]
+                },
+                "_undeclared": {
+                  "type": "object",
+                  "description": "what the restored entry holds although the site no longer declares it: blocks of a type that is gone (kind type) and members that were taken out (kind member); visitors do not get it, a save that leaves it out asks first; missing when there is none",
+                  "properties": {
+                    "locale": {
+                      "type": "string"
+                    },
+                    "places": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "path": {
+                            "type": "string",
+                            "description": "JSON Pointer into the document, such as /body/2 or /body/0/props/old"
+                          },
+                          "kind": {
+                            "type": "string",
+                            "enum": [
+                              "type",
+                              "member"
+                            ]
+                          },
+                          "name": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "path",
+                          "kind",
+                          "name"
+                        ]
+                      }
+                    },
+                    "total": {
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "places",
+                    "total"
                   ]
                 }
               },

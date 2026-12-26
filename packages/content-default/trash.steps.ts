@@ -8,6 +8,7 @@ import { isErr, ok } from "@michaelthielemann/kestrel/result";
 import type { ContentModel } from "@michaelthielemann/kestrel-contracts/content";
 import { GAP_LIMIT, incompleteCause, type Incomplete } from "@michaelthielemann/kestrel-contracts/helpers/completeness";
 import { pointerTo } from "@michaelthielemann/kestrel-contracts/helpers/corrections";
+import { UNDECLARED_ANSWER, undeclaredRestored } from "@michaelthielemann/kestrel-contracts/helpers/declared";
 import { isKept, withheldNotice, withoutKept } from "@michaelthielemann/kestrel-contracts/helpers/kept-fields";
 import type { KeptFields } from "@michaelthielemann/kestrel-contracts/keptFields";
 import { NOT_NAMED } from "./complete.step.ts";
@@ -141,7 +142,7 @@ export function loadTrashStep(content: Instance) {
       const entry = read.value;
       if (entry === null || entry.type !== type || (kind !== undefined && entry.kind !== kind)) return ctx.fail("NOT_FOUND", `the trash of ${type} has no ${kind ?? "entry"} "${entryId}"`);
       const fields = { ...entry.fields, ...(entry.locale === null ? {} : { locale: entry.locale }) };
-      return ok({ ...ctx, ...(ctx.keptFields === undefined ? {} : { keptFields: { ...ctx.keptFields, whole: true as const } }), params: { ...ctx.params, entry: entry.id, id: entry.documentId }, body: fields, payload: fields, unofferedRestore: [] });
+      return ok({ ...ctx, ...(ctx.keptFields === undefined ? {} : { keptFields: { ...ctx.keptFields, whole: true as const } }), params: { ...ctx.params, entry: entry.id, id: entry.documentId }, body: fields, payload: fields, unofferedRestore: [], undeclaredRestore: {} });
     };
   });
 }
@@ -257,9 +258,19 @@ export function dropTrashStep(content: Instance) {
       const dropped = await trash.drop(entryId);
       if (isErr(dropped)) return ctx.fail(dropped.error);
       const left = { ...ctx, detachedTranslations: dropped.value };
-      const unoffered = unofferedIn(content.model(), type, fields, isRecord(ctx.result) ? ctx.result : {}, ctx.unofferedRestore ?? [], locale ?? content.model().defaultLocale, ctx.keptFields);
-      if (ctx.incompleteRestore === undefined && unoffered === undefined) return ok(left);
-      return ok({ ...left, result: { ...(isRecord(ctx.result) ? ctx.result : {}), ...(ctx.incompleteRestore === undefined ? {} : { _incomplete: ctx.incompleteRestore }), ...(unoffered === undefined ? {} : { _unoffered: unoffered }) } });
+      const language = locale ?? content.model().defaultLocale;
+      const unoffered = unofferedIn(content.model(), type, fields, isRecord(ctx.result) ? ctx.result : {}, ctx.unofferedRestore ?? [], language, ctx.keptFields);
+      const undeclared = undeclaredRestored(ctx.undeclaredRestore, ctx.keptFields, language);
+      if (ctx.incompleteRestore === undefined && unoffered === undefined && undeclared === undefined) return ok(left);
+      return ok({
+        ...left,
+        result: {
+          ...(isRecord(ctx.result) ? ctx.result : {}),
+          ...(ctx.incompleteRestore === undefined ? {} : { _incomplete: ctx.incompleteRestore }),
+          ...(unoffered === undefined ? {} : { _unoffered: unoffered }),
+          ...(undeclared === undefined ? {} : { [UNDECLARED_ANSWER]: undeclared }),
+        },
+      });
     };
   });
 }

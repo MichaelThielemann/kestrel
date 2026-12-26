@@ -76,8 +76,15 @@ describe("validate/raw-html", () => {
     const group = "together with the update, since 6.x does not start with these steps in an atomic group";
     expect(findings.map(({ suggestion }) => suggestion)).toEqual([
       `from 7.0.0 on the start fails with it: add the steps, or rawHtml, ${group}`,
-      `add validate.check:notes.body, validate.sanitize:notes.body and validate.check:notes.body behind revisions.restore:notes, ${group}`,
+      `add validate.check:notes.body?origin=revision, validate.sanitize:notes.body?origin=revision and validate.check:notes.body?origin=revision behind revisions.restore:notes, ${group}`,
     ]);
+  });
+
+  it("says to add the steps of a restore with the update, since 6.x does not start with an origin in them", async () => {
+    const restore = { ...step("revisions.restore:notes", { writes: ["body", "payload"] }), module: "revisions/default" };
+    const load = step("content.loadTrash:notes", { writes: ["body", "payload"] });
+    const findings = await rawHtmlRule.check(context({ restoreVersion: [restore, create], restoreEntry: [load, create] }, { schemas: { "notes.body": html } }));
+    expect(findings.map(({ suggestion }) => suggestion)).toEqual(Array.from({ length: 2 }, () => "from 7.0.0 on the start fails with it: add the steps, or rawHtml, together with the update, since 6.x does not start with an origin in these steps"));
   });
 
   it("does not take a Kestrel step of 6.x for one that stores an entry, since that version does not declare it", async () => {

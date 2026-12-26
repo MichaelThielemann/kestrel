@@ -1,25 +1,16 @@
-import { HIDDEN_BLOCK_KEY, isHiddenBlock } from "./blocks.ts";
 import { declaresType, isSchemaNode, typeTag, type SchemaNode } from "./json-schema.ts";
 import type { SchemaMark } from "./schema-marks.ts";
 import { stringMapper, type Shape } from "../internal/schema-walk-strings.ts";
+import { beyondAny, beyondEvery, DECLARED, declaredReader, isWhole, type Beyond, type DeclaredRest, type UndeclaredPlace } from "../internal/schema-walk-undeclared.ts";
 import type { PatternMatcher } from "./value-rules.ts";
+
+export type { DeclaredRest, UndeclaredPlace } from "../internal/schema-walk-undeclared.ts";
 
 /** The keys and indexes that lead from a value down to one inside it. */
 export type ValuePath = ReadonlyArray<string | number>;
 
 /** A schema that judges a value: its node, then the nodes its chain of `$ref`s leads to. The value has to pass each of them. */
 export type Judge = readonly SchemaNode[];
-
-/** A part of a value its schema does not declare. */
-export interface UndeclaredPlace {
-  path: ValuePath;
-  /** `type`: an object whose `type` none of the schemas for its place has. `member`: a member the object around it does not know. */
-  kind: "type" | "member";
-  /** The value of that `type`, or the name of the member. */
-  name: string;
-  /** The member is what hides the block around it. */
-  hides?: true;
-}
 
 /**
  * What `mapStrings` asks for a string: its replacement. `judges` are the schemas that judge it, and `mayBeNull` tells
@@ -109,6 +100,8 @@ export interface SchemaWalk {
    * answer is for giving out, never for saving. Nothing to leave out answers `value` itself, which is never changed.
    */
   withoutUndeclared(value: unknown): unknown;
+  /** What a check of a stored `value` that is written back as it is has to judge, see {@link DeclaredRest}. */
+  declaredRest(value: unknown): DeclaredRest;
   /** The nodes `node` leads to by `$ref`, itself first. */
   chainOf(node: SchemaNode): Judge;
   /** The members `node` itself gives fixed values, those behind a `$ref` in its `properties` included. */
@@ -143,47 +136,6 @@ interface Lost {
   part: Part;
   keyword: string;
   isKnown: boolean;
-}
-
-type Beyond = UndeclaredPlace["kind"] | ReadonlyMap<string | number, Beyond>;
-
-const DECLARED: Beyond = new Map();
-const isWhole = (beyond: Beyond): beyond is UndeclaredPlace["kind"] => typeof beyond === "string";
-
-function beyondEvery(a: Beyond, b: Beyond): Beyond {
-  if (isWhole(a) || isWhole(b)) return isWhole(a) ? a : b;
-  if (a.size === 0 || b.size === 0) return a.size === 0 ? b : a;
-  return new Map([...a, ...[...b].map(([key, inner]): [string | number, Beyond] => [key, beyondEvery(a.get(key) ?? DECLARED, inner)])]);
-}
-
-function beyondAny(a: Beyond, b: Beyond): Beyond {
-  if (isWhole(a) || isWhole(b)) return isWhole(a) ? b : a;
-  return new Map([...a].map(([key, inner]): [string | number, Beyond] => [key, beyondAny(inner, b.get(key) ?? DECLARED)]).filter(([, beyond]) => isWhole(beyond) || beyond.size > 0));
-}
-
-const LEFT_OUT = Symbol("a part that is left out as a whole");
-
-function losesItsHiddenMark(value: unknown, beyond: ReadonlyMap<string | number, Beyond>): boolean {
-  return isWhole(beyond.get(HIDDEN_BLOCK_KEY) ?? DECLARED) && isHiddenBlock(value) && isSchemaNode(value) && typeof value.type === "string";
-}
-
-function without(value: unknown, beyond: Beyond): unknown {
-  if (isWhole(beyond) || losesItsHiddenMark(value, beyond)) return LEFT_OUT;
-  if (beyond.size === 0 || typeof value !== "object" || value === null) return value;
-  const kept = Object.entries(value)
-    .map(([name, part]: [string, unknown]): [string, unknown] => [name, without(part, beyond.get(Array.isArray(value) ? Number(name) : name) ?? DECLARED)])
-    .filter(([, part]) => part !== LEFT_OUT);
-  return Array.isArray(value) ? kept.map(([, part]) => part) : Object.fromEntries(kept);
-}
-
-function placesOf(value: unknown, beyond: Beyond, path: ValuePath): UndeclaredPlace[] {
-  if (isWhole(beyond)) return [{ path, kind: beyond, name: beyond === "type" && isSchemaNode(value) ? String(value.type) : String(path.at(-1)) }];
-  if (beyond.size === 0 || typeof value !== "object" || value === null) return [];
-  const isUnhidden = losesItsHiddenMark(value, beyond);
-  return Object.entries(value).flatMap(([name, part]: [string, unknown]) => {
-    const key = Array.isArray(value) ? Number(name) : name;
-    return placesOf(part, beyond.get(key) ?? DECLARED, [...path, key]).map((place) => (isUnhidden && key === HIDDEN_BLOCK_KEY ? { ...place, hides: true } : place));
-  });
 }
 
 const CONDITIONS = ["if", "x-kestrel-filled-unless"];
@@ -541,11 +493,7 @@ function createWalk(given: SchemaNode, matches: PatternMatcher): SchemaWalk {
   });
 
   return {
-    undeclared: (value) => placesOf(value, beyondOf(value), []),
-    withoutUndeclared(value) {
-      const kept = without(value, beyondOf(value));
-      return kept === LEFT_OUT ? null : kept;
-    },
+    ...declaredReader(beyondOf),
     chainOf,
     fixedOf,
     membersOf,

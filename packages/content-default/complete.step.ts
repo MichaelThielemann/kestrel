@@ -1,6 +1,7 @@
 import { failure } from "@michaelthielemann/kestrel-contracts/errors";
 import { JSON_DEPTH_LIMIT } from "@michaelthielemann/kestrel-contracts/helpers/json-depth";
 import { incompleteCause, incompleteHint, type Incomplete } from "@michaelthielemann/kestrel-contracts/helpers/completeness";
+import { UNDECLARED_ANSWER, UNDECLARED_RESTORED } from "@michaelthielemann/kestrel-contracts/helpers/declared";
 import { isKept, keptFailure } from "@michaelthielemann/kestrel-contracts/helpers/kept-fields";
 import { parseStepArgument } from "@michaelthielemann/kestrel-contracts/helpers/step-argument";
 import "@michaelthielemann/kestrel-contracts/importGaps";
@@ -116,12 +117,13 @@ const GAPS_SCHEMA: JsonSchema = {
   items: { type: "object", properties: { locale: { type: "string" }, paths: { type: "array", items: { type: "string" }, description: "JSON Pointers into the document, such as /title or /body/2/props/title" }, total: { type: "number" } }, required: ["paths", "total"] },
 };
 const GAP_LIST_SCHEMA = { locale: { type: "string" }, gaps: GAPS_SCHEMA, total: { type: "number" } };
-/** What `content.dropTrash` adds to the answer for an entry that came back with empty required fields or with values its choices do not offer. */
+/** What `content.dropTrash` adds to the answer for an entry that came back with empty required fields, with values its choices do not offer or with parts the site no longer declares. */
 export const INCOMPLETE_OUTPUT: JsonSchema = {
   type: "object",
   properties: {
     _incomplete: { type: "object", description: "the empty required fields the restored entry has, one entry of gaps per language; missing when it has none or did not stand live, and without gaps when only fields are empty that the caller may not see", properties: GAP_LIST_SCHEMA, required: ["gaps", "total"] },
     _unoffered: { type: "object", description: "where the restored entry holds a value its choice does not offer, in the form of _incomplete; the next save of the field refuses it; missing when there is none", properties: GAP_LIST_SCHEMA, required: ["gaps", "total"] },
+    [UNDECLARED_ANSWER]: UNDECLARED_RESTORED,
   },
   required: [],
 };

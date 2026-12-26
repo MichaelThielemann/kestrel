@@ -6,6 +6,7 @@ import { ADDRESS_MARK } from "@michaelthielemann/kestrel-contracts/helpers/schem
 import { schemaWalk, type Judge, type ValuePath } from "@michaelthielemann/kestrel-contracts/helpers/schema-walk";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import { matchesPattern } from "./patterns.ts";
+import { undeclaredPaths } from "./undeclared.ts";
 
 const isPart = (value: unknown): value is LinkAddressPart => LINK_ADDRESS_PARTS.some((part) => part === value);
 
@@ -58,14 +59,16 @@ function rebuilt(value: unknown, { members, below }: Emptied): unknown {
 /**
  * `value`, the payload field `field`, with every address the schema marks corrected, and what was changed. An address
  * that is empty is left out of its link, an object with a `type`; a link of which nothing but `type` then stays is `null`.
+ * With `isRestored` every part the schema does not declare stays as it is.
  */
-export function correctAddresses(schema: SchemaNode, field: string, value: unknown): { value: unknown; corrected: CorrectedAt[] } {
+export function correctAddresses(schema: SchemaNode, field: string, value: unknown, isRestored = false): { value: unknown; corrected: CorrectedAt[] } {
   const corrected = new Map<string, CorrectedAt>();
   const emptied = nothingEmptied();
   let hasEmptied = false;
+  const isUndeclared = undeclaredPaths(schema, value);
   const mapped = schemaWalk(schema, matchesPattern).mapStrings(value, (text, judges, path) => {
     const part = partOf(judges);
-    if (part === undefined) return text;
+    if (part === undefined || (isRestored && isUndeclared(path))) return text;
     const found: CorrectedValue = correctLinkAddress(text, part);
     const at = pointerTo(field, ...path);
     if (found.changes.length > 0) corrected.set(at, { path: at, ...found });

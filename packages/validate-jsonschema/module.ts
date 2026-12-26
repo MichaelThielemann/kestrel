@@ -14,6 +14,7 @@ import type { KestrelError } from "@michaelthielemann/kestrel/errors";
 import { ok } from "@michaelthielemann/kestrel/result";
 import { checkStoredWiring, checkArgument } from "./argument.ts";
 import { createValidator, SIZE_LIMITS, type Validator } from "./impl.ts";
+import type { RestoredInspection, StoredOrigin } from "./restored.ts";
 import { checkHtmlWrites } from "./rawHtml.ts";
 import { correctedHtml, type CleanedHtml } from "./sanitize.ts";
 
@@ -28,19 +29,23 @@ export const configSchema = z
   .strict();
 
 const KEEPS_ADDRESSES = ", keeping the addresses of links as the trash holds them";
+const JUDGES_RESTORED: Readonly<Record<StoredOrigin, string>> = {
+  trash: ", whose bounds and choice options refuse nothing here, nor does what the schema does not declare any more, since an entry of the trash was stored already",
+  revision: ", where what the schema does not declare any more refuses nothing, since an older version was stored already",
+};
 
 function summaryOf(arg: string, corrects: boolean): string {
-  const { target, stored } = checkArgument(arg);
+  const { target, origin } = checkArgument(arg);
   const first = corrects ? `Correct the link addresses that the JSON Schema of payload field ${target} marks, then validate the field against it` : `Validate payload field ${target} against its JSON Schema`;
-  return `${first}${stored ? ", whose bounds and choice options refuse nothing here, since an entry of the trash was stored already" : ""}`;
+  return `${first}${origin === undefined ? "" : JUDGES_RESTORED[origin]}`;
 }
 
 const REFUSED = { 400: "a text with more than 512 elements inside each other, or a field with more than 1,000 `<iframe>` elements and pieces of text in them (`details.reason` `markup-too-deep`, `frames-too-complex`)" };
 
-function refusedMarkup(ctx: Context, field: string, stored: boolean, thrown: unknown): KestrelError {
+function refusedMarkup(ctx: Context, field: string, origin: StoredOrigin | undefined, thrown: unknown): KestrelError {
   if (!(thrown instanceof MarkupRefused)) throw thrown;
   const path = pointerTo(field) + thrown.path;
-  const refusal = stored
+  const refusal = origin === "trash"
     ? markupFailure(`validate/jsonschema: the HTML at ${path} keeps the entry in the trash`, thrown.reason, { field, path })
     : markupFailure(`validate/jsonschema: the HTML at ${path} was not stored`, thrown.reason, { field, path }, MARKUP_FIXES[thrown.reason]);
   return refusedKept(ctx, "validate/jsonschema", [field], refusal.message) ?? refusal;
@@ -72,7 +77,7 @@ export default defineModule({
 
   steps: (v) => ({
     sanitize: stepFactory((arg: string) => {
-      const { target, field, stored } = checkArgument(arg, "validate.sanitize");
+      const { target, field, origin } = checkArgument(arg, "validate.sanitize");
       if (!v.targets().includes(target)) throw new Error(`validate.sanitize: no schema configured for "${target}"`);
       const type = target.slice(0, target.indexOf("."));
       return async (ctx: Context) => {
@@ -80,44 +85,50 @@ export default defineModule({
         const corrected: CorrectedAt[] = [];
         let cleaned: unknown;
         try {
-          cleaned = v.sanitize(target, ctx.payload[field], (path, text) => void corrected.push(...correctedHtml(pointerTo(field, ...path), text)), stored);
+          cleaned = v.sanitize(target, ctx.payload[field], (path, text) => void corrected.push(...correctedHtml(pointerTo(field, ...path), text)), origin);
         } catch (thrown) {
-          return ctx.fail(refusedMarkup(ctx, field, stored, thrown));
+          return ctx.fail(refusedMarkup(ctx, field, origin, thrown));
         }
         return ok({ ...noteCorrections(ctx, corrected, ctx.params.id ?? type), payload: { ...ctx.payload, [field]: cleaned } });
       };
     }),
     sanitizeHtml: stepFactory((arg: string) => {
-      const { target: field, stored } = checkArgument(arg, "validate.sanitizeHtml");
+      const { target: field, origin } = checkArgument(arg, "validate.sanitizeHtml");
       return async (ctx: Context) => {
         const value = ctx.payload[field];
         if (typeof value !== "string") return ok(ctx);
         let cleaned: CleanedHtml;
         try {
-          cleaned = v.sanitizeHtml(value, stored);
+          cleaned = v.sanitizeHtml(value, origin === "trash");
         } catch (thrown) {
-          return ctx.fail(refusedMarkup(ctx, field, stored, thrown));
+          return ctx.fail(refusedMarkup(ctx, field, origin, thrown));
         }
         return ok({ ...noteCorrections(ctx, correctedHtml(pointerTo(field), cleaned)), payload: { ...ctx.payload, [field]: cleaned.html } });
       };
     }),
     check: stepFactory((arg: string) => {
-      const { target, field, stored } = checkArgument(arg);
+      const { target, field, origin } = checkArgument(arg);
       if (!v.targets().includes(target)) throw new Error(`validate.check: no schema configured for "${target}"`);
-      const inspect = stored ? v.storedInspector(target) : (value: unknown) => v.inspect(target, value);
-      const corrects = !stored && v.marksAddresses(target);
+      const inspect: (value: unknown) => RestoredInspection = origin === undefined ? (value) => v.inspect(target, value) : v.restoredInspector(target, origin);
+      const corrects = origin !== "trash" && v.marksAddresses(target);
       const type = target.slice(0, target.indexOf("."));
       const corrected = (ctx: Context): Context => {
-        const found = v.correctAddresses(target, ctx.payload[field]);
+        const found = v.correctAddresses(target, ctx.payload[field], origin !== undefined);
         return found.value === ctx.payload[field] ? ctx : { ...noteCorrections(ctx, found.corrected, ctx.params.id ?? type), payload: { ...ctx.payload, [field]: found.value } };
       };
       return async (given: Context) => {
         if (!(field in given.payload) || given.payload[field] === null) return ok(given);
         const ctx = corrects ? corrected(given) : given;
         const result = inspect(ctx.payload[field]);
-        if (result.ok) return ok(result.unoffered === undefined ? ctx : { ...ctx, unofferedRestore: [...new Set([...(ctx.unofferedRestore ?? []), ...result.unoffered.map((path) => `${pointerTo(field)}${path}`)])] });
-        if (result.refused !== undefined) return ctx.fail(refusedMarkup(ctx, field, stored, result.refused));
-        const message = `${target}: ${result.problems.map((p) => `${p.path} ${p.message}`).join("; ")}${stored ? "" : leftOver(v, target, ctx.payload[field])}`;
+        if (result.ok) {
+          return ok({
+            ...ctx,
+            ...(result.unoffered === undefined ? {} : { unofferedRestore: [...new Set([...(ctx.unofferedRestore ?? []), ...result.unoffered.map((path) => `${pointerTo(field)}${path}`)])] }),
+            ...(origin === undefined ? {} : { undeclaredRestore: { ...ctx.undeclaredRestore, [field]: result.undeclared ?? [] } }),
+          });
+        }
+        if (result.refused !== undefined) return ctx.fail(refusedMarkup(ctx, field, origin, result.refused));
+        const message = `${target}: ${result.problems.map((p) => `${p.path} ${p.message}`).join("; ")}${origin === undefined ? leftOver(v, target, ctx.payload[field]) : ""}`;
         const kept = refusedKept(ctx, type, [field], message);
         if (kept !== undefined) return ctx.fail(kept);
         const details: Record<string, unknown> = { problems: result.problems };
@@ -131,17 +142,17 @@ export default defineModule({
 
   describe: (v) => ({
     sanitize: (arg: string) => {
-      const { target, field, stored } = checkArgument(arg, "validate.sanitize");
-      return { errors: REFUSED, effect: "none" as const, summary: `Sanitize HTML at format:"html" positions of payload field ${target}${stored ? `${KEEPS_ADDRESSES}, and leaving alone what the schema does not declare any more` : ""}`, reads: [], writes: [`payload.${field}?`, NOTES_CORRECTIONS], input: { type: "object", additionalProperties: true }, atomicSafe: true };
+      const { target, field, origin } = checkArgument(arg, "validate.sanitize");
+      return { errors: REFUSED, effect: "none" as const, summary: `Sanitize HTML at format:"html" positions of payload field ${target}${origin === "trash" ? KEEPS_ADDRESSES : ""}${origin === undefined ? "" : ", leaving alone what the schema does not declare any more"}`, reads: [], writes: [`payload.${field}?`, NOTES_CORRECTIONS], input: { type: "object", additionalProperties: true }, atomicSafe: true };
     },
     sanitizeHtml: (arg: string) => {
-      const { target: field, stored } = checkArgument(arg, "validate.sanitizeHtml");
-      return { errors: REFUSED, effect: "none" as const, summary: `Sanitize the HTML payload field ${field}${stored ? KEEPS_ADDRESSES : ""}`, reads: [], writes: [`payload.${field}?`, NOTES_CORRECTIONS], input: { type: "object", additionalProperties: true }, atomicSafe: true };
+      const { target: field, origin } = checkArgument(arg, "validate.sanitizeHtml");
+      return { errors: REFUSED, effect: "none" as const, summary: `Sanitize the HTML payload field ${field}${origin === "trash" ? KEEPS_ADDRESSES : ""}`, reads: [], writes: [`payload.${field}?`, NOTES_CORRECTIONS], input: { type: "object", additionalProperties: true }, atomicSafe: true };
     },
     check: (arg: string) => {
-      const { target, field, stored } = checkArgument(arg);
-      const corrects = !stored && v.targets().includes(target) && v.marksAddresses(target);
-      return { effect: "none" as const, summary: summaryOf(arg, corrects), reads: stored ? ["unofferedRestore?"] : [], writes: stored ? ["unofferedRestore?"] : corrects ? [`payload.${field}?`, NOTES_CORRECTIONS] : [], input: { type: "object", additionalProperties: true }, errors: { 400: "schema violation (path and message per problem, and the properties the schema does not allow)" }, atomicSafe: true };
+      const { target, field, origin } = checkArgument(arg);
+      const corrects = origin !== "trash" && v.targets().includes(target) && v.marksAddresses(target);
+      return { effect: "none" as const, summary: summaryOf(arg, corrects), reads: [...(origin === undefined ? [] : ["undeclaredRestore?"]), ...(origin === "trash" ? ["unofferedRestore?"] : [])], writes: [...(origin === undefined ? [] : ["undeclaredRestore?"]), ...(origin === "trash" ? ["unofferedRestore?"] : []), ...(corrects ? [`payload.${field}?`, NOTES_CORRECTIONS] : [])], input: { type: "object", additionalProperties: true }, errors: { 400: "schema violation (path and message per problem, and the properties the schema does not allow)" }, atomicSafe: true };
     },
   }),
 });

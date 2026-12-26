@@ -14,7 +14,7 @@ import type { ModuleWarningInput } from "@michaelthielemann/kestrel/defineModule
 import type { Logger } from "@michaelthielemann/kestrel/logger";
 import { checkAddressParts, correctAddresses, marksAddresses } from "./addresses.ts";
 import { heldBackChoices, heldBounds, withoutBounds } from "./bounds.ts";
-import { CHOICE_KEYWORD, checkChoiceMarks, isChoice, typesOfChoice, unmarkedChoices } from "./choices.ts";
+import { checkChoiceMarks, unmarkedChoices, unofferedOf } from "./choices.ts";
 import { addDecimalsKeyword } from "./decimals.ts";
 import { nullForEmptyTexts, type PartCheck } from "./emptyTexts.ts";
 import { prepareRecord } from "./evaluated.ts";
@@ -23,7 +23,8 @@ import { compilePattern, matchesPattern, PatternError, schemaPatterns, unfollowe
 import { isNode, targetOf, unescapePointer, type Node } from "./pointer.ts";
 import { addRulesKeyword } from "./rules.ts";
 import { cleanHtml, HtmlReading, sanitizeBySchema, textsWithLoss, type CleanedHtml, type UncleanText } from "./sanitize.ts";
-import { declaredPart, undeclaredParts } from "./undeclared.ts";
+import { inspectRest, type RestoredInspection, type StoredOrigin } from "./restored.ts";
+import { declaredPart, undeclaredParts, unreadOf } from "./undeclared.ts";
 import { mixedTexts } from "./unions.ts";
 import { htmlFields, type HtmlField } from "./writes.ts";
 import { measure } from "./measure.ts";
@@ -62,15 +63,19 @@ export interface Inspection extends Validation {
 
 export interface Validator extends Validate, Completeness {
   inspect(target: string, value: unknown): Inspection;
-  /** The check of a value that is stored already, such as one the trash brings back: `inspect`, but a bound of the schema and the options of a choice refuse nothing; `unoffered` names the values that are not offered. Throws when the schema does not compile without them. */
-  storedInspector(target: string): (value: unknown) => Inspection;
-  /** `value` cleaned where its schema marks HTML. Throws `MarkupRefused` of `kestrel-contracts/helpers/markup`, as `sanitizeHtml` does. */
-  sanitize(target: string, value: unknown, onChange?: (path: ValuePath, cleaned: CleanedHtml) => void, isRestored?: boolean): unknown;
+  /**
+   * The check of a value that is written back as it was stored: `inspect`, but what the schema does not declare refuses
+   * nothing. With `trash` a bound of the schema and the options of a choice refuse nothing either; `unoffered` names the
+   * values that are not offered. Throws when the schema does not compile without them.
+   */
+  restoredInspector(target: string, origin: StoredOrigin): (value: unknown) => RestoredInspection;
+  /** `value` cleaned where its schema marks HTML, see `sanitizeBySchema` of `./sanitize.ts`. Throws `MarkupRefused` of `kestrel-contracts/helpers/markup`, as `sanitizeHtml` does. */
+  sanitize(target: string, value: unknown, onChange?: (path: ValuePath, cleaned: CleanedHtml) => void, origin?: StoredOrigin): unknown;
   sanitizeHtml(html: string, keepsAddresses?: boolean): CleanedHtml;
   /** Whether the schema of `target` marks an address with `x-kestrel-address`. */
   marksAddresses(target: string): boolean;
   /** `value` with the marked addresses corrected, as `correctAddresses` of `./addresses.ts` does; a value over the size limits stays. */
-  correctAddresses(target: string, value: unknown): { value: unknown; corrected: CorrectedAt[] };
+  correctAddresses(target: string, value: unknown, isRestored?: boolean): { value: unknown; corrected: CorrectedAt[] };
   /** The findings of a schema that is valid but can change plain text: see {@link mixedTexts}. */
   warnings(): ModuleWarningInput[];
   /** The fields whose schema marks HTML, as the schemas were when the module was set up. */
@@ -131,23 +136,6 @@ function unknownPropertiesOf(errors: ErrorObject[] | null | undefined, root: unk
     found.set(`${path}|${property}`, { path, property });
   }
   return [...found.values()];
-}
-
-function valueAt(root: unknown, path: string): unknown {
-  let node = root;
-  for (const segment of path.split("/").slice(1)) node = isNode(node) ? node[unescapePointer(segment)] : undefined;
-  return node;
-}
-
-function unofferedOf(errors: ErrorObject[] | null | undefined, value: unknown, isWhole: boolean): string[] {
-  const found = new Set<string>();
-  for (const e of errors ?? []) {
-    if (e.keyword !== "enum" || !(isWhole || (isNode(e.parentSchema) && e.parentSchema[CHOICE_KEYWORD] === true))) continue;
-    const allowed = (e.params as { allowedValues?: unknown }).allowedValues;
-    const held = valueAt(value, e.instancePath);
-    if (isChoice(allowed) && typesOfChoice(allowed).includes(held === null ? "null" : typeof held)) found.add(e.instancePath);
-  }
-  return [...found];
 }
 
 function resolveLocal(root: Node, node: unknown): Node | undefined {
@@ -520,32 +508,37 @@ export async function createValidator(config: Config, root: string, logger: Logg
     return ok ? { ok: true, problems: [], unknownProperties: [] } : { ok: false, problems: format(fn.errors), unknownProperties: unknownPropertiesOf(fn.errors, fn.schema) };
   }
 
+  function inspectTrashed(target: string, value: unknown): Inspection {
+    const judged = inspect(target, value);
+    if (judged.ok) return judged;
+    const { fn, schema, unbounded } = compiledFor(target);
+    const errors = fn.errors;
+    const stored = inspect(target, value, unbounded());
+    const unoffered = stored.ok ? unofferedOf(errors, value, unmarkedChoices(schema).length > 0) : [];
+    return unoffered.length === 0 ? stored : { ...stored, unoffered };
+  }
+
   return {
     targets: () => [...compiled.keys()],
-    sanitize(target, value, onChange, isRestored) {
-      const { schema } = compiledFor(target);
-      return sanitizeBySchema(schema, value, onChange, false, isRestored);
-    },
+    sanitize: (target, value, onChange, origin) => sanitizeBySchema(compiledFor(target).schema, value, onChange, false, origin),
     sanitizeHtml: cleanHtml,
     marksAddresses: (target) => marksAddresses(compiledFor(target).schema),
-    correctAddresses(target, value) {
+    correctAddresses(target, value, isRestored) {
       const { depth, nodes } = measure(value);
       if (depth > config.maxDepth || nodes > config.maxNodes) return { value, corrected: [] };
-      return correctAddresses(compiledFor(target).schema, target.slice(target.indexOf(".") + 1), value);
+      return correctAddresses(compiledFor(target).schema, target.slice(target.indexOf(".") + 1), value, isRestored);
     },
     warnings: () => [...compiled].flatMap(([target, { schema }]) => [...mixedTextWarnings(target, schema), ...choiceWarnings(target, schema), ...boundWarnings(target, schema)]),
     htmlFields: fields,
     rawHtml,
     inspect: (target, value) => inspect(target, value),
-    storedInspector(target) {
-      compiledFor(target).unbounded();
+    restoredInspector(target, origin) {
+      if (origin === "trash") compiledFor(target).unbounded();
+      const judge = (value: unknown): Inspection => (origin === "trash" ? inspectTrashed(target, value) : inspect(target, value));
       return (value) => {
-        const judged = inspect(target, value);
-        if (judged.ok) return judged;
-        const errors = compiledFor(target).fn.errors;
-        const stored = inspect(target, value, compiledFor(target).unbounded());
-        const unoffered = stored.ok ? unofferedOf(errors, value, unmarkedChoices(compiledFor(target).schema).length > 0) : [];
-        return unoffered.length === 0 ? stored : { ...stored, unoffered };
+        const judged = judge(value);
+        if (judged.ok || unreadOf(measure(value), config) !== undefined) return judged;
+        return inspectRest(compiledFor(target).schema, value, judged, judge);
       };
     },
     check(target, value) {

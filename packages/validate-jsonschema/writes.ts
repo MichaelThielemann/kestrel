@@ -5,6 +5,7 @@ import { stepTargetOf } from "@michaelthielemann/kestrel-contracts/helpers/jobs.
 import { isSchemaNode, type SchemaNode } from "@michaelthielemann/kestrel-contracts/helpers/json-schema";
 import { HTML_MARK } from "@michaelthielemann/kestrel-contracts/helpers/schema-marks";
 import { schemaWalk, type SchemaWalk } from "@michaelthielemann/kestrel-contracts/helpers/schema-walk";
+import { loadsStored } from "./argument.ts";
 import { matchesPattern } from "./patterns.ts";
 
 const MODULE = "validate/jsonschema";
@@ -12,7 +13,6 @@ const KESTREL_PACKAGE = "@michaelthielemann/kestrel-";
 const CHECK = "validate.check";
 const CLEAN = "validate.sanitize";
 const CLEAN_TEXT = "validate.sanitizeHtml";
-const LOAD_TRASH = "content.loadTrash";
 const PAYLOAD = "the payload";
 
 /** A field whose schema marks HTML with `format: "html"`. */
@@ -40,6 +40,8 @@ export interface UncleanedWrite {
   certain: boolean;
   /** Whether the steps of `hint` go inside an atomic group, because the step that brings the entry is in it. */
   inGroup: boolean;
+  /** Whether a step of `hint` takes an `origin`, because the pipeline brings a stored entry back. */
+  takesOrigin: boolean;
   /** What is wrong and why. */
   message: string;
   /** What to do about it. */
@@ -160,17 +162,18 @@ interface Judged {
   kestrel: ReadonlySet<string>;
 }
 
-type Verdict = Omit<UncleanedWrite, "target" | "pipeline" | "step">;
+type Verdict = Omit<UncleanedWrite, "target" | "pipeline" | "step" | "takesOrigin">;
 
 const STATED = "name the field with the reason in rawHtml of validate-jsonschema";
 const TRUSTED = `or, when the HTML comes from a system you trust, ${STATED}`;
 
-function originOf({ ahead, html }: Judged): string {
-  return ahead.some((step) => step.name === LOAD_TRASH && stepTargetOf(step.spec) === html.type) ? "?origin=trash" : "";
+function restoring(spec: string, { ahead, html }: Judged): string {
+  if (loadsStored(ahead, "trash", html.type)) return `${spec}?origin=trash`;
+  return loadsStored(ahead, "revision", html.type) && !spec.startsWith(`${CLEAN_TEXT}:`) ? `${spec}?origin=revision` : spec;
 }
 
 function checkSpec(judged: Judged): string {
-  return `${CHECK}:${judged.html.target}${originOf(judged)}`;
+  return restoring(`${CHECK}:${judged.html.target}`, judged);
 }
 
 function ownWriterOf({ ahead, html, kestrel }: Judged): { step: PipelineStepManifest; written: string } | undefined {
@@ -182,7 +185,7 @@ function ownWriterOf({ ahead, html, kestrel }: Judged): { step: PipelineStepMani
 
 function cleaningAdvice(judged: Judged, todo: readonly Cleaning[], checked: PipelineStepManifest | undefined, entry: PipelineStepManifest | undefined): Pick<Verdict, "hint" | "inGroup"> {
   const { write, taken } = judged;
-  const [check, clean, behind] = [checkSpec(judged), todo.map(({ spec }) => `${spec}${originOf(judged)}`), checked ?? entry];
+  const [check, clean, behind] = [checkSpec(judged), todo.map(({ spec }) => restoring(spec, judged)), checked ?? entry];
   const steps = checked !== undefined ? [...clean, check] : taken !== undefined ? clean : [check, ...clean, check];
   return { hint: `add ${listed(steps)} ${placeFor(behind, write)}`, inGroup: behind?.atomic !== undefined && behind.atomic === write.atomic };
 }
@@ -282,7 +285,7 @@ export function uncleanedWrites(fields: readonly HtmlField[], manifest: WritingM
         const ahead = pipeline.steps.slice(0, i);
         if (accepted === "no" || carriesNoEntry(pipeline, ahead, html, kestrel, manifest)) return [];
         const found = judge({ pipeline, ahead, write, html, isOpen: accepted === "open", taken: textTakenBy(write, html, kestrel), isHtmlText: htmlTexts.has(html), kestrel });
-        return found === null ? [] : [{ target: html.target, pipeline: pipeline.name, step: write.spec, ...found }];
+        return found === null ? [] : [{ target: html.target, pipeline: pipeline.name, step: write.spec, takesOrigin: found.hint.includes("?origin="), ...found }];
       }),
     ),
   );

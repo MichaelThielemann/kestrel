@@ -156,7 +156,7 @@ the pipelines give to `authz.fields` for media items or accounts.
 
 `authz.fields` ends every pipeline that answers the written entry, behind the steps that write, also where a read such as
 `content.get` stands between the write and the answer. A grant that names only
-content fields also cuts what the write says about itself, so name `_corrected`, `_incomplete`, `_unoffered`, `restore`,
+content fields also cuts what the write says about itself, so name `_corrected`, `_incomplete`, `_unoffered`, `_undeclared`, `restore`,
 `_appliedCopy` and `updatedAt` in it where the client reads them. `examples/minimal/keptFields.test.ts` shows each kind of pipeline.
 
 The boot refuses a pipeline that lacks one of the two steps when a role with a field grant for the type holds every

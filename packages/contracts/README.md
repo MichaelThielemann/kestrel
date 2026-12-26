@@ -205,7 +205,8 @@ in `unread` the fields that were too large for that, which hold `null`. A docume
 were whole: `unreadSentence(entry, unread, afterwards?)` says why it is missing, and `unreadReport(logger, where, afterwards?)`
 logs that once for a state of an entry with the reason `VALUE_TOO_LARGE`; `afterwards` names a step that has to follow the
 fix. `DROP_UNDECLARED_STEP` names the step `content.dropUndeclared`, `DROP_UNDECLARED` the query parameter that agrees to
-delete such parts.
+delete such parts. For a restore, which writes such parts back, it declares the context key `undeclaredRestore`, where the
+steps that judge the fields note them, and `undeclaredRestored` makes the member `_undeclared` of the answer from it.
 `helpers/undeclared-loss` says what a write deletes of them: `undeclaredLoss(completeness, type, stored, written)` compares the
 stored entry with the fields that are written and answers `{ places, total, unhidden }` with the first 20 parts, or `null`.
 `helpers/blocks` is not a contract either: `HIDDEN_BLOCK_KEY` names the node key `hidden` of the page builder's block
@@ -326,7 +327,8 @@ filter on, and the `raw` strings; a key given twice keeps its last entry), `help
 longer fits, which members tell the branches of a union apart and which keywords decide it, for the sanitizer and the empty
 texts of `validate-jsonschema` and the index of `references-default`, and the marks that stand where neither looks; and which parts of a
 stored value its schema does not declare any more, a block whose `type` is gone or a member no schema for its place knows
-(`undeclared`), with the value without them (`withoutUndeclared`); a value that only breaks an `enum` or a bound is
+(`undeclared`), with the value without them, for giving it out (`withoutUndeclared`) or for a check that has to name places
+of the stored value (`declaredRest`); a value that only breaks an `enum` or a bound is
 declared), `helpers/schema-marks` (`HTML_MARK`,
 `REFERENCE_MARKS`, `FILLED_MARKS` — the keywords such a walk looks for and what follows where one is not read), `helpers/links` (`collectInternalRefs`),
 `helpers/deleteRefusals` (`DeleteRefusal`, `DELETE_REFUSAL_SCHEMA`, `DELETE_REFUSAL_IDS`, `TranslationRefusals`,

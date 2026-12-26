@@ -10,7 +10,7 @@ import type { PipelineFacts } from "./derive.ts";
 import type { Lifecycle } from "./lifecycle.ts";
 import type { BulkRequestReason } from "./reasons.ts";
 import { translationOnly } from "./stages.ts";
-import { ENDED_PHASES, ENTRIES, JOBS, OPEN_PHASES, OPEN_STATES, type BulkStop, type EntryCorrections, type EntryGaps, type EntryFailure, type EntryRow, type JobRow, type Phase } from "./store.ts";
+import { ENDED_PHASES, ENTRIES, JOBS, OPEN_PHASES, OPEN_STATES, type BulkStop, type EntryCorrections, type EntryGaps, type EntryUndeclared, type EntryFailure, type EntryRow, type JobRow, type Phase } from "./store.ts";
 
 /** An entry a request selects. For a restore from the trash `id` is the one of the entry there or, with `updatedAt`, a deleted document in the version it was deleted in; with `translationOf`, `updatedAt` is the version of that document the translation is written onto. */
 export interface SelectedEntry {
@@ -85,6 +85,13 @@ export interface BulkUnoffered {
   _unoffered: EntryGaps;
 }
 
+/** A restored entry that came back with parts the site no longer declares. */
+export interface BulkUndeclared {
+  id: string;
+  documentId: string;
+  _undeclared: EntryUndeclared;
+}
+
 /** A job with one page of its failed entries, one of the entries without an outcome and one of those with a corrected value. */
 export interface BulkJobDetail extends BulkJob {
   failures: { items: BulkFailure[]; total: number };
@@ -94,6 +101,8 @@ export interface BulkJobDetail extends BulkJob {
   incomplete?: { items: BulkIncomplete[]; total: number };
   /** Missing while no entry came back with a value that is not offered. */
   unoffered?: { items: BulkUnoffered[]; total: number };
+  /** Missing while no entry came back with such a part. */
+  undeclared?: { items: BulkUndeclared[]; total: number };
 }
 
 export interface Page {
@@ -373,9 +382,12 @@ export function createControl(config: BulkConfig, { db, now, lifecycle, facts, n
       if (isErr(incomplete)) return incomplete;
       const unoffered = await db.findMany<EntryRow>(ENTRIES, { jobId: id, unoffered: { ne: null } }, { ...page, withTotal: true });
       if (isErr(unoffered)) return unoffered;
+      const undeclared = await db.findMany<EntryRow>(ENTRIES, { jobId: id, undeclared: { ne: null } }, { ...page, withTotal: true });
+      if (isErr(undeclared)) return undeclared;
       const gaps = {
         ...(incomplete.value.total === 0 ? {} : { incomplete: { items: incomplete.value.items.map(({ targetId, documentId, incomplete: found }) => ({ id: targetId, documentId: documentId ?? targetId, _incomplete: found ?? { gaps: [], total: 0 } })), total: incomplete.value.total } }),
         ...(unoffered.value.total === 0 ? {} : { unoffered: { items: unoffered.value.items.map(({ targetId, documentId, unoffered: found }) => ({ id: targetId, documentId: documentId ?? targetId, _unoffered: found ?? { gaps: [], total: 0 } })), total: unoffered.value.total } }),
+        ...(undeclared.value.total === 0 ? {} : { undeclared: { items: undeclared.value.items.map(({ targetId, documentId, undeclared: found }) => ({ id: targetId, documentId: documentId ?? targetId, _undeclared: found ?? { places: [], total: 0 } })), total: undeclared.value.total } }),
       };
       const failures = failed.value.items.map(({ targetId, retryable, failure: why }): BulkFailure => ({ id: targetId, retryable, ...(why ?? { code: "INTERNAL", message: "no cause was recorded" }) }));
       return ok({ ...view.value, ...gaps, failures: { items: failures, total: view.value.failed }, left: { items: left.value.items.map((entry) => entry.targetId), total: view.value.open }, corrected: { items: corrected.value.items.map(({ targetId, corrected: found }) => ({ id: targetId, _corrected: found ?? { corrections: [], total: 0 } })), total: corrected.value.total } });

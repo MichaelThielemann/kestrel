@@ -1,5 +1,6 @@
 import { typeTag } from "@michaelthielemann/kestrel-contracts/helpers/json-schema";
-import { isNode, targetOf, type Node } from "./pointer.ts";
+import type { ErrorObject } from "ajv/dist/2020.js";
+import { isNode, targetOf, unescapePointer, type Node } from "./pointer.ts";
 
 export const CHOICE_KEYWORD = "x-kestrel-choice";
 
@@ -248,4 +249,22 @@ export function choiceNodes(root: Node, honoursMarks: boolean): ReadonlySet<unkn
   };
   if (honoursMarks) visit(root);
   return found;
+}
+
+function valueAt(root: unknown, path: string): unknown {
+  let node = root;
+  for (const segment of path.split("/").slice(1)) node = isNode(node) ? node[unescapePointer(segment)] : undefined;
+  return node;
+}
+
+/** Where `value` holds what its choice does not offer, taken from the `errors` of its validation, as JSON Pointers into it. `isWhole` says that the field itself is one, see {@link unmarkedChoices}. */
+export function unofferedOf(errors: ErrorObject[] | null | undefined, value: unknown, isWhole: boolean): string[] {
+  const found = new Set<string>();
+  for (const e of errors ?? []) {
+    if (e.keyword !== "enum" || !(isWhole || (isNode(e.parentSchema) && e.parentSchema[CHOICE_KEYWORD] === true))) continue;
+    const allowed = (e.params as { allowedValues?: unknown }).allowedValues;
+    const held = valueAt(value, e.instancePath);
+    if (isChoice(allowed) && typesOfChoice(allowed).includes(held === null ? "null" : typeof held)) found.add(e.instancePath);
+  }
+  return [...found];
 }

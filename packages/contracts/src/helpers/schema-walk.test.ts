@@ -130,6 +130,35 @@ describe("undeclared", () => {
   });
 });
 
+describe("declaredRest", () => {
+  const restOf = (schema: SchemaNode, value: unknown) => schemaWalk(schema, matches).declaredRest(value);
+
+  it("answers where each place of the rest stands in the value, past every entry that was left out before it", () => {
+    const value = [{ type: "gone" }, { type: "hero", props: { old: 1, rows: [{ text: "a" }] } }, { type: "gone" }, { type: "gone" }, { type: "columns", slots: { side: [], main: [{ type: "gone" }, { type: "hero", props: {} }] } }];
+    const { rest, places, placeOf } = restOf(blocks, value);
+    expect(rest).toEqual([{ type: "hero", props: { rows: [{ text: "a" }] } }, { type: "columns", slots: { main: [{ type: "hero", props: {} }] } }]);
+    expect(places.map(({ path }) => path.join("/"))).toEqual(["0", "1/props/old", "2", "3", "4/slots/side", "4/slots/main/0"]);
+    expect(placeOf([0, "props", "rows", 0, "text"])).toEqual([1, "props", "rows", 0, "text"]);
+    expect(placeOf([1, "slots", "main", 0, "props", "heading"])).toEqual([4, "slots", "main", 1, "props", "heading"]);
+    expect(placeOf(["1", "slots", "main", "0"])).toEqual([4, "slots", "main", 1]);
+    expect(placeOf([2])).toEqual([5]);
+    expect(placeOf([])).toEqual([]);
+  });
+
+  it("keeps a hidden block that loses its mark, which giving out leaves out as a whole", () => {
+    const value = [{ type: "hero", hidden: true, props: { heading: "x" } }];
+    expect(restOf(blocks, value)).toMatchObject({ rest: [{ type: "hero", props: { heading: "x" } }], places: [{ path: [0, "hidden"], hides: true }] });
+    expect(declaredPart(blocks, value)).toEqual([]);
+  });
+
+  it("answers the value itself without undeclared parts, and null for one that is such a part as a whole", () => {
+    const value = [{ type: "hero" }];
+    expect(restOf(blocks, value)).toMatchObject({ places: [] });
+    expect(restOf(blocks, value).rest).toBe(value);
+    expect(restOf({ oneOf: [kindOf("hero", {})] }, { type: "quote" })).toMatchObject({ rest: null, places: [{ path: [], kind: "type", name: "quote" }] });
+  });
+});
+
 describe("mapStrings", () => {
   it("gives a string every schema that judges it", () => {
     const schema = { ...mark("own"), allOf: [mark("all")], anyOf: [mark("any"), { type: "number", mark: "number" }], oneOf: [{ $ref: "#/$defs/one", mark: "beside" }], $defs: { one: mark("one") } };

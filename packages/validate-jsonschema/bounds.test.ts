@@ -19,7 +19,7 @@ type Schema = Record<string, unknown>;
 
 async function judged(schema: Schema, value: unknown): Promise<{ input: Inspection; stored: Inspection }> {
   const validator = await createValidator({ schemas: { "docs.field": schema }, maxDepth: 5, maxNodes: 20 }, process.cwd(), silentLogger);
-  return { input: validator.inspect("docs.field", value), stored: validator.storedInspector("docs.field")(value) };
+  return { input: validator.inspect("docs.field", value), stored: validator.restoredInspector("docs.field", "trash")(value) };
 }
 
 async function warningsOf(schema: Schema) {
@@ -68,8 +68,6 @@ describe("a stored value under the bounds of its schema", () => {
     ["another type", { type: "string", maxLength: 2 }, 5],
     ["a text for a whole number", { type: "integer" }, "1"],
     ["a missing member", { type: "object", required: ["a"] }, {}],
-    ["an unknown property", { type: "object", properties: { a: { type: "string" } }, additionalProperties: false }, { b: 1 }],
-    ["an unknown type of a union", block, { type: "gone" }],
     ["a value of another type than the offered ones", { type: "string", enum: ["a"] }, 5],
     ["a value of another type than offered ones without a type", { enum: ["a"] }, 5],
     ["a text for offered numbers", { enum: [1, 2] }, "1"],
@@ -246,7 +244,7 @@ describe("a stored value under the bounds of its schema", () => {
     const schema = { type: "object", properties: { text: { type: "string", maxLength: 2 }, size: { type: "number" } }, additionalProperties: false };
     const { input, stored } = await judged(schema, { text: "long", size: "big", old: 1 });
     expect(input.problems.map(({ path }) => path).sort()).toEqual(["/", "/size", "/text"]);
-    expect(stored).toEqual({ ok: false, problems: [{ path: "/", message: 'unexpected property "old"' }, { path: "/size", message: "must be number" }], unknownProperties: [{ path: "/", property: "old" }] });
+    expect(stored).toEqual({ ok: false, problems: [{ path: "/size", message: "must be number" }], unknownProperties: [], undeclared: [{ path: "/old", kind: "member", name: "old" }] });
   });
 
   it("keeps a bound that decides which rule applies, also behind a $ref", async () => {

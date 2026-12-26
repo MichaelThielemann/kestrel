@@ -126,7 +126,7 @@ const REFUSED: Record<string, Entry[]> = {
   "an update in an atomic group": ["validate.check:notes.body", { atomic: ["content.update:notes"] }],
   "a write with the cleaning behind it": ["validate.check:notes.body", "content.create:notes", "validate.sanitize:notes.body"],
   "a write behind the cleaning of another field": ["validate.sanitizeHtml:title", "validate.check:notes.body", "content.create:notes"],
-  "a restored revision": ["revisions.restore:notes", "validate.check:notes.body", "content.update:notes"],
+  "a restored revision": ["revisions.restore:notes", "validate.check:notes.body?origin=revision", "content.update:notes"],
   "a revision restored in an atomic group": [{ atomic: ["revisions.restore:notes", "content.update:notes"] }],
   "a revision read in an atomic group before the write": [{ atomic: ["revisions.restore:notes"] }, "content.update:notes"],
   "an entry of the trash": ["content.loadTrash:notes", { atomic: ["content.createWithId:notes?origin=trash", "content.dropTrash:notes"] }],

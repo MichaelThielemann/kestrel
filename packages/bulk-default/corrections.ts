@@ -6,7 +6,7 @@ import { correctFolder } from "@michaelthielemann/kestrel-contracts/helpers/iden
 import type { BulkStart } from "./control.ts";
 import type { BulkKind } from "./derive.ts";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
-import type { EntryCorrections, EntryGaps } from "./store.ts";
+import type { EntryCorrections, EntryGaps, EntryUndeclared } from "./store.ts";
 
 /** The request of a start with the texts of its body and the folder of a move as they are stored, and the corrections in `noted` for the answer of the start, since the runs of the entries answer nobody. */
 export function correctedStart(ctx: Context, request: BulkStart, kind: BulkKind): { noted: Context; corrected: BulkStart } {
@@ -37,4 +37,15 @@ export function gapsWith(before: EntryGaps | null | undefined, answered: unknown
     return [{ ...(typeof gap.locale === "string" ? { locale: gap.locale } : {}), paths, total: gap.total }];
   });
   return { gaps: [...(before?.gaps ?? []), ...added], total: (before?.total ?? 0) + answered.total };
+}
+
+/** `before`, the parts the earlier runs of an entry answered, with those in `answered`, the `_undeclared` of this run: as many as a single restore names, all of them counted. */
+export function undeclaredWith(before: EntryUndeclared | null | undefined, answered: unknown): EntryUndeclared | null {
+  if (!isRecord(answered) || !Array.isArray(answered.places) || typeof answered.total !== "number") return before ?? null;
+  const { locale } = answered;
+  const added = answered.places.flatMap((place: unknown): EntryUndeclared["places"] => {
+    if (!isRecord(place) || typeof place.path !== "string" || typeof place.name !== "string" || (place.kind !== "type" && place.kind !== "member")) return [];
+    return [{ path: place.path, kind: place.kind, name: place.name, ...(typeof locale === "string" ? { locale } : {}) }];
+  });
+  return { places: [...(before?.places ?? []), ...added].slice(0, GAP_LIMIT), total: (before?.total ?? 0) + answered.total };
 }

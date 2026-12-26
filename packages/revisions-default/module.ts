@@ -13,6 +13,7 @@ import { correctedOutput, NOTES_CORRECTIONS, unmergedCorrections, withCorrection
 import { correctSentTexts } from "@michaelthielemann/kestrel-contracts/helpers/corrections.texts";
 import { maskedPersistence } from "@michaelthielemann/kestrel-contracts/helpers/persistence.masked";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
+import { UNDECLARED_ANSWER, UNDECLARED_RESTORED, undeclaredRestored } from "@michaelthielemann/kestrel-contracts/helpers/declared";
 import { JSON_DEPTH_LIMIT } from "@michaelthielemann/kestrel-contracts/helpers/json-depth";
 import { LENGTH_LIMITS } from "@michaelthielemann/kestrel-contracts/helpers/length-limits";
 import { ABSORB_QUERY, APPLIED, COPY_SCHEMA, EXPECTED_QUERY, FLAGGED, KEEP_QUERY, MARK, PAGE, READ_COPY, READ_QUERY, SAVE_QUERY, applyCopyStep, dropCopyStep, keepLiveStep, listCopiesStep, markCopiesStep, readCopyStep, reportCopyStep, saveCopyStep } from "./copies.steps.ts";
@@ -280,14 +281,15 @@ export default defineModule({
       const report = reportOf(revisions.content, collection, revision.value.id, snapshot);
       const restored = withoutKept(ctx.keptFields, report === null ? snapshot : withoutDropped(snapshot, report.dropped));
       const fields: Record<string, unknown> = { ...restored, ...(revision.value.locale === NO_LOCALE ? {} : { locale: revision.value.locale }) };
-      return ok({ ...ctx, body: fields, payload: fields, revisionParent: revision.value.id, ...(report === null ? {} : { restoreReport: report }) });
+      return ok({ ...ctx, body: fields, payload: fields, revisionParent: revision.value.id, undeclaredRestore: {}, ...(report === null ? {} : { restoreReport: report }) });
     })),
 
     reportCopy: (ctx: Context) => reportCopyStep(ctx),
     reportRestore: async (ctx: Context) => {
-      const { restoreReport: report, revisionParent, keptFields: kept } = ctx;
-      if (report === undefined && (kept === undefined || revisionParent === undefined)) return ok(ctx);
-      const previous = isRecord(ctx.result) ? ctx.result : {};
+      const { restoreReport: report, revisionParent, keptFields: kept, payload } = ctx;
+      const undeclared = undeclaredRestored(ctx.undeclaredRestore, kept, typeof payload.locale === "string" ? payload.locale : undefined);
+      const previous = { ...(isRecord(ctx.result) ? ctx.result : {}), ...(undeclared === undefined ? {} : { [UNDECLARED_ANSWER]: undeclared }) };
+      if (report === undefined && (kept === undefined || revisionParent === undefined)) return ok(undeclared === undefined ? ctx : { ...ctx, result: previous });
       return ok({ ...ctx, result: { ...previous, restore: shownReport(kept, report ?? { revisionId: revisionParent ?? "", dropped: [], missing: [] }) } });
     },
 
@@ -455,16 +457,16 @@ export default defineModule({
       effect: "read" as const,
       summary: `Put a ${collection} revision's snapshot into the body, so the steps behind it save it like any other write and branch the history at that revision; fields the model has dropped since are left out, and so are those the caller must not change, which keep the value they have`,
       reads: ["params.id", "params.revisionId"],
-      writes: ["body", "payload", "revisionParent", "restoreReport?"],
+      writes: ["body", "payload", "revisionParent", "restoreReport?", "undeclaredRestore?"],
       errors: { 400: "missing id or revisionId; the restored fields fail validation", 404: "no such revision", 409: "the revision carries no snapshot" },
       atomicSafe: true,
     }),
     reportRestore: {
       effect: "none",
-      summary: "Add what the restore of this run left out to the result as `restore`; without a known content model the result stays as it is",
-      reads: ["restoreReport?", "revisionParent?"],
-      writes: ["result.restore?"],
-      extendsOutput: { type: "object", properties: { restore: RESTORE_SCHEMA }, required: [] },
+      summary: "Add to the result what the restore of this run left out, as `restore`, where the content model is known, and what it brought back although the site no longer declares it, as `_undeclared`, where the steps that judge the fields ran with origin=revision",
+      reads: ["restoreReport?", "revisionParent?", "undeclaredRestore?"],
+      writes: ["result.restore?", "result._undeclared?"],
+      extendsOutput: { type: "object", properties: { restore: RESTORE_SCHEMA, [UNDECLARED_ANSWER]: UNDECLARED_RESTORED }, required: [] },
       atomicSafe: true,
     },
     reportCopy: {

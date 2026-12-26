@@ -47,7 +47,7 @@ describe("data/undeclared-content", () => {
     expect(more).toEqual([]);
     expect(found).toMatchObject({ id: "data/undeclared-content:notes.body", rule: "data/undeclared-content", severity: "info", where: { path: "notes.body" }, docs: upgradingDocs("data-undeclared-content") });
     expect(found?.message).toBe('4 part(s) of 3 stored value(s) of "notes.body" are no longer declared: type "quote" (2), "kicker" of "hero" (2); in a (body__de), b (body__de), a (body__en)');
-    expect(found?.suggestion).toMatch(/^nothing has to be done: .*declare a name again/);
+    expect(found?.suggestion).toMatch(/^nothing has to be done: .*declare a name again .*, then run kestrel upgrade data on a new copy, which names the HTML under it that was never cleaned \(data\/unclean-html\)$/);
     expect(await undeclaredContentFindings(file, dir, config({ type: "array" }), MODEL)).toEqual([]);
     expect(await undeclaredContentFindings(file, dir, undefined, MODEL)).toEqual([]);
   });
@@ -101,7 +101,7 @@ describe("data/undeclared-content", () => {
       ["data/undeclared-content:notes.body:trash:unread", "info"],
     ]);
     expect(findings[0]?.message).toMatch(/^2 part\(s\) of 1 stored value\(s\) of "notes\.body" in the trash are no longer declared: type "quote" \(1\), "hidden" of "note" \(1\); in gone \(body in de\)\. 1 block\(s\) are hidden only by/);
-    expect(findings[0]?.suggestion).toMatch(/^nothing has to be done, unless one of these entries is needed again/);
+    expect(findings[0]?.suggestion).toMatch(/^nothing has to be done: an entry that is brought back keeps them; declare a name again/);
     expect(findings[1]?.message).toMatch(/^1 stored value\(s\) of "notes\.body" in the trash are too large .*: big \(body in en: it holds 61 values/);
   });
 

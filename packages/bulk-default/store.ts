@@ -1,3 +1,4 @@
+import type { UndeclaredPart } from "@michaelthielemann/kestrel-contracts/completeness";
 import type { LocaleGaps } from "@michaelthielemann/kestrel-contracts/helpers/completeness";
 import type { DetachedTranslation } from "@michaelthielemann/kestrel-contracts/detachedTranslations";
 import type { Correction } from "@michaelthielemann/kestrel-contracts/helpers/corrections";
@@ -139,6 +140,12 @@ export interface EntryGaps {
   total: number;
 }
 
+/** What the runs of an entry answered in `_undeclared`, each part with the language that holds it. */
+export interface EntryUndeclared {
+  places: (UndeclaredPart & { locale?: string })[];
+  total: number;
+}
+
 export interface EntryRow extends EntryState {
   jobId: string;
   state: State;
@@ -166,6 +173,8 @@ export interface EntryRow extends EntryState {
   incomplete?: EntryGaps | null;
   /** The places holding a value its choice does not offer any more; `null` while none came back. */
   unoffered?: EntryGaps | null;
+  /** What came back although the site no longer declares it; `null` while nothing did. */
+  undeclared?: EntryUndeclared | null;
 }
 
 /** The schema of {@link ENTRIES} this release reads and writes: no title and no time. */
@@ -188,6 +197,7 @@ export const ENTRIES_SCHEMA: Schema = {
   corrected: "json",
   incomplete: "json",
   unoffered: "json",
+  undeclared: "json",
 };
 
 /** The secondary indexes of {@link ENTRIES}. */

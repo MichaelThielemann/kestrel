@@ -101,6 +101,24 @@ const gapsEntry = (member: "_incomplete" | "_unoffered", description: string): J
 
 const gapsList = (member: "_incomplete" | "_unoffered", description: string): JsonSchema => ({ type: "object", description, properties: { items: { type: "array", items: gapsEntry(member, `At most ${GAP_LIMIT} paths in all, in the order they came back; every total counts all`) }, total: { type: "integer" } }, required: ["items", "total"] });
 
+const UNDECLARED_ENTRY: JsonSchema = {
+  type: "object",
+  properties: {
+    id: { type: "string" },
+    documentId: { type: "string", description: "The document to lead to" },
+    _undeclared: {
+      type: "object",
+      description: "What it holds although the site no longer declares it",
+      properties: {
+        places: { type: "array", items: { type: "object", properties: { locale: { type: "string", description: "Absent in a collection without languages" }, path: { type: "string", description: "JSON Pointer into the document" }, kind: { type: "string", enum: ["type", "member"] }, name: { type: "string" } }, required: ["path", "kind", "name"] } },
+        total: { type: "integer" },
+      },
+      required: ["places", "total"],
+    },
+  },
+  required: ["id", "documentId", "_undeclared"],
+};
+
 /** A job with a page of its failures, one of the entries without an outcome and one of those with a corrected value, as `bulk.job` answers it. */
 export const JOB_DETAIL: JsonSchema = {
   type: "object",
@@ -111,6 +129,7 @@ export const JOB_DETAIL: JsonSchema = {
     corrected: { type: "object", description: "The entries of which a value was stored in another form than the action gave it or the trash held it", properties: { items: { type: "array", items: CORRECTED_ENTRY }, total: { type: "integer" } }, required: ["items", "total"] },
     incomplete: gapsList("_incomplete", "The restored entries that have empty required places; missing while there is none"),
     unoffered: gapsList("_unoffered", "The restored entries that hold a value its choice does not offer, which the next save of the field refuses; missing while there is none"),
+    undeclared: { type: "object", description: "The restored entries that hold parts the site no longer declares, which visitors do not get; missing while there is none", properties: { items: { type: "array", items: UNDECLARED_ENTRY, description: `At most ${GAP_LIMIT} parts each, in the order they came back; every total counts all` }, total: { type: "integer" } }, required: ["items", "total"] },
   },
   required: [...JOB_REQUIRED, "failures", "left", "corrected"],
 };

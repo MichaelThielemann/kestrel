@@ -190,14 +190,14 @@ describe("the value after it", () => {
       const validator = await validatorOf(cards);
       const after = validator.withoutEmptyTexts("notes.body", [{ type: "card", ...more, text: "" }, { type: "prose", text: "" }]);
       expect(after).toEqual([{ type: "card", ...more, text: null }, { type: "prose", text: "" }]);
-      expect(validator.storedInspector("notes.body")(after).ok).toBe(true);
+      expect(validator.restoredInspector("notes.body", "trash")(after).ok).toBe(true);
     });
 
     it("stays where null would break a rule beside the place", async () => {
       const schema = card(NO_NULL_LINK);
       const validator = await validatorOf(schema);
       const value = { type: "card", title: "long", text: "", link: "" };
-      expect(validator.storedInspector("notes.body")(value).ok).toBe(true);
+      expect(validator.restoredInspector("notes.body", "trash")(value).ok).toBe(true);
       expect(validator.withoutEmptyTexts("notes.body", value)).toBe(value);
       expect(withoutEmptyTexts(schema, value)).toBe(value);
     });

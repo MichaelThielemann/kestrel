@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { createFakeCompleteness } from "@michaelthielemann/kestrel-contracts/testing/fakeCompleteness";
 import { silentLogger } from "@michaelthielemann/kestrel/logger";
-import { declaredCut, unreadReport, unreadSentence, type UnreadField } from "./declared.ts";
+import { GAP_LIMIT } from "./completeness.ts";
+import { declaredCut, undeclaredRestored, unreadReport, unreadSentence, type UnreadField } from "./declared.ts";
 
 const completeness = createFakeCompleteness({ "pages.body": { entries: { known: ["type", "text"] } }, "pages.seo": { known: ["title"] }, "news.body": { known: [] } }, { maxNodes: 5 });
 const cut = declaredCut(completeness, "pages");
@@ -61,5 +62,32 @@ describe("unreadReport", () => {
 
   it("says the same in one sentence", () => {
     expect(unreadSentence({ type: "pages", id: "a" }, unread)).toBe('pages/a is not given out because of its field "body": it holds too much; shorten it');
+  });
+});
+
+describe("undeclaredRestored", () => {
+  const gone = (path: string) => ({ path, kind: "type" as const, name: "gone" });
+
+  it("names the parts by their place in the entry, a field with a slash in its name included", () => {
+    expect(undeclaredRestored({ body: [gone("/0")], "a/b": [{ path: "", kind: "member", name: "x" }] }, undefined, "de")).toEqual({
+      locale: "de",
+      places: [gone("/body/0"), { path: "/a~1b", kind: "member", name: "x" }],
+      total: 2,
+    });
+  });
+
+  it("names as many as a refusal does and counts them all", () => {
+    const answer = undeclaredRestored({ body: Array.from({ length: GAP_LIMIT + 3 }, (_, n) => gone(`/${n}`)) }, undefined, undefined);
+    expect(answer?.places).toHaveLength(GAP_LIMIT);
+    expect(answer).toMatchObject({ total: GAP_LIMIT + 3 });
+    expect(answer).not.toHaveProperty("locale");
+  });
+
+  it("neither names nor counts a part in a field the caller does not see", () => {
+    const kept = { except: ["title", "note"] };
+    expect(undeclaredRestored({ body: [gone("/0")], note: [gone("/0")] }, kept, "de")).toEqual({ locale: "de", places: [gone("/note/0")], total: 1 });
+    expect(undeclaredRestored({ body: [gone("/0")] }, kept, "de")).toBeUndefined();
+    expect(undeclaredRestored({ body: [] }, undefined, "de")).toBeUndefined();
+    expect(undeclaredRestored(undefined, undefined, "de")).toBeUndefined();
   });
 });

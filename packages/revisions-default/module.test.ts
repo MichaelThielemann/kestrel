@@ -61,6 +61,8 @@ const helpers: Record<string, Step | StepFactory> = {
   "test.identify": async (ctx: Context) => ok({ ...ctx, identity: IDENTITY }),
   "test.seed": async (ctx: Context) => ok({ ...ctx, result: { id: "p1", title: "A", status: "draft" } }),
   "test.save": async (ctx: Context) => ok({ ...ctx, result: { id: "p1", ...ctx.payload } }),
+  "test.judged": async (ctx: Context) => ok({ ...ctx, undeclaredRestore: { ...ctx.undeclaredRestore, body: [{ path: "/0", kind: "type" as const, name: "gone" }], teaser: [{ path: "/old", kind: "member" as const, name: "old" }] } }),
+  "test.keepTitle": async (ctx: Context) => ok({ ...ctx, keptFields: { except: ["title", "teaser"] } }),
   "test.verifiedUser": async (ctx: Context) => {
     const raw = ctx.payload.verifiedReassignTo;
     if (raw === undefined) return ok(ctx);
@@ -74,7 +76,7 @@ function run(steps: string[], input: Record<string, unknown>, instance: unknown)
   return runPipeline(definePipeline({ name: "test", steps }), input, {
     modules: [{ module, instance }],
     steps: helpers,
-    writes: { "test.identify": ["identity"], "test.seed": ["result"], "test.save": ["result"], "test.verifiedUser": ["verifiedUser?"] },
+    writes: { "test.identify": ["identity"], "test.seed": ["result"], "test.save": ["result"], "test.judged": ["undeclaredRestore"], "test.keepTitle": ["keptFields"], "test.verifiedUser": ["verifiedUser?"] },
   });
 }
 
@@ -229,6 +231,25 @@ describe("revisions/default module steps", () => {
     const restored = await run(["revisions.restore:posts", "test.save", "revisions.reportRestore"], { params: { id: "p1", revisionId: only?.id ?? "" } }, instance);
     expect(restored.result).toMatchObject({ status: "draft" });
     expect(restored.result).not.toHaveProperty("restore");
+  });
+
+  it("names what came back although the site no longer declares it, with the language, beside what was left out", async () => {
+    const db = createFakePersistence();
+    const instance = await bootOn(db, {}, fakeContent(pagesWith({ title: "text", body: "json", teaser: "json" })));
+    const fields = { title: "A", body: [{ type: "gone" }], teaser: { old: 1 } };
+    await run(["test.save", "revisions.record:pages"], { body: fields, payload: fields, params: { locale: "en" } }, instance);
+    const [only] = page((await run(["revisions.list:pages"], { params: { id: "p1", locale: "en" } }, instance)).result).items;
+    const params = { id: "p1", revisionId: only?.id ?? "" };
+    const steps = ["revisions.restore:pages", "test.judged", "test.save", "revisions.reportRestore"];
+    const place = { body: { path: "/body/0", kind: "type", name: "gone" }, teaser: { path: "/teaser/old", kind: "member", name: "old" } };
+
+    expect((await run(steps, { params }, instance)).result).toMatchObject({ body: fields.body, restore: { dropped: [] }, _undeclared: { locale: "en", places: [place.body, place.teaser], total: 2 } });
+    const seenInPart = (await run(["test.keepTitle", ...steps], { params }, instance)).result;
+    expect(seenInPart).toMatchObject({ restore: { notice: { code: "kept-fields" } }, _undeclared: { locale: "en", places: [place.teaser], total: 1 } });
+
+    const withoutModel = (await run(steps, { params }, await bootOn(db, {}, null))).result;
+    expect(withoutModel).toMatchObject({ _undeclared: { total: 2 } });
+    expect(withoutModel).not.toHaveProperty("restore");
   });
 
   it("refuses to restore a revision recorded without a snapshot", async () => {

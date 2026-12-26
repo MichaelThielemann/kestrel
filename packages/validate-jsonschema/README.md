@@ -54,13 +54,24 @@ an `if`, no union a `pattern` helps to tell apart, and every `$ref` is a JSON po
 `{ "properties": { "type": { "const": "card" } } }`, may ask for anything, as long as no `type` in the schema is a choice itself: it says the
 same whatever option is stored. Otherwise every option is judged, and `kestrel check` names the place (`choice-mark`).
 
-Everything else refuses as in a save: another type, a missing or unknown property, an unknown block, every other `enum`,
+Everything else refuses as in a save: another type, a missing property, every other `enum`,
 `const`, `pattern`, `format`, `uniqueItems`, `x-kestrel-ascending`, `maxDepth` and `maxNodes`. A bound inside `if`, `not`,
 `contains` or `propertyNames` decides which rule applies and counts as before, and so does one in a `$defs` entry such a
 keyword refers to. So do the bounds in a union of `anyOf` or `oneOf` whose branches neither a type nor a `const` or `enum`
 of a member they require tells apart, `null` aside, and `kestrel check` names it (`bound-in-union`). The
 restored value is stored content like any other: the next save that carries the field is judged by its bounds and options.
-Boot refuses `origin=trash` in a pipeline without `content.loadTrash:<type>` before it, and any other argument.
+Boot refuses `origin=trash` in a pipeline without `content.loadTrash:<type>` before it, and any other argument; it warns
+(`trash-entry-refused`) about a `validate.check` behind that step without it.
+
+What the schema does not declare any more refuses nothing in a restore: a block of a type that is gone, or a member that
+was taken out of a block, a row or a slot. The step judges the value without these parts, names a problem where it stands in
+the stored value, and leaves the value as it is, so the entry comes back whole. `content.dropTrash` names the parts in the
+answer as `_undeclared`. With `validate.check:<type>.<field>?origin=revision` the same holds for an older version, whose
+bounds, rules and choices are judged as in a save; `revisions.reportRestore` names the parts there. Boot refuses
+`origin=revision` in a pipeline without `revisions.restore:<type>` before it, and warns (`undeclared-in-version`) about a
+`validate.check` or `validate.sanitize` behind that step without it. An unknown block at a place of `prefixItems` still
+refuses, since the entries behind it would move to schemas that are not theirs. A value over `maxDepth` or `maxNodes` does as well.
+
 A schema that wraps its type in `anyOf` with a `null` branch reports the problem of the null branch (`must be null`) next to the real one; write
 `"type": ["string", "null"]` to get one problem per violation.
 A `oneOf` that more than one alternative matches is a problem of its own at the path of the value, `does not match the
@@ -80,7 +91,7 @@ anchor, then judges the corrected value: `" javascript:x"` is corrected and stil
 is changed, neither letter case nor the Unicode form. The mark is for the members of a link object, one with a `type`:
 an address that is empty is left out of it, without an entry in `_corrected` when it was sent as `""`, and a link of
 which only `type` then stays is stored as `null`, so a required link with an address of spaces is refused. An object
-without `type` keeps the member, as `""`. The step notes each correction for the answer of the write (`_corrected`); `origin=trash` corrects nothing, and a schema
+without `type` keeps the member, as `""`. The step notes each correction for the answer of the write (`_corrected`); `origin=trash` corrects nothing, `origin=revision` nothing in a part the schema does not declare, and a schema
 without the mark is only judged, as before. The function is `correctLinkAddress` of
 `@michaelthielemann/kestrel-contracts/helpers/identifiers`, which a browser can load as well.
 
@@ -169,7 +180,8 @@ In a restore from the trash the check is `validate.check:<type>.<field>?origin=t
 keep the addresses of links as the trash holds them. A part of the value the schema does not declare any more, such as a block
 whose type is gone, also stays as the trash holds it: only the schemas of its neighbours could say which of its texts are
 HTML, and a plain text such as `a <b` would lose its end. Boot refuses `origin=trash` without `content.loadTrash` before it,
-and warns (`stored-addresses-corrected`) about a step that cleans what the trash holds without it.
+and warns (`stored-addresses-corrected`) about a step that cleans what the trash holds without it. For an older version
+`validate.sanitize:<type>.<field>?origin=revision` leaves these parts as they are too and corrects the addresses of all others.
 
 Where the HTML comes from a system you trust, or a step of your own cleans it, state the field with the reason:
 
@@ -364,7 +376,8 @@ branches of `anyOf` and `oneOf` the value can match. The text becomes `null` whe
 that it is a string, as `{ "type": ["string", "null"] }` or a union of `string` and `null` does. A text declared as
 `"string"` alone stays `""`, and so does one with an `enum`, a `const`, `x-kestrel-ref` or a `format` other than `html`, and
 one whose schema names no type. Where a value matches several branches of a union and one of them refuses `null` for the
-text, it stays `""` too; tell such branches apart by a `const`, such as one for `type`.
+text, it stays `""` too; tell such branches apart by a `const`, such as one for `type`. A text in a part the schema does not
+declare, such as a block whose type is gone, stays as well, so that a restore gives it back as it was.
 A text that a condition around it reads stays `""` where the condition answers `""` and `null` differently: an `if`, a
 `contains` or `x-kestrel-filled-unless` of an object or a list the text stands in, at any depth. `{ "const": "" }`,
 `{ "not": { "const": "" } }` and a `pattern` or `minLength` without `"type": "string"`, which `null` passes, do;
@@ -400,7 +413,7 @@ value that no longer fits its schema is read in every branch it may have been sa
 Pipelines in `examples/minimal` using these steps:
 
 - **createPage** (POST /pages): `authn.requireUser` → `authz.requireRole` → `authz.require:pages.write` → **`validate.check:pages.body`** → **`validate.sanitize:pages.body`** → **`validate.check:pages.body`** → [ `references.check:pages` → `content.complete:pages?status=published&initial=draft&origin=new` → `content.create:pages` → `revisions.record:pages` → `references.index:pages` → `links.extract:pages` → `site.indexPath:pages` ] → `site.announcePaths` → `events.emit:page.created` → `events.relay`
-- **restorePageRevision** (POST /admin/pages/:id/revisions/:revisionId/restore): `authn.requireUser` → `authz.requireRole` → `authz.require:pages.write` → `revisions.restore:pages` → `migrations.upgrade:pages` → **`validate.check:pages.body`** → **`validate.sanitize:pages.body`** → **`validate.check:pages.body`** → [ `references.check:pages` → `content.complete:pages?status=published&initial=draft&origin=revision` → `content.update:pages` → `revisions.record:pages` → `references.index:pages` → `links.extract:pages` → `site.indexPath:pages` ] → `site.announcePaths` → `revisions.reportRestore` → `events.emit:page.restored` → `events.relay`
+- **restorePageRevision** (POST /admin/pages/:id/revisions/:revisionId/restore): `authn.requireUser` → `authz.requireRole` → `authz.require:pages.write` → `revisions.restore:pages` → `migrations.upgrade:pages` → **`validate.check:pages.body?origin=revision`** → **`validate.sanitize:pages.body?origin=revision`** → **`validate.check:pages.body?origin=revision`** → [ `references.check:pages` → `content.complete:pages?status=published&initial=draft&origin=revision` → `content.update:pages` → `revisions.record:pages` → `references.index:pages` → `links.extract:pages` → `site.indexPath:pages` ] → `site.announcePaths` → `revisions.reportRestore` → `events.emit:page.restored` → `events.relay`
 - **setRedirects** (PUT /redirects): `authn.requireUser` → `authz.requireRole` → `authz.require:redirects.write` → **`validate.check:redirects.rules`** → `redirects.validate` → `content.set:redirects` → `delivery.deliveredPaths` → `redirects.export`
 - **setSettings** (PUT /settings): `authn.requireUser` → `authz.requireRole` → `authz.require:settings.write` → **`validate.check:settings.navigation`** → [ `content.complete:settings` → `content.set:settings` ] → `events.emit:settings.updated` → `events.relay`
 - **updatePage** (PATCH /pages/:id): `authn.requireUser` → `authz.requireRole` → `authz.require:pages.write` → **`validate.check:pages.body`** → **`validate.sanitize:pages.body`** → **`validate.check:pages.body`** → [ `references.check:pages` → `content.complete:pages?status=published&initial=draft` → `content.update:pages` → `revisions.record:pages` → `references.index:pages` → `links.extract:pages` → `site.indexPath:pages` ] → `site.announcePaths` → `events.emit:page.updated` → `events.relay`

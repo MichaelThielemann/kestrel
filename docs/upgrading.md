@@ -745,9 +745,9 @@ and publish it. With `requireTranslatedFields: false` on the route nothing chang
 
 In the same pipelines, write each `validate.check:<type>.<field>` as `validate.check:<type>.<field>?origin=trash`. Without
 it, an entry outside a bound its field has now, such as `maxLength` or `maxItems`, one that holds a value a choice does not
-offer now (mark a choice inside a block or an object with `x-kestrel-choice: true`, see the `validate-jsonschema` README), or one that breaks a rule of
-`x-kestrel-rules`, such as `noEmptyContent`, `email` or a pattern rule, is refused at every attempt and is deleted for good
-when its time in the trash is over.
+offer now (mark a choice inside a block or an object with `x-kestrel-choice: true`, see the `validate-jsonschema` README), one that breaks a rule of
+`x-kestrel-rules`, such as `noEmptyContent`, `email` or a pattern rule, or one that holds a block or a member the site no
+longer declares, is refused at every attempt and is deleted for good when its time in the trash is over.
 
 ### Required fields when a document goes live
 
@@ -1116,10 +1116,22 @@ things follow:
   that this many hidden blocks become visible to visitors.
 - A client that confirms imports sends `removeUndeclared: true` when somebody agreed to delete such parts for the whole import;
   `kestrel transfer import` takes `--remove-undeclared`. Without it the import skips these entries.
-- To keep the parts, declare them in the schema again before anybody saves.
+- To keep the parts, declare them in the schema again before anybody saves, then run `kestrel upgrade data --db <copy>` on a
+  new copy. Nothing cleans HTML in a part nobody declares, not even a restore, since nothing says that it is HTML. Visitors do
+  not get it as long as the part is undeclared; from the moment it is declared again they do, as it is stored.
+  [`data/unclean-html`](#data-unclean-html) names each such text.
 - A role with a field grant is asked about the fields it sees alone. When it applies a working copy or restores a translation that
   would delete such parts in another field, the answer is `400` with `kept-undeclared` and no number; an account that sees every
   field has to do it.
+
+An entry of the trash and an older version that hold such parts can be restored now; 6.x refused both. The parts come back
+as they were, and the answer names them in `_undeclared`. In a restore pipeline of your own, write
+`validate.check:<type>.<field>?origin=trash` and `validate.sanitize:<type>.<field>?origin=trash` behind `content.loadTrash`,
+and the same steps with `?origin=revision` behind `revisions.restore`; the boot warns about a missing origin
+(`undeclared-in-version`, `trash-entry-refused`). A role with a field grant gets `_undeclared` only when the grant names it. A file that only such a
+part uses can be deleted, since nothing tells that a text there is the id of a file; an internal link in it still counts.
+Where a declared block type for the same place keeps a file under a member of the same name, the file counts as used all the
+same, and deleting it answers `409`.
 
 An entry with a value above `maxDepth` or `maxNodes` of `validate-jsonschema` can no longer be delivered, because nothing can say
 what in it is undeclared. Writes refuse such a value in 6.x already, so it is only there when the limit was lowered or the
@@ -1646,7 +1658,7 @@ steps: ["authn.requireUser", "authz.require:pages.write", "authz.keepFields:page
   also where `content.get` or another read stands behind the write.
 - `revisions.reportCopy` stands behind the writes of the pipeline that runs `revisions.applyCopy`, as `revisions.reportRestore`
   does for a restore. It tells the role that the copy went in with the fields it does not see.
-- Name in the grant what the client reads of the answer: `_corrected`, `_incomplete`, `_unoffered`, `updatedAt`, `_translations`, and
+- Name in the grant what the client reads of the answer: `_corrected`, `_incomplete`, `_unoffered`, `_undeclared`, `updatedAt`, `_translations`, and
   `restore` for a restored version, `_appliedCopy` for an applied working copy. Name the state field for a role that runs or plans transitions.
 - A client must leave out the fields the role does not receive, and must not send them as `null`: the write answers 400 with
   `details.reason` `kept-field` and changes nothing.
@@ -2603,8 +2615,9 @@ is gone, and members taken out of a block, a row or a slot. One finding per fiel
 and field (the column); `--all` gives every name and value. A part inside another one is not counted on its own. The files of
 `delivery-static` and every read with `content.dropUndeclared` leave these parts out, see [Content the schemas no longer
 declare is not delivered](#content-the-schemas-no-longer-declare-is-not-delivered), and nothing deletes them until somebody
-saves the entry and agrees. Declare a name again that was taken out by mistake; otherwise nothing has to be done, so the
-finding is an `info`.
+saves the entry and agrees. Declare a name again that was taken out by mistake, then run the tool on a new copy: the HTML
+under that name was never cleaned, and visitors get it again, so look at what [`data/unclean-html`](#data-unclean-html) names.
+Otherwise nothing has to be done, so the finding is an `info`.
 
 The finding says separately how many hidden blocks have only an undeclared `hidden` to hide them. Once the entry of such a
 block is saved without the member, it is an ordinary block and becomes visible. Delete the block or declare `hidden` before
@@ -2617,7 +2630,8 @@ it would move to schemas that are not theirs: it is a value that does not fit it
 its place at the next save.
 
 Entries in the trash are counted on their own (`…:trash`, and `…:trash:unread`, an `info` too), named by their document and
-language. Older versions and working copies are not read. The tool reads the verified copy only.
+language. Older versions and working copies are not read. An entry or a version that is brought back keeps such parts, and the
+answer names them. The tool reads the verified copy only.
 
 `kestrel check --db` and `kestrel update prepare`, which reads the copy after the migrations, print the same text.
 

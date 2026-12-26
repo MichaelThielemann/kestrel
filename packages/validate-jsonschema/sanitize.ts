@@ -8,6 +8,8 @@ import { HTML_MARK } from "@michaelthielemann/kestrel-contracts/helpers/schema-m
 import { schemaWalk, type Judge, type ValuePath } from "@michaelthielemann/kestrel-contracts/helpers/schema-walk";
 import sanitizeHtml from "sanitize-html";
 import { matchesPattern } from "./patterns.ts";
+import type { StoredOrigin } from "./restored.ts";
+import { undeclaredPaths } from "./undeclared.ts";
 
 export { HTML_ID_PATTERN };
 
@@ -142,27 +144,23 @@ const isHtml = (judges: readonly Judge[]): boolean => judges.some((judge) => jud
  * match included. Cleaning a member that tells branches apart can make the value match another one, so it is walked
  * until nothing changes; a cleaned string is not cleaned again, which ends it. `onChange` gets each string it changes, as it was, with what became of it.
  * `isStored` reads the value as `mapStrings` of `kestrel-contracts/helpers/schema-walk` reads one that breaks its schema.
- * `isRestored` is for a value that comes back as the trash holds it: the addresses of links stay, and so does every part
- * the schema does not declare, which is cleaned otherwise by whatever the schemas for its place say.
- * The limits of {@link cleanHtml} hold for all texts of `value` together, those `isRestored` leaves alone aside. For a text
+ * `origin` is for a value that is written back as it was stored: every part the schema does not declare stays, which is
+ * cleaned otherwise by whatever the schemas for its place say, and with `trash` so do the addresses of links.
+ * The limits of {@link cleanHtml} hold for all texts of `value` together, those that stay aside. For a text
  * it refuses this throws `MarkupRefused` with the path, or leaves the text as it is and calls `onRefused`.
  */
-export function sanitizeBySchema(schema: SchemaNode, value: unknown, onChange?: (path: ValuePath, cleaned: CleanedHtml, text: string) => void, isStored = false, isRestored = false, onRefused?: (path: ValuePath, reason: MarkupReason) => void): unknown {
+export function sanitizeBySchema(schema: SchemaNode, value: unknown, onChange?: (path: ValuePath, cleaned: CleanedHtml, text: string) => void, isStored = false, origin?: StoredOrigin, onRefused?: (path: ValuePath, reason: MarkupReason) => void): unknown {
   const walk = schemaWalk(schema, matchesPattern);
   const done = new Set<string>();
   const refused = new Set<string>();
   const read: FrameCount = { frames: 0 };
   let isChanged = true;
   let current = value;
-  let undeclared: ReadonlySet<string> | undefined;
-  const isUndeclared = (path: ValuePath): boolean => {
-    undeclared ??= new Set(walk.undeclared(current).map((place) => pointerTo(...place.path)));
-    return undeclared.size > 0 && path.some((_, index) => undeclared?.has(pointerTo(...path.slice(0, index + 1))));
-  };
+  let isUndeclared = undeclaredPaths(schema, value);
   const cleanedAt = (path: ValuePath, text: string): CleanedHtml | null => {
     if (refused.size > 0 && refused.has(pointerTo(...path))) return null;
     try {
-      return cleanHtml(text, isRestored, read);
+      return cleanHtml(text, origin === "trash", read);
     } catch (thrown) {
       if (!(thrown instanceof MarkupRefused)) throw thrown;
       const pointer = pointerTo(...path);
@@ -173,7 +171,7 @@ export function sanitizeBySchema(schema: SchemaNode, value: unknown, onChange?: 
     }
   };
   const clean = (text: string, judges: readonly Judge[], path: ValuePath): string => {
-    if (done.has(text) || !isHtml(judges) || (isRestored && isUndeclared(path))) return text;
+    if (done.has(text) || !isHtml(judges) || (origin !== undefined && isUndeclared(path))) return text;
     const cleaned = cleanedAt(path, text);
     if (cleaned === null) return text;
     done.add(cleaned.html);
@@ -184,7 +182,7 @@ export function sanitizeBySchema(schema: SchemaNode, value: unknown, onChange?: 
   };
   while (isChanged) {
     isChanged = false;
-    undeclared = undefined;
+    isUndeclared = undeclaredPaths(schema, current);
     current = walk.mapStrings(current, clean, isStored);
   }
   return current;
@@ -221,6 +219,6 @@ export function textsWithLoss(schema: SchemaNode, value: unknown, isStored: bool
   sanitizeBySchema(schema, value, (path, { removed }, text) => {
     if (removed.length > 0) found.push({ path, removed: removed.map(({ element, attribute }) => (attribute === undefined ? `<${element}>` : `${attribute} on <${element}>`)) });
     else if (endsInMarkup(text)) found.push({ path, removed: ['the text from a "<" on'] });
-  }, isStored, false, (path, refused) => void found.push({ path, removed: [], refused }));
+  }, isStored, undefined, (path, refused) => void found.push({ path, removed: [], refused }));
   return found;
 }

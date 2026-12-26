@@ -387,8 +387,10 @@ afterwards because their mark `hidden` is among the parts. The same request with
 | an import | the check names the entries, their parts and the numbers before anything is written; the import skips them (`undeclared-content`) unless `transfer.confirm` says `removeUndeclared` for the whole run |
 | a bulk action | never deletes such parts: an action that does not write the field, such as publishing, runs and leaves a working copy where it is; one that does is refused per entry like a save, and the job lists the entry with the reason and the fix and ends. `bulk.start` refuses `dropUndeclared`, whose number stands for one entry |
 
-Sending the parts back does not keep them: `validate.check` refuses a value with a part the schema does not declare. To keep
-them, declare them again. Code that calls the methods of `content@1` itself is not asked.
+Sending the parts back does not keep them: `validate.check` refuses a value with a part the schema does not declare. Only a
+restore brings them back, of an entry of the trash (`validate.check:<type>.<field>?origin=trash`) or of an older version
+(`?origin=revision`); its answer names them in `_undeclared`. To keep
+them through a save, declare them again. Code that calls the methods of `content@1` itself is not asked.
 
 ### What a Client Can Rely On
 
@@ -1307,13 +1309,15 @@ import — does not get a second write path. One step puts the stored fields int
 
 ```ts
 steps: ["authn.requireUser", "authz.require:pages.write", "revisions.restore:pages",
-        "validate.check:pages.body", "validate.sanitize:pages.body", "validate.check:pages.body",
+        "validate.check:pages.body?origin=revision", "validate.sanitize:pages.body?origin=revision", "validate.check:pages.body?origin=revision",
         "references.check:pages", "content.update:pages", "revisions.record:pages",
         "references.index:pages", "links.extract:pages", "delivery.publish:pages",
         "delivery.requestIndexes", "revisions.reportRestore", "events.emit:page.restored"]
 ```
 
-Everything between the third step and `revisions.reportRestore` is `updatePage` verbatim. Old
+Everything between the third step and `revisions.reportRestore` is `updatePage`, with one difference: `origin=revision`
+lets a part pass that the site no longer declares, which comes back as the version has it and which `revisions.reportRestore`
+names in the answer (`_undeclared`). Old
 content therefore passes the same validation, sanitizing, reference check and delivery as a
 hand-typed edit, the schema check the runner performs per step applies to it (which is why `body` is
 written, not only `payload`), and a change to the write flow cannot be forgotten in the replay. A
@@ -1328,9 +1332,9 @@ A restore from the trash uses the same chain with one difference: it undoes a de
 something stored already. `content.complete`, `content.createWithId`, `content.update`, `workflow.guard` and
 `validate.check` take `origin=trash` for that, each behind `content.loadTrash`. An empty required field, a value outside a
 bound its field has since, one a choice does not offer now (an `enum` field, or a schema `enum` that is the whole field or carries
-`x-kestrel-choice: true`) and one that breaks a rule of `x-kestrel-rules` do not keep the
+`x-kestrel-choice: true`), one that breaks a rule of `x-kestrel-rules` and a part the site no longer declares do not keep the
 entry in the trash; a slug
-longer than 255 characters, a dangling reference, an unknown block, a taken address and a missing permission do.
+longer than 255 characters, a dangling reference, a taken address and a missing permission do.
 
 ### Replaying a file of many entries
 

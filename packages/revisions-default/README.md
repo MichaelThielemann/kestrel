@@ -99,10 +99,12 @@ kept outside the model and a typo otherwise. The step is built either way; witho
 nothing is logged.
 
 **What restore does not decide.** Everything inside a field stays the validator's business:
-`validate.check:<c>.body` sees the restored body as it sees a hand-typed one, and its 400 carries
-its own problem list unchanged. A block type that no longer exists is therefore not something a
-restore repairs — that is a content migration, which rewrites the stored documents (and, if it
-matters, the snapshots) before anyone restores them.
+`validate.check:<c>.body?origin=revision` judges the restored body as it judges a hand-typed one, and its 400 carries
+its own problem list unchanged. Only what the site no longer declares, such as a block of a type that is gone, refuses
+nothing there: it comes back as the version has it, and `revisions.reportRestore` names it in the result as
+`_undeclared: { locale, places: [{ path, kind, name }], total }`. Without `?origin=revision` such a version is refused. A
+restore repairs nothing: to turn old blocks into new ones takes a content migration, which rewrites the stored documents
+(and, if it matters, the snapshots).
 
 **The author reference.** A revision keeps `author: { id, name }` as a snapshot of who saved it, so a
 later rename does not rewrite history. A run without an identity records `{ id: null, name: null }`; a
@@ -199,7 +201,8 @@ boot logs their number, and `remove` still deletes them with the document.
 
 **Steps.** `revisions.record:<collection>` after `content.create`/`content.update`,
 `revisions.restore:<collection>` before the ordinary update chain (it only fills the body, the
-existing steps validate, sanitize, save, index and publish), `revisions.reportRestore` at its end,
+existing steps validate, sanitize, save, index and publish; `validate.check` and `validate.sanitize` take
+`?origin=revision` there), `revisions.reportRestore` at its end,
 `revisions.reportCopy` at the end of a pipeline that runs `applyCopy`, for callers that see the document in part,
 plus `list`, `read`, `label`, `prune`, `reassignAuthor`, `remove`, `removeTranslation` and `removeTrashed`.
 `revisions.removeTrashed:<collection>` takes the entries a select step of the `content-default` trash put in
@@ -241,9 +244,9 @@ consumer wires those;
 | `revisions.record:<arg>` | Record the saved <arg> document from the result as a revision; its parent is the head, or the revision a restore put on the context | `result`, `identity?`, `revisionParent?` | – | ?locale: string | – | 503 the revision could not be written | – | yes |
 | `revisions.list:<arg>` | Revisions of one <arg> document and locale, newest first and without snapshots | `params.id` | `result` | ?locale: string, limit: integer, offset: integer | { items: object[], total: number, head: string \| null, notice?: object, … } | 400 missing id | – | yes |
 | `revisions.read:<arg>` | One revision of a <arg> document including its snapshot and, where the content model is known, the dry run of its restore under `restore` | `params.id`, `params.revisionId` | `result` | – | { id: string, collection: string, documentId: string, locale: string, parentId: string \| null, createdAt: number, author: object, kind: "save" \| "restore", label: string \| null, status: string \| null, live: boolean, bytes?: number, skipped: boolean, snapshot: object \| null, restore?: object, notice?: object, … } | 400 missing id or revisionId; 404 no such revision | – | yes |
-| `revisions.restore:<arg>` | Put a <arg> revision's snapshot into the body, so the steps behind it save it like any other write and branch the history at that revision; fields the model has dropped since are left out, and so are those the caller must not change, which keep the value they have | `params.id`, `params.revisionId` | `body`, `payload`, `revisionParent`, `restoreReport?` | – | – | 400 missing id or revisionId; the restored fields fail validation; 404 no such revision; 409 the revision carries no snapshot | – | yes |
+| `revisions.restore:<arg>` | Put a <arg> revision's snapshot into the body, so the steps behind it save it like any other write and branch the history at that revision; fields the model has dropped since are left out, and so are those the caller must not change, which keep the value they have | `params.id`, `params.revisionId` | `body`, `payload`, `revisionParent`, `restoreReport?`, `undeclaredRestore?` | – | – | 400 missing id or revisionId; the restored fields fail validation; 404 no such revision; 409 the revision carries no snapshot | – | yes |
 | `revisions.reportCopy` | Say in _appliedCopy.notice of the result, to a caller that sees the document in part, that the working copy revisions.applyCopy put on the context went into the document with every field; the words are the same whether or not it differed in those the caller does not see | `appliedCopy?` | `result._appliedCopy?` | – | { _appliedCopy?: object, … } | – | – | yes |
-| `revisions.reportRestore` | Add what the restore of this run left out to the result as `restore`; without a known content model the result stays as it is | `restoreReport?`, `revisionParent?` | `result.restore?` | – | { restore?: object, … } | – | – | yes |
+| `revisions.reportRestore` | Add to the result what the restore of this run left out, as `restore`, where the content model is known, and what it brought back although the site no longer declares it, as `_undeclared`, where the steps that judge the fields ran with origin=revision | `restoreReport?`, `revisionParent?`, `undeclaredRestore?` | `result.restore?`, `result._undeclared?` | – | { restore?: object, _undeclared?: object, … } | – | – | yes |
 | `revisions.label:<arg>` | Name a <arg> revision, or clear its name with null; a labelled revision is never pruned | `params.id`, `params.revisionId` | `result`, `payload?`, `corrections?` | { label: string \| null } | { id: string, collection: string, documentId: string, locale: string, parentId: string \| null, createdAt: number, author: object, kind: "save" \| "restore", label: string \| null, status: string \| null, live: boolean, bytes?: number, skipped: boolean, _corrected?: object, … } | 400 missing id or revisionId; 404 no such revision | – | yes |
 | `revisions.reassignAuthor` | Replace the author of every revision written by the user in `params.id` or the event payload's `id`, with the canonical `{ id, name }` a preceding step's `verifiedUser` (e.g. `authn.verifyUser`) verified. Without a target, the anonymous author `{ id: null, name: null }` | `params.id`, `payload`, `verifiedUser` | `result` | object | { from: string, to: object \| null, revisions: number, … } | 400 no user id, or the former author again | – | yes |
 | `revisions.prune` | Apply the retention rules to every recorded document and locale | – | `result` | – | { inspected: number, removed: number, … } | – | – | yes |
