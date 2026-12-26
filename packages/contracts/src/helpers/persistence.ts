@@ -1,6 +1,6 @@
 import { STATUS_OF } from "@michaelthielemann/kestrel/errors";
-import { customFailure } from "../errors.ts";
-import type { FieldDefinition, FieldType, IndexDeclaration, PersistenceError, Schema } from "../persistence2.ts";
+import { customFailure, err, ok, type Result } from "../errors.ts";
+import type { FieldDefinition, FieldType, IndexDeclaration, PersistenceError, Schema, StoredValue } from "../persistence2.ts";
 import { unstorableCharactersIn } from "./text-characters.ts";
 
 export function fieldDefinition(value: FieldType | FieldDefinition): FieldDefinition {
@@ -41,6 +41,17 @@ export function checkedRetiredFields(owner: string, collection: string, schema: 
     if (Object.hasOwn(schema, field)) throw new Error(`${owner}: field "${field}" of collection "${collection}" is retired and declared in the schema at once`);
   }
   return names;
+}
+
+/**
+ * What a provider asks before it writes the `values` of a `writeUndeclared` call: throws a wiring error, prefixed with
+ * `owner`, for a name that is not in `held`, the fields the collection stores outside its schema, and answers the refusal of
+ * {@link unstorableText} for a text the store cannot give back.
+ */
+export function checkedUndeclared(owner: string, collection: string, held: ReadonlySet<string>, values: Readonly<Record<string, StoredValue | null>>): Result<void, PersistenceError> {
+  for (const field of Object.keys(values)) if (!held.has(field)) throw new Error(`${owner}: "${field}" is no field collection "${collection}" stores outside its schema`);
+  const refused = unstorableText(owner, collection, Object.fromEntries([...held].map((field) => [field, "string"])), [values]);
+  return refused === null ? ok() : err(refused);
 }
 
 /** The `details.reason` of a write refused for a text the store cannot give back as it was written. */

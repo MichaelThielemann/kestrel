@@ -4,8 +4,8 @@ import { randomUUID } from "node:crypto";
 import type { AtomicOutcome, AtomicScopeInfo, AtomicVerdict } from "@michaelthielemann/kestrel/atomic";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import { err, failure, ok, type Result } from "../errors.ts";
-import { checkedIndexes, checkedRetiredFields, fieldDefinition, unstorableText } from "../helpers/persistence.ts";
-import type { CollectionOptions, Document, FieldDefinition, FieldType, Filter, FindManyOptions, NewDocument, Page, PageWithoutTotal, Persistence, PersistenceError, Schema } from "../persistence2.ts";
+import { checkedIndexes, checkedRetiredFields, checkedUndeclared, fieldDefinition, unstorableText } from "../helpers/persistence.ts";
+import type { CollectionOptions, Document, FieldDefinition, FieldType, Filter, FindManyOptions, NewDocument, Page, PageWithoutTotal, Persistence, PersistenceError, Schema, StoredValue } from "../persistence2.ts";
 
 type Row = Record<string, unknown>;
 type SqlValue = string | number | null;
@@ -44,6 +44,10 @@ function encode(column: Column, value: unknown): SqlValue {
     case "json":
       return JSON.stringify(value);
   }
+}
+
+function decode(type: FieldType, value: StoredValue): unknown {
+  return type === "boolean" ? value === 1 : type === "json" ? (JSON.parse(String(value)) as unknown) : value;
 }
 
 function realText(value: number): string {
@@ -140,12 +144,18 @@ export interface FakePersistence extends Persistence {
 
 class AcquireTimeout extends Error {}
 
+interface Collection {
+  schema: Record<string, FieldDefinition>;
+  stored: ReadonlyMap<string, FieldType>;
+  rows: Map<string, Row>;
+}
+
 interface FakeScopeStore {
   state: "open" | "committed" | "rolled-back";
 }
 
 export function createFakePersistence(): FakePersistence {
-  const collections = new Map<string, { schema: Record<string, FieldDefinition>; rows: Map<string, Row> }>();
+  const collections = new Map<string, Collection>();
   let pending: "TRANSIENT" | "CONFLICT" | null = null;
   let pendingScopeFailure: "begin" | "commit" | "rollback" | null = null;
   const als = new AsyncLocalStorage<FakeScopeStore>();
@@ -197,13 +207,13 @@ export function createFakePersistence(): FakePersistence {
       return Promise.reject(cause instanceof Error ? cause : new Error(String(cause)));
     }
   };
-  const snapshotCollections = () => new Map([...collections].map(([name, c]) => [name, { schema: c.schema, rows: new Map(c.rows) }]));
-  const restoreCollections = (snapshot: Map<string, { schema: Record<string, FieldDefinition>; rows: Map<string, Row> }>) => {
+  const snapshotCollections = () => new Map([...collections].map(([name, c]) => [name, { ...c, rows: new Map(c.rows) }]));
+  const restoreCollections = (snapshot: Map<string, Collection>) => {
     collections.clear();
     for (const [name, c] of snapshot) collections.set(name, c);
   };
   const clone = <T>(v: T): T => structuredClone(v);
-  const cloneAs = <T>(row: Row): T => boundaryCast<T>(clone(row), "host");
+  const cloneAs = <T>(schema: Schema, row: Row): T => boundaryCast<T>(clone(Object.fromEntries(["id", ...Object.keys(schema)].map((field) => [field, row[field] ?? null]))), "host");
   const injected = (): PersistenceError | null => {
     if (pending === null) return null;
     const code = pending;
@@ -215,6 +225,7 @@ export function createFakePersistence(): FakePersistence {
     if (!c) throw new Error(`fakePersistence: unknown collection "${name}"`);
     return c;
   };
+  const undeclaredIn = ({ schema, stored }: Pick<Collection, "schema" | "stored">): Array<[string, FieldType]> => [...stored].filter(([field]) => !Object.hasOwn(schema, field));
   const selectEntries = (collection: string, filter: Filter): Array<[string, Row]> => {
     const { schema, rows } = table(collection);
     return [...rows.entries()].filter(([, row]) => matchesFilter(row, filter, schema));
@@ -260,7 +271,7 @@ export function createFakePersistence(): FakePersistence {
       const violation = uniqueViolation(collection, row, undefined);
       if (violation) return err(violation);
       rows.set(id, row);
-      return ok(cloneAs<T>(row));
+      return ok(cloneAs<T>(schema, row));
     });
 
   const runFakeScope = async (info: AtomicScopeInfo, body: () => Promise<AtomicVerdict>): Promise<AtomicOutcome> => {
@@ -333,7 +344,7 @@ export function createFakePersistence(): FakePersistence {
       }
       const offset = options.offset ?? 0;
       rows = rows.slice(offset, options.limit === undefined ? undefined : offset + options.limit);
-      const items = rows.map((r) => cloneAs<T>(r));
+      const items = rows.map((r) => cloneAs<T>(schema, r));
       return ok(options.withTotal === true ? { items, total } : { items });
     });
   }
@@ -378,8 +389,8 @@ export function createFakePersistence(): FakePersistence {
           const duplicate = [...seen].find(([, n]) => n > 1);
           if (duplicate) throw new Error(`fakePersistence: cannot make "${name}.${field}" unique: value ${JSON.stringify(duplicate[0])} is stored ${duplicate[1]} times`);
         }
-        if (existing) existing.schema = definitions;
-        else collections.set(name, { schema: definitions, rows: new Map() });
+        const stored = new Map([...(existing?.stored ?? []), ...Object.entries(definitions).map(([field, { type }]): [string, FieldType] => [field, type])]);
+        collections.set(name, { schema: definitions, stored, rows: existing?.rows ?? new Map<string, Row>() });
         return ok();
       });
     },
@@ -401,7 +412,7 @@ export function createFakePersistence(): FakePersistence {
         const injectedError = injected();
         if (injectedError) return err(injectedError);
         const [row] = select(collection, filter);
-        return ok(row ? cloneAs<T>(row) : null);
+        return ok(row ? cloneAs<T>(table(collection).schema, row) : null);
       });
     },
     findMany,
@@ -425,7 +436,7 @@ export function createFakePersistence(): FakePersistence {
         const violation = uniqueViolation(collection, next, id);
         if (violation) return err(violation);
         rows.set(id, next);
-        return ok(cloneAs<T>(next));
+        return ok(cloneAs<T>(schema, next));
       });
     },
     updateMany(collection, filter, patch) {
@@ -469,6 +480,39 @@ export function createFakePersistence(): FakePersistence {
         const hits = selectEntries(collection, filter);
         for (const [id] of hits) rows.delete(id);
         return ok(hits.length);
+      });
+    },
+    undeclaredFields(collection) {
+      return routed(collection, () => {
+        const injectedError = injected();
+        if (injectedError) return err(injectedError);
+        return ok(undeclaredIn(table(collection)).map(([field]) => field));
+      });
+    },
+    readUndeclared(collection, id) {
+      return routed(collection, () => {
+        const injectedError = injected();
+        if (injectedError) return err(injectedError);
+        const row = table(collection).rows.get(id);
+        if (!row) return err(failure("NOT_FOUND", `fakePersistence: "${collection}/${id}" does not exist`));
+        return ok(Object.fromEntries(undeclaredIn(table(collection)).flatMap(([field, type]): Array<[string, StoredValue]> => {
+          const value = encode(type, row[field]);
+          return value === null ? [] : [[field, value]];
+        })));
+      });
+    },
+    writeUndeclared(collection, id, values) {
+      return routed(collection, () => {
+        const injectedError = injected();
+        if (injectedError) return err(injectedError);
+        const { rows, ...held } = table(collection);
+        const types = new Map(undeclaredIn(held));
+        const checked = checkedUndeclared("fakePersistence", collection, new Set(types.keys()), values);
+        if (!checked.ok) return checked;
+        const row = rows.get(id);
+        if (!row) return err(failure("NOT_FOUND", `fakePersistence: "${collection}/${id}" does not exist`));
+        rows.set(id, { ...row, ...Object.fromEntries(Object.entries(values).map(([field, value]) => [field, value === null ? null : decode(types.get(field) ?? "json", value)])) });
+        return ok();
       });
     },
   };

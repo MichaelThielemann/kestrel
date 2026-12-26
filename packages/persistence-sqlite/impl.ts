@@ -18,9 +18,11 @@ import { beginGroup, commitGroup, commitOwn, groupTimedOut, groupUnusable, rollb
 import { quote } from "./identifiers.ts";
 import { reconcileIndexes } from "./indexes.ts";
 import { Meter } from "./meter.ts";
+import { isCondition, isOperator, OPERATORS } from "./operators.ts";
 import { refusalsOf, StoreRefused, unusableError } from "./refusal.ts";
 import { incompatibleColumns, incompatibleError, warnSchemaDrift, type IncompatibleColumn, type TableColumn } from "./schemaDrift.ts";
 import { RESTART_REASONS, storageFaultOf } from "./storageFault.ts";
+import { undeclaredColumns, undeclaredValues, writeUndeclaredValues } from "./undeclared.ts";
 
 export { incompatibleColumns, type IncompatibleColumn, type TableColumn };
 export { persistenceFailure } from "./failures.ts";
@@ -50,9 +52,6 @@ interface ScopeStore {
 
 type Row = Record<string, unknown>;
 type SqlValue = string | number | null;
-type Op = "eq" | "ne" | "gt" | "gte" | "lt" | "lte" | "in" | "like";
-
-const OPERATORS: Record<Op, string> = { eq: "=", ne: "!=", gt: ">", gte: ">=", lt: "<", lte: "<=", in: "IN", like: "LIKE" };
 
 const STATEMENT_CACHE_LIMIT = 256;
 /** The SQLite column type `ensureCollection` declares for each field type. */
@@ -585,15 +584,16 @@ export function createPersistenceSqlite(config: Config, deps: PersistenceSqliteD
         return run(() => Number(prepare(`DELETE FROM ${quote(collection, "collection")}${w.sql}`).run(...w.params).changes));
       });
     },
+
+    async undeclaredFields(collection) {
+      return routed(collection, () => undeclaredColumns({ prepare, run }, collection, schemaOf(collection)), true);
+    },
+    async readUndeclared(collection, id) {
+      return routed(collection, () => undeclaredValues({ prepare, run }, collection, schemaOf(collection), id), true);
+    },
+    async writeUndeclared(collection, id, values) {
+      return routed(collection, () => writeUndeclaredValues({ prepare, run }, collection, schemaOf(collection), id, values));
+    },
   };
 }
 
-function isOperator(key: string): key is Op {
-  return Object.hasOwn(OPERATORS, key);
-}
-
-function isCondition(value: unknown): value is Record<string, unknown> {
-  if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
-  const keys = Object.keys(value);
-  return keys.length === 1 && keys[0] !== undefined && isOperator(keys[0]);
-}

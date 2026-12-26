@@ -42,5 +42,8 @@ export function maskedPersistence(db: Persistence & { readonly exclusive?: boole
     updateMany: <T extends Document>(collection: string, filter: Filter, patch: Partial<Omit<T, "id">>) => db.updateMany<T>(collection, masked(filter), row(patch)),
     deleteOne: (collection, id) => db.deleteOne(collection, maskUnstorableCharacters(id)),
     deleteMany: (collection, filter) => db.deleteMany(collection, masked(filter)),
+    undeclaredFields: (collection) => db.undeclaredFields(collection),
+    readUndeclared: (collection, id) => db.readUndeclared(collection, maskUnstorableCharacters(id)),
+    writeUndeclared: (collection, id, values) => db.writeUndeclared(collection, maskUnstorableCharacters(id), row(values)),
   };
 }

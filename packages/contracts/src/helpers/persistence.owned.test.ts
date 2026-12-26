@@ -41,6 +41,9 @@ const foreignCalls: Array<[string, (view: Persistence) => Promise<unknown>]> = [
   ["updateMany", (view) => view.updateMany("foreign_rows", {}, { name: "y" })],
   ["deleteOne", (view) => view.deleteOne("foreign_rows", "f1")],
   ["deleteMany", (view) => view.deleteMany("foreign_rows", {})],
+  ["undeclaredFields", (view) => view.undeclaredFields("foreign_rows")],
+  ["readUndeclared", (view) => view.readUndeclared("foreign_rows", "f1")],
+  ["writeUndeclared", (view) => view.writeUndeclared("foreign_rows", "f1", { name: "y" })],
 ];
 
 describe("ownedPersistence", () => {
@@ -54,7 +57,7 @@ describe("ownedPersistence", () => {
   }
 
   it("covers every method of persistence@2", () => {
-    expect(foreignCalls.map(([method]) => method).sort()).toEqual(["count", "createMany", "createOne", "deleteMany", "deleteOne", "ensureCollection", "findMany", "findOne", "updateMany", "updateOne"]);
+    expect(foreignCalls.map(([method]) => method).sort()).toEqual(["count", "createMany", "createOne", "deleteMany", "deleteOne", "ensureCollection", "findMany", "findOne", "readUndeclared", "undeclaredFields", "updateMany", "updateOne", "writeUndeclared"]);
   });
 
   it("passes the arguments and results of its own collections through unchanged", async () => {
@@ -69,6 +72,10 @@ describe("ownedPersistence", () => {
     expect(expectOk(await view.count("thing_parts", {}))).toBe(2);
     expect(expectOk(await view.updateOne("things", "t1", { name: "renamed" }))).toEqual({ id: "t1", name: "renamed" });
     expect(expectOk(await view.updateMany("thing_parts", { id: "p1" }, { thing: "t2" }))).toBe(1);
+    expectOk(await db.ensureCollection("thing_parts", {}));
+    expect(expectOk(await view.undeclaredFields("thing_parts"))).toEqual(["thing"]);
+    expectOk(await view.writeUndeclared("thing_parts", "p1", { thing: "t3" }));
+    expect(expectOk(await view.readUndeclared("thing_parts", "p1"))).toEqual({ thing: "t3" });
     expectOk(await view.deleteOne("thing_parts", "p2"));
     expect(expectOk(await view.deleteMany("thing_parts", {}))).toBe(1);
     expect(calls).toEqual([
@@ -80,6 +87,10 @@ describe("ownedPersistence", () => {
       "count:thing_parts",
       "updateOne:things",
       "updateMany:thing_parts",
+      "ensureCollection:thing_parts",
+      "undeclaredFields:thing_parts",
+      "writeUndeclared:thing_parts",
+      "readUndeclared:thing_parts",
       "deleteOne:thing_parts",
       "deleteMany:thing_parts",
     ]);

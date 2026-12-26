@@ -336,6 +336,80 @@ export function persistenceContractTests(make: () => Promise<Persistence>) {
       });
     });
 
+    describe("fields outside the schema", () => {
+      const TYPES = { note: "string", price: "number", hidden: "boolean", sold: "boolean", body: "json", tag: "json" } as const;
+      const HELD = { note: 'a "text"\nü 😀', price: -0.1, hidden: false, sold: true, body: { b: [1, { a: null }], a: "\u0000" }, tag: "5" };
+      const STORED = { note: HELD.note, price: -0.1, hidden: 0, sold: 1, body: JSON.stringify(HELD.body), tag: '"5"' };
+      const undeclare = async (): Promise<void> => {
+        expectOk(await db.ensureCollection("held", { title: "string", ...TYPES }));
+        expectOk(await db.createOne("held", { id: "1", title: "a", ...HELD }));
+        expectOk(await db.createOne("held", { id: "2", title: "b", note: "" }));
+        expectOk(await db.ensureCollection("held", { title: "string" }, { retiredFields: ["note"] }));
+      };
+
+      it("are named, retired or not, and none where every field is declared", async () => {
+        expectOk(await db.ensureCollection("held", { title: "string", ...TYPES }));
+        expect(expectOk(await db.undeclaredFields("held"))).toEqual([]);
+        await undeclare();
+        expect(expectOk(await db.undeclaredFields("held")).sort()).toEqual(Object.keys(TYPES).sort());
+        expect(expectOk(await db.findOne("held", { id: "1" }))).toEqual({ id: "1", title: "a" });
+      });
+
+      it("are read as they are stored, without those that hold nothing", async () => {
+        await undeclare();
+        expect(expectOk(await db.readUndeclared("held", "1"))).toEqual(STORED);
+        expect(expectOk(await db.readUndeclared("held", "2"))).toEqual({ note: "" });
+      });
+
+      it("take the stored form back, so that a field declared again reads the same value", async () => {
+        await undeclare();
+        const values = expectOk(await db.readUndeclared("held", "1"));
+        expectOk(await db.deleteOne("held", "1"));
+        expectOk(await db.createOne("held", { id: "1", title: "back" }));
+        expect(expectOk(await db.readUndeclared("held", "1"))).toEqual({});
+        expectOk(await db.writeUndeclared("held", "1", values));
+        expect(expectOk(await db.readUndeclared("held", "1"))).toEqual(STORED);
+        expect(expectOk(await db.readUndeclared("held", "2"))).toEqual({ note: "" });
+        expectOk(await db.ensureCollection("held", { title: "string", ...TYPES }));
+        expect(expectOk(await db.findOne("held", { id: "1" }))).toEqual({ id: "1", title: "back", ...HELD });
+      });
+
+      it("are cleared by null and kept where they are not named", async () => {
+        await undeclare();
+        expectOk(await db.writeUndeclared("held", "1", {}));
+        expectOk(await db.writeUndeclared("held", "1", { note: null, price: 7 }));
+        expect(expectOk(await db.readUndeclared("held", "1"))).toEqual({ price: 7, hidden: 0, sold: 1, body: STORED.body, tag: STORED.tag });
+      });
+
+      it("stay as they are when the document is updated", async () => {
+        await undeclare();
+        expectOk(await db.updateOne("held", "1", { title: "new" }));
+        expect(expectOk(await db.readUndeclared("held", "1"))).toEqual(STORED);
+      });
+
+      it("answer NOT_FOUND for a document that is not stored", async () => {
+        await undeclare();
+        expectErr(await db.readUndeclared("held", "none"), "NOT_FOUND");
+        expectErr(await db.writeUndeclared("held", "none", { note: "x" }), "NOT_FOUND");
+        expectErr(await db.writeUndeclared("held", "none", {}), "NOT_FOUND");
+      });
+
+      it("throw a wiring error for an unknown name, a declared one and an unknown collection", async () => {
+        await undeclare();
+        for (const name of ["never", "title", "id", "constructor"]) await expect(db.writeUndeclared("held", "1", { price: 1, [name]: "x" })).rejects.toThrow(`"${name}"`);
+        await expect(db.undeclaredFields("nowhere")).rejects.toThrow(/nowhere/);
+        await expect(db.readUndeclared("nowhere", "1")).rejects.toThrow(/nowhere/);
+        await expect(db.writeUndeclared("nowhere", "1", {})).rejects.toThrow(/nowhere/);
+        expect(expectOk(await db.readUndeclared("held", "1"))).toEqual(STORED);
+      });
+
+      it("refuse a text the store cannot give back, and write nothing then", async () => {
+        await undeclare();
+        expect(expectErr(await db.writeUndeclared("held", "1", { price: 1, note: "a\u0000b" }), "TRANSIENT").details).toMatchObject({ reason: "text-not-storable", collection: "held", field: "note" });
+        expect(expectOk(await db.readUndeclared("held", "1"))).toEqual(STORED);
+      });
+    });
+
     it("treats names that Object.prototype defines as unknown fields", async () => {
       expectOk(await seed());
       const sort: Record<string, "asc" | "desc"> = { ["constructor"]: "asc" as const };

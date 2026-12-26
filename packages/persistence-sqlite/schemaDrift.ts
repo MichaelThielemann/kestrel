@@ -47,7 +47,8 @@ export function incompatibleError(collection: string, columns: IncompatibleColum
   return failure("CONFLICT", `persistence/sqlite: ${named}. SQLite compares and sorts text and numbers in one column by type first, so the collection is not opened and the table is left as it is. Declare the field with its stored type again; to change the type, add a new field, move the values over with a migration and only then remove the old one`, { details: { collection, columns } });
 }
 
-function quoteExisting(identifier: string): string {
+/** `identifier` in double quotes for a statement, whatever characters it has; for a name that was read from the table. */
+export function quoteExisting(identifier: string): string {
   return `"${identifier.replaceAll('"', '""')}"`;
 }
 

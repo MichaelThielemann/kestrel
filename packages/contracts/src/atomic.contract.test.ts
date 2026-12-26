@@ -68,6 +68,23 @@ export function atomicScopeTests(make: () => Promise<AtomicScopeFixture>): void 
       await close();
     });
 
+    it("a rollback verdict undoes a write of undeclared fields, and a commit keeps it", async () => {
+      const { db, scope, close } = await make();
+      expectOk(await db.ensureCollection("rows", { name: "string", note: "string" }));
+      expectOk(await db.createOne<Row>("rows", { id: "a", name: "alpha", note: "before" }));
+      expectOk(await db.ensureCollection("rows", { name: "string" }));
+      for (const [verdict, note] of [["rollback", "before"], ["commit", "after"]] as const) {
+        const outcome = await scope({ pipeline: "p", group: 1 }, async () => {
+          expectOk(await db.writeUndeclared("rows", "a", { note: "after" }));
+          expect(expectOk(await db.readUndeclared("rows", "a"))).toEqual({ note: "after" });
+          return verdict;
+        });
+        expect(outcome).toEqual({ kind: "settled", verdict });
+        expect(expectOk(await db.readUndeclared("rows", "a"))).toEqual({ note });
+      }
+      await close();
+    });
+
     it("a rejection of body rolls back and re-throws the original error unchanged", async () => {
       const { db, scope, close } = await make();
       expectOk(await db.ensureCollection("rows", { name: "string" }));

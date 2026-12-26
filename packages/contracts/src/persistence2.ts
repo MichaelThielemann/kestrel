@@ -47,6 +47,9 @@ export interface CollectionOptions {
   retiredFields?: readonly string[];
 }
 
+/** A value of a field outside the schema as the store holds it: a text, the JSON text of a `json` value, a number, or 0 or 1 of a `boolean`. */
+export type StoredValue = string | number;
+
 export type PersistenceError = KestrelError<"CONFLICT" | "NOT_FOUND" | "TRANSIENT">;
 
 export interface Persistence {
@@ -71,6 +74,20 @@ export interface Persistence {
 
   deleteOne(collection: string, id: string): Promise<Result<void, PersistenceError>>;
   deleteMany(collection: string, filter: Filter): Promise<Result<number, PersistenceError>>;
+
+  /**
+   * The names of the fields `collection` still stores although its schema does not name them, given up as `retiredFields` or
+   * not. Every other method treats them as unknown fields. A provider that stores no such fields answers none.
+   */
+  undeclaredFields(collection: string): Promise<Result<string[], PersistenceError>>;
+  /** The values the document `id` holds in the {@link Persistence.undeclaredFields}; a field without a value is left out. `NOT_FOUND` when there is no such document. */
+  readUndeclared(collection: string, id: string): Promise<Result<Record<string, StoredValue>, PersistenceError>>;
+  /**
+   * Writes `values`, in the form {@link Persistence.readUndeclared} answers them, into undeclared fields of the document `id`,
+   * so that a field declared again reads the value it held; `null` clears a field, and a field not named keeps its value.
+   * `NOT_FOUND` when there is no such document; a name that is no undeclared field is a wiring error (`throw`).
+   */
+  writeUndeclared(collection: string, id: string, values: Readonly<Record<string, StoredValue | null>>): Promise<Result<void, PersistenceError>>;
 }
 
-export const PERSISTENCE = defineContract<Persistence>()("persistence@2", ["ensureCollection", "createOne", "createMany", "findOne", "findMany", "count", "updateOne", "updateMany", "deleteOne", "deleteMany"]);
+export const PERSISTENCE = defineContract<Persistence>()("persistence@2", ["ensureCollection", "createOne", "createMany", "findOne", "findMany", "count", "updateOne", "updateMany", "deleteOne", "deleteMany", "undeclaredFields", "readUndeclared", "writeUndeclared"]);

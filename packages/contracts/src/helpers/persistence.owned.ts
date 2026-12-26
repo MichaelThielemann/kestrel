@@ -1,4 +1,4 @@
-import type { CollectionOptions, Document, Filter, FindManyOptions, NewDocument, Page, PageWithoutTotal, Persistence, PersistenceError, Schema } from "../persistence2.ts";
+import type { CollectionOptions, Document, Filter, FindManyOptions, NewDocument, Page, PageWithoutTotal, Persistence, PersistenceError, Schema, StoredValue } from "../persistence2.ts";
 import type { Result } from "../errors.ts";
 
 /**
@@ -56,6 +56,18 @@ export function ownedPersistence(db: Persistence, owner: string, collections: re
     async deleteMany(collection: string, filter: Filter) {
       assertOwn(collection);
       return db.deleteMany(collection, filter);
+    },
+    async undeclaredFields(collection: string) {
+      assertOwn(collection);
+      return db.undeclaredFields(collection);
+    },
+    async readUndeclared(collection: string, id: string) {
+      assertOwn(collection);
+      return db.readUndeclared(collection, id);
+    },
+    async writeUndeclared(collection: string, id: string, values: Readonly<Record<string, StoredValue | null>>) {
+      assertOwn(collection);
+      return db.writeUndeclared(collection, id, values);
     },
   };
 }
