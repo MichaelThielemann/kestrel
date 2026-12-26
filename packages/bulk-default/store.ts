@@ -120,9 +120,9 @@ export interface Follow {
   failed: FailedRun[];
 }
 
-/** A text of an entry from the trash that was stored in another form than the trash held it. The text itself is not repeated, so the row names no content; the document holds it. */
+/** A value of an entry that was stored in another form than the action gave it or the trash held it. The value itself is not repeated, so the row names no content; the document holds it. */
 export interface EntryCorrection extends Omit<Correction, "written"> {
-  /** The language the text was brought back in; absent in a collection without languages. */
+  /** The language the value was written in; absent in a collection without languages. */
   locale?: string;
 }
 

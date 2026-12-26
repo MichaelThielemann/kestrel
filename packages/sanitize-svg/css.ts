@@ -22,35 +22,51 @@ function parseOrNull(css: string): Root | null {
   }
 }
 
-function declarationsOf(nodes: readonly ChildNode[]): CssDeclaration[] {
-  const declarations: CssDeclaration[] = [];
+/** What was read of a piece of CSS, and whether that is all of it but its comments. */
+export interface ReadCss<T> {
+  readonly read: readonly T[];
+  readonly isComplete: boolean;
+}
+
+const UNREAD = { read: [], isComplete: false } as const;
+
+const isComment = (node: ChildNode): boolean => node.type === "comment";
+
+function declarationsOf(nodes: readonly ChildNode[]): ReadCss<CssDeclaration> {
+  const read: CssDeclaration[] = [];
   for (const node of nodes) {
-    if (node.type === "decl") declarations.push({ property: node.prop.toLowerCase(), value: node.value.trim(), important: node.important === true });
+    if (node.type === "decl") read.push({ property: node.prop.toLowerCase(), value: node.value.trim(), important: node.important === true });
   }
-  return declarations;
+  return { read, isComplete: nodes.every((node) => node.type === "decl" || isComment(node)) };
 }
 
 /**
  * The declarations of a `style` attribute in source order, with lower-cased property names. A value that does not
  * parse as a declaration list yields none.
  */
-export function parseStyleAttribute(style: string): CssDeclaration[] {
+export function parseStyleAttribute(style: string): ReadCss<CssDeclaration> {
   const root = parseOrNull(style);
-  return root === null ? [] : declarationsOf(root.nodes);
+  return root === null ? UNREAD : declarationsOf(root.nodes);
 }
 
 /**
  * The top-level rules of a stylesheet whose selector list holds plain class selectors only (`.a`, `.a, .b`), in source
  * order. Other rules, @-rules and nested rules are left out; a stylesheet that does not parse yields none.
  */
-export function parseClassRules(css: string): ClassRule[] {
+export function parseClassRules(css: string): ReadCss<ClassRule> {
   const root = parseOrNull(css);
-  if (root === null) return [];
-  const rules: ClassRule[] = [];
+  if (root === null) return UNREAD;
+  const read: ClassRule[] = [];
+  let isComplete = true;
   for (const node of root.nodes) {
-    if (node.type !== "rule" || !PLAIN_CLASS_LIST.test(node.selector)) continue;
+    if (node.type !== "rule" || !PLAIN_CLASS_LIST.test(node.selector)) {
+      if (!isComment(node)) isComplete = false;
+      continue;
+    }
     const classes = node.selector.split(",").map((selector) => selector.trim().slice(1));
-    rules.push({ classes, declarations: declarationsOf(node.nodes) });
+    const declarations = declarationsOf(node.nodes);
+    if (!declarations.isComplete) isComplete = false;
+    read.push({ classes, declarations: declarations.read });
   }
-  return rules;
+  return { read, isComplete };
 }

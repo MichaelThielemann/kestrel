@@ -35,7 +35,10 @@ const LINE = {
   check: "new",
   outcome: "created",
   problems: { broken: [{ field: HOSTILE, target: "pages", id: HOSTILE }] },
-  notes: [{ reason: "corrected", document: HOSTILE, locale: HOSTILE, field: "title", value: HOSTILE, written: HOSTILE }],
+  notes: [
+    { reason: "corrected", document: HOSTILE, locale: HOSTILE, field: "title", value: HOSTILE, written: HOSTILE },
+    { reason: "corrected", document: "p1", field: "body", changes: ["disallowed-markup"], markup: { removed: [{ element: "script", count: 2 }, { element: "p", attribute: "onclick", count: 1 }, { element: HOSTILE, count: 1 }], total: 7 } },
+  ],
 };
 
 async function serve(answers: Record<string, [status: number, body: unknown]> = {}): Promise<string> {
@@ -70,6 +73,11 @@ describe("what kestrel transfer prints of a server's answers", { timeout: 60_000
     expect(lines.filter((line) => ACTING.test(line))).toEqual([]);
     expect(lines).not.toContain("import finished");
     expect(stderr).toContain("  content.pages Contact\\u001b[2J\\u000aimport finished\\u000d\\u009b31m\\u2028end: ");
+  });
+
+  it("names what cleaning took out of a text", async () => {
+    const { stdout } = await importFrom(await serve());
+    expect(stdout).toContain("  p1: corrected body without <script> (2), onclick on <p>, <Contact??2J?import?finished??31m?end> and 3 more\n");
   });
 
   it("escapes them in --json as JSON does, so a program reads them back as they are stored", async () => {

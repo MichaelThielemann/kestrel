@@ -2,8 +2,9 @@ import { z } from "zod";
 import type { Context, UploadedFile } from "@michaelthielemann/kestrel/context";
 import { defineModule } from "@michaelthielemann/kestrel/defineModule";
 import { ok } from "@michaelthielemann/kestrel/result";
+import { NOTES_CORRECTIONS, noteCorrections, pointerTo, unmergedCorrections, type CorrectedAt } from "@michaelthielemann/kestrel-contracts/helpers/corrections";
 import { verifiedMediaType } from "@michaelthielemann/kestrel-contracts/helpers/mediaType";
-import { isSvg, sanitizeSvg } from "./impl.ts";
+import { cleanSvg, isSvg } from "./impl.ts";
 
 export const configSchema = z
   .object({
@@ -21,24 +22,30 @@ export default defineModule({
     return config;
   },
 
+  attach: (_config, kestrel) => {
+    for (const warning of unmergedCorrections(kestrel.describe(), "sanitize/svg")) kestrel.warn?.(warning);
+  },
+
   steps: (config) => ({
     svg: async (ctx: Context) => {
       const files: UploadedFile[] = [];
-      for (const file of ctx.files) {
+      const corrected: CorrectedAt[] = [];
+      for (const [n, file] of ctx.files.entries()) {
         if (!isSvg(file.contentType) && !isSvg(verifiedMediaType(file.contentType, file.data))) {
           files.push(file);
           continue;
         }
         if (file.data.byteLength > config.maxBytes) return ctx.fail("PAYLOAD_TOO_LARGE", `svg exceeds ${config.maxBytes} bytes`);
-        let sanitized: string;
+        let cleaned: ReturnType<typeof cleanSvg>;
         try {
-          sanitized = sanitizeSvg(new TextDecoder("utf-8").decode(file.data));
+          cleaned = cleanSvg(new TextDecoder("utf-8").decode(file.data));
         } catch (err) {
           return ctx.fail("VALIDATION", `invalid svg: ${err instanceof Error ? err.message : String(err)}`);
         }
-        files.push({ ...file, data: new TextEncoder().encode(sanitized), contentType: "image/svg+xml" });
+        files.push({ ...file, data: new TextEncoder().encode(cleaned.svg), contentType: "image/svg+xml" });
+        if (cleaned.removed.length > 0) corrected.push({ path: pointerTo("files", n), changes: ["disallowed-markup"], markup: cleaned.removed, sent: { field: "file" } });
       }
-      return ok({ ...ctx, files });
+      return ok({ ...noteCorrections(ctx, corrected), files });
     },
   }),
 
@@ -47,7 +54,7 @@ export default defineModule({
       effect: "none",
       summary: "Sanitize uploaded SVG files, also SVG content declared as another image type (scripts, handlers, external references removed)",
       reads: ["files"],
-      writes: ["files"],
+      writes: ["files", NOTES_CORRECTIONS],
       errors: { 413: "svg too large", 400: "invalid svg" },
     },
   }),

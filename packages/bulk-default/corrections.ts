@@ -20,6 +20,6 @@ export function correctedStart(ctx: Context, request: BulkStart, kind: BulkKind)
 /** `before`, what the earlier runs of an entry corrected, with what this run `noted` in the texts of the language `locale`, without the texts themselves. */
 export function correctedWith(before: EntryCorrections | null, noted: Corrections | undefined, locale: string | undefined): EntryCorrections | null {
   if (noted === undefined) return before;
-  const corrections = noted.corrections.map(({ path, changes, removed }) => ({ path, changes, ...(removed === undefined ? {} : { removed }), ...(locale === undefined ? {} : { locale }) }));
+  const corrections = noted.corrections.map(({ path, changes, removed, markup }) => ({ path, changes, ...(removed === undefined ? {} : { removed }), ...(markup === undefined ? {} : { markup }), ...(locale === undefined ? {} : { locale }) }));
   return { corrections: [...(before?.corrections ?? []), ...corrections].slice(0, CORRECTIONS_LIMIT), total: (before?.total ?? 0) + noted.total };
 }

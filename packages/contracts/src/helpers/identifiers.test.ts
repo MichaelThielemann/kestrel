@@ -78,7 +78,7 @@ const TABLES: Array<[string, (value: string) => CorrectedValue, Row[]]> = [
 
 describe("helpers/identifiers", () => {
   it("knows these changes and no other", () => {
-    expect(CORRECTION_CHANGES).toEqual(["edge-white-space", "control-characters", "unicode-form", "address-form", "shortened"]);
+    expect(CORRECTION_CHANGES).toEqual(["edge-white-space", "control-characters", "unicode-form", "address-form", "shortened", "disallowed-markup"]);
   });
 
   describe.each(TABLES)("%s", (_name, correct, rows) => {

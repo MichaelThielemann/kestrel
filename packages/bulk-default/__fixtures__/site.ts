@@ -12,6 +12,7 @@ import authnModule from "@michaelthielemann/kestrel-authn-multi";
 import authzModule from "@michaelthielemann/kestrel-authz-roles";
 import contentModule from "@michaelthielemann/kestrel-content-default";
 import { BLOBSTORE, type Blobstore } from "@michaelthielemann/kestrel-contracts/blobstore";
+import { NOTES_CORRECTIONS, noteCorrections, pointerTo } from "@michaelthielemann/kestrel-contracts/helpers/corrections";
 import { hashPassword } from "@michaelthielemann/kestrel-contracts/helpers/password";
 import { CONTENT, type ContentDocument } from "@michaelthielemann/kestrel-contracts/content";
 import { MEDIA } from "@michaelthielemann/kestrel-contracts/media";
@@ -211,6 +212,12 @@ export async function bootSite(options: SiteOptions = {}): Promise<Site> {
         return refused === undefined ? ok(ctx) : ctx.fail(refused);
       }),
       touch: stepFactory(() => async (ctx: Context) => ok(ctx)),
+      clean: stepFactory((field: string) => async (ctx: Context) => {
+        const sent = ctx.payload[field];
+        if (typeof sent !== "string" || !sent.includes("<script>")) return ok(ctx);
+        const value = sent.replaceAll("<script>", "");
+        return ok({ ...noteCorrections(ctx, [{ path: pointerTo(field), value, changes: ["disallowed-markup"], markup: [{ element: "script", count: 1 }] }]), payload: { ...ctx.payload, [field]: value } });
+      }),
       fill: async (ctx: Context) => ok({ ...ctx, body: { title: "Filled" }, payload: { ...ctx.query, title: "Filled" } }),
       note: async (ctx: Context) => {
         delivered.push({ name: ctx.trigger.name, data: ctx.payload });
@@ -220,6 +227,7 @@ export async function bootSite(options: SiteOptions = {}): Promise<Site> {
     describe: () => ({
       hook: (when: string) => ({ effect: "read" as const, summary: `What the test does ${when} the write`, reads: ["params.id"], writes: [] }),
       touch: (what: string) => ({ effect: "write" as const, summary: `Stands for a step that changes ${what}`, reads: [], writes: [] }),
+      clean: (field: string) => ({ effect: "none" as const, summary: `Takes the scripts out of ${field}`, reads: [], writes: [`payload.${field}?`, NOTES_CORRECTIONS] }),
       fill: { effect: "read" as const, summary: "Puts another body in place of the one of the request", reads: [], writes: ["body", "payload"], input: { type: "object", additionalProperties: true } },
       note: { effect: "read" as const, summary: "Notes the event that started the run", reads: ["payload"], writes: [] },
     }),

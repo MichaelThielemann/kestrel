@@ -1,14 +1,15 @@
 import { z } from "zod";
 import "@michaelthielemann/kestrel-contracts/authn";
 import { COMPLETENESS } from "@michaelthielemann/kestrel-contracts/completeness";
+import { NOTES_CORRECTIONS, noteCorrections, pointerTo, unmergedCorrections, type CorrectedAt } from "@michaelthielemann/kestrel-contracts/helpers/corrections";
 import { VALIDATE } from "@michaelthielemann/kestrel-contracts/validate";
-import { noteCorrections, NOTES_CORRECTIONS, unmergedCorrections } from "@michaelthielemann/kestrel-contracts/helpers/corrections";
 import { stepFactory, type Context } from "@michaelthielemann/kestrel/context";
 import { defineModule } from "@michaelthielemann/kestrel/defineModule";
 import { ok } from "@michaelthielemann/kestrel/result";
 import { checkStoredWiring, checkArgument } from "./argument.ts";
 import { createValidator, type Validator } from "./impl.ts";
 import { checkHtmlWrites } from "./rawHtml.ts";
+import { correctedHtml } from "./sanitize.ts";
 
 export const configSchema = z
   .object({
@@ -47,16 +48,20 @@ export default defineModule({
   steps: (v) => ({
     sanitize: stepFactory((target: string) => {
       if (!v.targets().includes(target)) throw new Error(`validate.sanitize: no schema configured for "${target}"`);
+      const type = target.slice(0, target.indexOf("."));
       const field = target.slice(target.indexOf(".") + 1);
       return async (ctx: Context) => {
         if (!(field in ctx.payload) || ctx.payload[field] === null) return ok(ctx);
-        return ok({ ...ctx, payload: { ...ctx.payload, [field]: v.sanitize(target, ctx.payload[field]) } });
+        const corrected: CorrectedAt[] = [];
+        const cleaned = v.sanitize(target, ctx.payload[field], (path, text) => void corrected.push(...correctedHtml(pointerTo(field, ...path), text)));
+        return ok({ ...noteCorrections(ctx, corrected, ctx.params.id ?? type), payload: { ...ctx.payload, [field]: cleaned } });
       };
     }),
     sanitizeHtml: stepFactory((field: string) => async (ctx: Context) => {
       const value = ctx.payload[field];
       if (typeof value !== "string") return ok(ctx);
-      return ok({ ...ctx, payload: { ...ctx.payload, [field]: v.sanitizeHtml(value) } });
+      const cleaned = v.sanitizeHtml(value);
+      return ok({ ...noteCorrections(ctx, correctedHtml(pointerTo(field), cleaned)), payload: { ...ctx.payload, [field]: cleaned.html } });
     }),
     check: stepFactory((arg: string) => {
       const { target, field, stored } = checkArgument(arg);
@@ -84,8 +89,8 @@ export default defineModule({
   }),
 
   describe: (v) => ({
-    sanitize: (target: string) => ({ effect: "none" as const, summary: `Sanitize HTML at format:"html" positions of payload field ${target}`, reads: [], writes: [`payload.${target.slice(target.indexOf(".") + 1)}?`], input: { type: "object", additionalProperties: true }, atomicSafe: true }),
-    sanitizeHtml: (field: string) => ({ effect: "none" as const, summary: `Sanitize the HTML payload field ${field}`, reads: [], writes: [`payload.${field}?`], input: { type: "object", additionalProperties: true }, atomicSafe: true }),
+    sanitize: (target: string) => ({ effect: "none" as const, summary: `Sanitize HTML at format:"html" positions of payload field ${target}`, reads: [], writes: [`payload.${target.slice(target.indexOf(".") + 1)}?`, NOTES_CORRECTIONS], input: { type: "object", additionalProperties: true }, atomicSafe: true }),
+    sanitizeHtml: (field: string) => ({ effect: "none" as const, summary: `Sanitize the HTML payload field ${field}`, reads: [], writes: [`payload.${field}?`, NOTES_CORRECTIONS], input: { type: "object", additionalProperties: true }, atomicSafe: true }),
     check: (arg: string) => {
       const { target, field, stored } = checkArgument(arg);
       const corrects = !stored && v.targets().includes(target) && v.marksAddresses(target);

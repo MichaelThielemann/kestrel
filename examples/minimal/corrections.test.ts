@@ -228,6 +228,64 @@ describe("examples/minimal: a write that corrects a name or an address says so",
     expect(await saved("POST", "/media/folders", { path: "plain" })).not.toHaveProperty("_corrected");
   });
 
+  const prose = (...texts: string[]) => texts.map((body) => ({ type: "prose", props: { body } }));
+
+  it("names what cleaning took out of the HTML of a page, per text and without its content", async () => {
+    const page = await saved("POST", "/pages", { status: "draft", title: "Cleaned", slug: "cleaned", body: prose("<p>fine<br/></p>", '<p onclick="steal(1)">a<script>steal(2)</script></p><p onclick="steal(3)">b</p>') });
+    const expected = named({ path: "/body/1/props/body", changes: ["disallowed-markup"], markup: { removed: [{ element: "p", attribute: "onclick", count: 2 }, { element: "script", count: 1 }], total: 3 } });
+    expect(page._corrected).toEqual(expected);
+    expect(JSON.stringify(page)).not.toContain("steal");
+    const changed = await saved("PATCH", `/pages/${String(page.id)}?expectedUpdatedAt=${String(page.updatedAt)}`, { body: prose('<a href="javascript:steal(4)">c</a>') });
+    expect(changed._corrected).toEqual(named({ path: "/body/0/props/body", changes: ["disallowed-markup"], markup: { removed: [{ element: "a", attribute: "href", count: 1 }], total: 1 } }));
+  });
+
+  it("puts everything it corrected in one text in one entry", async () => {
+    const page = await saved("POST", "/pages", { status: "draft", title: "Both", slug: "both", body: prose("<p>a\u0000</p><script>1</script>") });
+    expect(page._corrected).toEqual(named({ path: "/body/0/props/body", changes: ["control-characters", "disallowed-markup"], removed: ["U+0000"], markup: { removed: [{ element: "script", count: 1 }], total: 1 } }));
+  });
+
+  it("says nothing about HTML that is only spelled another way", async () => {
+    const page = await saved("POST", "/pages", { status: "draft", title: "Spelled", slug: "spelled", body: prose("<P class=''>a<br/>b&nbsp;c</P><!-- d -->", '<a target=_blank href="/x">e</a>', "1 < 2 & 3") });
+    expect(page).not.toHaveProperty("_corrected");
+  });
+
+  it("names the first texts it cleaned in a long page and counts all of them", async () => {
+    const count = CORRECTIONS_LIMIT + 7;
+    const page = await saved("POST", "/pages", { status: "draft", title: "Long", slug: "long", body: prose(...Array.from({ length: count }, (_, i) => `<font>${i}</font>`)) });
+    const answered = boundaryCast<Corrections>(page._corrected, "json");
+    expect(answered.total).toBe(count);
+    expect(answered.corrections.map(({ path }) => path)).toEqual(Array.from({ length: CORRECTIONS_LIMIT }, (_, i) => `/body/${i}/props/body`));
+  });
+
+  it("names what it took out when a revision stored raw is restored", async () => {
+    const page = await saved("POST", "/pages", { status: "draft", title: "Raw", slug: "raw", body: prose("<p>a</p>") });
+    const revision = expectOk(await stores!.db.findMany<{ id: string; snapshot: unknown }>("revisions_entries", { documentId: String(page.id) })).items[0]!;
+    expectOk(await stores!.db.updateOne("revisions_entries", revision.id, { snapshot: JSON.parse(JSON.stringify(revision.snapshot).replace("<p>a</p>", "<iframe></iframe><p>a</p>")) }));
+    const restored = await saved("POST", `/admin/pages/${String(page.id)}/revisions/${revision.id}/restore?expectedUpdatedAt=${String(page.updatedAt)}`);
+    expect(restored._corrected).toEqual(named({ path: "/body/0/props/body", changes: ["disallowed-markup"], markup: { removed: [{ element: "iframe", count: 1 }], total: 1 } }));
+  });
+
+  const svg = (inside: string) => `<svg xmlns="http://www.w3.org/2000/svg" width="4" height="4">${inside}</svg>`;
+  const images = (...files: [name: string, type: string, data: string][]): FormData => {
+    const form = new FormData();
+    form.set("folder", "images");
+    for (const [name, type, data] of files) form.append("file", new Blob([data], { type }), name);
+    return form;
+  };
+
+  it("names what it took out of an uploaded SVG, by the place of the file", async () => {
+    const drawn = await saved("POST", "/media", undefined, images(["drawn.svg", "image/svg+xml", svg('<rect width="1" height="1" onload="steal(1)"/><script>steal(2)</script>')]));
+    expect(drawn._corrected).toEqual(named({ path: "/files/0", changes: ["disallowed-markup"], markup: { removed: [{ element: "rect", attribute: "onload", count: 1 }, { element: "script", count: 1 }], total: 2 } }));
+    expect(await saved("POST", "/media", undefined, images(["plain.svg", "image/svg+xml", svg('<style>.a{fill:red}</style><rect class="a" width="2" height="1" style="stroke:blue"/>')]))).not.toHaveProperty("_corrected");
+  });
+
+  it("names of several files only those that are stored, each at its place", async () => {
+    const evil = (n: number) => svg(`<rect width="${n}" height="1"/><script>steal()</script>`);
+    const several = await saved("POST", "/media", undefined, images(["one.svg", "image/svg+xml", evil(5)], ["page.html", "text/html", "<p>refused</p>"], ["three.svg", "image/svg+xml", evil(6)]));
+    expect(several.errors).toMatchObject([{ filename: "page.html" }]);
+    expect(boundaryCast<Corrections>(several._corrected, "json").corrections.map(({ path }) => path)).toEqual(["/files/0", "/files/2"]);
+  });
+
   it("refuses a folder name that is empty or leads upwards after the correction", async () => {
     for (const path of [" ", " / ", "\u0007.\u0007.", "a b"]) expect((await request("POST", "/media/folders", { path })).status, JSON.stringify(path)).toBe(400);
   });

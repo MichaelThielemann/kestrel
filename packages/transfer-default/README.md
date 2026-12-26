@@ -257,12 +257,14 @@ written. An import keeps the workflow's ordinary rules.
 
 <a id="corrected-names"></a>**Corrected names and addresses.** An import corrects a user name, a role name, a redirect
 address, a folder name and the name of a medium as any other write does (see [api.md](../../docs/api.md#corrected-values)). A
-correction is a note of the entry, `{ reason: "corrected", document, field, value, written, path, changes, removed }`:
+correction is a note of the entry, `{ reason: "corrected", document, field, value, written, path, changes, removed, markup }`:
 `value` is the one of the file and `written` the stored one, each left out when it is longer than 1024 characters, and
-`path`, `changes` and `removed` are those of `_corrected`. The outcome of the entry stays what it is.
+`path`, `changes`, `removed` and `markup` are those of `_corrected`. The outcome of the entry stays what it is.
 
 A text of the content or of a medium stays as the file has it, other than U+0000 and a surrogate without its partner, which
-no text column holds. They are removed, and the note names the place and the characters.
+no text column holds. They are removed, and the note names the place and the characters. HTML of the content and an SVG file
+are cleaned as in a save and an upload. The note then has the change `disallowed-markup` and names in `markup` what was taken
+out (see [Removed markup](../../docs/api.md#removed-markup)), without `value` and `written`; for a file its `field` is `file`.
 
 The notes name the first 50 corrections of an entry, in the order the file holds them. When there are more, one last note
 gives the exact number of all and how many values have each change; a value with two changes counts for both:

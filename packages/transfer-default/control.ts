@@ -18,7 +18,7 @@ const DAY_MS = 86_400_000;
 
 /** One entry of a job's report. */
 /** A note as the report answers it. The members beside those of the line belong to the reasons `corrected` and `corrected-more`. */
-export type ReportNote = TransferReportLine & Partial<Pick<CorrectedLine, "path" | "changes" | "removed">> & Partial<Pick<CorrectedMoreLine, "total" | "counts">>;
+export type ReportNote = TransferReportLine & Partial<Pick<CorrectedLine, "path" | "changes" | "removed" | "markup">> & Partial<Pick<CorrectedMoreLine, "total" | "counts">>;
 
 export interface ReportEntry {
   entry: number;

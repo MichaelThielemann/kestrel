@@ -19,6 +19,8 @@ import eventsInmemory from "@michaelthielemann/kestrel-events-inmemory";
 import mediaModule from "@michaelthielemann/kestrel-media-default";
 import persistenceModule from "@michaelthielemann/kestrel-persistence-sqlite";
 import redirectsModule from "@michaelthielemann/kestrel-redirects-default";
+import sanitizeSvgModule from "@michaelthielemann/kestrel-sanitize-svg";
+import validateModule from "@michaelthielemann/kestrel-validate-jsonschema";
 import type { ReportEntry } from "./control.ts";
 import { deriveTransferPipelines, moduleOfSteps, type TransferRoute } from "./derive.ts";
 import module from "./module.ts";
@@ -44,13 +46,16 @@ const signIn = defineModule({
 const SIGNED = ["authn.requireUser", "authz.requireRole"];
 const SAVE: PipelineDefinition[] = [
   definePipeline({ name: "setRedirects", steps: [...SIGNED, "authz.require:redirects.write", "redirects.validate", { atomic: ["content.set:redirects"] }, "redirects.export"] }),
-  definePipeline({ name: "uploadMedia", steps: [...SIGNED, "authz.require:media.write", "media.upload"] }),
+  definePipeline({ name: "uploadMedia", steps: [...SIGNED, "authz.require:media.write", "sanitize.svg", "media.upload"] }),
+  ...["create", "update"].map((write) => definePipeline({ name: `${write}Note`, steps: [...SIGNED, "authz.require:notes.write", "validate.check:notes.body", "validate.sanitize:notes.body", { atomic: [`content.${write}:notes`] }] })),
   definePipeline({ name: "updateMedia", steps: [...SIGNED, "authz.require:media.write", "media.update"] }),
   definePipeline({ name: "createUser", steps: [...SIGNED, "authz.require:users.manage", "authz.validateRoles:roles", "authn.createUser"] }),
   definePipeline({ name: "updateUser", steps: [...SIGNED, "authz.require:users.manage", "authz.validateRoles:roles", { atomic: ["authn.updateUser"] }] }),
 ];
 const ROUTES: TransferRoute[] = [
   { pipeline: "importSetRedirects", save: "setRedirects", kind: "set", collection: "redirects" },
+  { pipeline: "importCreateNote", save: "createNote", kind: "create", collection: "notes" },
+  { pipeline: "importUpdateNote", save: "updateNote", kind: "update", collection: "notes" },
   { pipeline: "importMedia", save: "uploadMedia", kind: "upload" },
   { pipeline: "importMediaDetails", save: "updateMedia", kind: "details" },
   { pipeline: "importUser", save: "createUser", kind: "user" },
@@ -63,6 +68,7 @@ const READ: PipelineDefinition[] = [
   definePipeline({ name: "recordMoves", steps: ["redirects.recordMoves"] }),
   definePipeline({ name: "removeAutoRedirect", steps: ["redirects.removeAuto"] }),
   definePipeline({ name: "getMedia", steps: ["media.get"] }),
+  definePipeline({ name: "getNote", steps: ["content.get:notes"] }),
   definePipeline({ name: "getUser", steps: ["authn.getUser"] }),
   definePipeline({ name: "createUpload", steps: ["test.as", "transfer.createUpload"] }),
   definePipeline({ name: "uploadPart", steps: ["test.as", "transfer.uploadPart"] }),
@@ -82,13 +88,15 @@ afterEach(async () => {
 });
 
 async function boot(): Promise<Kestrel> {
-  const derived = deriveTransferPipelines(SAVE, ROUTES, { moduleOf: moduleOfSteps([{ name: "authz/roles", steps: ["authz.requireRole", "authz.require", "authz.validateRoles"] }, { name: "redirects/default", steps: ["redirects.correct", "redirects.validate"] }]) });
+  const derived = deriveTransferPipelines(SAVE, ROUTES, { moduleOf: moduleOfSteps([{ name: "authz/roles", steps: ["authz.requireRole", "authz.require", "authz.validateRoles"] }, { name: "redirects/default", steps: ["redirects.correct", "redirects.validate"] }, { name: "validate/jsonschema", steps: ["validate.check", "validate.sanitize"] }, { name: "sanitize/svg", steps: ["sanitize.svg"] }]) });
   const modules = {
     "@michaelthielemann/kestrel-persistence-sqlite": { module: persistenceModule, config: { file: ":memory:" } },
     "./blobstore.ts": { module: blobstore, config: {} },
-    "@michaelthielemann/kestrel-content-default": { module: contentModule, config: { locales: ["de"], defaultLocale: "de", types: { redirects: { kind: "single", fields: { rules: "json" } } } } },
+    "@michaelthielemann/kestrel-content-default": { module: contentModule, config: { locales: ["de"], defaultLocale: "de", types: { redirects: { kind: "single", fields: { rules: "json" } }, notes: { kind: "multi", fields: { title: "text", body: "json" } } } } },
+    "@michaelthielemann/kestrel-validate-jsonschema": { module: validateModule, config: { schemas: { "notes.body": { type: "array", items: { type: "object", properties: { text: { type: "string", format: "html" } } } } } } },
+    "@michaelthielemann/kestrel-sanitize-svg": { module: sanitizeSvgModule, config: {} },
     "@michaelthielemann/kestrel-redirects-default": { module: redirectsModule, config: {} },
-    "@michaelthielemann/kestrel-media-default": { module: mediaModule, config: { locales: ["de"], defaultLocale: "de" } },
+    "@michaelthielemann/kestrel-media-default": { module: mediaModule, config: { locales: ["de"], defaultLocale: "de", deniedTypes: [] } },
     "@michaelthielemann/kestrel-authz-roles": { module: authzModule, config: { roles: { admin: ["*"], editor: ["media.*"] } } },
     "@michaelthielemann/kestrel-authn-multi": { module: authnModule, config: {} },
     "./signIn.ts": { module: signIn, config: {} },
@@ -114,20 +122,23 @@ const record = (value: unknown): Record<string, unknown> => boundaryCast<Record<
 
 const USER = "1a1a1a1a-0000-4000-8000-00000000001a";
 const ITEM = "0e0e0e0e-0000-4000-8000-00000000000e";
+const NOTE = "0d0d0d0d-0000-4000-8000-00000000000d";
 const PDF = encode("%PDF-1.4\n");
 
 type FileTexts = Record<string, Record<string, unknown>>;
 
-function transferFile({ locales = {}, rules = [{ from: "/a", to: "/b" }, { from: "c ", to: "/d" }], roles = ["editor "], active = true, filename = "plan.pdf" }: { locales?: FileTexts; rules?: Array<Record<string, unknown>>; roles?: string[]; active?: boolean; filename?: string } = {}): Uint8Array {
-  const item = { id: ITEM, file: "files/0", filename, folder: " plans //2026", contentType: "application/pdf", checksum: sha(PDF), provenance: null, locales };
+function transferFile({ locales = {}, rules = [{ from: "/a", to: "/b" }, { from: "c ", to: "/d" }], roles = ["editor "], active = true, filename = "plan.pdf", image, note }: { image?: string; note?: Record<string, unknown>; locales?: FileTexts; rules?: Array<Record<string, unknown>>; roles?: string[]; active?: boolean; filename?: string } = {}): Uint8Array {
+  const stored = image === undefined ? PDF : encode(image);
+  const item = { id: ITEM, file: "files/0", filename, folder: " plans //2026", contentType: image === undefined ? "application/pdf" : "image/svg+xml", checksum: sha(stored), provenance: null, locales };
   const files: Record<string, Uint8Array> = {
     "content/redirects.jsonl": encode(`${JSON.stringify({ locales: { de: { rules } } })}\n`),
     "media.jsonl": encode(`${JSON.stringify(item)}\n`),
     "users.jsonl": encode(`${JSON.stringify({ id: USER, username: "Ma\u0007x", roles, active })}\n`),
-    "files/0": PDF,
+    "files/0": stored,
+    ...(note === undefined ? {} : { "content/notes.jsonl": encode(`${JSON.stringify({ id: NOTE, locales: { de: note } })}\n`) }),
   };
   const members = Object.fromEntries(Object.entries(files).map(([name, data]) => [name, { sha256: sha(data), bytes: data.length }]));
-  const areas = { content: { redirects: { kind: "single", fields: { rules: "json" }, locales: ["de"], count: 1 } }, media: { count: 1 }, users: { count: 1 } };
+  const areas = { content: { redirects: { kind: "single", fields: { rules: "json" }, locales: ["de"], count: 1 }, ...(note === undefined ? {} : { notes: { kind: "multi", fields: { title: "text", body: "json" }, locales: ["de"], count: 1 } }) }, media: { count: 1 }, users: { count: 1 } };
   const manifest = { format: "kestrel-transfer", formatVersion: 1, kestrelVersion: "6.1.0", createdAt: "2026-12-01T10:00:00.000Z", areas, members };
   return zipSync({ "manifest.json": encode(JSON.stringify(manifest)), ...files }, { level: 0 });
 }
@@ -220,6 +231,32 @@ describe("transfer/default importing names and addresses that are stored in anot
     expect((await (await checked(booted, user, transferFile({ filename }))).report()).find(({ area }) => area === "media")).toMatchObject({ check: "unchanged" });
   });
 
+  it("names what cleaning took out of a text and of a file, and repeats neither", async () => {
+    const booted = await boot();
+    const markup = (...removed: Array<{ element: string; attribute?: string; count: number }>) => ({ removed, total: removed.length });
+    const file = transferFile({
+      filename: "a plan.svg",
+      image: '<svg xmlns="http://www.w3.org/2000/svg"><rect onload="steal()"/></svg>',
+      note: { title: "A\u0000", body: [{ text: "<p>fine<br></p>" }, { text: "<p>a\u0000</p><script>steal()</script>" }] },
+    });
+    const { run, report, confirm } = await checked(booted, await seededUser(booted), file);
+    expect((await report()).flatMap(({ notes }) => notes)).toEqual([]);
+    await confirm();
+    const entries = await report();
+    expect(entries.map(({ failure }) => failure)).toEqual(entries.map(() => null));
+    expect(entries.find(({ collection }) => collection === "notes")?.notes).toEqual([
+      { reason: "corrected", document: NOTE, field: "title", value: "A\u0000", written: "A", path: "/title", changes: ["control-characters"], removed: ["U+0000"] },
+      { reason: "corrected", document: NOTE, field: "body", path: "/body/1/text", changes: ["control-characters", "disallowed-markup"], removed: ["U+0000"], markup: markup({ element: "script", count: 1 }) },
+    ]);
+    expect(entries.find(({ area }) => area === "media")?.notes).toEqual([
+      { reason: "corrected", document: ITEM, field: "file", path: "/files/0", changes: ["disallowed-markup"], markup: markup({ element: "rect", attribute: "onload", count: 1 }) },
+      { reason: "corrected", document: ITEM, field: "filename", value: "a plan.svg", written: "a-plan.svg", path: "/files/0/filename", changes: ["address-form"] },
+      { reason: "corrected", document: ITEM, field: "folder", value: " plans //2026", written: "plans/2026", path: "/folder", changes: ["edge-white-space", "address-form"] },
+    ]);
+    expect(JSON.stringify(entries)).not.toContain("steal");
+    expect(await run("getNote", { params: { id: NOTE } })).toMatchObject({ title: "A", body: [{ text: "<p>fine<br /></p>" }, { text: "<p>a</p>" }] });
+  });
+
   it("finds nothing changed in a file whose corrected values are the stored ones, in every area", async () => {
     const booted = await boot();
     const user = await seededUser(booted);
@@ -277,7 +314,7 @@ describe("transfer/default importing names and addresses that are stored in anot
   it("answers every correction in the pipelines it derives", async () => {
     const manifest = (await boot()).describe();
     const correcting = manifest.pipelines.filter(({ steps }) => steps.some(({ description }) => description.writes.includes("corrections?"))).map(({ name }) => name);
-    expect(correcting).toEqual(expect.arrayContaining(["importSetRedirects", "importMedia", "importUser", "importUpdateUser"]));
+    expect(correcting).toEqual(expect.arrayContaining(["importSetRedirects", "importCreateNote", "importUpdateNote", "importMedia", "importUser", "importUpdateUser"]));
     expect(unmergedCorrections(manifest)).toEqual([]);
   });
 });

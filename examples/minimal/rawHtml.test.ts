@@ -140,9 +140,10 @@ describe("a pipeline that stores a field marked as HTML without validate.sanitiz
       const outcome = await refusal({ steps: { writeNote: list } });
       expect(outcome).toContain('pipeline "writeNote"');
       expect(outcome).toContain('the field "body" of "notes"');
-      expect(await findings({ steps: { writeNote: advised(list, outcome) } })).toEqual([]);
+      const unanswered = list.at(-1) === "validate.sanitize:notes.body" ? ["corrections-not-answered"] : [];
+      expect((await findings({ steps: { writeNote: advised(list, outcome) } })).map(({ check }) => check)).toEqual(unanswered);
       expect(outcome).toContain("name the field with the reason in rawHtml of validate-jsonschema");
-      expect((await findings({ steps: { writeNote: list }, rawHtml: { "notes.body": "written by our own form builder only" } })).map(({ check }) => check)).toEqual(["raw-html"]);
+      expect((await findings({ steps: { writeNote: list }, rawHtml: { "notes.body": "written by our own form builder only" } })).map(({ check }) => check)).toEqual([...unanswered, "raw-html"]);
     });
   }
 

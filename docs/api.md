@@ -207,8 +207,8 @@ without Nuxt: [`../examples/h3`](../examples/h3).
   folder name are stored without control characters and without white space at their edges, and a file name in the form
   its address takes, in which a control character inside the name leaves a `-`. A text is stored as it was sent, other
   than U+0000 and a surrogate without its partner, which no text column holds: they are removed from a text field and
-  from every text inside a JSON field. The answer of the write holds the stored value, and names what was changed in
-  `_corrected`, which is absent when nothing was:
+  from every text inside a JSON field. HTML and SVG are cleaned by an allowlist. The answer of the write holds the stored
+  value, and names what was changed in `_corrected`, which is absent when nothing was:
 
   ```json
   "_corrected": {
@@ -220,17 +220,19 @@ without Nuxt: [`../examples/h3`](../examples/h3).
   }
   ```
 
-  Every write that corrects a value answers this form. `corrections` holds the first 50 in the order of the sent body,
-  and `total` is the exact number of all; a client that shows the list says how many it leaves out when `total` is
-  greater. `path` is a JSON Pointer into the sent body; the name of an uploaded file has `/files/<n>/filename`, with `n`
-  the place of the file in the request, from 0, also when only one is sent. `written` is the stored value; it is absent
-  when that is longer than 1024 characters, and the document in the answer then holds it. `changes` holds one or more of
+  Every write that corrects a value answers this form. `corrections` holds the first 50 in the order of the sent body, one
+  for each corrected value, and `total` is the exact number of all; a client that shows the list says how many it leaves out
+  when `total` is greater. `path` is a JSON Pointer into the sent body; an uploaded file has `/files/<n>` and its name
+  `/files/<n>/filename`, with `n` the place of the file in the request, from 0, also when only one is sent. `written` is the
+  stored value; it is absent when that is longer than 1024 characters and when `changes` holds `disallowed-markup`, and the
+  document in the answer then holds it. `changes` holds one or more of
   `edge-white-space`, `control-characters`, `unicode-form` (a name was put in Unicode NFC), `address-form` (a slash
   added at the start or removed at the end of an address inside the site, an empty part of a folder name removed, or a
   file name put in ASCII letters, digits, `.`, `_` and `-` with the extension of its type) and `shortened` (a part of a
   file name was lost: what it has over 200 characters in that form was cut off in front of its extension, or a letter
-  has no form in ASCII, as in a name in Chinese or Cyrillic). Most uploads have an `address-form`; an upload of several
-  files names the shortened ones first. `removed` names the control characters that were removed, each once and at most
+  has no form in ASCII, as in a name in Chinese or Cyrillic) and `disallowed-markup` (cleaning took something out of HTML or
+  SVG, see [below](#removed-markup)). Most uploads have an `address-form`; an upload of several
+  files names those that lost markup first and the shortened ones after them. `removed` names the control characters that were removed, each once and at most
   16, and is there exactly when `changes` holds `control-characters`. In a name, a file name or an address these are
   U+0000 to U+001F with tab and line break, U+007F to U+009F, U+FFFE, U+FFFF and a surrogate without its partner, in a
   text only U+0000 and such a surrogate, which is named by its number, such as `U+D83D`. A value nothing is left of is
@@ -243,7 +245,27 @@ without Nuxt: [`../examples/h3`](../examples/h3).
   back: a closed body schema refuses it with 400. The report of an import names the same first 50 per entry and then the
   number of all, see [Corrected names and addresses](../packages/transfer-default/README.md#corrected-names). A bulk job
   answers nobody while it runs: `bulk.job` names per entry in `corrected` the place and the kind of what its run corrected,
-  without the value, see the [README of `bulk-default`](../packages/bulk-default/README.md).
+  with the names of removed markup and without the value, see the [README of `bulk-default`](../packages/bulk-default/README.md).
+- <a id="removed-markup"></a>**Removed markup**: when cleaning takes an element, an attribute or an address out of HTML or
+  SVG, the correction of that text or file has the change `disallowed-markup` and a `markup`, which names what is gone and
+  never what it held:
+
+  ```json
+  {
+    "path": "/body/3/props/body",
+    "changes": ["disallowed-markup"],
+    "markup": { "removed": [{ "element": "script", "count": 1 }, { "element": "a", "attribute": "href", "count": 2 }], "total": 3 }
+  }
+  ```
+
+  An entry without `attribute` counts elements that were taken out, one with it counts attributes of elements that stay; an
+  address that is not allowed is an attribute, `href` or `src`. `removed` holds the first 16 names, `total` is the number of
+  all elements and attributes. The names come from what was sent: one has at most 64 characters, and `?` stands for each that is not an ASCII
+  letter, a digit, `:`, `.`, `_` or `-`; escape them like any other text. The text inside a removed element stays, other
+  than that of `script`, `style`, `textarea`, `option` and `xmp`, and in SVG also of `foreignObject`. A tag that is not
+  closed at the end of a text, as in `<a href="/x>link</a>`, counts as a removed element, and everything from it on is gone.
+  Another spelling of the same HTML is no correction, such as `<br/>` for `<br>`, other quotes, an empty `class=""` or the
+  `rel` a link gets, and neither are comments.
 - <a id="length-limits"></a>**Length limits**: each kind of value has one greatest length on every way that writes it. The
   numbers are in `LENGTH_LIMITS` of `@michaelthielemann/kestrel-contracts/helpers/length-limits`, which a browser can load
   as well:
@@ -282,7 +304,7 @@ Every input is validated in the backend — type, shape, an allowlist of permitt
 
 - **HTML-capable fields** (pagebuilder blocks, SVG uploads) are additionally sanitized against an
   allowlist: `validate.sanitize` at positions with `format: "html"`, `validate.sanitizeHtml` for
-  whole rich-text fields, `sanitize.svg` for SVG.
+  whole rich-text fields, `sanitize.svg` for SVG. The answer names [what was removed](#removed-markup).
 - **Plain-text fields** (e.g. `alt`/`title`/`description`, navigation labels) are only validated —
   length, no control characters, allowed structure — and escaped on output. They are deliberately
   *not* sanitized: an HTML sanitizer would corrupt legitimate text such as `5 < 6`.
@@ -385,7 +407,7 @@ preset therefore always passes absolute paths.
 `validate.check` again: an invalid body is rejected before anything is sanitized, and the
 sanitized body is checked against the schema again before saving. Sanitizing runs on strings at
 schema positions with `format: "html"` (the rich-text fields of the block library) — the response
-contains the sanitized HTML. A pipeline that stores such a field without the check and the step stops the start, unless `rawHtml` of
+contains the sanitized HTML and names in `_corrected` each text something [was removed](#removed-markup) from. A pipeline that stores such a field without the check and the step stops the start, unless `rawHtml` of
 `validate-jsonschema` states the field with a reason; its HTML is then stored as it was sent.
 
 Allowed by the sanitizer: text/list/table tags (`p br hr h1–h6 blockquote pre code em strong b i u
@@ -719,8 +741,8 @@ denied one (`mediaTypeMatches`/`mediaTypeAllowed` in `@michaelthielemann/kestrel
 for any client that checks a type before uploading). **SVG** is sanitized on upload
 (`sanitize.svg` before `media.upload`): `script`, `style` (its plain class rules and the `style` attributes
 become presentation attributes, see `sanitize-svg`'s README), event handlers, `foreignObject`, `image`
-and external `href`/`xlink:href` are removed, only internal references (`#id`) survive; the XML
-prolog and comments are dropped; > 2 MB → 413 (`PAYLOAD_TOO_LARGE`), no `<svg>` root → 400
+and external `href`/`xlink:href` are removed, only internal references (`#id`) survive, and `_corrected` names
+[what was removed](#removed-markup) from which file; the XML prolog and comments are dropped; > 2 MB → 413 (`PAYLOAD_TOO_LARGE`), no `<svg>` root → 400
 (`VALIDATION`). Sanitized SVGs are served `inline` on `GET /media/:id/file` and `GET /media/:id/:name`
 (`http.inlineTypes: ["image/svg+xml"]`), every other non-image type remains `attachment`. The two
 are linked: `image/svg+xml` in `http.inlineTypes` without a module that registers `sanitize.svg`

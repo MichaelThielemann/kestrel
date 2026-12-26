@@ -3,7 +3,7 @@ import { createContext, type Context } from "@michaelthielemann/kestrel/context"
 import type { StepDescription } from "@michaelthielemann/kestrel/defineModule";
 import { validateSchema } from "@michaelthielemann/kestrel/schema";
 import type { TransferReportLine } from "../transferContext.ts";
-import { CORRECTED_OUTPUT, CORRECTION_CHANGES, CORRECTIONS_LIMIT, correctedOutput, noteCorrections, NOTES_CORRECTIONS, pointerTo, unmergedCorrections, withCorrections, WRITTEN_LIMIT, type CorrectedAt, type Correction, type CorrectionChange } from "./corrections.ts";
+import { CORRECTED_OUTPUT, CORRECTION_CHANGES, CORRECTIONS_LIMIT, correctedOutput, noteCorrections, NOTES_CORRECTIONS, pointerTo, unmergedCorrections, withCorrections, withoutCorrections, WRITTEN_LIMIT, type CorrectedAt, type Correction, type CorrectionChange } from "./corrections.ts";
 import { controlCharactersIn, removedCharacters } from "./text-characters.ts";
 
 const NAME = { path: "/username", value: "max", changes: ["edge-white-space" as const] };
@@ -129,6 +129,66 @@ describe("noting and answering corrections", () => {
     const { ctx, lines } = importing();
     noteCorrections(ctx, many(0, CORRECTIONS_LIMIT));
     expect(lines.map(({ reason }) => reason)).toEqual(Array.from({ length: CORRECTIONS_LIMIT }, () => "corrected"));
+  });
+
+  const cleaned = (path: string, ...parts: Array<[element: string, attribute?: string]>): CorrectedAt => ({
+    path,
+    value: "<p>kept</p>",
+    changes: ["disallowed-markup"],
+    markup: parts.map(([element, attribute]) => ({ element, ...(attribute === undefined ? {} : { attribute }), count: 1 })),
+  });
+
+  it("names what cleaning took out of a text and repeats neither the text sent nor the one stored", () => {
+    const { ctx, lines } = importing({ body: "<p onclick='steal()'>kept</p><script>steal()</script>" });
+    const markup = { removed: [{ element: "p", attribute: "onclick", count: 1 }, { element: "script", count: 1 }], total: 2 };
+    const noted = noteCorrections(ctx, [cleaned("/body", ["p", "onclick"], ["script"])]);
+    const { _corrected: answered } = withCorrections(noted, {});
+    expect(answered).toEqual({ corrections: [{ path: "/body", changes: ["disallowed-markup"], markup }], total: 1 });
+    expect(validateSchema(CORRECTED_OUTPUT, { _corrected: answered })).toEqual([]);
+    expect(lines).toEqual([{ reason: "corrected", document: "p1", field: "body", path: "/body", changes: ["disallowed-markup"], markup }]);
+  });
+
+  const NUL = { changes: ["control-characters" as const], removed: ["U+0000"] };
+  const markup = { removed: [{ element: "script", count: 1 }], total: 1 };
+
+  it("makes one entry of what several steps corrected in the same place, and counts the place once", () => {
+    const steps: CorrectedAt[][] = [[cleaned("/body", ["script"]), { path: "/title", value: "t", changes: ["edge-white-space"] }], [{ path: "/body", value: "<p>kept</p>", ...NUL }]];
+    const expected = { corrections: [{ path: "/body", changes: ["control-characters", "disallowed-markup"], removed: ["U+0000"], markup }, { path: "/title", written: "t", changes: ["edge-white-space"] }], total: 2 };
+    for (const order of [steps, [...steps].reverse()]) {
+      const { ctx, lines } = importing({ body: "sent", title: " t" });
+      const noted = order.reduce<Context>((all, list) => noteCorrections(all, list), ctx);
+      expect(withCorrections(noted, {})).toEqual({ _corrected: expected });
+      expect(lines.filter((line) => "path" in line && line.path === "/body").at(-1)).toEqual({ reason: "corrected", document: "p1", field: "body", ...expected.corrections[0] });
+    }
+    expect(withCorrections(noteCorrections(context({ body: "sent" }), steps.flat()), {})).toEqual({ _corrected: expected });
+  });
+
+  it("takes the stored value from the last step that corrected a place", () => {
+    const steps: CorrectedAt[][] = [[{ path: "/name", value: "a b", changes: ["edge-white-space"] }], [{ path: "/name", value: "a-b", changes: ["address-form", "edge-white-space"] }]];
+    const { ctx, lines } = importing({ name: " a b" });
+    const noted = steps.reduce<Context>((all, list) => noteCorrections(all, list), ctx);
+    const one = { path: "/name", written: "a-b", changes: ["edge-white-space", "address-form"] };
+    expect(withCorrections(noted, {})).toEqual({ _corrected: { corrections: [one], total: 1 } });
+    expect(lines).toEqual([
+      { reason: "corrected", document: "p1", field: "name", value: " a b", path: "/name", written: "a b", changes: ["edge-white-space"] },
+      { reason: "corrected", document: "p1", field: "name", ...one },
+    ]);
+  });
+
+  it("counts a place once and each change of it once, also beyond the limit", () => {
+    const { ctx, lines } = importing();
+    const places = CORRECTIONS_LIMIT + 30;
+    const noted = noteCorrections(noteCorrections(ctx, many(0, places)), many(20, places, ["edge-white-space", "address-form"]));
+    expect(withCorrections(noted, {})._corrected?.total).toBe(places + 20);
+    expect(lines.at(-1)).toMatchObject({ reason: "corrected-more", total: places + 20, counts: { "edge-white-space": places + 20, "address-form": places } });
+  });
+
+  it("takes back what was noted about a place where nothing is stored", () => {
+    const noted = noteCorrections(context({ folder: " a" }), [cleaned("/files/0", ["script"]), cleaned("/files/1", ["script"]), { path: "/folder", value: "a", changes: ["edge-white-space"] }]);
+    expect(withCorrections(withoutCorrections(noted, ["/files/1", "/files/7"]), {})._corrected).toEqual({ corrections: [{ path: "/folder", written: "a", changes: ["edge-white-space"] }, { path: "/files/0", changes: ["disallowed-markup"], markup }], total: 2 });
+    expect(withCorrections(withoutCorrections(noted, ["/files/1", "/files/0", "/folder"]), {})).toEqual({});
+    expect(withoutCorrections(noted, ["/other"])).toBe(noted);
+    expect(withoutCorrections(context(), ["/files/0"])).not.toHaveProperty("corrections");
   });
 
   it("escapes a field name in a pointer", () => {

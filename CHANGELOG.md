@@ -861,7 +861,7 @@ section and later are checked against the rule reference.
   `from` and `to` of a redirect and a folder name are stored without control characters and without white space at the
   edges. User and role names are stored in Unicode NFC, an address inside the site with a slash at the start, a `from`
   without slashes at the end and a folder name without empty parts. The answer of the write names what was changed in
-  `_corrected: { corrections: [{ path, written?, changes, removed? }], total }`, the first 50 one by one. 6.x stored a
+  `_corrected: { corrections: [{ path, written?, changes, removed?, markup? }], total }`, the first 50 one by one. 6.x stored a
   control character in a user name and a redirect as it was sent, and answered `400` for `"editor "`, for a control
   character in a role name, a redirect or a folder name and for a space at the edge of a folder part. A `from` or `to` of
   slashes and white space only, such as `/ /`, answers `400` with the reason `only-slashes`. A client that refuses unknown
@@ -974,8 +974,14 @@ section and later are checked against the rule reference.
   boot about a pipeline that corrects a value and does not say so (`corrections-not-answered`, `corrections-cut`,
   `corrections-not-reported`). See
   `docs/pipelines.md` § Correcting a Value and Saying So.
+- `validate-jsonschema`, `sanitize-svg`, `contracts`: the answer of a write names each text and each uploaded SVG that cleaning took an
+  element, an attribute or an address out of, in `_corrected` with the change `disallowed-markup` and a `markup` that holds the
+  names of what is gone and their number, never what they held. 6.x changed them without a word. An import names it in the
+  report of the entry, `kestrel transfer import` prints it, and a bulk job names it per entry in `corrected` of `bulk.job`. The two modules
+  warn at boot as the others do about a pipeline that does not say it. `helpers/markup` counts what a cleaning step of your own takes out,
+  and `withoutCorrections` takes back what was noted about a part of the request that is not stored. See `docs/api.md` § Removed markup.
 - `transfer-default`: the report of an import names each corrected name and address as a note with the reason `corrected`,
-  the value of the file, the stored one and the `path`, `changes` and `removed` of `_corrected`, the first 50 of an entry one by
+  the value of the file, the stored one and the `path`, `changes`, `removed` and `markup` of `_corrected`, the first 50 of an entry one by
   one and then, with the reason `corrected-more`, the number of all in `total` and that of each change in `counts`. The check pass compares the corrected values. For redirects it runs the new step `redirects.correct`,
   which refuses none; a rule no save takes ends in the import as `failed`.
 - `authz-roles`, `authn-multi`: a role name in the config, or a name in `bootstrap`, that is stored in another form than it
@@ -1621,8 +1627,8 @@ section and later are checked against the rule reference.
   job that ended with failures or stopped. A route of kind `restore` brings deleted documents back from the trash, each with its
   translations, and a selection of kind `job` takes a bulk delete back: exactly the documents that job deleted. Content that
   somebody wrote in the language of a translation meanwhile is not overwritten: the translation stays in the trash. `bulk.job`
-  answers in `corrected` the entries of which a restore removed U+0000 or a surrogate without its partner, each with
-  `_corrected` as a single write answers it, with the language and without the text. The collections `bulk_jobs` and
+  answers in `corrected` the entries of which a restore removed U+0000 or a surrogate without its partner, or a change cleaned HTML of
+  the body, each with `_corrected` as a single write answers it, with the language and without the text. The collections `bulk_jobs` and
   `bulk_entries` hold no title and no time per entry; a job is removed seven days after its end. See
   `packages/bulk-default/README.md`.
 - `presence-memory` (new package `@michaelthielemann/kestrel-presence-memory`, module `presence/memory`, no

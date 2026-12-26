@@ -5399,12 +5399,12 @@
                             "properties": {
                               "path": {
                                 "type": "string",
-                                "description": "JSON Pointer into the sent body; `/files/<n>/filename` for the name of the uploaded file at place n, from 0"
+                                "description": "JSON Pointer into the sent body; `/files/<n>` for the uploaded file at place n, from 0, and `/files/<n>/filename` for its name"
                               },
                               "written": {
                                 "type": "string",
                                 "maxLength": 1024,
-                                "description": "the stored value; absent when it is longer than 1024 characters"
+                                "description": "the stored value; absent when it is longer than 1024 characters and when markup was taken out of it"
                               },
                               "changes": {
                                 "type": "array",
@@ -5415,7 +5415,8 @@
                                     "control-characters",
                                     "unicode-form",
                                     "address-form",
-                                    "shortened"
+                                    "shortened",
+                                    "disallowed-markup"
                                   ]
                                 }
                               },
@@ -5426,6 +5427,46 @@
                                   "type": "string"
                                 },
                                 "description": "the control characters that were removed, such as U+0007, each once"
+                              },
+                              "markup": {
+                                "type": "object",
+                                "description": "what cleaning took out of HTML or SVG, by name; there when `changes` holds `disallowed-markup`",
+                                "properties": {
+                                  "removed": {
+                                    "type": "array",
+                                    "maxItems": 16,
+                                    "description": "the first 16 names, in the order they stand",
+                                    "items": {
+                                      "type": "object",
+                                      "properties": {
+                                        "element": {
+                                          "type": "string",
+                                          "maxLength": 64
+                                        },
+                                        "attribute": {
+                                          "type": "string",
+                                          "maxLength": 64,
+                                          "description": "absent when the element itself was taken out"
+                                        },
+                                        "count": {
+                                          "type": "integer"
+                                        }
+                                      },
+                                      "required": [
+                                        "element",
+                                        "count"
+                                      ]
+                                    }
+                                  },
+                                  "total": {
+                                    "type": "integer",
+                                    "description": "how many elements and attributes were taken out, also those the list leaves out"
+                                  }
+                                },
+                                "required": [
+                                  "removed",
+                                  "total"
+                                ]
                               }
                             },
                             "required": [
@@ -6147,12 +6188,12 @@
                             "properties": {
                               "path": {
                                 "type": "string",
-                                "description": "JSON Pointer into the sent body; `/files/<n>/filename` for the name of the uploaded file at place n, from 0"
+                                "description": "JSON Pointer into the sent body; `/files/<n>` for the uploaded file at place n, from 0, and `/files/<n>/filename` for its name"
                               },
                               "written": {
                                 "type": "string",
                                 "maxLength": 1024,
-                                "description": "the stored value; absent when it is longer than 1024 characters"
+                                "description": "the stored value; absent when it is longer than 1024 characters and when markup was taken out of it"
                               },
                               "changes": {
                                 "type": "array",
@@ -6163,7 +6204,8 @@
                                     "control-characters",
                                     "unicode-form",
                                     "address-form",
-                                    "shortened"
+                                    "shortened",
+                                    "disallowed-markup"
                                   ]
                                 }
                               },
@@ -6174,6 +6216,46 @@
                                   "type": "string"
                                 },
                                 "description": "the control characters that were removed, such as U+0007, each once"
+                              },
+                              "markup": {
+                                "type": "object",
+                                "description": "what cleaning took out of HTML or SVG, by name; there when `changes` holds `disallowed-markup`",
+                                "properties": {
+                                  "removed": {
+                                    "type": "array",
+                                    "maxItems": 16,
+                                    "description": "the first 16 names, in the order they stand",
+                                    "items": {
+                                      "type": "object",
+                                      "properties": {
+                                        "element": {
+                                          "type": "string",
+                                          "maxLength": 64
+                                        },
+                                        "attribute": {
+                                          "type": "string",
+                                          "maxLength": 64,
+                                          "description": "absent when the element itself was taken out"
+                                        },
+                                        "count": {
+                                          "type": "integer"
+                                        }
+                                      },
+                                      "required": [
+                                        "element",
+                                        "count"
+                                      ]
+                                    }
+                                  },
+                                  "total": {
+                                    "type": "integer",
+                                    "description": "how many elements and attributes were taken out, also those the list leaves out"
+                                  }
+                                },
+                                "required": [
+                                  "removed",
+                                  "total"
+                                ]
                               }
                             },
                             "required": [
@@ -6563,12 +6645,12 @@
                             "properties": {
                               "path": {
                                 "type": "string",
-                                "description": "JSON Pointer into the sent body; `/files/<n>/filename` for the name of the uploaded file at place n, from 0"
+                                "description": "JSON Pointer into the sent body; `/files/<n>` for the uploaded file at place n, from 0, and `/files/<n>/filename` for its name"
                               },
                               "written": {
                                 "type": "string",
                                 "maxLength": 1024,
-                                "description": "the stored value; absent when it is longer than 1024 characters"
+                                "description": "the stored value; absent when it is longer than 1024 characters and when markup was taken out of it"
                               },
                               "changes": {
                                 "type": "array",
@@ -6579,7 +6661,8 @@
                                     "control-characters",
                                     "unicode-form",
                                     "address-form",
-                                    "shortened"
+                                    "shortened",
+                                    "disallowed-markup"
                                   ]
                                 }
                               },
@@ -6590,6 +6673,46 @@
                                   "type": "string"
                                 },
                                 "description": "the control characters that were removed, such as U+0007, each once"
+                              },
+                              "markup": {
+                                "type": "object",
+                                "description": "what cleaning took out of HTML or SVG, by name; there when `changes` holds `disallowed-markup`",
+                                "properties": {
+                                  "removed": {
+                                    "type": "array",
+                                    "maxItems": 16,
+                                    "description": "the first 16 names, in the order they stand",
+                                    "items": {
+                                      "type": "object",
+                                      "properties": {
+                                        "element": {
+                                          "type": "string",
+                                          "maxLength": 64
+                                        },
+                                        "attribute": {
+                                          "type": "string",
+                                          "maxLength": 64,
+                                          "description": "absent when the element itself was taken out"
+                                        },
+                                        "count": {
+                                          "type": "integer"
+                                        }
+                                      },
+                                      "required": [
+                                        "element",
+                                        "count"
+                                      ]
+                                    }
+                                  },
+                                  "total": {
+                                    "type": "integer",
+                                    "description": "how many elements and attributes were taken out, also those the list leaves out"
+                                  }
+                                },
+                                "required": [
+                                  "removed",
+                                  "total"
+                                ]
                               }
                             },
                             "required": [
@@ -7295,12 +7418,12 @@
                             "properties": {
                               "path": {
                                 "type": "string",
-                                "description": "JSON Pointer into the sent body; `/files/<n>/filename` for the name of the uploaded file at place n, from 0"
+                                "description": "JSON Pointer into the sent body; `/files/<n>` for the uploaded file at place n, from 0, and `/files/<n>/filename` for its name"
                               },
                               "written": {
                                 "type": "string",
                                 "maxLength": 1024,
-                                "description": "the stored value; absent when it is longer than 1024 characters"
+                                "description": "the stored value; absent when it is longer than 1024 characters and when markup was taken out of it"
                               },
                               "changes": {
                                 "type": "array",
@@ -7311,7 +7434,8 @@
                                     "control-characters",
                                     "unicode-form",
                                     "address-form",
-                                    "shortened"
+                                    "shortened",
+                                    "disallowed-markup"
                                   ]
                                 }
                               },
@@ -7322,6 +7446,46 @@
                                   "type": "string"
                                 },
                                 "description": "the control characters that were removed, such as U+0007, each once"
+                              },
+                              "markup": {
+                                "type": "object",
+                                "description": "what cleaning took out of HTML or SVG, by name; there when `changes` holds `disallowed-markup`",
+                                "properties": {
+                                  "removed": {
+                                    "type": "array",
+                                    "maxItems": 16,
+                                    "description": "the first 16 names, in the order they stand",
+                                    "items": {
+                                      "type": "object",
+                                      "properties": {
+                                        "element": {
+                                          "type": "string",
+                                          "maxLength": 64
+                                        },
+                                        "attribute": {
+                                          "type": "string",
+                                          "maxLength": 64,
+                                          "description": "absent when the element itself was taken out"
+                                        },
+                                        "count": {
+                                          "type": "integer"
+                                        }
+                                      },
+                                      "required": [
+                                        "element",
+                                        "count"
+                                      ]
+                                    }
+                                  },
+                                  "total": {
+                                    "type": "integer",
+                                    "description": "how many elements and attributes were taken out, also those the list leaves out"
+                                  }
+                                },
+                                "required": [
+                                  "removed",
+                                  "total"
+                                ]
                               }
                             },
                             "required": [
@@ -9806,12 +9970,12 @@
                             "properties": {
                               "path": {
                                 "type": "string",
-                                "description": "JSON Pointer into the sent body; `/files/<n>/filename` for the name of the uploaded file at place n, from 0"
+                                "description": "JSON Pointer into the sent body; `/files/<n>` for the uploaded file at place n, from 0, and `/files/<n>/filename` for its name"
                               },
                               "written": {
                                 "type": "string",
                                 "maxLength": 1024,
-                                "description": "the stored value; absent when it is longer than 1024 characters"
+                                "description": "the stored value; absent when it is longer than 1024 characters and when markup was taken out of it"
                               },
                               "changes": {
                                 "type": "array",
@@ -9822,7 +9986,8 @@
                                     "control-characters",
                                     "unicode-form",
                                     "address-form",
-                                    "shortened"
+                                    "shortened",
+                                    "disallowed-markup"
                                   ]
                                 }
                               },
@@ -9833,6 +9998,46 @@
                                   "type": "string"
                                 },
                                 "description": "the control characters that were removed, such as U+0007, each once"
+                              },
+                              "markup": {
+                                "type": "object",
+                                "description": "what cleaning took out of HTML or SVG, by name; there when `changes` holds `disallowed-markup`",
+                                "properties": {
+                                  "removed": {
+                                    "type": "array",
+                                    "maxItems": 16,
+                                    "description": "the first 16 names, in the order they stand",
+                                    "items": {
+                                      "type": "object",
+                                      "properties": {
+                                        "element": {
+                                          "type": "string",
+                                          "maxLength": 64
+                                        },
+                                        "attribute": {
+                                          "type": "string",
+                                          "maxLength": 64,
+                                          "description": "absent when the element itself was taken out"
+                                        },
+                                        "count": {
+                                          "type": "integer"
+                                        }
+                                      },
+                                      "required": [
+                                        "element",
+                                        "count"
+                                      ]
+                                    }
+                                  },
+                                  "total": {
+                                    "type": "integer",
+                                    "description": "how many elements and attributes were taken out, also those the list leaves out"
+                                  }
+                                },
+                                "required": [
+                                  "removed",
+                                  "total"
+                                ]
                               }
                             },
                             "required": [
@@ -10164,12 +10369,12 @@
                             "properties": {
                               "path": {
                                 "type": "string",
-                                "description": "JSON Pointer into the sent body; `/files/<n>/filename` for the name of the uploaded file at place n, from 0"
+                                "description": "JSON Pointer into the sent body; `/files/<n>` for the uploaded file at place n, from 0, and `/files/<n>/filename` for its name"
                               },
                               "written": {
                                 "type": "string",
                                 "maxLength": 1024,
-                                "description": "the stored value; absent when it is longer than 1024 characters"
+                                "description": "the stored value; absent when it is longer than 1024 characters and when markup was taken out of it"
                               },
                               "changes": {
                                 "type": "array",
@@ -10180,7 +10385,8 @@
                                     "control-characters",
                                     "unicode-form",
                                     "address-form",
-                                    "shortened"
+                                    "shortened",
+                                    "disallowed-markup"
                                   ]
                                 }
                               },
@@ -10191,6 +10397,46 @@
                                   "type": "string"
                                 },
                                 "description": "the control characters that were removed, such as U+0007, each once"
+                              },
+                              "markup": {
+                                "type": "object",
+                                "description": "what cleaning took out of HTML or SVG, by name; there when `changes` holds `disallowed-markup`",
+                                "properties": {
+                                  "removed": {
+                                    "type": "array",
+                                    "maxItems": 16,
+                                    "description": "the first 16 names, in the order they stand",
+                                    "items": {
+                                      "type": "object",
+                                      "properties": {
+                                        "element": {
+                                          "type": "string",
+                                          "maxLength": 64
+                                        },
+                                        "attribute": {
+                                          "type": "string",
+                                          "maxLength": 64,
+                                          "description": "absent when the element itself was taken out"
+                                        },
+                                        "count": {
+                                          "type": "integer"
+                                        }
+                                      },
+                                      "required": [
+                                        "element",
+                                        "count"
+                                      ]
+                                    }
+                                  },
+                                  "total": {
+                                    "type": "integer",
+                                    "description": "how many elements and attributes were taken out, also those the list leaves out"
+                                  }
+                                },
+                                "required": [
+                                  "removed",
+                                  "total"
+                                ]
                               }
                             },
                             "required": [
@@ -16777,12 +17023,12 @@
                                     "properties": {
                                       "path": {
                                         "type": "string",
-                                        "description": "JSON Pointer into the sent body; `/files/<n>/filename` for the name of the uploaded file at place n, from 0"
+                                        "description": "JSON Pointer into the sent body; `/files/<n>` for the uploaded file at place n, from 0, and `/files/<n>/filename` for its name"
                                       },
                                       "written": {
                                         "type": "string",
                                         "maxLength": 1024,
-                                        "description": "the stored value; absent when it is longer than 1024 characters"
+                                        "description": "the stored value; absent when it is longer than 1024 characters and when markup was taken out of it"
                                       },
                                       "changes": {
                                         "type": "array",
@@ -16793,7 +17039,8 @@
                                             "control-characters",
                                             "unicode-form",
                                             "address-form",
-                                            "shortened"
+                                            "shortened",
+                                            "disallowed-markup"
                                           ]
                                         }
                                       },
@@ -16804,6 +17051,46 @@
                                           "type": "string"
                                         },
                                         "description": "the control characters that were removed, such as U+0007, each once"
+                                      },
+                                      "markup": {
+                                        "type": "object",
+                                        "description": "what cleaning took out of HTML or SVG, by name; there when `changes` holds `disallowed-markup`",
+                                        "properties": {
+                                          "removed": {
+                                            "type": "array",
+                                            "maxItems": 16,
+                                            "description": "the first 16 names, in the order they stand",
+                                            "items": {
+                                              "type": "object",
+                                              "properties": {
+                                                "element": {
+                                                  "type": "string",
+                                                  "maxLength": 64
+                                                },
+                                                "attribute": {
+                                                  "type": "string",
+                                                  "maxLength": 64,
+                                                  "description": "absent when the element itself was taken out"
+                                                },
+                                                "count": {
+                                                  "type": "integer"
+                                                }
+                                              },
+                                              "required": [
+                                                "element",
+                                                "count"
+                                              ]
+                                            }
+                                          },
+                                          "total": {
+                                            "type": "integer",
+                                            "description": "how many elements and attributes were taken out, also those the list leaves out"
+                                          }
+                                        },
+                                        "required": [
+                                          "removed",
+                                          "total"
+                                        ]
                                       }
                                     },
                                     "required": [
@@ -17185,12 +17472,12 @@
                                     "properties": {
                                       "path": {
                                         "type": "string",
-                                        "description": "JSON Pointer into the sent body; `/files/<n>/filename` for the name of the uploaded file at place n, from 0"
+                                        "description": "JSON Pointer into the sent body; `/files/<n>` for the uploaded file at place n, from 0, and `/files/<n>/filename` for its name"
                                       },
                                       "written": {
                                         "type": "string",
                                         "maxLength": 1024,
-                                        "description": "the stored value; absent when it is longer than 1024 characters"
+                                        "description": "the stored value; absent when it is longer than 1024 characters and when markup was taken out of it"
                                       },
                                       "changes": {
                                         "type": "array",
@@ -17201,7 +17488,8 @@
                                             "control-characters",
                                             "unicode-form",
                                             "address-form",
-                                            "shortened"
+                                            "shortened",
+                                            "disallowed-markup"
                                           ]
                                         }
                                       },
@@ -17212,6 +17500,46 @@
                                           "type": "string"
                                         },
                                         "description": "the control characters that were removed, such as U+0007, each once"
+                                      },
+                                      "markup": {
+                                        "type": "object",
+                                        "description": "what cleaning took out of HTML or SVG, by name; there when `changes` holds `disallowed-markup`",
+                                        "properties": {
+                                          "removed": {
+                                            "type": "array",
+                                            "maxItems": 16,
+                                            "description": "the first 16 names, in the order they stand",
+                                            "items": {
+                                              "type": "object",
+                                              "properties": {
+                                                "element": {
+                                                  "type": "string",
+                                                  "maxLength": 64
+                                                },
+                                                "attribute": {
+                                                  "type": "string",
+                                                  "maxLength": 64,
+                                                  "description": "absent when the element itself was taken out"
+                                                },
+                                                "count": {
+                                                  "type": "integer"
+                                                }
+                                              },
+                                              "required": [
+                                                "element",
+                                                "count"
+                                              ]
+                                            }
+                                          },
+                                          "total": {
+                                            "type": "integer",
+                                            "description": "how many elements and attributes were taken out, also those the list leaves out"
+                                          }
+                                        },
+                                        "required": [
+                                          "removed",
+                                          "total"
+                                        ]
                                       }
                                     },
                                     "required": [
@@ -17521,12 +17849,12 @@
                                     "properties": {
                                       "path": {
                                         "type": "string",
-                                        "description": "JSON Pointer into the sent body; `/files/<n>/filename` for the name of the uploaded file at place n, from 0"
+                                        "description": "JSON Pointer into the sent body; `/files/<n>` for the uploaded file at place n, from 0, and `/files/<n>/filename` for its name"
                                       },
                                       "written": {
                                         "type": "string",
                                         "maxLength": 1024,
-                                        "description": "the stored value; absent when it is longer than 1024 characters"
+                                        "description": "the stored value; absent when it is longer than 1024 characters and when markup was taken out of it"
                                       },
                                       "changes": {
                                         "type": "array",
@@ -17537,7 +17865,8 @@
                                             "control-characters",
                                             "unicode-form",
                                             "address-form",
-                                            "shortened"
+                                            "shortened",
+                                            "disallowed-markup"
                                           ]
                                         }
                                       },
@@ -17548,6 +17877,46 @@
                                           "type": "string"
                                         },
                                         "description": "the control characters that were removed, such as U+0007, each once"
+                                      },
+                                      "markup": {
+                                        "type": "object",
+                                        "description": "what cleaning took out of HTML or SVG, by name; there when `changes` holds `disallowed-markup`",
+                                        "properties": {
+                                          "removed": {
+                                            "type": "array",
+                                            "maxItems": 16,
+                                            "description": "the first 16 names, in the order they stand",
+                                            "items": {
+                                              "type": "object",
+                                              "properties": {
+                                                "element": {
+                                                  "type": "string",
+                                                  "maxLength": 64
+                                                },
+                                                "attribute": {
+                                                  "type": "string",
+                                                  "maxLength": 64,
+                                                  "description": "absent when the element itself was taken out"
+                                                },
+                                                "count": {
+                                                  "type": "integer"
+                                                }
+                                              },
+                                              "required": [
+                                                "element",
+                                                "count"
+                                              ]
+                                            }
+                                          },
+                                          "total": {
+                                            "type": "integer",
+                                            "description": "how many elements and attributes were taken out, also those the list leaves out"
+                                          }
+                                        },
+                                        "required": [
+                                          "removed",
+                                          "total"
+                                        ]
                                       }
                                     },
                                     "required": [
@@ -17867,12 +18236,12 @@
                                     "properties": {
                                       "path": {
                                         "type": "string",
-                                        "description": "JSON Pointer into the sent body; `/files/<n>/filename` for the name of the uploaded file at place n, from 0"
+                                        "description": "JSON Pointer into the sent body; `/files/<n>` for the uploaded file at place n, from 0, and `/files/<n>/filename` for its name"
                                       },
                                       "written": {
                                         "type": "string",
                                         "maxLength": 1024,
-                                        "description": "the stored value; absent when it is longer than 1024 characters"
+                                        "description": "the stored value; absent when it is longer than 1024 characters and when markup was taken out of it"
                                       },
                                       "changes": {
                                         "type": "array",
@@ -17883,7 +18252,8 @@
                                             "control-characters",
                                             "unicode-form",
                                             "address-form",
-                                            "shortened"
+                                            "shortened",
+                                            "disallowed-markup"
                                           ]
                                         }
                                       },
@@ -17894,6 +18264,46 @@
                                           "type": "string"
                                         },
                                         "description": "the control characters that were removed, such as U+0007, each once"
+                                      },
+                                      "markup": {
+                                        "type": "object",
+                                        "description": "what cleaning took out of HTML or SVG, by name; there when `changes` holds `disallowed-markup`",
+                                        "properties": {
+                                          "removed": {
+                                            "type": "array",
+                                            "maxItems": 16,
+                                            "description": "the first 16 names, in the order they stand",
+                                            "items": {
+                                              "type": "object",
+                                              "properties": {
+                                                "element": {
+                                                  "type": "string",
+                                                  "maxLength": 64
+                                                },
+                                                "attribute": {
+                                                  "type": "string",
+                                                  "maxLength": 64,
+                                                  "description": "absent when the element itself was taken out"
+                                                },
+                                                "count": {
+                                                  "type": "integer"
+                                                }
+                                              },
+                                              "required": [
+                                                "element",
+                                                "count"
+                                              ]
+                                            }
+                                          },
+                                          "total": {
+                                            "type": "integer",
+                                            "description": "how many elements and attributes were taken out, also those the list leaves out"
+                                          }
+                                        },
+                                        "required": [
+                                          "removed",
+                                          "total"
+                                        ]
                                       }
                                     },
                                     "required": [
@@ -18639,12 +19049,12 @@
                             "properties": {
                               "path": {
                                 "type": "string",
-                                "description": "JSON Pointer into the sent body; `/files/<n>/filename` for the name of the uploaded file at place n, from 0"
+                                "description": "JSON Pointer into the sent body; `/files/<n>` for the uploaded file at place n, from 0, and `/files/<n>/filename` for its name"
                               },
                               "written": {
                                 "type": "string",
                                 "maxLength": 1024,
-                                "description": "the stored value; absent when it is longer than 1024 characters"
+                                "description": "the stored value; absent when it is longer than 1024 characters and when markup was taken out of it"
                               },
                               "changes": {
                                 "type": "array",
@@ -18655,7 +19065,8 @@
                                     "control-characters",
                                     "unicode-form",
                                     "address-form",
-                                    "shortened"
+                                    "shortened",
+                                    "disallowed-markup"
                                   ]
                                 }
                               },
@@ -18666,6 +19077,46 @@
                                   "type": "string"
                                 },
                                 "description": "the control characters that were removed, such as U+0007, each once"
+                              },
+                              "markup": {
+                                "type": "object",
+                                "description": "what cleaning took out of HTML or SVG, by name; there when `changes` holds `disallowed-markup`",
+                                "properties": {
+                                  "removed": {
+                                    "type": "array",
+                                    "maxItems": 16,
+                                    "description": "the first 16 names, in the order they stand",
+                                    "items": {
+                                      "type": "object",
+                                      "properties": {
+                                        "element": {
+                                          "type": "string",
+                                          "maxLength": 64
+                                        },
+                                        "attribute": {
+                                          "type": "string",
+                                          "maxLength": 64,
+                                          "description": "absent when the element itself was taken out"
+                                        },
+                                        "count": {
+                                          "type": "integer"
+                                        }
+                                      },
+                                      "required": [
+                                        "element",
+                                        "count"
+                                      ]
+                                    }
+                                  },
+                                  "total": {
+                                    "type": "integer",
+                                    "description": "how many elements and attributes were taken out, also those the list leaves out"
+                                  }
+                                },
+                                "required": [
+                                  "removed",
+                                  "total"
+                                ]
                               }
                             },
                             "required": [
@@ -19820,12 +20271,12 @@
                             "properties": {
                               "path": {
                                 "type": "string",
-                                "description": "JSON Pointer into the sent body; `/files/<n>/filename` for the name of the uploaded file at place n, from 0"
+                                "description": "JSON Pointer into the sent body; `/files/<n>` for the uploaded file at place n, from 0, and `/files/<n>/filename` for its name"
                               },
                               "written": {
                                 "type": "string",
                                 "maxLength": 1024,
-                                "description": "the stored value; absent when it is longer than 1024 characters"
+                                "description": "the stored value; absent when it is longer than 1024 characters and when markup was taken out of it"
                               },
                               "changes": {
                                 "type": "array",
@@ -19836,7 +20287,8 @@
                                     "control-characters",
                                     "unicode-form",
                                     "address-form",
-                                    "shortened"
+                                    "shortened",
+                                    "disallowed-markup"
                                   ]
                                 }
                               },
@@ -19847,6 +20299,46 @@
                                   "type": "string"
                                 },
                                 "description": "the control characters that were removed, such as U+0007, each once"
+                              },
+                              "markup": {
+                                "type": "object",
+                                "description": "what cleaning took out of HTML or SVG, by name; there when `changes` holds `disallowed-markup`",
+                                "properties": {
+                                  "removed": {
+                                    "type": "array",
+                                    "maxItems": 16,
+                                    "description": "the first 16 names, in the order they stand",
+                                    "items": {
+                                      "type": "object",
+                                      "properties": {
+                                        "element": {
+                                          "type": "string",
+                                          "maxLength": 64
+                                        },
+                                        "attribute": {
+                                          "type": "string",
+                                          "maxLength": 64,
+                                          "description": "absent when the element itself was taken out"
+                                        },
+                                        "count": {
+                                          "type": "integer"
+                                        }
+                                      },
+                                      "required": [
+                                        "element",
+                                        "count"
+                                      ]
+                                    }
+                                  },
+                                  "total": {
+                                    "type": "integer",
+                                    "description": "how many elements and attributes were taken out, also those the list leaves out"
+                                  }
+                                },
+                                "required": [
+                                  "removed",
+                                  "total"
+                                ]
                               }
                             },
                             "required": [
@@ -20236,12 +20728,12 @@
                             "properties": {
                               "path": {
                                 "type": "string",
-                                "description": "JSON Pointer into the sent body; `/files/<n>/filename` for the name of the uploaded file at place n, from 0"
+                                "description": "JSON Pointer into the sent body; `/files/<n>` for the uploaded file at place n, from 0, and `/files/<n>/filename` for its name"
                               },
                               "written": {
                                 "type": "string",
                                 "maxLength": 1024,
-                                "description": "the stored value; absent when it is longer than 1024 characters"
+                                "description": "the stored value; absent when it is longer than 1024 characters and when markup was taken out of it"
                               },
                               "changes": {
                                 "type": "array",
@@ -20252,7 +20744,8 @@
                                     "control-characters",
                                     "unicode-form",
                                     "address-form",
-                                    "shortened"
+                                    "shortened",
+                                    "disallowed-markup"
                                   ]
                                 }
                               },
@@ -20263,6 +20756,46 @@
                                   "type": "string"
                                 },
                                 "description": "the control characters that were removed, such as U+0007, each once"
+                              },
+                              "markup": {
+                                "type": "object",
+                                "description": "what cleaning took out of HTML or SVG, by name; there when `changes` holds `disallowed-markup`",
+                                "properties": {
+                                  "removed": {
+                                    "type": "array",
+                                    "maxItems": 16,
+                                    "description": "the first 16 names, in the order they stand",
+                                    "items": {
+                                      "type": "object",
+                                      "properties": {
+                                        "element": {
+                                          "type": "string",
+                                          "maxLength": 64
+                                        },
+                                        "attribute": {
+                                          "type": "string",
+                                          "maxLength": 64,
+                                          "description": "absent when the element itself was taken out"
+                                        },
+                                        "count": {
+                                          "type": "integer"
+                                        }
+                                      },
+                                      "required": [
+                                        "element",
+                                        "count"
+                                      ]
+                                    }
+                                  },
+                                  "total": {
+                                    "type": "integer",
+                                    "description": "how many elements and attributes were taken out, also those the list leaves out"
+                                  }
+                                },
+                                "required": [
+                                  "removed",
+                                  "total"
+                                ]
                               }
                             },
                             "required": [
@@ -22441,12 +22974,12 @@
                             "properties": {
                               "path": {
                                 "type": "string",
-                                "description": "JSON Pointer into the sent body; `/files/<n>/filename` for the name of the uploaded file at place n, from 0"
+                                "description": "JSON Pointer into the sent body; `/files/<n>` for the uploaded file at place n, from 0, and `/files/<n>/filename` for its name"
                               },
                               "written": {
                                 "type": "string",
                                 "maxLength": 1024,
-                                "description": "the stored value; absent when it is longer than 1024 characters"
+                                "description": "the stored value; absent when it is longer than 1024 characters and when markup was taken out of it"
                               },
                               "changes": {
                                 "type": "array",
@@ -22457,7 +22990,8 @@
                                     "control-characters",
                                     "unicode-form",
                                     "address-form",
-                                    "shortened"
+                                    "shortened",
+                                    "disallowed-markup"
                                   ]
                                 }
                               },
@@ -22468,6 +23002,46 @@
                                   "type": "string"
                                 },
                                 "description": "the control characters that were removed, such as U+0007, each once"
+                              },
+                              "markup": {
+                                "type": "object",
+                                "description": "what cleaning took out of HTML or SVG, by name; there when `changes` holds `disallowed-markup`",
+                                "properties": {
+                                  "removed": {
+                                    "type": "array",
+                                    "maxItems": 16,
+                                    "description": "the first 16 names, in the order they stand",
+                                    "items": {
+                                      "type": "object",
+                                      "properties": {
+                                        "element": {
+                                          "type": "string",
+                                          "maxLength": 64
+                                        },
+                                        "attribute": {
+                                          "type": "string",
+                                          "maxLength": 64,
+                                          "description": "absent when the element itself was taken out"
+                                        },
+                                        "count": {
+                                          "type": "integer"
+                                        }
+                                      },
+                                      "required": [
+                                        "element",
+                                        "count"
+                                      ]
+                                    }
+                                  },
+                                  "total": {
+                                    "type": "integer",
+                                    "description": "how many elements and attributes were taken out, also those the list leaves out"
+                                  }
+                                },
+                                "required": [
+                                  "removed",
+                                  "total"
+                                ]
                               }
                             },
                             "required": [
@@ -23226,12 +23800,12 @@
                             "properties": {
                               "path": {
                                 "type": "string",
-                                "description": "JSON Pointer into the sent body; `/files/<n>/filename` for the name of the uploaded file at place n, from 0"
+                                "description": "JSON Pointer into the sent body; `/files/<n>` for the uploaded file at place n, from 0, and `/files/<n>/filename` for its name"
                               },
                               "written": {
                                 "type": "string",
                                 "maxLength": 1024,
-                                "description": "the stored value; absent when it is longer than 1024 characters"
+                                "description": "the stored value; absent when it is longer than 1024 characters and when markup was taken out of it"
                               },
                               "changes": {
                                 "type": "array",
@@ -23242,7 +23816,8 @@
                                     "control-characters",
                                     "unicode-form",
                                     "address-form",
-                                    "shortened"
+                                    "shortened",
+                                    "disallowed-markup"
                                   ]
                                 }
                               },
@@ -23253,6 +23828,46 @@
                                   "type": "string"
                                 },
                                 "description": "the control characters that were removed, such as U+0007, each once"
+                              },
+                              "markup": {
+                                "type": "object",
+                                "description": "what cleaning took out of HTML or SVG, by name; there when `changes` holds `disallowed-markup`",
+                                "properties": {
+                                  "removed": {
+                                    "type": "array",
+                                    "maxItems": 16,
+                                    "description": "the first 16 names, in the order they stand",
+                                    "items": {
+                                      "type": "object",
+                                      "properties": {
+                                        "element": {
+                                          "type": "string",
+                                          "maxLength": 64
+                                        },
+                                        "attribute": {
+                                          "type": "string",
+                                          "maxLength": 64,
+                                          "description": "absent when the element itself was taken out"
+                                        },
+                                        "count": {
+                                          "type": "integer"
+                                        }
+                                      },
+                                      "required": [
+                                        "element",
+                                        "count"
+                                      ]
+                                    }
+                                  },
+                                  "total": {
+                                    "type": "integer",
+                                    "description": "how many elements and attributes were taken out, also those the list leaves out"
+                                  }
+                                },
+                                "required": [
+                                  "removed",
+                                  "total"
+                                ]
                               }
                             },
                             "required": [
@@ -24327,12 +24942,12 @@
                             "properties": {
                               "path": {
                                 "type": "string",
-                                "description": "JSON Pointer into the sent body; `/files/<n>/filename` for the name of the uploaded file at place n, from 0"
+                                "description": "JSON Pointer into the sent body; `/files/<n>` for the uploaded file at place n, from 0, and `/files/<n>/filename` for its name"
                               },
                               "written": {
                                 "type": "string",
                                 "maxLength": 1024,
-                                "description": "the stored value; absent when it is longer than 1024 characters"
+                                "description": "the stored value; absent when it is longer than 1024 characters and when markup was taken out of it"
                               },
                               "changes": {
                                 "type": "array",
@@ -24343,7 +24958,8 @@
                                     "control-characters",
                                     "unicode-form",
                                     "address-form",
-                                    "shortened"
+                                    "shortened",
+                                    "disallowed-markup"
                                   ]
                                 }
                               },
@@ -24354,6 +24970,46 @@
                                   "type": "string"
                                 },
                                 "description": "the control characters that were removed, such as U+0007, each once"
+                              },
+                              "markup": {
+                                "type": "object",
+                                "description": "what cleaning took out of HTML or SVG, by name; there when `changes` holds `disallowed-markup`",
+                                "properties": {
+                                  "removed": {
+                                    "type": "array",
+                                    "maxItems": 16,
+                                    "description": "the first 16 names, in the order they stand",
+                                    "items": {
+                                      "type": "object",
+                                      "properties": {
+                                        "element": {
+                                          "type": "string",
+                                          "maxLength": 64
+                                        },
+                                        "attribute": {
+                                          "type": "string",
+                                          "maxLength": 64,
+                                          "description": "absent when the element itself was taken out"
+                                        },
+                                        "count": {
+                                          "type": "integer"
+                                        }
+                                      },
+                                      "required": [
+                                        "element",
+                                        "count"
+                                      ]
+                                    }
+                                  },
+                                  "total": {
+                                    "type": "integer",
+                                    "description": "how many elements and attributes were taken out, also those the list leaves out"
+                                  }
+                                },
+                                "required": [
+                                  "removed",
+                                  "total"
+                                ]
                               }
                             },
                             "required": [
@@ -24974,12 +25630,12 @@
                             "properties": {
                               "path": {
                                 "type": "string",
-                                "description": "JSON Pointer into the sent body; `/files/<n>/filename` for the name of the uploaded file at place n, from 0"
+                                "description": "JSON Pointer into the sent body; `/files/<n>` for the uploaded file at place n, from 0, and `/files/<n>/filename` for its name"
                               },
                               "written": {
                                 "type": "string",
                                 "maxLength": 1024,
-                                "description": "the stored value; absent when it is longer than 1024 characters"
+                                "description": "the stored value; absent when it is longer than 1024 characters and when markup was taken out of it"
                               },
                               "changes": {
                                 "type": "array",
@@ -24990,7 +25646,8 @@
                                     "control-characters",
                                     "unicode-form",
                                     "address-form",
-                                    "shortened"
+                                    "shortened",
+                                    "disallowed-markup"
                                   ]
                                 }
                               },
@@ -25001,6 +25658,46 @@
                                   "type": "string"
                                 },
                                 "description": "the control characters that were removed, such as U+0007, each once"
+                              },
+                              "markup": {
+                                "type": "object",
+                                "description": "what cleaning took out of HTML or SVG, by name; there when `changes` holds `disallowed-markup`",
+                                "properties": {
+                                  "removed": {
+                                    "type": "array",
+                                    "maxItems": 16,
+                                    "description": "the first 16 names, in the order they stand",
+                                    "items": {
+                                      "type": "object",
+                                      "properties": {
+                                        "element": {
+                                          "type": "string",
+                                          "maxLength": 64
+                                        },
+                                        "attribute": {
+                                          "type": "string",
+                                          "maxLength": 64,
+                                          "description": "absent when the element itself was taken out"
+                                        },
+                                        "count": {
+                                          "type": "integer"
+                                        }
+                                      },
+                                      "required": [
+                                        "element",
+                                        "count"
+                                      ]
+                                    }
+                                  },
+                                  "total": {
+                                    "type": "integer",
+                                    "description": "how many elements and attributes were taken out, also those the list leaves out"
+                                  }
+                                },
+                                "required": [
+                                  "removed",
+                                  "total"
+                                ]
                               }
                             },
                             "required": [
@@ -25524,12 +26221,12 @@
                             "properties": {
                               "path": {
                                 "type": "string",
-                                "description": "JSON Pointer into the sent body; `/files/<n>/filename` for the name of the uploaded file at place n, from 0"
+                                "description": "JSON Pointer into the sent body; `/files/<n>` for the uploaded file at place n, from 0, and `/files/<n>/filename` for its name"
                               },
                               "written": {
                                 "type": "string",
                                 "maxLength": 1024,
-                                "description": "the stored value; absent when it is longer than 1024 characters"
+                                "description": "the stored value; absent when it is longer than 1024 characters and when markup was taken out of it"
                               },
                               "changes": {
                                 "type": "array",
@@ -25540,7 +26237,8 @@
                                     "control-characters",
                                     "unicode-form",
                                     "address-form",
-                                    "shortened"
+                                    "shortened",
+                                    "disallowed-markup"
                                   ]
                                 }
                               },
@@ -25551,6 +26249,46 @@
                                   "type": "string"
                                 },
                                 "description": "the control characters that were removed, such as U+0007, each once"
+                              },
+                              "markup": {
+                                "type": "object",
+                                "description": "what cleaning took out of HTML or SVG, by name; there when `changes` holds `disallowed-markup`",
+                                "properties": {
+                                  "removed": {
+                                    "type": "array",
+                                    "maxItems": 16,
+                                    "description": "the first 16 names, in the order they stand",
+                                    "items": {
+                                      "type": "object",
+                                      "properties": {
+                                        "element": {
+                                          "type": "string",
+                                          "maxLength": 64
+                                        },
+                                        "attribute": {
+                                          "type": "string",
+                                          "maxLength": 64,
+                                          "description": "absent when the element itself was taken out"
+                                        },
+                                        "count": {
+                                          "type": "integer"
+                                        }
+                                      },
+                                      "required": [
+                                        "element",
+                                        "count"
+                                      ]
+                                    }
+                                  },
+                                  "total": {
+                                    "type": "integer",
+                                    "description": "how many elements and attributes were taken out, also those the list leaves out"
+                                  }
+                                },
+                                "required": [
+                                  "removed",
+                                  "total"
+                                ]
                               }
                             },
                             "required": [
@@ -26187,12 +26925,12 @@
                             "properties": {
                               "path": {
                                 "type": "string",
-                                "description": "JSON Pointer into the sent body; `/files/<n>/filename` for the name of the uploaded file at place n, from 0"
+                                "description": "JSON Pointer into the sent body; `/files/<n>` for the uploaded file at place n, from 0, and `/files/<n>/filename` for its name"
                               },
                               "written": {
                                 "type": "string",
                                 "maxLength": 1024,
-                                "description": "the stored value; absent when it is longer than 1024 characters"
+                                "description": "the stored value; absent when it is longer than 1024 characters and when markup was taken out of it"
                               },
                               "changes": {
                                 "type": "array",
@@ -26203,7 +26941,8 @@
                                     "control-characters",
                                     "unicode-form",
                                     "address-form",
-                                    "shortened"
+                                    "shortened",
+                                    "disallowed-markup"
                                   ]
                                 }
                               },
@@ -26214,6 +26953,46 @@
                                   "type": "string"
                                 },
                                 "description": "the control characters that were removed, such as U+0007, each once"
+                              },
+                              "markup": {
+                                "type": "object",
+                                "description": "what cleaning took out of HTML or SVG, by name; there when `changes` holds `disallowed-markup`",
+                                "properties": {
+                                  "removed": {
+                                    "type": "array",
+                                    "maxItems": 16,
+                                    "description": "the first 16 names, in the order they stand",
+                                    "items": {
+                                      "type": "object",
+                                      "properties": {
+                                        "element": {
+                                          "type": "string",
+                                          "maxLength": 64
+                                        },
+                                        "attribute": {
+                                          "type": "string",
+                                          "maxLength": 64,
+                                          "description": "absent when the element itself was taken out"
+                                        },
+                                        "count": {
+                                          "type": "integer"
+                                        }
+                                      },
+                                      "required": [
+                                        "element",
+                                        "count"
+                                      ]
+                                    }
+                                  },
+                                  "total": {
+                                    "type": "integer",
+                                    "description": "how many elements and attributes were taken out, also those the list leaves out"
+                                  }
+                                },
+                                "required": [
+                                  "removed",
+                                  "total"
+                                ]
                               }
                             },
                             "required": [

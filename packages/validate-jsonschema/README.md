@@ -78,7 +78,8 @@ A link `target` other than `_self` (any case) gets `rel="noopener noreferrer"`, 
 `data:` is kept only in `img[src]`, and an `href` or `src` starting with `//` or a backslash pair is dropped. An `id` is kept only when it starts with an
 ASCII letter and holds at most 64 ASCII letters, digits, `-` and `_`, so stored content never takes an id
 starting with `_` or a digit; the element itself stays) – run it between two `validate.check`: the first one makes sure of the structure, the second one judges what is stored. `validate.sanitizeHtml:<field>` does the same for a
-whole string field (richtext content fields). `oneOf` unions whose branches carry `properties.type.const` (block libraries) are turned into ajv
+whole string field (richtext content fields). Both name each text they took an element, an attribute or an address out of in `_corrected` of the answer, by
+the names of what is gone (see [Removed markup](../../docs/api.md#removed-markup)); a text that is only spelled another way is not named. `oneOf` unions whose branches carry `properties.type.const` (block libraries) are turned into ajv
 discriminators at load time: only the matching branch is validated, an unknown `type` yields one
 problem. Not included: `$ref` to remote schemas.
 
@@ -145,7 +146,7 @@ Where the HTML comes from a system you trust, or a step of your own cleans it, s
 
 `rawHtml` lifts the refusal and nothing else. A pipeline that runs the step keeps cleaning the field, so an import without
 the step and an editor's save with it store different HTML: what was stored raw is cleaned, and the change is in the entry,
-at the next save through a pipeline with the step. A write that stores HTML raw reports nothing about it, so the site cleans or
+at the next save through a pipeline with the step, whose answer names what was taken out in `_corrected`. A write that stores HTML raw reports nothing about it, so the site cleans or
 escapes the field where it outputs it. The boot and `kestrel check` list every stated field with its reason and the
 pipelines that store it raw (`raw-html`), a warning that ends `kestrel check --fail-on warning` with an error. The boot refuses an empty reason, a field without a schema and one whose schema
 marks no HTML.
@@ -320,8 +321,8 @@ A keyword of the wrong form stops the boot like any invalid schema.
 
 | Step | Summary | Reads | Writes | Input | Output | Errors | Portable | Atomic-safe |
 |---|---|---|---|---|---|---|---|---|
-| `validate.sanitize:<arg>` | Sanitize HTML at format:"html" positions of payload field <arg> | – | `payload.<arg>?` | object | – | – | – | yes |
-| `validate.sanitizeHtml:<arg>` | Sanitize the HTML payload field <arg> | – | `payload.<arg>?` | object | – | – | – | yes |
+| `validate.sanitize:<arg>` | Sanitize HTML at format:"html" positions of payload field <arg> | – | `payload.<arg>?`, `corrections?` | object | – | – | – | yes |
+| `validate.sanitizeHtml:<arg>` | Sanitize the HTML payload field <arg> | – | `payload.<arg>?`, `corrections?` | object | – | – | – | yes |
 | `validate.check:<arg>` | Validate payload field <arg> against its JSON Schema | – | – | object | – | 400 schema violation (path and message per problem, and the properties the schema does not allow) | – | yes |
 
 Pipelines in `examples/minimal` using these steps:

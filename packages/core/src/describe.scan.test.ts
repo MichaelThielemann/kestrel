@@ -315,7 +315,10 @@ const CORRECTING_STEPS = [
   "redirects-default/validate",
   "revisions-default/label",
   "revisions-default/saveCopy",
+  "sanitize-svg/svg",
   "validate-jsonschema/check",
+  "validate-jsonschema/sanitize",
+  "validate-jsonschema/sanitizeHtml",
   "workflow-default/apply",
 ];
 

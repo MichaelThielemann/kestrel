@@ -11,7 +11,7 @@ import { binaryResult, first, stepFactory, type Context, type StepResult } from 
 import { defineModule, type ModuleWarningInput } from "@michaelthielemann/kestrel/defineModule";
 import { logWarn } from "@michaelthielemann/kestrel/logger";
 import { isErr, ok, type Result } from "@michaelthielemann/kestrel/result";
-import { correctedOutput, NOTES_CORRECTIONS, unmergedCorrections, withCorrections, type CorrectedAt } from "@michaelthielemann/kestrel-contracts/helpers/corrections";
+import { correctedOutput, NOTES_CORRECTIONS, pointerTo, unmergedCorrections, withCorrections, withoutCorrections, type CorrectedAt } from "@michaelthielemann/kestrel-contracts/helpers/corrections";
 import { correctFolder } from "@michaelthielemann/kestrel-contracts/helpers/identifiers";
 import { LENGTH_LIMITS } from "@michaelthielemann/kestrel-contracts/helpers/length-limits";
 import { guardStorage } from "@michaelthielemann/kestrel-contracts/helpers/shape-migrations";
@@ -275,6 +275,7 @@ export default defineModule({
         return uploaded.value.created ? ok({ ...named, result: item }) : named.done(item);
       }
       const names: CorrectedAt[] = [];
+      const refused: string[] = [];
       const items: MediaItem[] = [];
       const ids: string[] = [];
       const errors: Array<{ filename: string; status: number; code: string; message: string; details?: Record<string, unknown> }> = [];
@@ -287,11 +288,12 @@ export default defineModule({
           continue;
         }
         if (uploaded.error.code === "TRANSIENT") return ctx.fail(uploaded.error);
+        refused.push(pointerTo("files", n));
         media.logLeftOut(file.filename, uploaded.error, { runId: ctx.runId, requestId: ctx.requestId });
         errors.push({ filename: file.filename, status: uploaded.error.status, code: uploaded.error.code, message: uploaded.error.message, ...(uploaded.error.details === undefined ? {} : { details: uploaded.error.details }) });
       }
       const uploaded = { items: items.map((item) => media.toPublicItem(item)), errors, ids };
-      const named = uploadedNames(noted, names);
+      const named = uploadedNames(withoutCorrections(noted, refused), names);
       const result = items.length === 0 ? uploaded : withCorrections(named, uploaded);
       return ids.length === 0 ? named.done(result) : ok({ ...named, result });
     },

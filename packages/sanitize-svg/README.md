@@ -46,6 +46,11 @@ keep such a file as it is, export it with presentation attributes, such as `fill
 CSS attributes to XML attributes"; or run the file through `svgo` with the `inlineStyles` and `convertStyleToAttrs`
 plugins.
 
+**The answer of the upload names what was removed**, in `_corrected` with the path `/files/<n>` of the file: the elements and
+attributes with their number, never what they held (see [Removed markup](../../docs/api.md#removed-markup)). A `style`
+attribute or a `<style>` element is named only when a part of it was not carried over. Most drawing programs write elements and attributes of their
+own, such as `metadata`, `sodipodi:namedview` or `data-name`, which no browser needs; a file with them is named as well.
+
 Not included: deciding whether SVG uploads are allowed at all, storage, naming and serving of the
 file (`media-default`'s `allowedTypes`/`deniedTypes` and the pipeline order that makes an upload
 count as sanitized); full XML well-formedness or schema validation – a tag or attribute outside the
@@ -63,7 +68,7 @@ the file header, not from this module).
 
 | Step | Summary | Reads | Writes | Input | Output | Errors | Portable | Atomic-safe |
 |---|---|---|---|---|---|---|---|---|
-| `sanitize.svg` | Sanitize uploaded SVG files, also SVG content declared as another image type (scripts, handlers, external references removed) | `files` | `files` | – | – | 400 invalid svg; 413 svg too large | – | no |
+| `sanitize.svg` | Sanitize uploaded SVG files, also SVG content declared as another image type (scripts, handlers, external references removed) | `files` | `files`, `corrections?` | – | – | 400 invalid svg; 413 svg too large | – | no |
 
 Pipelines in `examples/minimal` using these steps:
 

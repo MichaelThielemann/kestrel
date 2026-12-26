@@ -1,7 +1,7 @@
 import type { ImportedDocument } from "@michaelthielemann/kestrel-contracts/importGaps";
 import type { TransferReportLine } from "@michaelthielemann/kestrel-contracts/transferContext";
 import type { Content } from "@michaelthielemann/kestrel-contracts/content";
-import { firstInBody } from "@michaelthielemann/kestrel-contracts/helpers/corrections";
+import { firstInBody, type CorrectionChange } from "@michaelthielemann/kestrel-contracts/helpers/corrections";
 import { isSuperseded as isEarlierRun } from "@michaelthielemann/kestrel-contracts/helpers/jobs.entries";
 import type { Persistence } from "@michaelthielemann/kestrel-contracts/persistence2";
 import type { KestrelError } from "@michaelthielemann/kestrel/errors";
@@ -60,6 +60,7 @@ export function givenUp(row: EntryRow): Partial<EntryRow> {
 }
 
 const CORRECTED = "corrected";
+const CLEANED: CorrectionChange = "disallowed-markup";
 const CORRECTED_MORE = "corrected-more";
 const TEXT_KEPT = "text-kept";
 const FRAMING_KEPT = "framing-kept";
@@ -69,13 +70,25 @@ const isSameText = (line: TransferReportLine): boolean => line.reason === TEXT_K
 
 const isCorrection = (line: TransferReportLine): boolean => line.reason === CORRECTED || line.reason === CORRECTED_MORE;
 
+const repeatsNoText = (line: TransferReportLine): boolean => "changes" in line && Array.isArray(line.changes) && line.changes.includes(CLEANED);
+
+function perPlace(lines: readonly TransferReportLine[]): TransferReportLine[] {
+  const places = new Map<unknown, TransferReportLine>();
+  for (const line of lines) {
+    const place = "path" in line ? line.path : line;
+    const value = places.get(place)?.value;
+    places.set(place, value === undefined || repeatsNoText(line) ? line : { ...line, value });
+  }
+  return [...places.values()];
+}
+
 /**
  * The notes of an entry with the lines a run reported, each line once, without those on a text of a medium that is the one
  * of the file already. The corrections of the run take the place of those of an earlier one, and are the first ones of the
- * whole entry, whichever step reported them first, with the last number of all when there are more.
+ * whole entry, whichever step reported them first, with the last number of all when there are more. A value that several steps corrected has one line, the last one with the value of the file.
  */
 export function withLines({ notes, data }: Pick<EntryRow, "notes" | "data">, lines: TransferReportLine[]): Partial<Pick<EntryRow, "notes">> {
-  const corrected = firstInBody(data, lines.filter(({ reason }) => reason === CORRECTED), ({ field }) => field);
+  const corrected = firstInBody(data, perPlace(lines.filter(({ reason }) => reason === CORRECTED)), ({ field }) => field);
   const corrections = [...corrected, ...lines.filter(({ reason }) => reason === CORRECTED_MORE).slice(-1)];
   const stored = corrections.length === 0 ? (notes ?? []) : (notes ?? []).filter((line) => !isCorrection(line));
   const known = new Set(stored.map((line) => JSON.stringify(line)));

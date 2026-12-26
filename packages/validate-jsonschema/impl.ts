@@ -7,7 +7,7 @@ import type { Completeness } from "@michaelthielemann/kestrel-contracts/complete
 import type { CorrectedAt } from "@michaelthielemann/kestrel-contracts/helpers/corrections";
 import type { Problem, Validate, Validation } from "@michaelthielemann/kestrel-contracts/validate";
 import { ADDRESS_MARK, FILLED_MARKS, HTML_MARK } from "@michaelthielemann/kestrel-contracts/helpers/schema-marks";
-import { schemaWalk, unreadMarksText } from "@michaelthielemann/kestrel-contracts/helpers/schema-walk";
+import { schemaWalk, unreadMarksText, type ValuePath } from "@michaelthielemann/kestrel-contracts/helpers/schema-walk";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import type { ModuleWarningInput } from "@michaelthielemann/kestrel/defineModule";
 import type { Logger } from "@michaelthielemann/kestrel/logger";
@@ -18,7 +18,7 @@ import { compileWithGaps, type CompiledWithGaps } from "./gaps.ts";
 import { compilePattern, matchesPattern, PatternError, schemaPatterns, unfollowedRefs } from "./patterns.ts";
 import { isNode, targetOf, unescapePointer, type Node } from "./pointer.ts";
 import { addRulesKeyword } from "./rules.ts";
-import { sanitize, sanitizeBySchema, textsWithLoss, type UncleanText } from "./sanitize.ts";
+import { cleanHtml, sanitizeBySchema, textsWithLoss, type CleanedHtml, type UncleanText } from "./sanitize.ts";
 import { mixedTexts } from "./unions.ts";
 import { htmlFields, type HtmlField } from "./writes.ts";
 
@@ -49,8 +49,8 @@ export interface Validator extends Validate, Completeness {
   inspect(target: string, value: unknown): Inspection;
   /** The check of a value that is stored already, such as one the trash brings back: `inspect`, but a bound of the schema refuses nothing. Throws when the schema does not compile without its bounds. */
   storedInspector(target: string): (value: unknown) => Inspection;
-  sanitize(target: string, value: unknown): unknown;
-  sanitizeHtml(html: string): string;
+  sanitize(target: string, value: unknown, onChange?: (path: ValuePath, cleaned: CleanedHtml) => void): unknown;
+  sanitizeHtml(html: string): CleanedHtml;
   /** Whether the schema of `target` marks an address with `x-kestrel-address`. */
   marksAddresses(target: string): boolean;
   /** `value` with the marked addresses corrected, as `correctAddresses` of `./addresses.ts` does; a value over the size limits stays. */
@@ -446,11 +446,11 @@ export async function createValidator(config: Config, root: string, logger: Logg
 
   return {
     targets: () => [...compiled.keys()],
-    sanitize(target, value) {
+    sanitize(target, value, onChange) {
       const { schema } = compiledFor(target);
-      return sanitizeBySchema(schema, value);
+      return sanitizeBySchema(schema, value, onChange);
     },
-    sanitizeHtml: sanitize,
+    sanitizeHtml: cleanHtml,
     marksAddresses: (target) => marksAddresses(compiledFor(target).schema),
     correctAddresses(target, value) {
       const { depth, nodes } = measure(value);

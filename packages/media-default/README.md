@@ -14,6 +14,7 @@ never refused for its length: what is over is cut off in front of the extension.
 when the stored name is not the sent one, with `address-form` for the form, `control-characters` for the ones it held and
 `shortened` when a part of it was lost, because it was cut off or is a letter without a form in ASCII (see
 [Corrected values](../../docs/api.md#corrected-values)); an upload of several files names the shortened ones first.
+What `sanitize.svg` took out of an SVG in front of the step is in the same `_corrected`, for the files that are stored.
 `alt`, `title`, `description` are per-locale texts (plain text: max 2000 characters, `VALIDATION`
 otherwise – they are not HTML and are never sanitized, which would rewrite legitimate text such as
 `5 < 6`). They are stored as sent, control characters included; only U+0000 and a surrogate without its partner are

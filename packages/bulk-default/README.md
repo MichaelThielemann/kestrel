@@ -76,9 +76,9 @@ The folder of a move is stored in the corrected form, as `media.update` does it 
 `body.folder` once, every entry runs with the corrected name, and the answer of the start names the change in `_corrected`
 with the path `/body/folder` (see [api.md](../../docs/api.md#corrected-values)). U+0000 and a surrogate without its partner
 in any text of the body, such as a comment or the title of moved media, are removed and named the same way. The run of an
-entry answers nobody, so what a step in front of `bulk.recordCorrectedWrite` corrects, such as `validate.check` a link address, is
-kept with the job: `bulk.job` answers `corrected`, per entry its id and `_corrected` with the `path` in the body of the
-entry, the `changes`, the `removed` characters and the `locale`. A step that corrects the
+entry answers nobody, so what a step in front of `bulk.recordCorrectedWrite` corrects, such as `validate.check` a link address or
+`validate.sanitize` HTML, is kept with the job: `bulk.job` answers `corrected`, per entry its id and `_corrected` with the `path` in the body of the
+entry, the `changes`, the `removed` characters, the `markup` that was taken out and the `locale`. A step that corrects the
 payload behind `bulk.recordCorrectedWrite`, such as a `validate.check` behind the atomic group of the write, gets the boot warning
 `corrections-not-reported`, and so does a correcting step of a route that no `bulk.start:<pipeline>` starts. See [pipelines.md](../../docs/pipelines.md#correcting-a-value-and-saying-so).
 
@@ -118,7 +118,7 @@ document goes without `updatedAt`, since the job itself changes that version whe
 A release before 7.0 stored U+0000 and a surrogate without its partner inside a JSON field, and a restore removes them. A restore
 of one entry with `content.createWithId`, or with `content.update` for a translation, names each such text in its `_corrected`.
 The run of an entry answers nobody, so `bulk.job` names them in a page of its own, `corrected`: per entry its id and
-`_corrected` with the `path`, the `changes`, the `removed` characters and the `locale` of each, the document and its translations
+`_corrected` with the `path`, the `changes`, the `removed` characters, the `markup` and the `locale` of each, the document and its translations
 together, the first 50 and the `total`. The text itself, `written` in the answer of a single write, is left out, since the job
 keeps no content; the document holds it.
 

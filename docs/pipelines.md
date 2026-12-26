@@ -209,6 +209,12 @@ corrected and the corrections noted. A value that nobody typed, such as a path o
 give the store to such code as `maskedPersistence(db)` of `helpers/persistence.masked`, which writes the two as `\u0000`. Without either,
 `persistence-sqlite` refuses the write with the reason `text-not-storable`.
 
+HTML and SVG are cleaned by an allowlist. `validate.sanitize`, `validate.sanitizeHtml` and `sanitize.svg` note each text and
+file they took an element, an attribute or an address out of, with the change `disallowed-markup` and the names of what is
+gone, and nothing while the markup is only written another way. A cleaning step of your own passes the names it took out as
+`markup`, `[{ element, attribute?, count }]`; `noteCorrections` bounds them, since they come from what was sent, and never
+repeats the text.
+
 A step that corrects notes it in the context, and the step whose `result` is the answer adds it. Both use
 `@michaelthielemann/kestrel-contracts/helpers/corrections`:
 
@@ -225,7 +231,10 @@ return ok({ ...ctx, result: withCorrections(ctx, stored) });
 The first declares `NOTES_CORRECTIONS` in its `writes`, the second passes its `output` through `correctedOutput()`. Pass
 the context the value was sent in: during an import `noteCorrections` also writes the value of the file and the stored one
 into the report of the job, as a note with the reason `corrected` and the members of the correction. A value longer than
-1024 characters stands in neither.
+1024 characters stands in neither, and neither does one that markup was taken out of.
+A place counts once: when a later step notes the same `path` again, its changes are added to the entry, and the later value is
+the stored one. A step that stores nothing for a part of the request, such as one file of several that it refuses, takes back
+what was noted there with `withoutCorrections(ctx, paths)`.
 The answer names the first 50 corrections in the order of the body and counts all of them. The report names the same 50 for
 an entry, and when there are more, a last note with the reason `corrected-more` gives the number of all in `total` and
 the number of each change in `counts`. So a step notes
@@ -246,8 +255,8 @@ starts the job corrects the value once, stores the corrected one with the job an
 does it with the folder of a move, and adds to its answer what a step in front of it noted. Without that the boot warns
 with `corrections-not-reported`. The boot finds the start by its argument: the step that starts the job names the pipeline
 there, as in `bulk.start:bulkMoveMedia`. A job whose start does not name the pipeline, or that nothing starts, gets the
-warning as well. What the start cannot know, such as a text the trash holds or a link address that `validate.check`
-corrects in the body of an entry, a step behind the correcting one keeps with the job, and the job answers it:
+warning as well. What the start cannot know, such as a text the trash holds, a link address that `validate.check`
+corrects in the body of an entry or HTML that `validate.sanitize` cleans there, a step behind the correcting one keeps with the job, and the job answers it:
 `bulk.recordCorrectedWrite` and `bulk.recordRestore` do it for `bulk.job`. Such a step names `corrections?` in its `reads`, and the
 boot does not warn. A step behind it that corrects the payload is warned about.
 
@@ -1308,5 +1317,6 @@ event inside the atomic group with `events-queue` has no such gap.
   line break would start a line of its own. A step of your own that writes a stored text to such a place uses
   `printable()` of `@michaelthielemann/kestrel/logger`.
 - A name or an address is refused, or stored as sent, or corrected and named in the answer. See
-  [Correcting a Value and Saying So](#correcting-a-value-and-saying-so). Other values can change without a
-  mention, such as HTML and SVG in sanitizing and the letters of a file name that are replaced.
+  [Correcting a Value and Saying So](#correcting-a-value-and-saying-so).
+- What cleaning takes out of HTML and SVG is named in the answer by element and attribute, never with what it held. The names
+  are input like any other: the answer bounds their length and their characters, and a client escapes them.

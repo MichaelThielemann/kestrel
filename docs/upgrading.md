@@ -1518,6 +1518,18 @@ without one at the end. The answer of the write names each correction in `_corre
 Stored values stay as they are and need no migration. An account whose name has a control character signs in as before and
 changes its name only when it is renamed. A list of redirects is stored corrected with its next save.
 
+### Cleaning says what it took out of HTML and SVG
+
+The answer of a write names each text and each uploaded SVG from which cleaning took an element, an attribute or an address, in
+`_corrected` with the change `disallowed-markup`; 6.x changed them without a word. What is cleaned is the same. See
+[Removed markup](api.md#removed-markup).
+
+- An answer that had no `_corrected` can have one, for a page as for an upload. Most SVG files of drawing programs get one,
+  since they hold elements and attributes of the program that no browser needs, such as `metadata` or `data-name`.
+- An import names the same in the report of the entry, and a bulk job that writes HTML names it per entry in `bulk.job`.
+- A pipeline of your own that cleans and then stores with a step that does not answer corrections boots with the warning
+  `corrections-not-answered`. See [Correcting a Value and Saying So](pipelines.md#correcting-a-value-and-saying-so).
+
 ### Texts are stored as typed, and U+0000 is removed
 
 A text is stored as it was sent, control characters included. Only U+0000 and a surrogate without its partner are removed,

@@ -1,9 +1,12 @@
 import type { JsonSchema } from "@michaelthielemann/kestrel/defineModule";
+import { CORRECTED_OUTPUT } from "@michaelthielemann/kestrel-contracts/helpers/corrections";
 
 /** The modes `transfer.check` takes. */
 export const MODES = ["migration", "import"];
 /** The conflict modes `transfer.confirm` takes. */
 export const CONFLICT_MODES = ["skip", "overwrite", "stop"];
+
+const { markup: MARKUP } = CORRECTED_OUTPUT.properties._corrected.properties.corrections.items.properties;
 
 const REFUSAL: JsonSchema = {
   type: ["object", "null"],
@@ -193,7 +196,7 @@ export const REPORT: JsonSchema = {
           passes: { type: "array", items: { type: "string", enum: ["check", "import", "relink"] } },
           attempts: { type: "integer" },
           failure: { type: ["object", "null"], properties: { code: { type: "string" }, reason: { type: "string" }, step: { type: "string" }, message: { type: "string" }, fields: { description: "What the failing step names per field; for an entry an export failed at, a list of field, message and, for a value that is too long, limit" } }, required: ["code"] },
-          notes: { type: "array", items: { type: "object", properties: { reason: { type: "string" }, document: { type: "string" }, locale: { type: "string" }, field: { type: "string" }, value: { type: "string" }, written: { type: "string" }, path: { type: "string" }, changes: { type: "array", items: { type: "string" } }, removed: { type: "array", items: { type: "string" } }, total: { type: "integer" }, counts: { type: "object", additionalProperties: { type: "integer" } } }, required: ["reason", "document"], description: "`path`, `changes` and `removed` stand in a note with the reason `corrected`, `total` and `counts` in one with the reason `corrected-more`" } },
+          notes: { type: "array", items: { type: "object", properties: { reason: { type: "string" }, document: { type: "string" }, locale: { type: "string" }, field: { type: "string" }, value: { type: "string" }, written: { type: "string" }, path: { type: "string" }, changes: { type: "array", items: { type: "string" } }, removed: { type: "array", items: { type: "string" } }, markup: MARKUP, total: { type: "integer" }, counts: { type: "object", additionalProperties: { type: "integer" } } }, required: ["reason", "document"], description: "`path`, `changes`, `removed` and `markup` stand in a note with the reason `corrected`, `total` and `counts` in one with the reason `corrected-more`" } },
           problems: { type: "object", properties: { matches: { type: "array", items: { type: "string" }, description: "The ids of the stored documents an entry matches when its unique values lead to different ones: it is a conflict in every language, and nothing is written" }, missing: MISSING, broken: MISSING, cycle: { type: "array", items: { type: "string" } }, defer: { type: "array", items: { type: "string" } }, path: { type: "object" }, hiddenBlocks: HIDDEN_BLOCKS, incomplete: INCOMPLETE }, required: [] },
           overwrite: OVERWRITE_PLAN,
         },

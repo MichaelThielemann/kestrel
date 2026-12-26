@@ -331,10 +331,12 @@ change a document, and the pipelines that lack a module's companion step for it)
 `helpers/identifiers` (`correctName`, `correctRedirectAddress`, `correctFolder`, `CORRECTION_CHANGES` — a user or role name, a
 redirect address and a folder name in the form they are stored in, with what was changed),
 `helpers/corrections` (`noteCorrections`, `withCorrections`, `pointerTo`, `NOTES_CORRECTIONS`, `CORRECTED_OUTPUT`,
-`correctedOutput`, `WRITTEN_LIMIT`, `CORRECTIONS_LIMIT`, `firstInBody`, `unmergedCorrections` — how a write says in `_corrected` which
+`correctedOutput`, `withoutCorrections`, `WRITTEN_LIMIT`, `CORRECTIONS_LIMIT`, `firstInBody`, `unmergedCorrections` — how a write says in `_corrected` which
 values it corrected, and the pipelines that do not say it),
 `helpers/corrections.texts` (`correctText`, `correctTexts`, `storableTexts`, `correctSentTexts` — a text somebody typed,
 alone, in a value of any depth or in the body of a request, without the two characters no text column holds),
+`helpers/markup` (`tallyMarkup`, `cutOffElement`, `markupLoss`, `mergedMarkupLoss`, `MARKUP_LIMIT`, `MARKUP_NAME_LENGTH` — what a
+sanitizer took out of a text, by the names of the elements and attributes and their number),
 `helpers/text-characters` (`controlCharactersIn`, `withoutControlCharacters`, `unstorableCharactersIn`,
 `withoutUnstorableCharacters`, `maskUnstorableCharacters`, `removedCharacters`, `REMOVED_LIMIT` — the control characters of a
 text and the two among them no text column holds, with their positions),

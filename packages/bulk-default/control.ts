@@ -64,7 +64,7 @@ export interface BulkFailure extends EntryFailure {
   retryable: boolean;
 }
 
-/** An entry from the trash of which a text was stored in another form than the trash held it. */
+/** An entry of which a value was stored in another form than the action gave it or the trash held it. */
 export interface BulkCorrected {
   id: string;
   _corrected: EntryCorrections;

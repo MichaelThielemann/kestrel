@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
+import { definePipeline, type PipelineDefinition } from "@michaelthielemann/kestrel/definePipeline";
 import { failure } from "@michaelthielemann/kestrel/errors";
 import { PERSISTENCE } from "@michaelthielemann/kestrel-contracts/persistence2";
 import { expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
@@ -29,6 +30,21 @@ describe.each(["direct", "queue"] as const)("a bulk job with events-%s", (delive
     const { id } = await site.start("startUpdatePages", "owner", pages, { body: { title: "Renamed" } });
     expect(await site.until("owner", id, "finished")).toMatchObject({ done: 2, failed: 0 });
     expect(await Promise.all(pages.map(async (page) => (await site.page(page.id))?.title))).toEqual(["Renamed", "Renamed"]);
+  });
+
+  it("names per entry what cleaning took out of a text of the body, and no other entry", async () => {
+    const saved = (pipelines: PipelineDefinition[]) => pipelines.map((one) => (one.name === "updatePage" ? definePipeline({ ...one, steps: one.steps.flatMap((step) => (step === "test.hook:before" ? ["test.clean:title", step] : [step])) }) : one));
+    const site = await bootSite({ delivery, saved });
+    const [first, refused, last] = await site.addPages(["One", "Two", "Three"]);
+    site.hooks.before = (id) => (id === refused?.id ? failure("VALIDATION", "the test refuses this run") : undefined);
+    const { id } = await site.start("startUpdatePages", "owner", [first!, refused!, last!], { body: { title: "Renamed<script>" } });
+    const job = await site.until("owner", id, "finished");
+    expect(job).toMatchObject({ done: 2, failed: 1 });
+    const _corrected = { corrections: [{ path: "/title", changes: ["disallowed-markup"], markup: { removed: [{ element: "script", count: 1 }], total: 1 } }], total: 1 };
+    expect(job.corrected).toEqual({ items: [{ id: first?.id, _corrected }, { id: last?.id, _corrected }], total: 2 });
+    expect((await site.page(first?.id ?? ""))?.title).toBe("Renamed");
+    const plain = await site.start("startUpdatePages", "owner", await site.addPages(["Four"]), { body: { title: "Renamed" } });
+    expect((await site.until("owner", plain.id, "finished")).corrected).toEqual({ items: [], total: 0 });
   });
 
   it("shows the starter the body and the query of the action in every answer about the job, with the fields the action sets", async () => {

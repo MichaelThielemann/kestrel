@@ -1,5 +1,6 @@
 import { open } from "node:fs/promises";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
+import { markupLoss } from "@michaelthielemann/kestrel-contracts/helpers/markup";
 import { writeLines } from "../output.ts";
 import { TransferError, type TransferClient } from "./client.ts";
 import { digestOf, readPart } from "./files.ts";
@@ -196,7 +197,16 @@ export function outcomeLine(report: readonly unknown[]): string {
   return [`imported ${ended("created", "updated")} of ${report.length} entries`, ...others.filter(([n]) => n > 0).map(([n, what]) => `${n} ${what}`)].join(", ");
 }
 
-/** The notes of `report` as text: how many, then one line each with document, locale and the value not written. */
+function removedText(markup: unknown): string {
+  if (!isRecord(markup) || !Array.isArray(markup.removed)) return "";
+  const parts = markup.removed.filter(isRecord).flatMap(({ element, attribute, count }) => (typeof element === "string" && typeof count === "number" ? [{ element, ...(typeof attribute === "string" ? { attribute } : {}), count }] : []));
+  const { removed } = markupLoss(parts);
+  const names = removed.map(({ element, attribute, count }) => `${attribute === undefined ? "" : `${attribute} on `}<${element}>${count === 1 ? "" : ` (${count})`}`);
+  const others = Number(markup.total) - removed.reduce((sum, { count }) => sum + count, 0);
+  return ` without ${names.join(", ")}${others > 0 ? ` and ${others} more` : ""}`;
+}
+
+/** The notes of `report` as text: how many, then one line each with document, locale, the value not written and what cleaning took out of it. */
 export function noteLines(report: readonly unknown[]): string[] {
   const notes = report.filter(isRecord).flatMap((line) => (Array.isArray(line.notes) ? line.notes.filter(isRecord) : []));
   if (notes.length === 0) return [];
@@ -207,7 +217,7 @@ export function noteLines(report: readonly unknown[]): string[] {
       const field = typeof note.field === "string" ? ` ${note.field}` : "";
       const value = typeof note.value === "string" ? ` ${note.value}` : "";
       const written = typeof note.written === "string" ? ` → ${note.written}` : "";
-      return `  ${String(note.document)}${locale}: ${String(note.reason)}${field}${value}${written}`;
+      return `  ${String(note.document)}${locale}: ${String(note.reason)}${field}${value}${written}${removedText(note.markup)}`;
     }),
   ];
 }
