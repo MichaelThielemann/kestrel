@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { contentChangeOf, missingWriteCompanions, type WriteCompanion, type WritePipelines } from "./content-writes.ts";
+import { contentChangeOf, missingWriteCompanions, splitWriteCompanions, type WriteCompanion, type WritePipelines } from "./content-writes.ts";
 
 const WRITE = { writes: ["result"], input: { type: "object" } };
 const REMOVE = { writes: ["result"], errors: { 400: "missing id" } };
@@ -27,7 +27,7 @@ function manifest(pipelines: Record<string, Array<string | { atomic: string[] }>
       { name: "content/default", provides: ["content@1"] },
       { name: "other/store", provides: [] },
     ],
-    pipelines: Object.entries(pipelines).map(([name, steps]) => ({ name, steps: steps.flatMap((entry) => (typeof entry === "string" ? [step(entry)] : entry.atomic.map(step))) })),
+    pipelines: Object.entries(pipelines).map(([name, steps]) => ({ name, steps: steps.flatMap((entry) => (typeof entry === "string" ? [step(entry)] : entry.atomic.map((spec) => ({ ...step(spec), atomic: steps.indexOf(entry) + 1 })))) })),
   };
 }
 
@@ -111,6 +111,30 @@ describe("missingWriteCompanions", () => {
 
   it("counts only steps of a content@1 provider, and reads none of them as a write", () => {
     expect(missingWriteCompanions(manifest({ createPage: ["content.create:pages", "revisions.record:pages"], importPage: ["other.create:pages"], readPage: ["content.get:pages"] }), "write-without-revision", REVISIONS)).toEqual([]);
+  });
+});
+
+describe("splitWriteCompanions", () => {
+  const withScope = (pipelines: Parameters<typeof manifest>[0]): WritePipelines => ({ ...manifest(pipelines), modules: [...manifest({}).modules, { name: "persistence/sqlite", provides: ["persistence@1"], atomicScope: true }] });
+  const apart = (pipelines: WritePipelines): string[] => splitWriteCompanions(pipelines, "apart", REFERENCES).map((one) => one.pipeline);
+
+  it("reports a change and its companion that no atomic group holds together, and says how to join them", () => {
+    expect(splitWriteCompanions(withScope({ setSettings: [{ atomic: ["content.set:settings"] }, "references.index:settings"] }), "apart", REFERENCES)).toEqual([
+      { check: "apart", pipeline: "setSettings", message: 'pipeline "setSettings" does not run content.set:settings and references.index:settings in one atomic group; stale index', hint: "put content.set:settings and references.index:settings into one { atomic: [...] } group" },
+    ]);
+    expect(apart(withScope({ none: ["content.update:pages", "references.index:pages"], two: [{ atomic: ["references.unindex:pages"] }, { atomic: ["content.remove:pages"] }], translation: [{ atomic: ["content.removeTranslation:pages"] }, "references.index:pages"] }))).toEqual(["none", "two", "translation"]);
+  });
+
+  it("accepts a companion in the group of the change, also beside a second one outside", () => {
+    expect(apart(withScope({ save: [{ atomic: ["content.update:pages", "references.index:pages"] }, "references.index:pages"], remove: [{ atomic: ["references.unindex:pages", "content.remove:pages"] }] }))).toEqual([]);
+  });
+
+  it("leaves a pipeline to missingWriteCompanions that runs no companion for the type, or runs it ahead of the save", () => {
+    expect(apart(withScope({ other: ["content.update:pages", "references.index:notes"], early: ["references.index:pages", "content.update:pages"] }))).toEqual([]);
+  });
+
+  it("reports nothing where no module provides an atomic scope", () => {
+    expect(apart(manifest({ save: ["content.update:pages", "references.index:pages"] }))).toEqual([]);
   });
 });
 

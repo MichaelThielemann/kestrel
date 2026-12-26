@@ -351,8 +351,8 @@ by one process, an entry raised, claimed, ended and released, and pipelines deri
 what the server boots. They write through `persistence@2` and know the collections only by the names they are given; the
 module says how many jobs a pass takes in turn and whether it reaches the others too, which entries count as lost, whether
 a refused one starts again, and what an entry's change writes besides, such as a time —,
-`helpers/content-writes` (`isContentWrite`, `contentChangeOf`, `missingWriteCompanions` — which steps of a booted manifest
-change a document, and the pipelines that lack a module's companion step for it),
+`helpers/content-writes` (`isContentWrite`, `contentChangeOf`, `missingWriteCompanions`, `splitWriteCompanions` — which steps of a booted
+manifest change a document, and the pipelines that lack a module's companion step for it or run it in no common atomic group),
 `helpers/identifiers` (`correctName`, `correctRedirectAddress`, `correctFolder`, `CORRECTION_CHANGES` — a user or role name, a
 redirect address and a folder name in the form they are stored in, with what was changed),
 `helpers/corrections` (`noteCorrections`, `withCorrections`, `pointerTo`, `keysOf`, `NOTES_CORRECTIONS`, `CORRECTED_OUTPUT`,

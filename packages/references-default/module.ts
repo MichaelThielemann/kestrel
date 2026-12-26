@@ -23,7 +23,7 @@ import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 import { DELETE_REFUSAL_SCHEMA, deletePipelineSteps, type DeletePipelineRuns, type DeleteRefusal } from "@michaelthielemann/kestrel-contracts/helpers/deleteRefusals";
 import { parseStepArgument } from "@michaelthielemann/kestrel-contracts/helpers/step-argument";
 import { refusedKept } from "@michaelthielemann/kestrel-contracts/helpers/kept-fields";
-import { missingWriteCompanions } from "@michaelthielemann/kestrel-contracts/helpers/content-writes";
+import { missingWriteCompanions, splitWriteCompanions } from "@michaelthielemann/kestrel-contracts/helpers/content-writes";
 export { REFERENCES_INSTANCE_STATE } from "./instanceState.ts";
 
 export const configSchema = z
@@ -146,7 +146,13 @@ export default defineModule({
     const unchecked = missingWriteCompanions(manifest, "write-without-reference-check", {
       write: { step: "references.check", after: false, before: true, consequence: "a ref field stores any text, also one that is the id of no document", types: refs.refTypes },
     });
-    for (const warning of [...missing, ...unchecked]) kestrel.warn?.(warning);
+    const lost = "when the process ends between the two, the reference index lacks the references of the entry until it is rebuilt, and what only they use can be deleted as not used";
+    const apart = splitWriteCompanions(manifest, "reference-index-outside-atomic-group", {
+      write: { step: "references.index", after: true, consequence: lost },
+      remove: { step: "references.unindex", after: false, consequence: "when the process ends between the two, the reference index keeps the references of a deleted document, or lacks those of one that is still there, until it is rebuilt" },
+      removeTranslation: { step: "references.index", after: true, consequence: "when the process ends between the two, the reference index keeps the references of the removed translation until it is rebuilt" },
+    });
+    for (const warning of [...missing, ...unchecked, ...apart]) kestrel.warn?.(warning);
   },
 
   health(refs) {

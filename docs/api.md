@@ -1383,7 +1383,8 @@ names its `check` and, where it concerns one, the `pipeline`. A `module-warning`
 `revisions/default`, `references/default` and `links/default` report `write-without-revision`,
 `write-without-reference-index` and `write-without-link-index` with the `pipeline` that changes documents of a type
 they keep without their step for it, and `references/default` `write-without-reference-check` with one that saves a type
-with a `ref` field without checking it (see [Companions of a Content Write](pipelines.md#companions-of-a-content-write)).
+with a `ref` field without checking it, and `reference-index-outside-atomic-group` with one that changes a document and
+the reference index in no common atomic group (see [Companions of a Content Write](pipelines.md#companions-of-a-content-write)).
 
 `groups` lists the atomic groups of the pipelines: `group` is the ordinal inside the pipeline, `rollbacks` counts the
 groups a failed step rolled back, `failed` those the store failed, by what it failed at, `hold…Ms` is how long a group

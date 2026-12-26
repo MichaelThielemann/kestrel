@@ -76,7 +76,9 @@ Several processes on one store, as with `allowConcurrentProcesses` in `persisten
 entries at the same time. Each one removes only rows that are older than the content it has read, and looks at the entry
 again until its own rows are the only ones, so none is missing, outdated or stored twice. That takes a second read of
 each entry and is left out when the persistence reports `exclusive: true`, as `persistence-sqlite` does without the
-setting. A save has to run its content write and `references.index` in one atomic group.
+setting. A save has to run its content write and `references.index` in one atomic group;
+the boot warns of a pipeline that does not (`reference-index-outside-atomic-group`), since a process that ends between the
+two leaves an index that lacks the references of that entry until `references.rebuild` runs.
 The index follows the rules of one configuration, the one that built it last. While several processes work on the store,
 each of them asks before and after a read of the index whether it is complete and its own, and otherwise refuses with
 `TRANSIENT` (503) and `reference-index-building`; `details.cause` says why:

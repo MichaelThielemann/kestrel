@@ -462,7 +462,8 @@ Not every file under `packages/contracts/src/` is a contract plus its test. The 
   from a read by a `content@1` step's `describe()` (`storesDocument: false` marks a step that writes `result` and may answer
   `409` without storing one), `contentChangeOf` sorts a step into a save, a removal or a
   translation removal, and `missingWriteCompanions` lists the pipelines that change a type without a module's
-  companion step for it, shaped for `kestrel.warn`, with the step to add in `hint`. `revisions-default`, `references-default` and `links-default`
+  companion step for it, shaped for `kestrel.warn`, with the step to add in `hint`; `splitWriteCompanions` lists those that
+  run the companion, but not in one atomic group with the change. `revisions-default`, `references-default` and `links-default`
   warn from `attach` with it; a pure helper, not a contract.
 - **Texts with HTML in a booted manifest**: a `content@1` provider declares a field that holds HTML with `format: "html"` in
   the `input` and `output` of its steps, as `content-default` does for `richtext` (`FIELD_SCHEMA` in `helpers/content-schema.ts`).

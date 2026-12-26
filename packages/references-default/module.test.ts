@@ -474,7 +474,21 @@ describe("references/default: content writes without an index step", () => {
     expect((await boot()).instance).toMatchObject({ refTypes: ["pages"] });
   });
 
-  it("stays silent for settings indexed after the atomic group that stores them", () => {
+  it("warns for a change and its index step outside one atomic group, and says what a stop between them leaves", () => {
+    const manifest = writeManifest({ setSettings: [["content.set:settings", 1], ["references.index:settings"]], updatePage: [["content.update:pages", 1], ["references.index:pages", 1]], deletePage: [["references.unindex:pages"], ["content.remove:pages", 1]] });
+    const scoped = boundaryCast<Manifest>({ ...manifest, modules: [...manifest.modules, { name: "persistence/sqlite", provides: ["persistence@1"], atomicScope: true }] }, "json");
+    expect(attachWarnings(scoped)).toEqual([
+      {
+        check: "reference-index-outside-atomic-group",
+        pipeline: "setSettings",
+        message: 'pipeline "setSettings" does not run content.set:settings and references.index:settings in one atomic group; when the process ends between the two, the reference index lacks the references of the entry until it is rebuilt, and what only they use can be deleted as not used',
+        hint: "put content.set:settings and references.index:settings into one { atomic: [...] } group",
+      },
+      expect.objectContaining({ check: "reference-index-outside-atomic-group", pipeline: "deletePage", message: expect.stringContaining("keeps the references of a deleted document, or lacks those of one that is still there") as unknown }) as unknown,
+    ]);
+  });
+
+  it("stays silent for settings indexed after the atomic group that stores them where no module provides an atomic scope", () => {
     const warnings = attachWarnings(
       writeManifest({
         setSettings: [["authn.requireUser"], ["authz.require:settings.write"], ["content.set:settings", 1], ["site.indexMounts", 1], ["references.index:settings"], ["events.emit:settings.updated"]],

@@ -183,7 +183,10 @@ pipeline that leaves its step out:
 | `content.removeTranslation:<t>` | `revisions.removeTranslation:<t>` | `references.index:<t>` after it | `links.extract:<t>` after it |
 
 A step "after it" may stand anywhere later in the pipeline, also outside the atomic group of the save, and one
-"before it" anywhere earlier; the others may stand anywhere in it. A save is a step of a module providing `content@1` that writes
+"before it" anywhere earlier; the others may stand anywhere in it. `references.index` and `references.unindex` belong into
+the atomic group of the change: when the process ends between the two, the index lacks what the entry refers to, and what
+only that entry uses can be deleted as not used until `references.rebuild` runs. A pipeline that runs them apart is warned
+of with the `check` `reference-index-outside-atomic-group`, provided a module offers an atomic scope. A save is a step of a module providing `content@1` that writes
 `result` and declares an `input` schema or a `409` error. Only types some pipeline names in one of the
 module's steps are checked, so a type the module is not used for never warns. `references.check` is the exception: it is
 asked for every type with a `ref` field, since without it such a field stores any text, and nothing else judges it. The

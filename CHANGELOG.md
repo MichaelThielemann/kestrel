@@ -1160,6 +1160,11 @@ section and later are checked against the rule reference.
   `unreadSentence` and `unreadReport` for an entry that cannot be given out.
 - `bulk-default`: `bulk.job` lists in `incomplete` and `unoffered` the restored entries that came back with empty required
   places or with values their choices do not offer, each with the places and the `documentId`.
+- `references-default`, `contracts`: the boot and `kestrel check` report a pipeline that changes a document and runs
+  `references.index` or `references.unindex` for it, but not in one atomic group (`reference-index-outside-atomic-group`).
+  When the process ends between the two, the index lacks what the entry refers to, and a file only that entry uses can be
+  deleted as not used until `references.rebuild` runs. `helpers/content-writes` finds such pipelines with
+  `splitWriteCompanions`. Put both steps into one `{ atomic: [...] }` group.
 - `references-default`: the boot and `kestrel check` report a pipeline that saves a type with a `ref` field without
   `references.check` for it before the save (`write-without-reference-check`). Such a save stored any text in the field, for
   example in the logo of the settings.
