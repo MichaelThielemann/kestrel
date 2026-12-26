@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { Content, ContentDocument, ContentModel } from "@michaelthielemann/kestrel-contracts/content";
-import { matchesFilter } from "@michaelthielemann/kestrel-contracts/testing/fakePersistence";
+import type { Persistence } from "@michaelthielemann/kestrel-contracts/persistence2";
+import { createFakePersistence, matchesFilter } from "@michaelthielemann/kestrel-contracts/testing/fakePersistence";
 import type { KestrelError } from "@michaelthielemann/kestrel/errors";
 import { ok, type Result } from "@michaelthielemann/kestrel/result";
 
@@ -53,6 +54,9 @@ export function site(count = 0): Site {
   for (let i = 0; i < count; i += 1) add();
   return { content, docs, hooks, add };
 }
+
+/** A store that says it belongs to this process alone. */
+export const soleStore = (): Persistence & { exclusive: true } => ({ ...createFakePersistence(), exclusive: true });
 
 export interface Gate {
   open: () => void;

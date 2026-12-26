@@ -5,13 +5,14 @@ import { err, failure, isErr, ok, type KestrelError, type Result } from "@michae
 import { eachPage } from "@michaelthielemann/kestrel-contracts/helpers/paging";
 import type { MediaFiles } from "@michaelthielemann/kestrel-contracts/media";
 import type { Migrations, PendingMigration } from "@michaelthielemann/kestrel-contracts/migrations";
-import type { Document, Persistence } from "@michaelthielemann/kestrel-contracts/persistence2";
+import type { Document } from "@michaelthielemann/kestrel-contracts/persistence2";
 import type { FoundRef } from "@michaelthielemann/kestrel-contracts/transferContext";
 import { isGeneratedId } from "@michaelthielemann/kestrel-contracts/helpers/transfer";
 import { mediaTypeMatches } from "@michaelthielemann/kestrel-contracts/helpers/mediaType";
 import { acceptProblems, carriesAccept, isAcceptPattern, markProblems, schemaRefPositions, walkedProjection, type SchemaRefAt, type ValuePath } from "./schema-refs.ts";
 import { createPacer, type Building } from "@michaelthielemann/kestrel-contracts/helpers/background-work";
 import { createRebuild, INDEX, META, type IndexBasis, type ReadFindings, type Rebuilt, type Reconciled } from "./rebuild.ts";
+import { replaceRows, type Store } from "./rows.ts";
 import { fieldWalk, type FieldRef } from "./walk.ts";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 import { contentFieldDefinition } from "@michaelthielemann/kestrel-contracts/helpers/content-schema";
@@ -216,7 +217,7 @@ export function extractionHash(config: Config, model: ContentModel): string {
   return createHash("sha256").update(JSON.stringify(canonical(input))).digest("hex");
 }
 
-export function createReferencesDefault(config: Config, content: Content, db: Persistence, now: () => number = Date.now, media?: MediaFiles, warn: Warn = () => {}, migrations?: Pick<Migrations, "list">): References {
+export function createReferencesDefault(config: Config, content: Content, db: Store, now: () => number = Date.now, media?: MediaFiles, warn: Warn = () => {}, migrations?: Pick<Migrations, "list">): References {
   const model = content.model();
   const locales = model.locales ?? [];
   const fieldsOfType = (type: string, kind: FieldType): Array<[string, FieldDefinition]> =>
@@ -343,21 +344,7 @@ export function createReferencesDefault(config: Config, content: Content, db: Pe
 
   const withVia = (row: IndexEntry): IndexEntry => (row.via === "body" ? row : { ...row, via: "field" });
 
-  const write = async (type: string, id: string): Promise<Result<number, ReferencesError>> => {
-    const entries = await entriesOf(type, id);
-    if (isErr(entries)) return entries;
-    const before = await db.findMany<IndexEntry>(INDEX, { fromType: type, fromId: id });
-    if (isErr(before)) return before;
-    if (entries.value.length > 0) {
-      const created = await db.createMany<IndexEntry>(INDEX, entries.value);
-      if (isErr(created)) return created;
-    }
-    if (before.value.items.length > 0) {
-      const deleted = await db.deleteMany(INDEX, { id: { in: before.value.items.map((row) => row.id) } });
-      if (isErr(deleted)) return deleted;
-    }
-    return ok(entries.value.length);
-  };
+  const write = (type: string, id: string): Promise<Result<number, ReferencesError>> => replaceRows<IndexEntry, ReferencesError>(db, INDEX, { type, id, read: () => entriesOf(type, id) });
 
   const types = Object.keys(model.types).filter((type) => refFields(type).length > 0 || bodyFields(type).length > 0);
   const extraction = extractionHash(config, model);

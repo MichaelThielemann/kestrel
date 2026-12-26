@@ -6,7 +6,6 @@ import { MEDIA } from "@michaelthielemann/kestrel-contracts/media";
 import { MIGRATIONS, type Migrations, type PendingMigration } from "@michaelthielemann/kestrel-contracts/migrations";
 import { PERSISTENCE, type Persistence } from "@michaelthielemann/kestrel-contracts/persistence2";
 import { createFakeMedia } from "@michaelthielemann/kestrel-contracts/testing/fakeMedia";
-import { createFakePersistence } from "@michaelthielemann/kestrel-contracts/testing/fakePersistence";
 import { expectErr, expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import { createContext, type Context, type Step } from "@michaelthielemann/kestrel/context";
@@ -16,7 +15,7 @@ import { silentLogger, type Logger } from "@michaelthielemann/kestrel/logger";
 import { err, ok } from "@michaelthielemann/kestrel/result";
 import { createReferencesDefault, INDEX, META, type IndexEntry, type References } from "./impl.ts";
 import module, { configSchema } from "./module.ts";
-import { gateAt, gatesAt, site, targets, type Site } from "./site.fixture.ts";
+import { gateAt, gatesAt, site, type Site, soleStore, targets } from "./site.fixture.ts";
 
 const referencesOf = (content: Content, db: Persistence): References => createReferencesDefault({ targets }, content, db, () => 1, createFakeMedia());
 
@@ -26,7 +25,7 @@ async function rowsOf(db: Persistence): Promise<string[]> {
 }
 
 async function rowsAtRest(content: Content): Promise<string[]> {
-  const db = createFakePersistence();
+  const db = soleStore();
   expectOk(await referencesOf(content, db).rebuild());
   return rowsOf(db);
 }
@@ -56,13 +55,13 @@ describe("the rebuild gives the event loop its turn", () => {
   it("runs in steps bounded by time, not in one", async () => {
     const { content, hooks } = site(200);
     hooks.get = () => busyFor(2);
-    const refs = referencesOf(content, createFakePersistence());
+    const refs = referencesOf(content, soleStore());
     expect(await turnsDuring(refs.rebuild())).toBeGreaterThan(20);
   });
 
   it("re-checks the references in steps too, and leaves out an entry removed in between", async () => {
     const { content, hooks, docs } = site(120);
-    const db = createFakePersistence();
+    const db = soleStore();
     const refs = referencesOf(content, db);
     for (const id of docs.keys()) docs.set(id, { ...docs.get(id)!, parent: randomUUID(), hero: null });
     expectOk(await refs.rebuild());
@@ -84,7 +83,7 @@ describe("the rebuild gives the event loop its turn", () => {
 describe("an index built while entries change is the index built at rest", () => {
   it("skips no entry when entries it has passed are deleted", async () => {
     const { content, docs, hooks } = site(400);
-    const db = createFakePersistence();
+    const db = soleStore();
     const refs = referencesOf(content, db);
     let read = 0;
     hooks.get = async (id) => {
@@ -103,7 +102,7 @@ describe("an index built while entries change is the index built at rest", () =>
 
   it("keeps what is created, changed and deleted between its steps", async () => {
     const { content, docs, hooks, add } = site(300);
-    const db = createFakePersistence();
+    const db = soleStore();
     const refs = referencesOf(content, db);
     for (const id of docs.keys()) expectOk(await refs.index("pages", id));
     hooks.get = () => busyFor(0.5);
@@ -134,7 +133,7 @@ describe("an index built while entries change is the index built at rest", () =>
 
   it.each([1, 2, 3, 4, 5, 6])("reads an entry again that was changed while it was being indexed, %i turns into it", async (turns) => {
     const { content, docs, hooks, add } = site();
-    const db = createFakePersistence();
+    const db = soleStore();
     const refs = referencesOf(content, db);
     const id = add({ hero: "old" });
     const save = async (): Promise<void> => {
@@ -153,7 +152,7 @@ describe("an index built while entries change is the index built at rest", () =>
 
   it("keeps the entries of a document that comes back under its id while stale entries are removed", async () => {
     const { content, docs, hooks, add } = site(1);
-    const db = createFakePersistence();
+    const db = soleStore();
     const refs = referencesOf(content, db);
     const id = add({ hero: "before" });
     expectOk(await refs.index("pages", id));
@@ -173,7 +172,7 @@ describe("an index built while entries change is the index built at rest", () =>
 describe("an entry that is indexed again", () => {
   it("is never seen without its references by a request that reads in between", async () => {
     const { content, docs } = site(30);
-    const db = createFakePersistence();
+    const db = soleStore();
     const seen = new Set<number>();
     const watched: Persistence = {
       ...db,
@@ -236,7 +235,7 @@ describe("a start whose index has to be built", () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     const made = site(count);
     const gate = gateAt(made.hooks, 21);
-    const db = createFakePersistence();
+    const db = soleStore();
     const starting = start(made.content, db, logger);
     await gate.waiting;
     await vi.advanceTimersByTimeAsync(1000);
@@ -250,7 +249,7 @@ describe("a start whose index has to be built", () => {
 
   it("is over before the module is ready when the build is quick", async () => {
     const { content } = site(30);
-    const db = createFakePersistence();
+    const db = soleStore();
     const { refs, health } = await start(content, db);
     expect(refs.building()).toBeNull();
     expect(health()).toEqual({ ok: true });
@@ -328,7 +327,7 @@ describe("a start whose index has to be built", () => {
 
   it("counts an index left in the middle as unfinished for the configuration before, too", async () => {
     const { content, hooks } = site(40);
-    const db = createFakePersistence();
+    const db = soleStore();
     await start(content, db);
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     const gate = gateAt(hooks, 21);
@@ -373,7 +372,7 @@ describe("a rebuild that is asked for", () => {
 
   async function complete(count = 40, logger: Logger = silentLogger) {
     const made = site(count);
-    const db = createFakePersistence();
+    const db = soleStore();
     const started = await start(made.content, db, logger);
     expect(started.refs.building()).toBeNull();
     const steps = module.steps!(started.refs);
@@ -495,7 +494,7 @@ describe("a rebuild that is asked for", () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     const made = site(40);
     const [boot, own] = gatesAt(made.hooks, 21, 101);
-    const db = createFakePersistence();
+    const db = soleStore();
     const starting = start(made.content, db);
     await boot!.waiting;
     await vi.advanceTimersByTimeAsync(1000);
@@ -578,7 +577,7 @@ describe("a start after a migration", () => {
 
   it("has the index built by itself once a read finds a migration that was applied since, one build for all reads", async () => {
     const made = site(40);
-    const db = createFakePersistence();
+    const db = soleStore();
     const applied: string[] = [];
     const lines: string[] = [];
     const { refs } = await start(made.content, db, { ...silentLogger, info: (message) => lines.push(message) }, {}, followed(applied));
@@ -599,7 +598,7 @@ describe("a start after a migration", () => {
     const made = site(5);
     const applied: string[] = [];
     const errors: string[] = [];
-    const { refs } = await start(made.content, createFakePersistence(), { ...silentLogger, error: (message) => errors.push(message) }, {}, followed(applied));
+    const { refs } = await start(made.content, soleStore(), { ...silentLogger, error: (message) => errors.push(message) }, {}, followed(applied));
     applied.push("move");
     made.hooks.list = () => err(failure("TRANSIENT", "the store does not answer"));
     expectErr(await refs.referrers("media", "m1"), "TRANSIENT");
@@ -615,7 +614,7 @@ describe("a start after a migration", () => {
   it("refuses to read the index while a migration is not applied, and says which one", async () => {
     const pending = [{ id: "move", collection: "pages" }];
     const applied: string[] = [];
-    const { refs, health } = await start(site(5).content, createFakePersistence(), silentLogger, {}, followed(applied, pending));
+    const { refs, health } = await start(site(5).content, soleStore(), silentLogger, {}, followed(applied, pending));
     const text = "the reference index cannot be read: it misses the references in entries that wait for a migration that is not applied: move (pages)";
     expect(health()).toEqual({ ok: true, note: text });
     const refused = expectErr(await module.steps!(refs).guard("media")(contextOf({ id: "m1" })), "TRANSIENT");
@@ -630,7 +629,7 @@ describe("a start after a migration", () => {
 
   it("refuses a request that asks for the applied migrations when a rebuild is asked for", async () => {
     const migrations = followed([]);
-    const { refs } = await start(site(5).content, createFakePersistence(), silentLogger, {}, migrations);
+    const { refs } = await start(site(5).content, soleStore(), silentLogger, {}, migrations);
     let rebuilding: Promise<unknown> | undefined;
     const answer = await migrations.list();
     vi.spyOn(migrations, "list").mockImplementationOnce(async () => {
@@ -643,7 +642,7 @@ describe("a start after a migration", () => {
   });
 
   it("lets a request without ids pass while the index cannot be read, since it asks nothing of it", async () => {
-    const { refs } = await start(site(5).content, createFakePersistence(), silentLogger, {}, followed([], [{ id: "move", collection: "pages" }]));
+    const { refs } = await start(site(5).content, soleStore(), silentLogger, {}, followed([], [{ id: "move", collection: "pages" }]));
     const { guardAll, dropReferenced } = module.steps!(refs);
     const guarded = contextOf({}, { result: { ids: [], folder: "f1" } });
     expect(expectOk(await guardAll("media")(guarded)).result).toEqual({ ids: [], folder: "f1" });
@@ -653,7 +652,7 @@ describe("a start after a migration", () => {
 
   it("logs the first refusal over a migration that is not applied, once per process", async () => {
     const warned: Array<{ message: string; hint: unknown }> = [];
-    const { refs } = await start(site(5).content, createFakePersistence(), { ...silentLogger, warn: (message, data) => warned.push({ message, hint: data?.hint }) }, {}, followed([], [{ id: "move", collection: "pages" }]));
+    const { refs } = await start(site(5).content, soleStore(), { ...silentLogger, warn: (message, data) => warned.push({ message, hint: data?.hint }) }, {}, followed([], [{ id: "move", collection: "pages" }]));
     expect(warned).toEqual([]);
     for (let asked = 0; asked < 3; asked += 1) expectErr(await refs.referrers("media", "m1"), "TRANSIENT");
     expect(warned).toEqual([
@@ -666,7 +665,7 @@ describe("a start after a migration", () => {
 
   it("asks once per request which migrations are applied, and refuses when that cannot be read", async () => {
     const migrations = followed([]);
-    const { refs } = await start(site(5).content, createFakePersistence(), silentLogger, {}, migrations);
+    const { refs } = await start(site(5).content, soleStore(), silentLogger, {}, migrations);
     const list = vi.spyOn(migrations, "list");
     const { guard, guardAll, dropReferenced, referrersMany } = module.steps!(refs);
     const ids = ["m2", "m3", "m4"];
@@ -691,7 +690,7 @@ describe("a start after a migration", () => {
     const outcomes: Array<{ writes: number; allowed: number }> = [];
     for (let writes = 0, over = false; !over; writes += 1) {
       const made = site(6);
-      const db = createFakePersistence();
+      const db = soleStore();
       let left = Number.POSITIVE_INFINITY;
       let died = (): void => {};
       const death = new Promise<false>((resolve) => (died = () => resolve(false)));
@@ -735,7 +734,7 @@ describe("a start after a migration", () => {
 
   it("builds the index anew once per applied migration, also when nobody asked for a rebuild", async () => {
     const made = site(5);
-    const db = createFakePersistence();
+    const db = soleStore();
     expect(await builds(made.content, db)).toBe(true);
     expect(await builds(made.content, db, ledger())).toBe(false);
     for (const [id, doc] of made.docs) made.docs.set(id, { ...doc, hero: "m2" });

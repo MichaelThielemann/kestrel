@@ -72,10 +72,12 @@ folder, asks the index nothing and is not refused. When a request finds a migrat
 index was built, it is refused with `reference-index-building` and the module builds the index anew by itself. So nothing is
 deleted as "not used" between the end of a migration and the end of the build, with or without a
 `references.rebuild` on `migrations.applied`, which only starts the build earlier.
-The refusal and the coordination between a rebuild and a save hold within one process. With
-`allowConcurrentProcesses` in `persistence-sqlite`, another process goes on reading the index during a rebuild, and what
-it saves at the same moment can be overwritten in the index by the older references: end the other processes that write or
-delete content before a rebuild.
+Several processes on one store, as with `allowConcurrentProcesses` in `persistence-sqlite`, may build the index and save
+entries at the same time. Each one removes only rows that are older than the content it has read, and looks at the entry
+again until its own rows are the only ones, so none is missing, outdated or stored twice. That takes a second read of
+each entry and is left out when the persistence reports `exclusive: true`, as `persistence-sqlite` does without the
+setting. A save has to run its content write and `references.index` in one atomic group. The refusal holds within one
+process: another one goes on reading the index during a rebuild.
 Targets are declared in config: `targets: { pages: { content: "pages" }, media: { media: true } }`;
 every `ref` field must point to a configured target (checked at boot). A target is a type of
 `content@1` (`{ content: "<type>" }`), the files of the `media@1` provider (`{ media: true }`), or a

@@ -2520,6 +2520,12 @@ section and later are checked against the rule reference.
   edited may lack some.
 - `transfer-default`: an export goes on behind a chunk of which the read pipeline shows no entry. It ended there, and the
   file lacked everything behind it. Affected: 6.1.0, with a read pipeline that takes entries out of the page it read.
+- `references-default`: a rebuild of the reference index keeps the references another process saves at the same moment. The
+  index could hold those of the content before instead, so a file in use counted as unused and could be deleted, and a
+  file no entry uses any more could not; two rebuilds at once left references stored twice. It stayed that way until the
+  entry was saved again or the index was rebuilt. Affected: 5.0.0 to 6.1.0 when `references.rebuild` runs, and from 6.0.0
+  on also the start after a change of the content model or of the config, wherever several processes work on one
+  database, as during an update without a stop. The first start with this major builds every index anew, which repairs it.
 - `references-default`, `transfer-default`, `validate-jsonschema`, `contracts`: saving, checking and importing an entry
   with a large `json` field takes less time and memory, with and without a schema for the field; a block body of 1 MiB
   with a schema saves in about half the time. The walk along a schema built lists and copies for every value, the

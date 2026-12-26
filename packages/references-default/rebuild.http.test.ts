@@ -6,11 +6,10 @@ import { MEDIA } from "@michaelthielemann/kestrel-contracts/media";
 import { MIGRATIONS, type Migrations } from "@michaelthielemann/kestrel-contracts/migrations";
 import { PERSISTENCE, type Persistence } from "@michaelthielemann/kestrel-contracts/persistence2";
 import { createFakeMedia } from "@michaelthielemann/kestrel-contracts/testing/fakeMedia";
-import { createFakePersistence } from "@michaelthielemann/kestrel-contracts/testing/fakePersistence";
 import { boot, defineModule, definePipeline, silentLogger, type Kestrel } from "@michaelthielemann/kestrel";
 import { ok } from "@michaelthielemann/kestrel/result";
 import references from "./module.ts";
-import { gateAt, site, targets } from "./site.fixture.ts";
+import { gateAt, site, soleStore, targets } from "./site.fixture.ts";
 
 const closers: Array<() => Promise<unknown>> = [];
 afterEach(async () => {
@@ -22,7 +21,7 @@ interface Kept {
   schema: Record<string, unknown>;
 }
 
-async function booted(content: Content, migrate?: () => Migrations, { db, schema }: Kept = { db: createFakePersistence(), schema: {} }): Promise<Kestrel> {
+async function booted(content: Content, migrate?: () => Migrations, { db, schema }: Kept = { db: soleStore(), schema: {} }): Promise<Kestrel> {
   const media = createFakeMedia();
   const configSchema = z.object({}).strict();
   const kestrel = await boot({
@@ -95,7 +94,7 @@ describe("a server whose reference index has to be built", () => {
     const { content, docs, add } = site();
     const id = add({ body: [{ type: "image", size: "l", file: "m9" }] });
     docs.set(id, { ...docs.get(id)!, hero: null });
-    const db = createFakePersistence();
+    const db = soleStore();
     const answers: number[] = [];
     for (const size of [{ enum: ["s", "l"] }, { const: "s" }]) {
       const image = { type: "object", properties: { type: { const: "image" }, size, file: { type: "string", "x-kestrel-ref": "media" } } };
