@@ -1,4 +1,5 @@
 import { describe, it, expect } from "vitest";
+import { boundaryCast } from "./cast.ts";
 import { stepFactory, type Context, type Step, type StepMap } from "./context.ts";
 import type { StepDescription } from "./defineModule.ts";
 import { KestrelBootError } from "./errors.ts";
@@ -155,6 +156,24 @@ describe("StepRegistry", () => {
     const r = new StepRegistry();
     expect(() => r.register("a/x", "a", { s: pass }, { s: { ...flat("s"), query: { locale: { type: "string" } }, requiredQuery: ["expectedUpdatedAt"] } })).toThrow(/\[a\/x\] step "a\.s" declares the query parameter "expectedUpdatedAt" required, which its query does not declare/);
     r.register("a/y", "b", { s: pass }, { s: { ...flat("s"), query: { expectedUpdatedAt: { type: "integer" } }, requiredQuery: ["expectedUpdatedAt"] } });
+  });
+
+  it.each(["", "kept.fields", "keptFields?", 7])("refuses requiredUnless %j, which names no context key", (requiredUnless) => {
+    const r = new StepRegistry();
+    const description = boundaryCast<StepDescription>({ ...flat("s"), input: { type: "object", required: ["title"] }, requiredUnless }, "host");
+    expect(() => r.register("a/x", "a", { s: pass }, { s: description })).toThrow(/\[a\/x\] step "a\.s" declares requiredUnless .* which is no context key/);
+  });
+
+  it.each(["body", "payload", "requestId", "fail"])("refuses requiredUnless %j, which every run may hold and so asks for no member", (requiredUnless) => {
+    const r = new StepRegistry();
+    const description = { ...flat("s"), input: { type: "object", required: ["title"] }, requiredUnless };
+    expect(() => r.register("a/x", "a", { s: pass }, { s: description })).toThrow(/\[a\/x\] step "a\.s" declares requiredUnless ".*" which a run holds without a step having set it/);
+  });
+
+  it("refuses requiredUnless without an input whose members it could waive", () => {
+    const r = new StepRegistry();
+    expect(() => r.register("a/x", "a", { s: pass }, { s: { ...flat("s"), requiredUnless: "keptFields" } })).toThrow(/\[a\/x\] step "a\.s" declares requiredUnless "keptFields" without an input/);
+    r.register("a/y", "b", { s: pass }, { s: { ...flat("s"), input: { type: "object" }, requiredUnless: "keptFields" } });
     expect(r.names()).toContain("b.s");
   });
 

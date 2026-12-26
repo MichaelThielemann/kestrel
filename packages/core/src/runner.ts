@@ -10,7 +10,7 @@ import { failure, isKestrelError, type KestrelError } from "./errors.ts";
 import { isErr, type Result } from "./result.ts";
 import { coerceQuery, resolveOutputSchema, validateSchema, type SchemaProblem, type UnknownProperty } from "./schema.ts";
 import { isPlainObject, isRecord } from "./guards.ts";
-import type { StepDescription } from "./defineModule.ts";
+import type { JsonSchema, StepDescription } from "./defineModule.ts";
 import { writeRoot } from "./writes.ts";
 
 export interface ResolvedPipeline {
@@ -210,8 +210,16 @@ function bodyMembersInQuery(description: ResolvedStep["description"], ctx: Conte
     .map((key) => ({ path: `$.${key}`, message: "is a body member and must not be sent in the query" }));
 }
 
+function inputSchema({ input, requiredUnless }: ResolvedStep["description"], ctx: Context): JsonSchema | undefined {
+  if (input === undefined || requiredUnless === undefined || !Object.hasOwn(ctx, requiredUnless) || Reflect.get(ctx, requiredUnless) === undefined) return input;
+  const { required: _judgedByTheStep, ...schema } = input;
+  void _judgedByTheStep;
+  return schema;
+}
+
 function inputProblems(description: ResolvedStep["description"], ctx: Context, refused: UnknownProperty[]): SchemaProblem[] {
-  const problems: SchemaProblem[] = description.input === undefined ? [] : [...bodyMembersInQuery(description, ctx), ...validateSchema(description.input, ctx.body, refused)];
+  const input = inputSchema(description, ctx);
+  const problems: SchemaProblem[] = input === undefined ? [] : [...bodyMembersInQuery(description, ctx), ...validateSchema(input, ctx.body, refused)];
   for (const key of description.requiredQuery ?? []) {
     if (!Object.hasOwn(ctx.query, key) || ctx.query[key] === undefined) problems.push({ path: `$.${key}`, message: "is required" });
   }

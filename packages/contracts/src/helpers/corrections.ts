@@ -154,10 +154,13 @@ function keysOf(pointer: string): string[] {
   return pointer.split("/").slice(1).map(unescaped);
 }
 
-function fieldOf({ path }: { path: string }): string {
-  const end = path.indexOf("/", 1);
-  return unescaped(path.slice(1, end < 0 ? undefined : end));
+/** The name of the member a JSON Pointer into a body starts with: `blocks` for `/blocks/0/text`. */
+export function fieldAt(pointer: string): string {
+  const end = pointer.indexOf("/", 1);
+  return unescaped(pointer.slice(1, end < 0 ? undefined : end));
 }
+
+const fieldOf = ({ path }: { path: string }): string => fieldAt(path);
 
 /**
  * The first {@link CORRECTIONS_LIMIT} of `list` in the order `body` holds the fields `field` names; those of one field

@@ -2,6 +2,7 @@ import { readdirSync, readFileSync, existsSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import ts from "typescript";
 import { describe, it, expect } from "vitest";
+import { KEPT_FIELD_STEPS } from "../../../test-fixtures/keptFieldSteps.ts";
 import { CONTEXT_KEYS, writeRoot } from "./writes.ts";
 
 const PACKAGES = resolve(import.meta.dirname, "../..");
@@ -289,6 +290,7 @@ const FOLDS_INTO_RESULT = "merges its output into the result object an earlier s
 const ENVELOPE_RESULT = "takes the document id, the ids and, when the spec asks for it, the whole answer from the result an earlier step left for the event envelope, and leaves them out when there is none; declaring result? would make a pipeline whose first result writer comes after this step fail the boot check optional-read-order";
 const APPENDS_COOKIES = "appends to the cookies an earlier step may have set; declaring responseCookies? would make a pipeline whose first cookie writer comes after this step fail the boot check optional-read-order";
 const FOLDS_CORRECTIONS = "adds what the steps before it noted about corrected values to its answer or to the list, and starts from an empty list when there is none; declaring corrections? would make a pipeline that writes a second corrected value after this step fail the boot check optional-read-order, and warn on a server without a step that corrects anything";
+const NAMES_NO_KEPT_FIELD = "leaves as they are, and out of its answers, the fields a step in front of it says the run must not change, and does nothing else without one; declaring keptFields? would make a pipeline that loads a whole record after this step fail the boot check optional-read-order, and warn on a server whose modules have no step that writes the key";
 const REPORTS_TO_IMPORT = "names a corrected value in the report of an import when an import runs the step; declaring transferJob? would warn on every server without the module that imports";
 
 function exceptions(reason: string, key: string, steps: readonly string[]): [string, string][] {
@@ -347,12 +349,14 @@ const UNDECLARED_READ_EXCEPTIONS = new Map<string, string>([
     "redirects-default/export",
     "redirects-default/recordMoves",
     "replication-sqlite/checkRestored",
+    "revisions-default/reportCopy",
     "revisions-default/reportRestore",
     "site-default/planRebuild",
     "workflow-default/emitMissed",
   ]),
   ...exceptions(FOLDS_CORRECTIONS, "corrections", [...CORRECTING_STEPS, "media-default/importTexts"]),
   ...exceptions(REPORTS_TO_IMPORT, "transferJob", CORRECTING_STEPS),
+  ...exceptions(NAMES_NO_KEPT_FIELD, "keptFields", Object.entries(KEPT_FIELD_STEPS).flatMap(([dir, steps]) => steps.map((step) => `${dir}/${step}`))),
 ]);
 
 function unresolvedContextCalls(dir: string, result: Scan): string[] {

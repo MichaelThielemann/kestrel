@@ -72,6 +72,13 @@ export interface StepDescription {
    */
   storesDocument?: boolean;
   input?: JsonSchema;
+  /**
+   * The context key that hands the judgement of `input.required` over to the step: in a run whose context holds the
+   * key, the runner lets a body pass that lacks a required member of its top level, and the step itself refuses what
+   * has to be refused. For a write whose missing member may stand for a stored value. Everything else in `input` is
+   * checked as ever, and the OpenAPI output keeps marking the members required.
+   */
+  requiredUnless?: string;
   output?: JsonSchema;
   /** Merges into the currently active output schema (properties + required union) instead of replacing it; becomes the output if there was none yet. */
   extendsOutput?: JsonSchema;

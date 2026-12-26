@@ -108,6 +108,10 @@
       "hash": "ef4b989178b89a2c98d00d98cbf9ffdc5e08ab5eb752a2194e6a1e7d47c7c86d",
       "addedIn": "Unreleased"
     },
+    "keptFields.ts": {
+      "hash": "0d0fdfc6aa9f1cbfc4df829b072e2d10bd6075136585f196836aaad27bf80bfc",
+      "addedIn": "Unreleased"
+    },
     "knownDevice.ts": {
       "hash": "28e9a6a893d70a3e2acdc4f000eed6ea14ac3b0e845ed1af64380468cf9f7e79",
       "addedIn": "6.0.1"

@@ -345,6 +345,19 @@ describe("runPipeline payload validation", () => {
     expect(await run({ limit: "1" })).toMatchObject({ status: 200, result: "ran" });
   });
 
+  it("leaves the judging of missing members to the step once the context key it names is set, and checks the others as before", async () => {
+    const { logger } = collectingLogger();
+    const input = { type: "object", properties: { title: { type: "string" } }, required: ["title"] };
+    const names = { name: "test.names", description: { summary: "", reads: [], writes: ["result"] }, fn: async (ctx: Context) => ok({ ...ctx, result: "named" }) };
+    const write = { name: "content.create", description: { summary: "", reads: [], writes: ["result"], input, requiredUnless: "result" }, fn: async (ctx: Context) => ok({ ...ctx, result: "ran" }) };
+    const run = (steps: ResolvedStep[], body: Record<string, unknown>) => runPipeline({ name: "p", steps }, { trigger: http, body, payload: body }, logger);
+    expect(await run([write], {})).toMatchObject({ status: 400, details: { problems: [{ path: "$.title", message: "is required" }] } });
+    expect(await run([names, write], {})).toMatchObject({ status: 200, result: "ran" });
+    expect(await run([names, write], { title: 1 })).toMatchObject({ status: 400, details: { problems: [{ path: "$.title" }] } });
+    expect(await run([{ ...write, description: { ...write.description, requiredUnless: "constructor" } }], {})).toMatchObject({ status: 400, details: { problems: [{ path: "$.title", message: "is required" }] } });
+    expect(input.required).toEqual(["title"]);
+  });
+
   it("fails a run whose query carries a key the input schema describes and the step does not declare as a query key", async () => {
     const { logger } = collectingLogger();
     let ran = false;

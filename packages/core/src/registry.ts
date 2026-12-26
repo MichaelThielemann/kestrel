@@ -2,6 +2,7 @@ import { isStepFactory, type Step, type StepFactory, type StepMap } from "./cont
 import { STEP_EFFECTS, type StepDescription, type StepDescriptions } from "./defineModule.ts";
 import { KestrelBootError, isKestrelBootError, type BootErrorCode } from "./errors.ts";
 import { throwSink, type Sink } from "./sink.ts";
+import { CONTEXT_KEYS } from "./writes.ts";
 
 export interface ResolvedStep {
   name: string;
@@ -28,6 +29,8 @@ export interface Steps {
   resolve(spec: string, owner?: string): ResolvedStep;
 }
 
+const SET_BY_THE_RUN = [...CONTEXT_KEYS, "fail", "done"];
+const CONTEXT_KEY = /^[a-zA-Z][A-Za-z0-9]*$/;
 const CONTEXT_PATH = /^[a-zA-Z][A-Za-z0-9]*(\.[A-Za-z0-9_-]+)*\??$/;
 
 /** The argument a factory step's describe() sees when no pipeline supplies one. */
@@ -65,6 +68,16 @@ function checkDescription(sink: Sink, owner: string, name: string, description: 
     if (description.query !== undefined && Object.hasOwn(description.query, key)) continue;
     sink.fail("describe-shape", owner, `step "${name}" declares the query parameter "${key}" required, which its query does not declare`, { step: name });
     ok = false;
+  }
+  const requiredUnless: unknown = description.requiredUnless;
+  if (requiredUnless !== undefined) {
+    const isKey = typeof requiredUnless === "string" && CONTEXT_KEY.test(requiredUnless);
+    const isHeld = SET_BY_THE_RUN.some((key) => key === requiredUnless);
+    if (!isKey || isHeld || description.input === undefined) {
+      const cause = isHeld ? "which a run holds without a step having set it; write a key an earlier step sets" : isKey ? "without an input whose required members it could waive" : "which is no context key; write the name of the key alone";
+      sink.fail("describe-shape", owner, `step "${name}" declares requiredUnless ${JSON.stringify(requiredUnless)} ${cause}`, { step: name });
+      ok = false;
+    }
   }
   const effect: unknown = description.effect;
   if (effect !== undefined && !STEP_EFFECTS.some((value) => value === effect)) {

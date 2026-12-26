@@ -37,7 +37,8 @@ parameters against `describe().query` (coerced from strings), answering `VALIDAT
 `details.problems` on a mismatch — in every environment. A query parameter a step lists in
 `describe().requiredQuery` must be present (`$.<name>`: "is required"), and boot fails a pipeline
 with a cron or event trigger whose step lists one, since such a run carries a parameter only when an earlier step
-declares that it writes `query` or `query.<name>`. `boot({ validateOutput: true })` (default
+declares that it writes `query` or `query.<name>`. `describe().requiredUnless` names a context key with which the
+required members of the body are not asked for, because the step judges them itself. `boot({ validateOutput: true })` (default
 off) and `testing/runPipeline` (always on) additionally validate `ctx.result` after every step
 that writes it against the pipeline's output schema folded up to that point
 (`@michaelthielemann/kestrel/schema`'s `resolveOutputSchema`), failing with the step name and the
