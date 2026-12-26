@@ -1,6 +1,14 @@
 import { describe, expect, it } from "vitest";
 import { uncleanTexts } from "./impl.ts";
-import { sanitize, sanitizeBySchema } from "./sanitize.ts";
+import { cleanHtml, sanitize, sanitizeBySchema } from "./sanitize.ts";
+
+describe("sanitize", () => {
+  it("gives the text cleanHtml stores", () => {
+    for (const text of ['<a href=" HTTPS://ok.example/a b ">x</a>', '<a href="javascript:x">y</a><script>z</script>', "<p onclick=x>a<iframe>b<i>c</i></iframe>", '<b>a<a href="x', "<x>&lt;b&gt;</x>", '<img src="data:image/png;base64,AA" alt="">', '<a href="www.example.org\u0007" target="_blank">x</a>']) {
+      expect(sanitize(text), text).toBe(cleanHtml(text).html);
+    }
+  });
+});
 
 describe("sanitize links", () => {
   it("forces rel noopener noreferrer for target _BLANK, a named target and _parent, and removes opener", () => {

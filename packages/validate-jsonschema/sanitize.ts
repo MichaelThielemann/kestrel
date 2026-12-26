@@ -56,39 +56,56 @@ function withAddress(attribs: Record<string, string>, { changes, removed }: Corr
   return others;
 }
 
-/** `html` cleaned by {@link HTML_ALLOWLIST}, with the addresses of its links corrected unless `keepsAddresses`. Throws `MarkupRefused` of `kestrel-contracts/helpers/markup` for a text over one of the limits there, with `read` one for all texts it was given to. */
-export function cleanHtml(html: string, keepsAddresses = false, read?: FrameCount): CleanedHtml {
-  const tally = tallyMarkup();
+interface Seen {
+  opened(tagName: string): void;
+  kept(tagName: string, sent: Record<string, string>, stored: Record<string, string>): void;
+}
+
+function cleaned(html: string, read: FrameCount | undefined, addresses: Corrections | null, seen?: Seen): string {
   const guard = cleaningGuard(read);
-  const addresses: Corrections = { changes: new Set(), removed: new Set() };
-  let opened = 0;
-  const cleaned = sanitizeHtml(html, {
+  return sanitizeHtml(html, {
     ...HTML_ALLOWLIST,
     onOpenTag: (tagName) => {
       guard.onOpenTag(tagName);
-      opened += 1;
-      tally.opened(tagName);
+      seen?.opened(tagName);
     },
     onCloseTag: guard.onCloseTag,
     textFilter: guard.textFilter,
     transformTags: {
       "*": (tagName, sent) => {
-        const attribs = tagName === "a" && !keepsAddresses ? withAddress(sent, addresses) : sent;
+        const attribs = tagName === "a" && addresses !== null ? withAddress(sent, addresses) : sent;
         const stored = HTML_ALLOWLIST.transformTags["*"](tagName, attribs);
-        const allowed = ALLOWED_ON.get(tagName);
-        if (allowed !== undefined) tally.kept(tagName, Object.keys(attribs).filter((name) => attribs[name] !== "" || !allowed.has(name)), stored.attribs);
+        seen?.kept(tagName, attribs, stored.attribs);
         return stored;
       },
+    },
+  });
+}
+
+/** `html` cleaned by {@link HTML_ALLOWLIST}, with the addresses of its links corrected unless `keepsAddresses`. Throws `MarkupRefused` of `kestrel-contracts/helpers/markup` for a text over one of the limits there, with `read` one for all texts it was given to. */
+export function cleanHtml(html: string, keepsAddresses = false, read?: FrameCount): CleanedHtml {
+  const tally = tallyMarkup();
+  const addresses: Corrections = { changes: new Set(), removed: new Set() };
+  let opened = 0;
+  const stored = cleaned(html, read, keepsAddresses ? null : addresses, {
+    opened(tagName) {
+      opened += 1;
+      tally.opened(tagName);
+    },
+    kept(tagName, sent, attribs) {
+      const allowed = ALLOWED_ON.get(tagName);
+      if (allowed !== undefined) tally.kept(tagName, Object.keys(sent).filter((name) => sent[name] !== "" || !allowed.has(name)), attribs);
     },
   });
   const cutOff = cutOffElement(html, opened, (text, onOpenTag) => sanitizeHtml(text, { allowedTags: [], onOpenTag }));
   const { changes, removed } = addresses;
   const corrected = changes.size === 0 ? undefined : { changes: CORRECTION_CHANGES.filter((change) => changes.has(change)), removed: [...removed].slice(0, REMOVED_LIMIT) };
-  return { html: cleaned, removed: tally.parts(), ...(corrected === undefined ? {} : { addresses: corrected }), ...(cutOff === undefined ? {} : { cutOff }) };
+  return { html: stored, removed: tally.parts(), ...(corrected === undefined ? {} : { addresses: corrected }), ...(cutOff === undefined ? {} : { cutOff }) };
 }
 
-export function sanitize(html: string): string {
-  return cleanHtml(html).html;
+/** The text of {@link cleanHtml} alone, in less than half its time. */
+export function sanitize(html: string, read?: FrameCount): string {
+  return cleaned(html, read, { changes: new Set(), removed: new Set() });
 }
 
 /**
@@ -112,7 +129,7 @@ export class HtmlReading {
   sanitized(text: string): string {
     const known = this.cleaned.get(text);
     if (known !== undefined) return known;
-    const { html } = cleanHtml(text, false, this.read);
+    const html = sanitize(text, this.read);
     this.cleaned.set(text, html);
     return html;
   }
