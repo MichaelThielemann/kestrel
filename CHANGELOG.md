@@ -23,8 +23,8 @@ section and later are checked against the rule reference.
 
 - `validate-jsonschema`: the boot refuses a schema with `format: "html"` at a place `validate.sanitize` does not read
   (`if`, `then`, `else`, `not`, `contains`, `dependentSchemas`, `propertyNames`, `unevaluatedProperties`, `unevaluatedItems`
-  and every keyword the module does not know), or with a `$ref` in it that is not by JSON Pointer or `$anchor`. State the
-  mark beside the condition. See `docs/upgrading.md` § HTML and references in composed schemas.
+  and every keyword the module does not know), or with a `$ref` in it that is not by JSON Pointer or `$anchor`, or that
+  stands in a part with an `$id` whose name is a keyword such as `enum`. State the mark beside the condition. See `docs/upgrading.md` § HTML and references in composed schemas.
   Upgrade rule: `validate/schema-mark`, `data/unclean-html`
 - `references-default`: setup refuses the same places for `x-kestrel-ref` and `x-kestrel-accept`, and a pattern of
   `patternProperties` that is no RE2 syntax. An id there was missing from the index, so its target could be deleted. See
@@ -898,7 +898,9 @@ section and later are checked against the rule reference.
 ### Added
 
 - `validate-jsonschema`: the boot and `kestrel check` report a union in which one branch takes a string as HTML and
-  another as plain text (`html-or-plain-text`), because such a string is cleaned. `uncleanTexts` of `./impl` lists what
+  another as plain text (`html-or-plain-text`), because such a string is cleaned. A `const` or an `enum` under one property
+  that the branches require, such as `type` or `kind`, tells them apart, also for `validate.sanitize` and the reference
+  index. `uncleanTexts` of `./impl` lists what
   cleaning would take out of a value.
 - `contracts`: `helpers/schema-walk` with the walk through a JSON Schema that the sanitizer and the reference index share,
   and `helpers/schema-marks` with the marks it looks for.

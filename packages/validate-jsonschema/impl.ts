@@ -271,6 +271,19 @@ async function loadSchema(path: string): Promise<Compiled> {
   return compileSchema(boundaryCast<Record<string, unknown>>(JSON.parse(await readFile(path, "utf8")), "json"));
 }
 
+const APART = "tell the branches of the union apart by a const or an enum under one property, such as type, that they require";
+
+function mixedTextWarnings(target: string, schema: Record<string, unknown>): ModuleWarningInput[] {
+  const { found, isComplete } = mixedTexts(schema);
+  const warnings = found.map(({ union, html, plain }) => ({
+    check: "html-or-plain-text",
+    message: `${target}: a text that can match two branches of the union at ${union} is HTML at ${html} and plain text at ${plain}, so it is cleaned as HTML, which changes plain text such as "a <b"`,
+    hint: `${APART}, or give the plain text a property of its own`,
+  }));
+  if (isComplete) return warnings;
+  return [...warnings, { check: "html-or-plain-text", message: `${target}: the check for plain text that is cleaned as HTML did not finish, because the unions of the schema have too many combinations of branches, so such a text can be missing here`, hint: APART }];
+}
+
 const WATCH_DEBOUNCE_MS = 100;
 const RELOAD_RETRY_DELAY_MS = 250;
 
@@ -382,14 +395,7 @@ export async function createValidator(config: Config, root: string, logger: Logg
       return sanitizeBySchema(schema, value);
     },
     sanitizeHtml: sanitize,
-    warnings: () =>
-      [...compiled].flatMap(([target, { schema }]) =>
-        mixedTexts(schema).map(({ union, html, plain }) => ({
-          check: "html-or-plain-text",
-          message: `${target}: a text that can match two branches of the union at ${union} is HTML at ${html} and a plain string at ${plain}, so it is cleaned as HTML, which changes plain text such as "a <b"`,
-          hint: "tell the branches apart by a const under properties.type that both require, or give the plain text a property of its own",
-        })),
-      ),
+    warnings: () => [...compiled].flatMap(([target, { schema }]) => mixedTextWarnings(target, schema)),
     inspect: (target, value) => inspect(target, value),
     storedInspector(target) {
       compiledFor(target).unbounded();

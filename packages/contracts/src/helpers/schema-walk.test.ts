@@ -38,11 +38,25 @@ describe("mapStrings", () => {
     expect(marksAt(schema, ["x"])).toEqual({ "0": ["list"] });
   });
 
+  it("tells branches apart by any member with const or enum, also behind a reference", () => {
+    const branch = (kind: unknown, name: string) => ({ properties: { kind, text: mark(name) } });
+    const schema = { oneOf: [branch({ const: "a" }, "a"), branch({ enum: ["b", null] }, "b"), branch({ $ref: "#/$defs/c" }, "c"), branch({ enum: ["d", {}] }, "open")], $defs: { c: { const: "c" } } };
+    expect(["a", "b", null, "c", "x"].map((kind) => marksAt(schema, { kind, text: "x" })["text"])).toEqual([["a", "open"], ["b", "open"], ["b", "open"], ["c", "open"], ["open"]]);
+    expect(schemaWalk(schema, matches).fixedOf({ properties: { kind: { const: 1 } } })).toEqual([{ name: "kind", values: [1] }]);
+  });
+
   it("answers a copy with the strings replaced and everything else as it was, a member named __proto__ included", () => {
     const value: unknown = JSON.parse('{ "__proto__": "a", "n": 1, "list": ["a", null, true], "free": "a" }');
     const schema = { additionalProperties: { anyOf: [{ type: "string" }, { type: "array", items: { type: "string" } }] }, properties: { free: false } };
     const answer = schemaWalk(schema, matches).mapStrings(value, (text) => `${text}!`);
     expect(JSON.stringify(answer)).toBe('{"__proto__":"a!","n":1,"list":["a!",null,true],"free":"a"}');
+  });
+
+  it("follows a chain of references, however long, without the call stack", () => {
+    const parts = Array.from({ length: 20_000 }, (_, index): [string, SchemaNode] => [`p${index}`, { allOf: [{ $ref: `#/$defs/p${index + 1}` }] }]);
+    const schema = { $ref: "#/$defs/p0", $defs: { ...Object.fromEntries(parts), p20000: mark("end") } };
+    expect(marksAt(schema, "x")).toEqual({ "": ["end"] });
+    expect(schemaWalk(schema, matches).nodes()).toHaveLength(40_002);
   });
 
   it("ends for references in a circle", () => {
@@ -110,6 +124,16 @@ describe("unread", () => {
     const read = { if: filled, then: filled, else: filled, contains: filled, dependentSchemas: { a: filled }, unevaluatedProperties: filled, unevaluatedItems: filled };
     expect(unread(read, [...FILLED_MARKS])).toEqual([]);
     expect(unread({ not: filled, propertyNames: filled, contentSchema: filled, other: filled }, [...FILLED_MARKS])).toEqual(["#/not", "#/propertyNames", "#/contentSchema", "#/other"]);
+  });
+
+  it("finds a reference in a part whose $id the validator leaves out", () => {
+    const part = { $id: "https://example.org/part", properties: { text: { $ref: "#/$defs/x" } }, $defs: { x: html } };
+    for (const name of ["properties", "patternProperties", "enum", "dependencies", "definitions"]) {
+      expect(unread({ properties: { a: { $ref: `#/$defs/${name}` } }, $defs: { [name]: part, x: {} } }), name).toEqual([`#/$defs/${name}/properties/text/$ref`]);
+    }
+    const [found] = schemaWalk({ properties: { enum: part } }, matches).unread([HTML_MARK]);
+    expect(found?.message).toContain("because it stands in a part with an $id that is named properties, patternProperties, enum, dependencies or definitions, where the validator leaves the $id out, so ");
+    expect(found?.hint).toBe("give that part another name, or take its $id out");
   });
 
   it("says what is not read, why, what follows and what to change", () => {

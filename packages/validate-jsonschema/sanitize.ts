@@ -26,9 +26,30 @@ export function sanitize(html: string): string {
 
 const isHtml = (judges: readonly Judge[]): boolean => judges.some((judge) => judge.some(HTML_MARK.marks));
 
-/** `value` with every string cleaned that a schema judging it marks with `format: "html"`, one of the branches it can match included. */
-export function sanitizeBySchema(schema: SchemaNode, value: unknown): unknown {
-  return schemaWalk(schema, matchesPattern).mapStrings(value, (text, judges) => (isHtml(judges) ? sanitize(text) : text));
+/**
+ * `value` with every string cleaned that a schema judging it marks with `format: "html"`, one of the branches it can
+ * match included. Cleaning a member that tells branches apart can make the value match another one, so it is walked
+ * until nothing changes; a cleaned string is not cleaned again, which ends it. `onChange` gets each string it changes.
+ */
+export function sanitizeBySchema(schema: SchemaNode, value: unknown, onChange?: (text: string, cleaned: string, path: ValuePath) => void): unknown {
+  const walk = schemaWalk(schema, matchesPattern);
+  const done = new Set<string>();
+  let isChanged = true;
+  const clean = (text: string, judges: readonly Judge[], path: ValuePath): string => {
+    if (done.has(text) || !isHtml(judges)) return text;
+    const cleaned = sanitize(text);
+    done.add(cleaned);
+    if (cleaned === text) return text;
+    isChanged = true;
+    onChange?.(text, cleaned, path);
+    return cleaned;
+  };
+  let current = value;
+  while (isChanged) {
+    isChanged = false;
+    current = walk.mapStrings(current, clean);
+  }
+  return current;
 }
 
 /** A text inside a value that loses something when it is cleaned: where it stands, and each part it loses, such as `<script>` or `onclick on <p>`. */
@@ -37,12 +58,17 @@ export interface UncleanText {
   removed: string[];
 }
 
+const EVERYTHING = { allowedTags: false, allowedAttributes: false, allowVulnerableTags: true } as const;
+const END = "\uE000";
+
+function endsInMarkup(html: string): boolean {
+  return !sanitizeHtml(html + END, EVERYTHING).includes(END);
+}
+
 function markupIn(html: string): string[] {
   const found: string[] = [];
   sanitizeHtml(html, {
-    allowedTags: false,
-    allowedAttributes: false,
-    allowVulnerableTags: true,
+    ...EVERYTHING,
     transformTags: {
       "*": (tagName: string, attribs: Record<string, string>) => {
         found.push(`<${tagName}>`, ...Object.keys(attribs).map((name) => `${name} on <${tagName}>`));
@@ -63,17 +89,15 @@ function lostIn(text: string, cleaned: string): string[] {
   const elements = new Set(lost.filter((part) => part.startsWith("<")));
   const named = lost.filter((part) => elements.has(part) || !elements.has(part.slice(part.indexOf("<"))));
   if (named.length > 0) return [...new Set(named)];
-  const shown = cleaned.replaceAll("&lt;", "<").replaceAll("&gt;", ">").replaceAll("&quot;", '"').replaceAll("&amp;", "&");
-  return text.includes("<") && markupIn(text).length === 0 && shown !== text ? ['the text from a "<" on'] : [];
+  return endsInMarkup(text) ? ['the text from a "<" on'] : [];
 }
 
 /** The texts of `value` that lose something when {@link sanitizeBySchema} cleans it. */
 export function uncleanTexts(schema: SchemaNode, value: unknown): UncleanText[] {
   const found: UncleanText[] = [];
-  schemaWalk(schema, matchesPattern).mapStrings(value, (text, judges, path) => {
-    const removed = isHtml(judges) ? lostIn(text, sanitize(text)) : [];
+  sanitizeBySchema(schema, value, (text, cleaned, path) => {
+    const removed = text.includes("<") ? lostIn(text, cleaned) : [];
     if (removed.length > 0) found.push({ path, removed });
-    return text;
   });
   return found;
 }

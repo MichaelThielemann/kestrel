@@ -67,18 +67,23 @@ problem. Not included: `$ref` to remote schemas.
 The sanitizer looks for `format: "html"` through `properties`, `patternProperties`, `additionalProperties`, `prefixItems`,
 `items`, every member of `allOf`, every branch of `oneOf` and `anyOf` the value can match, and a `$ref` by JSON Pointer or
 `$anchor`. It cleans a string when one of the schemas that judge it says `format: "html"`. A branch is left out only when its
-`type`, or a `const` under `properties.type`, contradicts the value; an object without a `type` of its own is therefore
-cleaned by every branch for objects. `format: "html"` anywhere else stops the boot with target, place, keyword and what to
+`type`, or a `const` or `enum` of one of its `properties`, contradicts the value; an object without that member is therefore
+cleaned by the branch as well. The branches are told apart by the value as it is after cleaning. `format: "html"` anywhere else stops the boot with target, place, keyword and what to
 change: under `if`, `then`, `else`, `not`, `contains`, `dependentSchemas`, `propertyNames`, `unevaluatedProperties`,
-`unevaluatedItems` and every keyword this module does not know, and with it a `$ref` by address, a `$dynamicRef` and a `$ref`
-that leads nowhere. State it beside the condition instead, which then only says what else holds:
+`unevaluatedItems` and every keyword this module does not know, and with it a `$ref` by address, a `$dynamicRef`, a `$ref`
+that leads nowhere and one in a part with an `$id` that is named `properties`, `patternProperties`, `enum`, `dependencies` or
+`definitions`. State it beside the condition instead, which then only says what else holds:
 
 ```json
 { "type": "object", "properties": { "text": { "type": "string", "format": "html" } }, "if": { "required": ["title"] }, "then": { "required": ["text"] } }
 ```
 
-Where one branch of a union takes a string as HTML and another the same string as plain text, the string is cleaned, which
-changes plain text such as `a <b`. The boot and `kestrel check` report such a union (`html-or-plain-text`) with both places.
+Where one branch of a union takes a string as HTML and the value matches another one, for which the same string is plain
+text, the string is cleaned, which changes plain text such as `a <b`. The boot and `kestrel check` report such a union
+(`html-or-plain-text`) with both places, one finding for each place with the mark. Plain text is a string a schema of the
+matching branch, or one beside the union, names without the mark, also without a `type`; a member none of them names is
+left out. A `const` or an `enum` under one property, such as `type`, that the branches require tells them apart. The check
+ends after a million steps, which only a schema with very many combinations of branches reaches, and says so in a finding.
 `uncleanTexts(schema, value)` of `./impl` lists the texts of a value that lose something when they are cleaned.
 
 A custom keyword `x-kestrel-…` of the wrong form stops the boot wherever the schema can judge a value. A `$defs` entry that no

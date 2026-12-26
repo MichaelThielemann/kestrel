@@ -22,7 +22,7 @@ or an inline schema). Every non-empty string at a position marked `"x-kestrel-re
 id of that target. The walk follows a `$ref` by JSON Pointer or `$anchor` (a marker next to a `$ref` wins over the one at
 its target), every `allOf` member, every `oneOf`/`anyOf` branch the value can match, `properties`, `patternProperties`
 (RE2 syntax), `additionalProperties`, `prefixItems` and `items`; it errs towards finding an id. A branch is left out only
-when its `type`, or a `const` under `properties.type`, contradicts the value. A marker or an `x-kestrel-accept` anywhere
+when its `type`, or a `const` or `enum` of one of its `properties`, contradicts the value. A marker or an `x-kestrel-accept` anywhere
 else, such as under `if`, `then`, `not` or a keyword the walk does not know, fails setup with its place and what to change,
 since an id there would be missing from the index and its target could be deleted. So do a `$ref` by address in a schema
 with a marker, a pattern of `patternProperties` that does not compile, a key that does not name a `json` field of the

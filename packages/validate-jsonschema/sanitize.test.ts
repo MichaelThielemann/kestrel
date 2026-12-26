@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { sanitize, uncleanTexts } from "./sanitize.ts";
+import { sanitize, sanitizeBySchema, uncleanTexts } from "./sanitize.ts";
 
 describe("sanitize links", () => {
   it("forces rel noopener noreferrer for target _BLANK, a named target and _parent, and removes opener", () => {
@@ -29,6 +29,28 @@ describe("sanitize links", () => {
   });
 });
 
+describe("sanitizeBySchema", () => {
+  const html = { type: "string", format: "html" };
+  const branch = (type: Record<string, unknown>, body: Record<string, unknown>) => ({ type: "object", properties: { type, body, child: { $ref: "#" } } });
+  const schema = { anyOf: [branch({ const: "text" }, html), branch({ const: "code" }, { type: "string" }), branch({ ...html, minLength: 9 }, { type: "string" })] };
+  const EVIL = "<b onclick='a()'>a</b><script>b()</script>";
+
+  it("cleans by the member that tells the branches apart as it is after cleaning, at every depth", () => {
+    const type = "te<script></script>xt";
+    const cleaned = { type: "text", body: "<b>a</b>" };
+    expect(sanitizeBySchema(schema, { type, body: EVIL })).toEqual(cleaned);
+    expect(sanitizeBySchema(schema, { type, body: EVIL, child: { type, body: EVIL, child: { type, body: EVIL } } })).toEqual({ ...cleaned, child: { ...cleaned, child: cleaned } });
+    expect(uncleanTexts(schema, { type, body: EVIL })).toEqual([{ path: ["type"], removed: ["<script>"] }, { path: ["body"], removed: ["onclick on <b>", "<script>"] }]);
+  });
+
+  it("leaves the plain text of a branch told apart by any member with const or enum", () => {
+    const told = (left: unknown, right: unknown) => ({ oneOf: [{ properties: { kind: left, body: html } }, { properties: { kind: right, body: { type: "string" } } }] });
+    const values = [{ kind: "a", body: EVIL }, { kind: "b", body: "a <b c" }];
+    for (const kinds of [told({ const: "a" }, { const: "b" }), told({ enum: ["a", 1] }, { enum: ["b"] })]) expect(sanitizeBySchema({ items: kinds }, values)).toEqual([{ kind: "a", body: "<b>a</b>" }, { kind: "b", body: "a <b c" }]);
+    expect(sanitizeBySchema(told({ const: "a" }, { const: "b" }), { body: "a <b c" })).toEqual({ body: "a " });
+  });
+});
+
 describe("uncleanTexts", () => {
   const schema = { type: "array", items: { type: "object", properties: { text: { type: "string", format: "html" }, note: { type: "string" } } } };
   const removedFrom = (text: string): string[] => uncleanTexts(schema, [{ text }]).flatMap(({ removed }) => removed);
@@ -46,8 +68,12 @@ describe("uncleanTexts", () => {
     expect(removedFrom("a <b c")).toEqual(['the text from a "<" on']);
   });
 
+  it("names text behind a tag or a comment that does not end", () => {
+    for (const text of ['<p>a</p> <b title="x', "a &amp; b <!-- c", "&nbsp;<b c"]) expect(removedFrom(text), text).toEqual(['the text from a "<" on']);
+  });
+
   it("finds nothing where cleaning only writes the same markup in another way", () => {
-    for (const text of ["", "a & b", "1 < 2", "a<br>b", "<P>a&nbsp;b</P>", "<img src='/a.png' alt=''>"]) expect(removedFrom(text), text).toEqual([]);
+    for (const text of ["", "&nbsp;<3", "&copy; 1 < 2", "</b>x", "a</p>b &euro;", "a & b", "1 < 2", "a<br>b", "<P>a&nbsp;b</P>", "<img src='/a.png' alt=''>"]) expect(removedFrom(text), text).toEqual([]);
   });
 
   it("finds nothing in a text that was cleaned", () => {
