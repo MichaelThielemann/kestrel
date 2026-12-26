@@ -1,4 +1,4 @@
-import type { ContentModel, FieldType } from "@michaelthielemann/kestrel-contracts/content";
+import type { ContentModel, FieldDefinition, FieldType } from "@michaelthielemann/kestrel-contracts/content";
 import { localizedColumn } from "@michaelthielemann/kestrel-contracts/helpers/content-locale";
 import { contentFieldDefinition } from "@michaelthielemann/kestrel-contracts/helpers/content-schema";
 import type { OmissionReason, RestoreOmission } from "@michaelthielemann/kestrel-contracts/helpers/trash-restore";
@@ -88,7 +88,7 @@ function parsed(value: StoredValue): unknown {
 
 function decoded(type: FieldType, value: StoredValue): unknown {
   const storage = FIELD_STORAGE[type];
-  const read = storage === "json" ? parsed(value) : storage === "boolean" && typeof value === "number" ? value !== 0 : value;
+  const read = storage === "json" ? parsed(value) : storage === "boolean" && (value === 0 || value === 1) ? value === 1 : value;
   return fits(type, read) ? read : undefined;
 }
 
@@ -115,6 +115,8 @@ function omissionsOf(displaced: readonly Displaced[], written: Readonly<Record<s
 export function placed({ model, ledger, accepts, undeclared, taken }: Places, entry: Pick<TrashEntry, "type" | "kind" | "locale" | "fields" | "forms" | "stored" | "stamps">): PlacedEntry {
   const { type, kind, locale: own } = entry;
   const declared = model.types[type]?.fields ?? {};
+  const declaredAs = (field: string): FieldDefinition | undefined => (Object.hasOwn(declared, field) ? contentFieldDefinition(declared[field] ?? "json") : undefined);
+  const known = ledger(type);
   const isRemovedLanguage = own !== null && !(model.locales ?? []).includes(own);
   const out: PlacedEntry = { locale: isRemovedLanguage ? null : own, fields: {}, undeclared: {}, translations: new Map(), omissions: [] };
   const language = out.locale ?? model.defaultLocale ?? null;
@@ -123,7 +125,7 @@ export function placed({ model, ledger, accepts, undeclared, taken }: Places, en
   const claimed = new Set<string>();
   const displaced: Displaced[] = [];
 
-  const lastTypeOf = (column: string): FieldType | undefined => Object.entries(ledger(type)).find(([field, { localized }]) => (localized ? column.startsWith(localizedColumn(field, "")) : column === field))?.[1].type;
+  const lastTypeOf = (column: string): FieldType | undefined => Object.entries(known).find(([field, { localized }]) => (localized ? column.startsWith(localizedColumn(field, "")) : column === field))?.[1].type;
   const write = (field: string, value: unknown, locale: string | null): boolean => {
     if (value === undefined || !accepts(type, field, value, locale ?? undefined)) return false;
     out.fields[field] = value;
@@ -156,8 +158,12 @@ export function placed({ model, ledger, accepts, undeclared, taken }: Places, en
 
   const moved: { field: string; value: unknown; type: FieldType; from: string }[] = [];
   for (const [field, value] of Object.entries(entry.fields)) {
-    const form = entry.forms[field];
-    if (value === undefined || value === null || form === undefined) continue;
+    if (value === undefined || value === null) continue;
+    const form = Object.hasOwn(entry.forms, field) ? entry.forms[field] : (declaredAs(field) ?? (Object.hasOwn(known, field) ? known[field] : undefined));
+    if (form === undefined) {
+      displaced.push({ field, column: field, reason: "no-field" });
+      continue;
+    }
     const from = own !== null && form.localized ? localizedColumn(field, own) : field;
     const column = columns.get(from);
     if (column === undefined || !isOwn(column)) {
@@ -169,7 +175,7 @@ export function placed({ model, ledger, accepts, undeclared, taken }: Places, en
   }
 
   for (const { field, value, type: was, from } of moved) {
-    const now = Object.hasOwn(declared, field) ? contentFieldDefinition(declared[field] ?? "json") : undefined;
+    const now = declaredAs(field);
     const isFree = now !== undefined && kind === "document" && !claimed.has(field) && !(now.localized === true && isRemovedLanguage);
     if (isFree && write(field, value, now.localized === true ? language : null)) continue;
     const reason = besides(from, encoded(was, value));

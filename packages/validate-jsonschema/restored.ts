@@ -59,11 +59,26 @@ function isItem(value: unknown, path: string): boolean {
   return Array.isArray(around);
 }
 
+const parentOf = (path: string): string => path.slice(0, path.lastIndexOf("/")) || "/";
+
+function placeBefore(path: string, removed: readonly string[]): string {
+  if (path === "/") return path;
+  const gone = new Map<string, number[]>();
+  for (const item of removed) gone.set(parentOf(item), [...(gone.get(parentOf(item)) ?? []), Number(item.slice(item.lastIndexOf("/") + 1))].sort((a, b) => a - b));
+  return path
+    .split("/")
+    .slice(1)
+    .reduce((at, key) => {
+      const before = gone.get(at || "/")?.reduce((index, lower) => (lower <= index ? index + 1 : index), Number(key));
+      return `${at}/${before ?? key}`;
+    }, "");
+}
+
 /**
  * What of `value`, which an entry of the trash holds in `field`, no restore can write: the texts in HTML that cleaning
  * refuses and the parts that `inspect`, the check of a value from the trash, refuses. A part that what stands around it
- * needs is named with that. The whole of `value` is named when that is what is refused, when it does not pass without the
- * parts either, and when these are more than {@link PART_LIMIT}.
+ * needs is named with that, and so is one that is refused with a value and without. The whole of `value` is named when that
+ * is what is refused, when it does not pass without the parts either, and when these are more than {@link PART_LIMIT}.
  */
 export function omissionsIn(field: string, schema: SchemaNode, value: unknown, inspect: (value: unknown) => Inspection): RestoreOmission[] {
   const texts: RestoreOmission[] = [];
@@ -78,13 +93,15 @@ export function omissionsIn(field: string, schema: SchemaNode, value: unknown, i
   };
   let parts = refusedWithout([]);
   if (parts.length === 0) return texts;
-  const whole: RestoreOmission[] = [{ field, reason: "value-mismatch" }];
-  for (;;) {
-    if (parts.includes("/") || parts.length > PART_LIMIT) return whole;
-    const named = new Set(parts);
-    const members = parts.filter((path) => !isItem(value, path));
-    const found = refusedWithout(members).filter((path) => !named.has(path) && !isInside(path, named));
-    if (found.length === 0) return refusedWithout(parts).length > 0 ? whole : omitting(parts);
-    parts = outermost([...parts.map((path) => found.find((around) => path.startsWith(`${around}/`)) ?? path), ...found]);
+  while (!parts.includes("/") && parts.length <= PART_LIMIT) {
+    const items = parts.filter((path) => isItem(value, path));
+    const needing = refusedWithout(parts).map((path) => {
+      const place = placeBefore(path, items);
+      const part = parts.find((named) => place === named || place.startsWith(`${named}/`));
+      return part === undefined ? place : parentOf(part);
+    });
+    if (needing.length === 0) return omitting(parts);
+    parts = outermost([...parts.map((path) => needing.find((around) => path.startsWith(`${around}/`)) ?? path), ...needing]);
   }
+  return [{ field, reason: "value-mismatch" }];
 }

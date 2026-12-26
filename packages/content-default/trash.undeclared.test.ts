@@ -338,6 +338,40 @@ describe("a value its field does not take", () => {
   });
 });
 
+describe("a number whose field became a yes or no", () => {
+  it("is asked about unless it is one of the two", async () => {
+    for (const [price, answer] of [[1200, { status: 409, details: { omit: [{ field: "price", reason: "value-mismatch" }] } }], [1, { status: 200, result: { price: true } }]] as const) {
+      const { db, content: first, id } = await stored({ title, price: "number" });
+      expectOk(await first.update("notes", id, { price }, { locale: "de" }));
+      await removed(await boot(db, { title }), id);
+      expect(await restore(await boot(db, { title, price: "boolean" }), "document")).toMatchObject(answer);
+    }
+  });
+});
+
+describe("an entry that does not say what its fields were", () => {
+  it("comes back as the fields are now or were last, and asks about one nobody knows", async () => {
+    const { db, content, id } = await stored();
+    await removed(content, id, "en");
+    await removed(content, id);
+    expectOk(await db.updateMany(TRASH_COLLECTION, {}, { forms: null }));
+    expect(await restore(content, "document")).toMatchObject({ status: 200, result: GERMAN });
+    expect(await restore(content, "translation")).toMatchObject({ status: 200, result: ENGLISH });
+    await boot(db, WITHOUT);
+    const before = await whole(db, id);
+    const again = await boot(db, WITH);
+    await removed(again, id, "en");
+    await removed(again, id);
+    expectOk(await db.updateMany(TRASH_COLLECTION, {}, { forms: null }));
+    expectOk(await db.updateMany(TRASH_COLLECTION, { kind: "document" }, { fields: { ...GERMAN, ghost: 1 } }));
+    const later = await boot(db, WITHOUT);
+    expect(await restore(later, "document")).toMatchObject({ status: 409, details: { omit: [{ field: "ghost", reason: "no-field" }] } });
+    expect(await restore(later, "document", { omitFields: "ghost" })).toMatchObject({ status: 200 });
+    expect(await restore(later, "translation")).toMatchObject({ status: 200 });
+    expect(await whole(db, id)).toEqual(before);
+  });
+});
+
 describe("a removal of a language that stopped halfway", () => {
   it("is finished by the next one, and what it still finds goes to the trash", async () => {
     const { db, id } = await stored();
