@@ -102,3 +102,34 @@ describe("the file a moved page leaves", () => {
     expect([file(dir, "/a"), file(dir, "/b")]).toEqual([true, false]);
   });
 });
+
+describe("a page that links to the moved one, while the old file is kept", () => {
+  async function linked() {
+    const { dir, site } = await boot(false);
+    const target = await site.create("a");
+    await site.create("linking", { title: `kestrel:pages:${target}` });
+    const link = () => staticAnswer(dir, "/linking").title;
+    await expect.poll(link).toBe("/a – Kestrel");
+    await site.run("updatePage", { id: target, payload: { slug: "b" } });
+    await expect.poll(link).toBe("/b – Kestrel");
+    expect(file(dir, "/a")).toBe(true);
+    return { dir, site, target, link };
+  }
+
+  it("follows it back within the time, and the kept file is the page again", { timeout: 30_000 }, async () => {
+    const { dir, site, target, link } = await linked();
+    await site.run("updatePage", { id: target, payload: { slug: "a" } });
+    await expect.poll(link).toBe("/a – Kestrel");
+    expect(file(dir, "/b")).toBe(true);
+    await pause((KEPT + 1.5) * 1000);
+    expect([link(), file(dir, "/a"), file(dir, "/b")]).toEqual(["/a – Kestrel", true, false]);
+  });
+
+  it("keeps naming its new address when another page takes the old one within the time", { timeout: 30_000 }, async () => {
+    const { dir, site, link } = await linked();
+    await site.create("a", { title: "successor" });
+    await expect.poll(() => staticAnswer(dir, "/a").title).toBe("successor – Kestrel");
+    await pause((KEPT + 1.5) * 1000);
+    expect([link(), staticAnswer(dir, "/a").title, file(dir, "/b")]).toEqual(["/b – Kestrel", "successor – Kestrel", true]);
+  });
+});
