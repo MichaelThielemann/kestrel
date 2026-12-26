@@ -807,15 +807,17 @@ listed, because each output embeds the paths of all locales of its document and 
 them. The status rows are looked up by type and document, so a row a 5.x release created under a random id is marked as
 well, and then every output that linked to one of them at a path that is no longer current, as soon as the document is
 delivered at its new path. A move therefore costs one
-render per delivered locale of each moved document. The re-render stores each output at its new path and removes the old path's files unless
-another output owns them, so two pages that swapped slugs each end up at their new path.
+render per delivered locale of each moved document. The re-render stores each output at its new path; the old path's files are removed after the time
+below unless another output owns them, so two pages that swapped slugs each end up at their new path.
 
 **The old address for a while.** A host that answers from the stored files learns of the redirect only when it fetches
 `redirects.json` again. So the files at the old path stay for `movedFilesSeconds`, 120 by default, after the page is
 delivered at the new one; `sitemap.xml`, the llms files, the search index and the data files name the new address only.
+For that time the old file stays public as it was: a text the move's save changed or took out is still readable there, and a
+save that also set `noindex` leaves the old page without it. A text that must be gone at once needs a withdrawal.
 Keep it above the interval at which the front server fetches the list, 60 s in `../../examples/nginx-njs`, plus a few
 seconds. When the time is over, a file is deleted only while it is still the one this page had stored there and no other
-page is delivered at the path. The time is stored with the row: a process that starts later deletes what is due, and with
+page is delivered at the path; a withdrawal deletes it also when it was altered since. The time is stored with the row: a process that starts later deletes what is due, and with
 `dependencies.render: "events"` the next `delivery.resumeStale` after it does. A page that is withdrawn, deleted or
 trashed, or whose address is redirected or gone, loses its files at once, those of an earlier move included. With
 `movedFilesSeconds: 0` the files go with the move.

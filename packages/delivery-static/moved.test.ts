@@ -81,7 +81,7 @@ const renderer: Renderer = {
   },
 };
 
-async function routedDelivery(failing: ReadonlySet<string> = new Set(), options: { sharedStore?: boolean; rendering?: (path: string) => Promise<void> } = {}) {
+async function routedDelivery(failing: ReadonlySet<string> = new Set(), options: { sharedStore?: boolean; rendering?: (path: string) => Promise<void>; movedFilesSeconds?: number } = {}) {
   const refusing: Renderer = {
     ...renderer,
     async render(input) {
@@ -101,7 +101,7 @@ async function routedDelivery(failing: ReadonlySet<string> = new Set(), options:
   const paths = await createSitePaths(routesConfig({ routes: { pages: { home: "home", liveWhen: { status: "published" }, parentField: "parent" } } }), { content, db, events, logger: silentLogger });
   const site = createSiteDefault(content, paths);
   const blobs = memoryBlobs();
-  const config = configSchema.parse({ movedFilesSeconds: 0, types: { pages: {} }, prefix: "site/", dependencies: { render: "background" } });
+  const config = configSchema.parse({ movedFilesSeconds: options.movedFilesSeconds ?? 0, types: { pages: {} }, prefix: "site/", dependencies: { render: "background" } });
   const delivery = await createDeliveryStatic(config, { content, site, renderer: refusing, blobs, db, sharedStore: options.sharedStore === true, logger: silentLogger, events: { emit: async () => {}, on: () => () => {} } });
   instances.push(delivery);
 
@@ -153,6 +153,25 @@ describe("delivery/static: re-rendering moved outputs", () => {
     expect(h.html("/a-neu")).toContain("<h1>A</h1>");
     expect(h.html("/linker")).toContain('href="/a-neu"');
     expect(h.html("/other")).toContain("<h1>Other</h1>");
+  });
+
+  it("waits before it tries again when the removal of the files a moved page left cannot be recorded", async () => {
+    const h = await routedDelivery(new Set(), { movedFilesSeconds: 1 });
+    const a = await h.create({ slug: "a", title: "A", status: "published" });
+    expectOk(await h.delivery.publish("pages", a));
+    await h.update(a, { slug: "a-neu" });
+    let tries = 0;
+    const updateMany = h.db.updateMany.bind(h.db);
+    h.db.updateMany = async (collection, filter, patch) => {
+      if (collection !== STATUS || !("removeAt" in patch) || patch.removeAt !== null || "state" in patch) return updateMany(collection, filter, patch);
+      tries += 1;
+      await new Promise((resolve) => setTimeout(resolve, 1));
+      return err(customFailure("TRANSIENT", 503, "database or disk is full"));
+    };
+    expectOk(await h.delivery.publish("pages", a));
+    await expect.poll(() => tries, { timeout: 5_000 }).toBeGreaterThan(0);
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(tries).toBe(1);
   });
 
   it("a page linking to a renamed one keeps its link, in each language on its own, until the render at the new path succeeds", async () => {

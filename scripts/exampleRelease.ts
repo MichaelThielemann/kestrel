@@ -92,6 +92,7 @@ export async function bootExample(file: string, blobs: Blobstore | string, optio
     "persistence-sqlite": (config) => ({ ...config, file }),
     "replication-sqlite": (config) => ({ ...config, file, siteId: FAKE_SITE_ID }),
     "images-default": (config) => ({ ...config, sizes: manifest.config.images.sizes }),
+    "delivery-static": (config) => (options.migrates === true ? { ...config, movedFilesSeconds: 0 } : config),
     "migrations-default": (config) => (options.migrates === true ? { ...config, migrations: [...boundaryCast<Migration[]>(config.migrations, "host"), movesTheGallery] } : config),
   };
   const modules = input.modules.map((entry) => {

@@ -947,7 +947,7 @@ An automatic redirect carries the further field `maxAge` in `redirects.json`, in
 ### delivery-static: a moved page keeps its old files for a while
 
 The files at the old path of a moved page are deleted 120 seconds after the page is delivered at its new one, not with the
-move. A script or a check of yours that expects the old address to be gone at once waits that long, or set
+move, and are public until then. A script or a check of yours that expects the old address to be gone at once waits that long, or set
 `movedFilesSeconds: 0`.
 
 ### delivery-static: outputs of removed types and locales go offline

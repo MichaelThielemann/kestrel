@@ -277,7 +277,7 @@ export function createScheduler(rt: Runtime) {
     const left = await db.findMany<StatusRow>(STATUS, { removeAt: { lte: at }, claimedBy: null }, { sort: { removeAt: "asc" }, limit: LOOP_BATCH });
     if (isErr(left)) throw new Error(left.error.message);
     if (left.value.items.length > 0) {
-      for (const row of left.value.items) logged("could not remove the files a moved page left, the loop tries again", { id: row.id })(await rt.retries.removeWaited(row));
+      for (const row of left.value.items) unwrap(await rt.retries.removeWaited(row));
       return { busy: true, sleepMs: null };
     }
     if (deferredDue(state.search)) {

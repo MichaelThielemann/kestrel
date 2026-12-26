@@ -70,10 +70,11 @@ export function dueOf(entries: readonly PendingRemoval[], at: number): { due: Pe
   return { due: entries.filter((entry) => !waiting.includes(entry)), waiting, removeAt: waiting.length === 0 ? null : Math.min(...waiting.map(({ notBefore }) => notBefore ?? at)) };
 }
 
-/** The entries without their `notBefore`, for an output that is delivered no longer. */
+/** The entries for an output that is delivered no longer: those of a moved page go without their `notBefore` and whatever they hold by now. */
 export function atOnce(entries: readonly PendingRemoval[]): PendingRemoval[] {
   return entries.map((entry) => {
     const due = { ...entry };
+    if (due.notBefore !== undefined) delete due.expected;
     delete due.notBefore;
     return due;
   });

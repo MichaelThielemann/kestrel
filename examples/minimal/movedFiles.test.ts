@@ -1,4 +1,4 @@
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { tempDir } from "../../test-fixtures/tempDir.ts";
@@ -63,6 +63,14 @@ describe.each([
 });
 
 describe("the file a moved page leaves", () => {
+  it("is deleted when the page is withdrawn, also when the file was altered in the storage", async () => {
+    const { dir, site } = await boot(false, 600);
+    const id = await moved(site, dir);
+    writeFileSync(join(dir, "blobs", "old", "index.html"), "<p>altered by the host</p>");
+    await site.run("updatePage", { id, payload: { status: "draft" } });
+    await expect.poll(() => [file(dir, "/old"), file(dir, "/new")]).toEqual([false, false]);
+  });
+
   it("is kept 120 seconds by default and not at all with 0", async () => {
     const kept = await boot(false, "default");
     await moved(kept.site, kept.dir);

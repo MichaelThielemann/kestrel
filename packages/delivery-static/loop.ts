@@ -18,6 +18,8 @@ export interface BackgroundLoop {
 
 export const ERROR_RETRY_MS = 5000;
 
+const LONGEST_TIMER_MS = 2 ** 31 - 1;
+
 /**
  * A single-flight background loop. Its driver is bound to the async context the loop was created in, so a wake from
  * inside a request carries no request, read or atomic scope into it. A wake while a pass runs only asks for one more.
@@ -50,7 +52,7 @@ export function createBackgroundLoop(pass: () => Promise<PassOutcome>, logger: L
           timer = setTimeout(() => {
             timer = undefined;
             wake();
-          }, sleepMs);
+          }, Math.min(sleepMs, LONGEST_TIMER_MS));
           timer.unref();
         }
       }

@@ -936,6 +936,17 @@ section and later are checked against the rule reference.
   stops and names the pipeline. Without the setting nothing changes, and a site that delivers static files boots with the
   warning `redirects-before-delivery`. See `docs/upgrading.md` § redirects-default: a redirect waits for its page.
   Upgrade rule: `redirects/before-delivery`
+- `redirects-default`: an automatic redirect carries `maxAge`, 3600 seconds, in `redirects.json`, `redirects.render`
+  and the answer of `redirects.lookup`, so that a host can send `Cache-Control: private, max-age` and a browser does not
+  keep the 301 for good. Editor rules carry none. A host of your own has to send the header, as `examples/nginx-njs`
+  does, and a client that refuses unknown fields has to accept `maxAge`; or set the new option `autoMaxAge` to `false`
+  to leave it out, `0` keeps nothing.
+  Upgrade rule: none, by hand
+- `delivery-static`: the files of a page that moved stay at the old path, and public, for 120 seconds after it is
+  delivered at the new one, so that a host that has not fetched `redirects.json` yet does not answer 404 there. A
+  withdrawal and a deletion remove them at once. A site that needs the old text gone with the move sets the new option
+  `movedFilesSeconds: 0`; a front server that fetches the list less often than every 120 seconds raises it.
+  Upgrade rule: none, by hand
 
 ### Added
 
@@ -1961,15 +1972,6 @@ section and later are checked against the rule reference.
   reports every other one as `text-kept`.
 
 ### Changed
-
-- `redirects-default`: an automatic redirect carries `maxAge`, 3600 seconds, in `redirects.json`, `redirects.render`
-  and the answer of `redirects.lookup`, so that a host can send `Cache-Control: private, max-age` and a browser does not
-  keep the 301 for good. Editor rules carry none. Set the new option `autoMaxAge`, `0` to keep nothing or `false` to
-  leave it out. A host of your own
-  has to send the header; `examples/nginx-njs` does.
-- `delivery-static`: the files of a page that moved stay at the old path for 120 seconds after it is delivered at the
-  new one, so that a host that has not fetched `redirects.json` yet does not answer 404 there. A withdrawal and a
-  deletion remove them at once. Set the new option `movedFilesSeconds`, or `0` to delete them with the move as before.
 
 - `contracts`, `validate-jsonschema`: cleaning keeps the `start` of an `ol` when it is a whole number, and its `type` when it is `1`,
   `a`, `A`, `i` or `I`, so a list that begins at 3 or counts in letters still does after the save. 6.x removed both.
