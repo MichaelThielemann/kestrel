@@ -2508,6 +2508,9 @@ section and later are checked against the rule reference.
 
 ### Fixed
 
+- `contracts`: a server whose working directory was removed, such as by a deployment that deletes the old release folder,
+  spun at full load and could not be stopped once it created a directory under a relative path, with Node 22. It now
+  fails that once and names the cause and the fix. Affected: up to 6.1.0.
 - `delivery-static`, `audit-persistence`, `images-default`, `media-default`, `site-default`, `migrations-default`: a run
   over many entries leaves none out when others are deleted while it runs. Each deletion moved the entries behind it out of
   the next page: `delivery.publishAll` neither rendered nor reported them, `delivery.markAll` and `delivery.checkBuild`
