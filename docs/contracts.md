@@ -254,6 +254,10 @@ A step that writes an entry, or that answers something about one, honours it wit
 | `partedGaps` | the empty required fields, parted into those an answer may name and the others |
 | `keptFailure`, `refusedKept` | the refusals that name no field in the answer (`kept-required`, `kept-invalid`) and give the names, and the words of the check, to the log |
 | `withoutKept`, `withoutKeptCorrections` | values and corrections without the fields an answer must not name |
+| `withheldNotice`, `WITHHELD_NOTICE` | the member `notice` that says that fields are left out of an answer, the same for every entry, and its schema |
+
+A step that reads an entry and answers it in a form of its own, such as an earlier version, honours it as well: it leaves the
+fields out, and says so with `withheldNotice`, never with a name.
 
 A step of your own reads `ctx.keptFields` and does not have to declare it: the boot would otherwise ask for a step that
 writes it in projects without field grants.

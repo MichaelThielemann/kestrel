@@ -1,4 +1,5 @@
 import type { Context } from "@michaelthielemann/kestrel/context";
+import type { JsonSchema } from "@michaelthielemann/kestrel/defineModule";
 import { failure, type KestrelError } from "@michaelthielemann/kestrel/errors";
 import type { KeptFields } from "../keptFields.ts";
 import { incompleteIn, type GapRules, type Incomplete, type JudgedDocument } from "./completeness.ts";
@@ -44,7 +45,7 @@ export function heldFields(kept: KeptFields | undefined, fields: readonly string
 }
 
 /** `values` without the fields a run with `kept` must leave as they are. */
-export function withoutKept(kept: KeptFields | undefined, values: Readonly<Record<string, unknown>>): Record<string, unknown> {
+export function withoutKept(kept: KeptFields | undefined, values: object): Record<string, unknown> {
   return Object.fromEntries(Object.entries(values).filter(([field]) => !isKept(kept, field)));
 }
 
@@ -53,6 +54,20 @@ const FAILED = {
   "kept-required": { cause: "a required field is empty that this account must not change", hint: "have the field filled by an account that may change every field", logged: "empty required fields" },
   "kept-invalid": { cause: "a stored value is refused in a field this account must not change", hint: "have the field corrected by an account that may change every field", logged: "refused fields" },
 } as const satisfies Partial<Record<KeptReason, { cause: string; hint: string; logged: string }>>;
+
+/** What an answer about an entry carries as `notice` when a run with `keptFields` read it: always the same words, so that they say nothing about what is stored. */
+export const WITHHELD_FIELDS = { code: "withheld-fields", message: "Fields this account may not see are left out." } as const;
+
+/** The JSON schema of {@link WITHHELD_FIELDS} as the member `notice` of an answer. */
+export const WITHHELD_NOTICE: JsonSchema = { type: "object", description: "Fields the caller may not see are left out of the answer; missing when nothing was held back from it", properties: { code: { type: "string", enum: [WITHHELD_FIELDS.code] }, message: { type: "string" } }, required: ["code", "message"] };
+
+/** The member `notice` of an answer a run with `kept` gives, and nothing without it. */
+export function withheldNotice(kept: KeptFields | undefined): { notice?: typeof WITHHELD_FIELDS } {
+  return kept === undefined ? {} : { notice: WITHHELD_FIELDS };
+}
+
+/** The details that say, naming none, that a required field the caller may not see is empty. */
+export const KEPT_REQUIRED_DETAILS = { reason: "kept-required" satisfies KeptReason, message: FAILED["kept-required"].cause, gaps: [], total: 0 } as const;
 
 /** What a {@link keptFailure} adds: `outcome` to the end of its message, `refusal`, the words of the check that refused, to the log. */
 export interface KeptFailureParts {

@@ -1,4 +1,4 @@
-/** Which fields of the entry a run writes it must leave as they are. */
+/** Which fields of the entries a run handles it must leave as they are and name in no answer. */
 export interface KeptFields {
   /**
    * The names of the fields the run may change. Every other field of the entry keeps the value it has, and no answer of
@@ -16,8 +16,9 @@ declare global {
   namespace Kestrel {
     interface ContextExtensions {
       /**
-       * The fields this run must leave as they are, set by a step in front of the write; absent when the run may change
-       * every field. Every step that writes an entry honours it with the functions of `helpers/kept-fields`.
+       * The fields this run must leave as they are and name in no answer, set by a step in front of the one that handles
+       * the entry; absent when the run may see and change every field. Every step that writes an entry, or answers what
+       * it holds in a form of its own, honours it with the functions of `helpers/kept-fields`.
        */
       keptFields?: KeptFields;
     }
