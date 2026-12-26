@@ -105,7 +105,19 @@ describe("uncleanedWrites", () => {
       expect(certainty(of(list, { type: ["string", "object"] }, whole))).toEqual([["content.create:notes", true]]);
     }
     expect(of(either, text, clean)).toEqual([]);
-    expect(certainty(of(plain, text, clean))).toEqual([["content.create:notes", true]]);
+    expect(of(either, text, check, clean, check)).toEqual([]);
+    for (const steps of [[clean], [check, clean], [clean, check], [check, clean, check]]) {
+      expect(certainty(of(plain, text, ...steps))).toEqual([["content.create:notes", true]]);
+      expect(of(plain, text, ...steps, whole)).toEqual([]);
+      expect(of(plain, text, whole, ...steps)).toEqual([]);
+    }
+    expect(of(plain, {}, check, clean, check)).toEqual([]);
+    expect(of(plain, text, check, clean, check)).toEqual([
+      expect.objectContaining({
+        message: 'pipeline "write" cleans the field "body" of "notes" with validate.sanitize:notes.body, which leaves a text as it was sent, since the schema marks HTML with format: "html" only inside an object or a list, and runs content.create:notes, which takes a text only, without validate.sanitizeHtml:body before it, so a script would be stored as it was sent',
+        hint: 'add validate.sanitizeHtml:body and validate.check:notes.body behind validate.check:notes.body, or mark the text in the schema with format: "html" as well, or, when the HTML comes from a system you trust, name the field with the reason in rawHtml of validate-jsonschema',
+      }),
+    ]);
     const advice = (list: typeof fields, body: Record<string, unknown>) => of(list, body)[0]?.hint.split(", or, ")[0];
     expect(advice(either, text)).toBe("add validate.sanitize:notes.body in front of content.create:notes");
     expect(advice(plain, text)).toBe("add validate.sanitizeHtml:body in front of content.create:notes");

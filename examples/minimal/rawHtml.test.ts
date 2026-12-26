@@ -111,7 +111,7 @@ function withSteps(list: Entry[], anchor: string, isBehind: boolean, ofGroup: bo
 }
 
 function advised(list: Entry[], message: string): Entry[] {
-  const [, steps = "", side, group, anchor = "", both] = /\badd (.+?) (behind|in front of) (the atomic group of )?(\S+?)( and behind it)?(?:, or, |$)/.exec(message) ?? [];
+  const [, steps = "", side, group, anchor = "", both] = /\badd (.+?) (behind|in front of) (the atomic group of )?(\S+?)( and behind it)?(?:, or,? |$)/.exec(message) ?? [];
   const added = steps.split(/, | and /);
   const once = withSteps(list, anchor, side === "behind", group !== undefined, added);
   return both === undefined ? once : withSteps(once, anchor, true, false, added);
@@ -191,6 +191,20 @@ describe("a pipeline that stores a field marked as HTML without validate.sanitiz
       expect(await storedBody(kestrel, EVIL)).toBe(CLEAN);
       await kestrel.stop();
       expect(await refusal({ steps: { createNote: ["validate.sanitizeHtml:body", "content.create:notes"] }, schema })).toContain('pipeline "createNote" runs content.create:notes');
+    }
+  });
+
+  it("is refused for a rich text whose schema marks HTML only inside an object, and cleans the text with either way out the message names", async () => {
+    const block = { type: "object", properties: { text: html } };
+    const site = { schema: { anyOf: [block, { type: "string" }] }, body: "richtext" as const };
+    const checked: Entry[] = ["validate.check:notes.body", "validate.sanitize:notes.body", "validate.check:notes.body", "content.create:notes"];
+    const outcome = await refusal({ ...site, steps: { createNote: checked } });
+    expect(outcome).toContain("validate.sanitize:notes.body, which leaves a text as it was sent");
+    for (const way of [{ ...site, steps: { createNote: advised(checked, outcome) } }, { ...site, schema: { anyOf: [block, html] }, steps: { createNote: checked } }]) {
+      expect(await findings(way)).toEqual([]);
+      const kestrel = await bootWith(way);
+      expect(await storedBody(kestrel, EVIL)).toBe(CLEAN);
+      await kestrel.stop();
     }
   });
 

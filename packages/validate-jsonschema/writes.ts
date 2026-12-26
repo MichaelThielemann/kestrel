@@ -86,12 +86,12 @@ function takesText({ description }: PipelineStepManifest, { field }: HtmlField):
   return isSchemaNode(declared) && isText(declared);
 }
 
-function cleans(step: PipelineStepManifest, write: PipelineStepManifest, html: HtmlField): boolean {
-  const arg = stepTargetOf(step.spec);
-  return (step.name === CLEAN && arg === html.target) || (step.name === CLEAN_TEXT && arg === html.field && (html.text || takesText(write, html)));
-}
+const cleansMarked = (step: PipelineStepManifest, { target }: HtmlField): boolean => step.name === CLEAN && stepTargetOf(step.spec) === target;
 
-const cleansWhatIsTaken = (step: PipelineStepManifest, write: PipelineStepManifest, html: HtmlField): boolean => takesText(write, html) && cleans(step, write, html) && (step.name === CLEAN_TEXT || html.cleansText);
+function cleans(step: PipelineStepManifest, write: PipelineStepManifest, html: HtmlField): boolean {
+  const isText = takesText(write, html);
+  return (cleansMarked(step, html) && (html.cleansText || !isText)) || (step.name === CLEAN_TEXT && stepTargetOf(step.spec) === html.field && (html.text || isText));
+}
 
 const checks = (step: PipelineStepManifest, { target }: HtmlField): boolean => step.name === CHECK && stepTargetOf(step.spec) === target;
 
@@ -184,9 +184,13 @@ function uncheckedWrite(judged: Judged, cleaning: PipelineStepManifest, tooEarly
 }
 
 function uncleanWrite(judged: Judged, advice: Pick<Verdict, "hint" | "inGroup">): Verdict {
-  const { pipeline, write, html, isOpen } = judged;
+  const { pipeline, ahead, write, html, isOpen } = judged;
   const clean = cleaningSpec(judged);
-  const stores = `pipeline "${pipeline.name}" runs ${write.spec}, which stores ${fieldText(html)}, without ${clean} before it`;
+  const passing = ahead.filter((step) => cleansMarked(step, html)).at(-1);
+  const stores =
+    passing === undefined
+      ? `pipeline "${pipeline.name}" runs ${write.spec}, which stores ${fieldText(html)}, without ${clean} before it`
+      : `pipeline "${pipeline.name}" cleans ${fieldText(html)} with ${passing.spec}, which leaves a text as it was sent, since the schema marks HTML with ${HTML_MARK.name} only inside an object or a list, and runs ${write.spec}, which takes a text only, without ${clean} before it`;
   const own = ownWriterOf(judged);
   if (own !== undefined) {
     return {
@@ -206,8 +210,8 @@ function uncleanWrite(judged: Judged, advice: Pick<Verdict, "hint" | "inGroup">)
   return {
     ...advice,
     certain: true,
-    message: `${stores}, although the schema of the field marks HTML with ${HTML_MARK.name}, so a script would be stored as it was sent`,
-    hint: `${advice.hint}, ${TRUSTED}`,
+    message: `${stores}${passing === undefined ? `, although the schema of the field marks HTML with ${HTML_MARK.name}` : ""}, so a script would be stored as it was sent`,
+    hint: `${advice.hint}, ${passing === undefined ? "" : `or mark the text in the schema with ${HTML_MARK.name} as well, `}${TRUSTED}`,
   };
 }
 
@@ -222,7 +226,7 @@ function judge(judged: Judged): Verdict | null {
   const advice = cleaningAdvice(judged, isChecked ? check : undefined, entry);
   if (cleaning === undefined) return uncleanWrite(judged, advice);
   if (cleanedAt < broughtAt) return { ...advice, certain: false, message: `pipeline "${pipeline.name}" cleans ${fieldText(html)} with ${cleaning.spec}, but ${again} behind it, so ${write.spec} may store HTML that was not cleaned` };
-  if (isChecked || ahead.slice(broughtAt + 1).some((step) => cleansWhatIsTaken(step, write, html))) return null;
+  if (isChecked || takesText(write, html)) return null;
   return uncheckedWrite(judged, cleaning, check === undefined ? undefined : `runs ${check.spec} too early, since ${again} behind it`);
 }
 
@@ -230,9 +234,9 @@ function judge(judged: Judged): Verdict | null {
  * Every step that stores one of `fields` in a pipeline that does not check and clean it before, judged from what the steps
  * declare. A field is clean when `validate.sanitize:<type>.<field>` or, where the schema or the `input` of the write takes a
  * text only, `validate.sanitizeHtml:<field>` stands before the write, and `validate.check:<type>.<field>` before or behind
- * it: the cleaning leaves a value of another shape than the schema has as it is, and only the check refuses it. No check is
- * needed when the write declares the field as a text in its `input` and the cleaning reaches every text: always with
- * `validate.sanitizeHtml`, and with `validate.sanitize` where {@link HtmlField.cleansText} holds.
+ * it: the cleaning leaves a value of another shape than the schema has as it is, and only the check refuses it. A write that
+ * declares the field as a text in its `input` refuses such a value itself and needs no check, but `validate.sanitize` counts
+ * for it only where {@link HtmlField.cleansText} holds: elsewhere the schema takes the text and does not mark it.
  *
  * It is certain when a step of a `content@1` provider names the field in its `input` and one of the two is missing. It is
  * not certain when another step before it declares that it writes the field or a part of it, when a step behind them writes

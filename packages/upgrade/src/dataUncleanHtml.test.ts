@@ -102,6 +102,9 @@ describe("data/unclean-html", () => {
     expect(found.map(({ id, where }) => [id, where.path])).toEqual([["data/unclean-html:notes.intro", "notes.intro"]]);
     expect(found[0]?.message).toContain("a (intro: onclick on <p>, <script>)");
     expect(found[0]?.suggestion).toContain("a pipeline that runs validate.sanitizeHtml:intro, which stores the cleaned text");
+    const composed = await projectRoot({ "notes.intro": { anyOf: [{ type: "object", properties: { text: html } }, { type: "string" }] } });
+    const again = (await runDataStep(file, composed)).report?.findings.filter(({ rule }) => rule === "data/unclean-html") ?? [];
+    expect(again.map(({ message }) => message)).toEqual([expect.stringContaining("a (intro: onclick on <p>, <script>)")]);
   });
 
   it("prints stored names without a character a terminal acts on, and cuts them", async () => {
