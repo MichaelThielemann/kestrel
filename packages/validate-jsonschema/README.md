@@ -62,8 +62,24 @@ ASCII letter and holds at most 64 ASCII letters, digits, `-` and `_`, so stored 
 starting with `_` or a digit; the element itself stays) – run it before `validate.check`. `validate.sanitizeHtml:<field>` does the same for a
 whole string field (richtext content fields). `oneOf` unions whose branches carry `properties.type.const` (block libraries) are turned into ajv
 discriminators at load time: only the matching branch is validated, an unknown `type` yields one
-problem. A plain nullable wrapper (`anyOf: [schema, { type: "null" }]`) carries no discriminator, so
-the sanitizer selects its branch by `type` instead. Not included: `$ref` to remote schemas.
+problem. Not included: `$ref` to remote schemas.
+
+The sanitizer looks for `format: "html"` through `properties`, `patternProperties`, `additionalProperties`, `prefixItems`,
+`items`, every member of `allOf`, every branch of `oneOf` and `anyOf` the value can match, and a `$ref` by JSON Pointer or
+`$anchor`. It cleans a string when one of the schemas that judge it says `format: "html"`. A branch is left out only when its
+`type`, or a `const` under `properties.type`, contradicts the value; an object without a `type` of its own is therefore
+cleaned by every branch for objects. `format: "html"` anywhere else stops the boot with target, place, keyword and what to
+change: under `if`, `then`, `else`, `not`, `contains`, `dependentSchemas`, `propertyNames`, `unevaluatedProperties`,
+`unevaluatedItems` and every keyword this module does not know, and with it a `$ref` by address, a `$dynamicRef` and a `$ref`
+that leads nowhere. State it beside the condition instead, which then only says what else holds:
+
+```json
+{ "type": "object", "properties": { "text": { "type": "string", "format": "html" } }, "if": { "required": ["title"] }, "then": { "required": ["text"] } }
+```
+
+Where one branch of a union takes a string as HTML and another the same string as plain text, the string is cleaned, which
+changes plain text such as `a <b`. The boot and `kestrel check` report such a union (`html-or-plain-text`) with both places.
+`uncleanTexts(schema, value)` of `./impl` lists the texts of a value that lose something when they are cleaned.
 
 A custom keyword `x-kestrel-…` of the wrong form stops the boot wherever the schema can judge a value. A `$defs` entry that no
 `$ref` names is not looked at. A `pattern` that does not compile and a wrong keyword of JSON Schema itself, such as
@@ -167,7 +183,8 @@ with such a gap is stored; `gaps()` of `completeness@1` reads nothing else of th
 - `"x-kestrel-filled": ["title", "from"]` on an object schema: each named member must hold a value. A missing member,
   `null`, `""` and `[]` hold none; `false`, `0` and blank text do. The keyword applies wherever the schema does: in
   the entries of a list, behind a `$ref`, in the matching branch of a union by `type`, and in the `then` or `else` of
-  a condition. The list names at least one member, each once. Do not use it inside `if` or `not`.
+  a condition. The list names at least one member, each once. Do not use it inside `if`; under `not`, `propertyNames`,
+  `contentSchema` or a keyword this module does not know it stops the boot, as `x-kestrel-filled-unless` does.
 - `"x-kestrel-filled-unless": { … }` on an object schema: an object that matches the given schema has no gaps, and
   nothing below it has, at any depth. One part of the schema that says so is enough, also an alternative the value does
   not match. `{ "properties": { "archived": { "const": true } }, "required": ["archived"] }`

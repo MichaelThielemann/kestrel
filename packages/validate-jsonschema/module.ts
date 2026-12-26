@@ -34,8 +34,9 @@ export default defineModule({
 
   teardown: (v) => v.close(),
 
-  attach: (_v, kestrel) => {
+  attach: (v, kestrel) => {
     checkStoredWiring(kestrel.describe());
+    for (const warning of v.warnings()) kestrel.warn?.(warning);
   },
 
   steps: (v) => ({

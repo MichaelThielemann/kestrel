@@ -77,13 +77,13 @@ describe("sanitizeBySchema branch selection", () => {
 
   it("sanitizes an optional field, whose schema is an anyOf wrapper without a discriminator", () => {
     const root = { type: "object", properties: { required: html, optional: nullable(html) } };
-    expect(sanitizeBySchema(root, root, { required: EVIL, optional: EVIL })).toEqual({ required: CLEAN, optional: CLEAN });
+    expect(sanitizeBySchema(root, { required: EVIL, optional: EVIL })).toEqual({ required: CLEAN, optional: CLEAN });
   });
 
   it("reaches html inside an optional repeater", () => {
     const item = { type: "object", properties: { body: nullable(html) } };
     const root = { type: "object", properties: { rows: nullable({ type: "array", items: item }) } };
-    expect(sanitizeBySchema(root, root, { rows: [{ body: EVIL }] })).toEqual({ rows: [{ body: CLEAN }] });
+    expect(sanitizeBySchema(root, { rows: [{ body: EVIL }] })).toEqual({ rows: [{ body: CLEAN }] });
   });
 
   it("picks a branch whose type is a list of names and keeps a format next to a $ref", () => {
@@ -92,12 +92,12 @@ describe("sanitizeBySchema branch selection", () => {
       properties: { listed: { anyOf: [{ type: "number" }, { type: ["string", "null"], format: "html" }] }, referenced: { $ref: "#/$defs/text", format: "html" } },
       $defs: { text: { type: "string" } },
     };
-    expect(sanitizeBySchema(root, root, { listed: EVIL, referenced: EVIL })).toEqual({ listed: CLEAN, referenced: CLEAN });
+    expect(sanitizeBySchema(root, { listed: EVIL, referenced: EVIL })).toEqual({ listed: CLEAN, referenced: CLEAN });
   });
 
   it("leaves a null value alone", () => {
     const root = { type: "object", properties: { optional: nullable(html) } };
-    expect(sanitizeBySchema(root, root, { optional: null })).toEqual({ optional: null });
+    expect(sanitizeBySchema(root, { optional: null })).toEqual({ optional: null });
   });
 
   it("still selects a tagged union by properties.type.const and skips a value with no matching tag", () => {
@@ -112,8 +112,8 @@ describe("sanitizeBySchema branch selection", () => {
         },
       },
     };
-    expect(sanitizeBySchema(root, root, { block: { type: "text", html: EVIL } })).toEqual({ block: { type: "text", html: CLEAN } });
-    expect(sanitizeBySchema(root, root, { block: { type: "unknown", html: EVIL } })).toEqual({ block: { type: "unknown", html: EVIL } });
+    expect(sanitizeBySchema(root, { block: { type: "text", html: EVIL } })).toEqual({ block: { type: "text", html: CLEAN } });
+    expect(sanitizeBySchema(root, { block: { type: "unknown", html: EVIL } })).toEqual({ block: { type: "unknown", html: EVIL } });
   });
 });
 

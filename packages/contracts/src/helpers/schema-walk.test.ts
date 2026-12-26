@@ -1,0 +1,124 @@
+import { describe, expect, it } from "vitest";
+import type { SchemaNode } from "./json-schema.ts";
+import { FILLED_MARKS, HTML_MARK, REFERENCE_MARKS } from "./schema-marks.ts";
+import { schemaWalk, unreadMarksText } from "./schema-walk.ts";
+
+const matches = (pattern: string, value: string): boolean => value.startsWith(pattern);
+const mark = (name: string) => ({ type: "string", mark: name });
+
+function marksAt(schema: SchemaNode, value: unknown): Record<string, unknown[]> {
+  const found: Record<string, unknown[]> = {};
+  schemaWalk(schema, matches).mapStrings(value, (text, judges, path) => {
+    const names = judges.flatMap((judge) => judge.flatMap((node) => (typeof node.mark === "string" ? [node.mark] : [])));
+    if (names.length > 0) found[path.join("/")] = names;
+    return text;
+  });
+  return found;
+}
+
+const unread = (schema: SchemaNode, marks = [HTML_MARK]): string[] => schemaWalk(schema, matches).unread(marks).map(({ place }) => place);
+
+describe("mapStrings", () => {
+  it("gives a string every schema that judges it", () => {
+    const schema = { ...mark("own"), allOf: [mark("all")], anyOf: [mark("any"), { type: "number", mark: "number" }], oneOf: [{ $ref: "#/$defs/one", mark: "beside" }], $defs: { one: mark("one") } };
+    expect(new Set(marksAt(schema, "a")[""])).toEqual(new Set(["all", "any", "beside", "one", "own"]));
+  });
+
+  it("leads to members by name, else by every matching pattern, else by the rest, and to entries by index, else by the rest", () => {
+    const members = { properties: { ab: mark("name") }, patternProperties: { a: mark("a"), aa: mark("aa") }, additionalProperties: mark("rest") };
+    expect(marksAt(members, { ab: "x", aab: "x", b: "x", toString: "x" })).toEqual({ ab: ["name", "a"], aab: ["a", "aa"], b: ["rest"], toString: ["rest"] });
+    expect(marksAt({ prefixItems: [mark("first"), true], items: mark("rest") }, ["x", "x", "x"])).toEqual({ "0": ["first"], "2": ["rest"] });
+  });
+
+  it("leaves a branch out only for a type that contradicts the value", () => {
+    const branch = (type: unknown, name: string) => ({ type: "object", properties: { type: { const: type }, text: mark(name) } });
+    const schema = { oneOf: [branch("a", "a"), branch("b", "b"), branch(["c"], "c"), { type: "array", items: mark("list") }] };
+    expect(marksAt(schema, { type: "a", text: "x" })).toEqual({ text: ["a", "c"] });
+    expect(marksAt(schema, { text: "x" })).toEqual({ text: ["a", "b", "c"] });
+    expect(marksAt(schema, ["x"])).toEqual({ "0": ["list"] });
+  });
+
+  it("answers a copy with the strings replaced and everything else as it was, a member named __proto__ included", () => {
+    const value: unknown = JSON.parse('{ "__proto__": "a", "n": 1, "list": ["a", null, true], "free": "a" }');
+    const schema = { additionalProperties: { anyOf: [{ type: "string" }, { type: "array", items: { type: "string" } }] }, properties: { free: false } };
+    const answer = schemaWalk(schema, matches).mapStrings(value, (text) => `${text}!`);
+    expect(JSON.stringify(answer)).toBe('{"__proto__":"a!","n":1,"list":["a!",null,true],"free":"a"}');
+  });
+
+  it("ends for references in a circle", () => {
+    expect(marksAt({ $ref: "#/$defs/a", $defs: { a: { $ref: "#/$defs/b" }, b: { $ref: "#/$defs/a", ...mark("b") } } }, "x")).toEqual({ "": ["b"] });
+    expect(marksAt({ anyOf: [{ $ref: "#" }, mark("text")] }, "x")).toEqual({ "": ["text"] });
+  });
+
+  it("follows a reference by pointer, by anchor and inside a part with an $id of its own", () => {
+    const part = { $id: "https://example.org/part", properties: { a: { $ref: "#/$defs/x" }, b: { $ref: "#x" } }, $defs: { x: { $anchor: "x", ...mark("part") } } };
+    const schema = { properties: { a: { $ref: "#/$defs/x" }, b: { $ref: "#x" }, c: { $ref: "#/$defs/a~1b%20c/0" }, part }, $defs: { x: { $anchor: "x", ...mark("root") }, "a/b c": [mark("list")] } };
+    expect(marksAt(schema, { a: "x", b: "x", c: "x", part: { a: "x", b: "x" } })).toEqual({ a: ["root"], b: ["root"], c: ["list"], "part/a": ["part"], "part/b": ["part"] });
+  });
+});
+
+describe("unread", () => {
+  const html = { type: "string", format: "html" };
+  const holder = { properties: { text: html } };
+
+  it("finds nothing under the keywords the walk follows, in the data of a schema and in a definition nothing names", () => {
+    const schema = {
+      allOf: [holder], anyOf: [holder], oneOf: [holder], prefixItems: [html], items: html, properties: { text: html, not: html }, patternProperties: { a: html }, additionalProperties: html,
+      const: html, enum: [html], default: html, examples: [html], $defs: { unused: { not: html } }, definitions: { unused: { if: html } },
+    };
+    expect(unread(schema)).toEqual([]);
+  });
+
+  it.each(["if", "then", "else", "not", "contains", "propertyNames", "contentSchema", "unevaluatedItems", "unevaluatedProperties", "x-kestrel-filled-unless", "a-new-keyword"])("finds a mark under %s", (keyword) => {
+    expect(unread({ [keyword]: holder })).toEqual([`#/${keyword}/properties/text`]);
+    expect(unread({ [keyword]: { $ref: "#/$defs/holder" }, items: { $ref: "#/$defs/holder" }, $defs: { holder } })).toEqual(["#/$defs/holder/properties/text"]);
+    expect(unread({ properties: { [keyword]: holder } })).toEqual([]);
+  });
+
+  it.each(["dependentSchemas", "dependencies", "a-new-keyword"])("finds a mark in a part %s names, also one named like a keyword for data", (keyword) => {
+    expect(unread({ [keyword]: { default: holder } })).toEqual([`#/${keyword}/default/properties/text`]);
+  });
+
+  it("finds a mark in a list of schemas where one schema belongs, and in a list of an unknown keyword", () => {
+    expect(unread({ items: [html] })).toEqual(["#/items/0"]);
+    expect(unread({ "a-new-keyword": [[holder]] })).toEqual(["#/a-new-keyword/0/0/properties/text"]);
+  });
+
+  it("counts a part under an unknown keyword where a reference leads to it, and still finds the parts beside it", () => {
+    const parts = { used: holder, unused: holder };
+    expect(unread({ items: { $ref: "#/parts/used" }, parts })).toEqual(["#/parts/unused/properties/text"]);
+    expect(unread({ items: { $ref: "#/then/properties/text" }, then: holder })).toEqual(["#/then/properties/text"]);
+  });
+
+  it("finds a schema that code uses at a place that is read and at one that is not", () => {
+    expect(unread({ properties: { a: holder }, "a-new-keyword": { any: holder } })).toEqual(["#/a-new-keyword/any/properties/text"]);
+  });
+
+  it("finds each reference that cannot be followed while the schema carries a mark", () => {
+    const at = (part: SchemaNode): string[] => unread({ properties: { a: part, text: html } });
+    expect(at({ $ref: "https://example.org/part" })).toEqual(["#/properties/a/$ref"]);
+    expect(at({ $ref: "#/$defs/gone" })).toEqual(["#/properties/a/$ref"]);
+    expect(at({ $ref: "#gone" })).toEqual(["#/properties/a/$ref"]);
+    expect(at({ $dynamicRef: "#text" })).toEqual(["#/properties/a/$dynamicRef"]);
+    expect(at({ $recursiveRef: "#" })).toEqual(["#/properties/a/$recursiveRef"]);
+    expect(at({ $ref: "#two", $defs: { a: { $anchor: "two" }, b: { $anchor: "two" } } })).toEqual(["#/properties/a/$ref"]);
+    expect(unread({ properties: { a: { $ref: "https://example.org/part" } } })).toEqual([]);
+  });
+
+  it("finds a mark of the validator only where the validator does not judge the value itself", () => {
+    const filled = { "x-kestrel-filled": ["text"] };
+    const read = { if: filled, then: filled, else: filled, contains: filled, dependentSchemas: { a: filled }, unevaluatedProperties: filled, unevaluatedItems: filled };
+    expect(unread(read, [...FILLED_MARKS])).toEqual([]);
+    expect(unread({ not: filled, propertyNames: filled, contentSchema: filled, other: filled }, [...FILLED_MARKS])).toEqual(["#/not", "#/propertyNames", "#/contentSchema", "#/other"]);
+  });
+
+  it("says what is not read, why, what follows and what to change", () => {
+    const found = schemaWalk({ then: { "x-kestrel-ref": "pages" } }, matches).unread(REFERENCE_MARKS);
+    expect(unreadMarksText(found)).toBe(
+      "x-kestrel-ref at #/then is not read, because nothing looks for it under #/then, so an id there would be missing from the index, and its target could be deleted; state the mark for the same part of the value through properties, patternProperties, additionalProperties, prefixItems, items, allOf, anyOf, oneOf or a $ref, not under #/then",
+    );
+    const many = schemaWalk({ other: Array.from({ length: 7 }, () => html) }, matches).unread([HTML_MARK]);
+    expect(unreadMarksText(many)).toContain("#/other/4 ");
+    expect(unreadMarksText(many)).toMatch(/; and 2 more$/);
+  });
+});

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { sanitize } from "./sanitize.ts";
+import { sanitize, uncleanTexts } from "./sanitize.ts";
 
 describe("sanitize links", () => {
   it("forces rel noopener noreferrer for target _BLANK, a named target and _parent, and removes opener", () => {
@@ -26,5 +26,31 @@ describe("sanitize links", () => {
 
   it("removes an img src that is protocol-relative", () => {
     expect(sanitize('<img src="//evil.example/a.png">')).toBe("<img />");
+  });
+});
+
+describe("uncleanTexts", () => {
+  const schema = { type: "array", items: { type: "object", properties: { text: { type: "string", format: "html" }, note: { type: "string" } } } };
+  const removedFrom = (text: string): string[] => uncleanTexts(schema, [{ text }]).flatMap(({ removed }) => removed);
+
+  it("names the place of each text and what cleaning takes out of it, each part once", () => {
+    const text = '<p onclick="a()" class="lead">Hi <script src="x.js">b()</script><em onclick="c()">there</em></p><script>d()</script>';
+    expect(uncleanTexts(schema, [{ text: "<p>clean</p>", note: text }, { text }])).toEqual([{ path: [1, "text"], removed: ["onclick on <p>", "<script>", "onclick on <em>"] }]);
+  });
+
+  it("names an attribute whose value is not allowed, also beside one that stays", () => {
+    expect(removedFrom('<a href="/a">a</a><a href="javascript:alert(1)">b</a>')).toEqual(["href on <a>"]);
+  });
+
+  it("names text a cleaned text no longer shows", () => {
+    expect(removedFrom("a <b c")).toEqual(['the text from a "<" on']);
+  });
+
+  it("finds nothing where cleaning only writes the same markup in another way", () => {
+    for (const text of ["", "a & b", "1 < 2", "a<br>b", "<P>a&nbsp;b</P>", "<img src='/a.png' alt=''>"]) expect(removedFrom(text), text).toEqual([]);
+  });
+
+  it("finds nothing in a text that was cleaned", () => {
+    for (const text of ['<p onclick="a()">a</p>', "a <b c", '<a target="_blank" href="//x.org">x</a>', "<!-- a --><custom-tag>b</custom-tag>"]) expect(removedFrom(sanitize(text)), text).toEqual([]);
   });
 });
