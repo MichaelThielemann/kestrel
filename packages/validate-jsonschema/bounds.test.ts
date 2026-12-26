@@ -176,6 +176,50 @@ describe("a stored value under the bounds of its schema", () => {
     expect(await warningsOf(link(more))).toEqual([]);
   });
 
+  const teaser = (more: Schema, members: Schema = {}): Schema => ({ type: "object", properties: { type: { type: "string" }, tone: chosen(["calm"], { type: "string" }), url: { type: "string" }, ...members }, ...more });
+  const isTeaser = { properties: { type: { const: "teaser" } }, required: ["type"] };
+  const isCalm = { properties: { tone: { const: "calm" } }, required: ["tone"] };
+
+  describe("skipping a choice changes what a condition says only where the condition reads that choice", () => {
+    it.each<[string, Schema, unknown, string[]]>([
+      ["beside it", teaser({ if: isTeaser, then: safe }), { type: "teaser", tone: "loud" }, ["/tone"]],
+      ["with an else", teaser({ if: isTeaser, else: safe }), { type: "teaser", tone: "loud" }, ["/tone"]],
+      ["without asking for the type to be there", teaser({ if: { properties: { type: { const: "teaser" } } }, then: safe }), { tone: "loud" }, ["/tone"]],
+      ["in the then of another", teaser({ if: isTeaser, then: { if: { properties: { type: { const: "quote" } } }, then: safe } }), { type: "teaser", tone: "loud" }, ["/tone"]],
+      ["several beside one on filled places", teaser({ allOf: [{ if: isTeaser, then: safe }, { if: { properties: { type: { const: "quote" } } }, then: { required: ["url"] } }, { if: isCalm, then: { "x-kestrel-filled": ["url"] } }] }), { type: "teaser", tone: "loud" }, ["/tone"]],
+      ["in the entries of a list, with a list of choices inside", { type: "array", items: teaser({ if: isTeaser, then: safe }, { tones: { type: "array", items: chosen(["calm"]) } }) }, [{ type: "teaser", tones: ["loud"] }], ["/0/tones/0"]],
+    ])("leaves a marked enum unjudged beside a condition on the type alone: %s", async (_name, schema, value, unoffered) => {
+      expect((await judged(schema, value)).stored).toEqual({ ok: true, problems: [], unknownProperties: [], unoffered });
+      expect(await warningsOf(schema)).toEqual([]);
+    });
+
+    it("judges what the condition on the type asks for", async () => {
+      const schema = teaser({ if: isTeaser, then: safe });
+      expect((await judged(schema, { type: "teaser", tone: "loud", url: "javascript:x" })).stored).toMatchObject({ ok: false, problems: [{ path: "/url" }] });
+      expect((await judged(schema, { type: "quote", tone: "loud", url: "javascript:x" })).stored).toMatchObject({ ok: true, unoffered: ["/tone"] });
+    });
+
+    const offered = chosen(["teaser"], { type: "string" });
+
+    it.each<[string, Schema]>([
+      ["another member", teaser({ if: isCalm, then: safe })],
+      ["another member without a mark", teaser({ if: { properties: { wide: { const: true } } }, then: safe })],
+      ["another member beside the type", teaser({ if: { properties: { type: { const: "teaser" }, tone: { const: "calm" } } }, then: safe })],
+      ["whether another member is there", teaser({ if: { ...isTeaser, required: ["type", "tone"] }, then: safe })],
+      ["another member, beside a condition on the type", teaser({ allOf: [{ if: isTeaser, then: safe }, { if: isCalm, then: safe }] })],
+      ["another member, in the then of a condition on the type", teaser({ if: isTeaser, then: { if: isCalm, then: safe } })],
+      ["the type and more by another keyword", teaser({ if: { ...isTeaser, not: isCalm }, then: safe })],
+      ["a type that is a choice", teaser({ if: isTeaser, then: safe }, { type: offered })],
+      ["a type that is a choice behind a $ref", teaser({ if: isTeaser, then: safe, $defs: { type: { allOf: [offered] } } }, { type: { $ref: "#/$defs/type" } })],
+      ["a type that is a choice by patternProperties", { type: "object", patternProperties: { "^ty": offered }, if: isTeaser, then: { required: ["url"] } }],
+      ["a type that is a choice by additionalProperties", { type: "object", additionalProperties: offered, if: isTeaser, then: safe }],
+    ])("keeps a marked enum judged where a condition reads %s", async (_name, schema) => {
+      expect((await judged(schema, { type: "ftp", tone: "loud", url: "javascript:x" })).stored.ok).toBe(false);
+      const warning = (await warningsOf(schema)).find(({ check }) => check === "choice-mark");
+      expect(warning?.hint).toContain("or let the if ask only for the const of type, with no choice on type");
+    });
+  });
+
   const text = (more: Schema): Schema => ({ type: "object", properties: { type: { type: "string" }, url: { type: "string" } }, ...more });
 
   it.each<[string, Schema]>([

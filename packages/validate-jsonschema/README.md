@@ -50,7 +50,9 @@ branch, `null` aside, is not kept apart from by the type or by a `const` or unma
 
 A condition can depend on the options, so the marks of a schema count only where every condition in it asks for nothing a
 restore judges: each `then`, `else` and `dependentSchemas` holds only filled places and bounds, there is no `not` outside
-an `if`, no union a `pattern` helps to tell apart, and every `$ref` is a JSON pointer. Otherwise every option is judged, and `kestrel check` names the place (`choice-mark`).
+an `if`, no union a `pattern` helps to tell apart, and every `$ref` is a JSON pointer. An `if` that reads `type` alone, as in
+`{ "properties": { "type": { "const": "card" } } }`, may ask for anything, as long as no `type` in the schema is a choice itself: it says the
+same whatever option is stored. Otherwise every option is judged, and `kestrel check` names the place (`choice-mark`).
 
 Everything else refuses as in a save: another type, a missing or unknown property, an unknown block, every other `enum`,
 `const`, `pattern`, `format`, `uniqueItems`, `x-kestrel-ascending`, `maxDepth` and `maxNodes`. A bound inside `if`, `not`,

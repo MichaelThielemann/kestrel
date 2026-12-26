@@ -178,15 +178,41 @@ export function checkChoiceMarks(root: Node): void {
   visit(root, "#", false);
 }
 
+const BESIDE = ["$ref", "allOf", "anyOf", "oneOf", "if", "then", "else", "not", "dependentSchemas", "dependencies"];
+const MAY_NAME_TYPE = ["patternProperties", "additionalProperties", "unevaluatedProperties"];
+
+function mayOfferTypes(root: Node): boolean {
+  const seen = { type: new Set<unknown>(), other: new Set<unknown>() };
+  const visit = (node: unknown, isType: boolean): boolean => {
+    const visited = isType ? seen.type : seen.other;
+    if (!isNode(node) || visited.has(node)) return false;
+    visited.add(node);
+    if (isType && node[CHOICE_KEYWORD] !== undefined) return true;
+    const members = isNode(node.properties) ? Object.entries(node.properties) : [];
+    return (
+      members.some(([name, schema]) => visit(schema, name === "type")) ||
+      schemasIn(root, node, "").some(([key, schema]) => key !== "properties" && visit(schema, BESIDE.includes(key) ? isType : MAY_NAME_TYPE.includes(key)))
+    );
+  };
+  return visit(root, false);
+}
+
+function readsTypeAlone(condition: unknown): boolean {
+  if (!isNode(condition) || !onlyHas(condition, ["properties", "required"]) || !isNode(condition.properties)) return false;
+  const { type, ...others } = condition.properties;
+  return isNode(type) && typeof type.const === "string" && onlyHas(type, ["const"]) && Object.keys(others).length === 0 && list(condition.required).every((name) => name === "type");
+}
+
 /**
  * The place of the first part of `root` that is not proven to leave the choices free: an `if` whose `then` or `else`, or a
  * `dependentSchemas` or `dependencies` whose schema, asks more than `asksNothing` allows, a `not` outside an `if`, a
- * union a `pattern` helps to tell apart, and a `$ref` that cannot be followed. `undefined` where there is none, or `root`
- * marks no choice.
+ * union a `pattern` helps to tell apart, and a `$ref` that cannot be followed. An `if` that asks for the `const` of `type`
+ * alone leaves them free where no `type` is a choice itself. `undefined` where there is none, or `root` marks no choice.
  */
 export function conditionOnChoices(root: Node, asksNothing: (schema: unknown) => boolean): string | undefined {
   let isMarked = false;
   let found: string | undefined;
+  const isTypeOffered = mayOfferTypes(root);
   const visited = new Set<unknown>();
   const visit = (node: unknown, place: string): void => {
     if (!isNode(node) || visited.has(node)) return;
@@ -197,7 +223,7 @@ export function conditionOnChoices(root: Node, asksNothing: (schema: unknown) =>
       return isNode(named) && !Object.values(named).every((schema) => Array.isArray(schema) || asksNothing(schema));
     });
     const [unproven] = [
-      ...(node.if !== undefined && !(asksNothing(node.then) && asksNothing(node.else)) ? ["if"] : []),
+      ...(node.if !== undefined && !(asksNothing(node.then) && asksNothing(node.else)) && (isTypeOffered || !readsTypeAlone(node.if)) ? ["if"] : []),
       ...(node.not !== undefined ? ["not"] : []),
       ...dependent,
       ...(["anyOf", "oneOf"] as const).filter((union) => mixedBranches(root, node, union, (part) => part.pattern !== undefined).length > 0),

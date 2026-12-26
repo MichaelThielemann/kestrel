@@ -371,7 +371,7 @@ function mixedTextWarnings(target: string, schema: Record<string, unknown>): Mod
   const warnings = found.map(({ union, html, plain }) => ({
     check: "html-or-plain-text",
     message: `${target}: a text that can match two branches of the union at ${union} is HTML at ${html} and plain text at ${plain}, so it is cleaned as HTML, which changes plain text such as "a <b"`,
-    hint: `${APART}, or give the plain text a property of its own`,
+    hint: `${APART}, or give the plain text a property of its own; where the text is HTML in both, mark it with format: "html" in both`,
   }));
   if (isComplete) return warnings;
   return [...warnings, { check: "html-or-plain-text", message: `${target}: the check for plain text that is cleaned as HTML did not finish, because the unions of the schema have too many combinations of branches, so such a text can be missing here`, hint: APART }];
@@ -387,7 +387,7 @@ function choiceWarnings(target: string, schema: Record<string, unknown>): Module
     {
       check: "choice-mark",
       message: `${target}: a restore from the trash judges the options marked x-kestrel-choice, so an option that is not offered now is refused there, because the condition at ${place} can depend on them`,
-      hint: "let then and else ask only for filled places and bounds, or write the rule without if, not and dependentSchemas",
+      hint: "let then and else ask only for filled places and bounds, or let the if ask only for the const of type, with no choice on type, or write the rule without if, not and dependentSchemas",
     },
   ];
 }
