@@ -23,7 +23,8 @@ export interface ExportResult {
 }
 
 const REFUSED: Readonly<Record<string, { one: string; many: string; hint: string }>> = {
-  "invalid-entry": { one: "would not be read back", many: "would not be read back", hint: "change what is named for each entry: shorten a value that is too long, choose the entry again or empty the field where a value is not an id, let the read pipeline show a member that is missing; then export again" },
+  "invalid-entry": { one: "would not be read back", many: "would not be read back", hint: "change what is named for each entry: shorten a value that is too long, choose the entry again or empty the field where a value is not an id, replace the file of a media item that lost it or delete the item, let the read pipeline show a member that is missing; then export again" },
+  "media-file-missing": { one: "has lost its file", many: "have lost their file", hint: "replace the file of each of these media items or delete the item, then export again" },
   "not-a-reference": { one: "holds a value in a ref field that is not an id", many: "hold a value in a ref field that is not an id", hint: "choose the entry again in each of these fields or empty it, then export again" },
 };
 

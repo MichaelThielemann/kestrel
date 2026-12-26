@@ -351,7 +351,7 @@ describe("transfer/default export", () => {
       expect(report.items.find((entry) => entry.sourceId === sourceId)).toMatchObject({ outcome: "failed", reason: null, failure: { code: "VALIDATION", reason: "invalid-entry", message: text(fields), fields } });
     }
     expect(warned.filter((line) => line.message.includes("has no file"))).toEqual([
-      { message: `transfer/default: the export failed and has no file: ${message}`, data: { jobId: id, reason: "invalid-entry", hint: "change what is named for each entry: shorten a value that is too long, choose the entry again or empty the field where a value is not an id, let the read pipeline show a member that is missing; then export again" } },
+      { message: `transfer/default: the export failed and has no file: ${message}`, data: { jobId: id, reason: "invalid-entry", hint: "change what is named for each entry: shorten a value that is too long, choose the entry again or empty the field where a value is not an id, replace the file of a media item that lost it or delete the item, let the read pipeline show a member that is missing; then export again" } },
     ]);
 
     expectOk(await db.updateOne("media_items", site.image, { folder: "photos", provenance: null }));
@@ -362,6 +362,23 @@ describe("transfer/default export", () => {
     expectOk(await db.updateOne(JOBS, id, { expiresAt: 1 }));
     await source.run("sweepTransfers", { trigger: { kind: "cron", name: "test" } });
     expect(expectOk(await db.count("transfer_entries", { jobId: id }))).toBe(0);
+  });
+
+  it("fails when the store has lost the file of a media item, and exports again once the item is deleted", async () => {
+    const source = await boot();
+    const admin = await user(source, "admin", ["admin"]);
+    const { image } = await seed(source, admin);
+    const headers = { "x-user-id": admin };
+    const blobs = source.contracts.get(BLOBSTORE);
+    const originals = expectOk(await blobs.list("")).filter(({ key }) => key.includes(image));
+    expect(originals.length).toBeGreaterThan(0);
+    for (const { key } of originals) expectOk(await blobs.remove(key));
+    const { id, job } = await exported(source, headers, { media: true });
+    expect(job).toMatchObject({ phase: "failed", parts: 0, failure: { reason: "media-file-missing", member: "media.jsonl" } });
+    const report = boundaryCast<{ items: ReportEntry[]; total: number }>(await run(source, "readReport", { headers, params: { id } }), "json");
+    expect(report).toMatchObject({ total: 1, items: [{ area: "media", sourceId: image, label: "garden.png", outcome: "failed", failure: { reason: "media-file-missing", message: "file: garden.png is missing in the store" } }] });
+    expectOk(await source.contracts.get(PERSISTENCE).deleteOne("media_items", image));
+    expect((await exported(source, headers, { media: true })).job).toMatchObject({ phase: "finished", counts: { media: 0 } });
   });
 
   it("fails when a ref field holds a value that is not an id, names every entry and field with the value and the fix, and leaves no file", async () => {

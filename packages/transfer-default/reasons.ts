@@ -12,6 +12,7 @@ const FILE = {
 const NOT_A_REFERENCE = "a ref field holds a value that is not an id, which no import would take";
 const WITHHELD = "the account that started the export may not see every field of an area, and a file without them would look complete";
 const ATTEMPTS = "the work was started `maxAttempts` times without success, and no cause was recorded";
+const MEDIA_FILE_MISSING = "a media item is stored, and the store has lost its file, so an export would lack it";
 const FILE_MISSING = "the staged file of a media item is gone from the blobstore, as after a restore of a backup, which leaves such files out";
 const UNKNOWN = "the failure names no reason of this list";
 
@@ -43,6 +44,7 @@ export const TRANSFER_JOB_REASONS = {
   route: "the export pipeline of an area is not configured any more",
   plan: "the stored export does not say what it reads",
   "not-a-reference": NOT_A_REFERENCE,
+  "media-file-missing": MEDIA_FILE_MISSING,
   read: "an area of the export could not be read; `cause` holds the reason a failed run gave",
   forbidden: "the user who started the export has no right to read an area",
   "withheld-fields": WITHHELD,
@@ -78,6 +80,7 @@ export const TRANSFER_ENTRY_REASONS = {
   "own-account": "the entry is the account that runs the import, which an import never changes",
   "invalid-entry": FILE["invalid-entry"],
   "not-a-reference": NOT_A_REFERENCE,
+  "media-file-missing": MEDIA_FILE_MISSING,
   stopped: "an import with conflictMode stop ended at an earlier failed entry",
   "relink-not-run": "the job was cancelled before the references cut from the entry were filled in",
   "target-not-imported": "the entry is written without a reference, because the import did not write the entry it refers to",

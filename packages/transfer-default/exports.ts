@@ -308,6 +308,19 @@ export function createExporter(config: TransferConfig, deps: ExporterDeps, info:
     return locale === model?.defaultLocale && localized.every(([field]) => item[field] === null) && !Object.values(complete).includes(true);
   };
 
+  const stageFile = async (job: JobRow, id: string): Promise<Result<{ file: string[] | null; checksum?: string } | null, KestrelError>> => {
+    if (deps.media === undefined) return ok(null);
+    const loaded = await deps.media.load(id);
+    if (isErr(loaded)) return loaded;
+    if (loaded.value === null) {
+      const ready = await deps.media.file(id);
+      return isErr(ready) ? ready : ok(ready.value === null ? null : { file: null });
+    }
+    const blob = `${stagedPrefix(config.prefix, job.id)}export/${randomUUID()}`;
+    const put = await blobs.put(blob, loaded.value.data);
+    return isErr(put) ? put : ok({ file: [blob], checksum: createHash("sha256").update(loaded.value.data).digest("hex") });
+  };
+
   const appendItems = async (job: JobRow, plan: ExportPlan, task: ExportTask, items: readonly Record<string, unknown>[]): Promise<Result<number, KestrelError>> => {
     let next = plan.rows;
     const single = task.area === "content" && task.collection !== null && deps.content?.model().types[task.collection]?.kind === "single";
@@ -342,22 +355,19 @@ export function createExporter(config: TransferConfig, deps: ExporterDeps, info:
         const created = await db.createOne<EntryRow>(ENTRIES, newRow(job, next++, task, key, user, null));
         if (isErr(created)) return created;
       } else {
-        const loaded = deps.media === undefined ? null : await deps.media.load(key);
-        if (loaded !== null && isErr(loaded)) return loaded;
-        if (loaded === null || loaded.value === null) continue;
-        const blob = `${stagedPrefix(config.prefix, job.id)}export/${randomUUID()}`;
-        const put = await blobs.put(blob, loaded.value.data);
-        if (isErr(put)) return put;
+        const staged = await stageFile(job, key);
+        if (isErr(staged)) return staged;
+        if (staged.value === null) continue;
         const framing = framingOf(item);
         const data: Record<string, unknown> = {
           id: key,
           ...pick(item, FILE_MEMBERS),
-          checksum: createHash("sha256").update(loaded.value.data).digest("hex"),
+          ...(staged.value.checksum === undefined ? {} : { checksum: staged.value.checksum }),
           ...(isRecord(item.provenance) ? { provenance: pick(item.provenance, PROVENANCE) } : item.provenance === null ? { provenance: null } : {}),
           locales: withLocale,
           ...(framing === undefined ? {} : { framing }),
         };
-        const created = await db.createOne<EntryRow>(ENTRIES, newRow(job, next++, task, key, data, [blob]));
+        const created = await db.createOne<EntryRow>(ENTRIES, newRow(job, next++, task, key, data, staged.value.file));
         if (isErr(created)) return created;
       }
     }

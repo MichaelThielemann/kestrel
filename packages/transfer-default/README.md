@@ -82,8 +82,11 @@ holds every one of them, as `failed` with `failure.fields`. Change them, such as
 export again; `kestrel upgrade data` lists the ones that are too long beforehand. A stored value of a `ref` field that is not
 an id, such as a text a script wrote there, fails the export as well, and with the reason `not-a-reference` when nothing else
 is in the way: the message names each entry and field with the value, its first 60 characters. Choose the entry again or empty
-the field; `kestrel upgrade data` lists these too (`data/not-a-reference`). A
-read pipeline that answers pages must declare the most it answers at once (`query.limit` maximum), or boot fails.
+the field; `kestrel upgrade data` lists these too (`data/not-a-reference`). A media item whose file the store has lost
+fails the export too, with the reason `media-file-missing` when nothing else is in the way: replace the file, or delete the
+item. In the report each such item has an element `{ field: "file", message, reason: "media-file-missing" }` in
+`failure.fields`, also when another of its fields is refused and `failure.reason` is `invalid-entry`.
+A read pipeline that answers pages must declare the most it answers at once (`query.limit` maximum), or boot fails.
 **Hidden blocks in an export.** A content route of `exports` may name `blockFields`, the `json` fields of its collection
 that hold a block tree (`{ pipeline: "exportPages", read: "listAllPages", area: "content", collection: "pages",
 blockFields: ["body"] }`); boot fails for a field the content model does not have or that is not `json`, a field named
@@ -485,9 +488,11 @@ behind the module carries the storage reason there, which is none of these.
 | `file-missing` | the staged file of a media item is gone from the blobstore, as after a restore of a backup, which leaves such files out |
 | `creator` | only the user who created the job may do this |
 | `stop` | the check found entries at which an import with conflictMode stop does not start; `count` says how many |
+| `withheld-fields` | the account that started the export may not see every field of an area, and a file without them would look complete |
 | `none-failed` | the job has no failed entry and no unlinked reference to try again |
 | `omit-hidden-blocks` | no chosen collection has block fields that omitHiddenBlocks could apply to |
 | `remove-hidden-blocks` | removeHiddenBlocks was asked for with a conflictMode that never writes over a stored document |
+| `remove-undeclared` | removeUndeclared was asked for with a conflictMode that never writes over a stored document |
 | `unknown` | the failure names no reason of this list |
 
 **A limit.** `TRANSFER_LIMITS` lists the values of `details.limit` and of `failure.limit` of a job, each the config option
@@ -522,8 +527,11 @@ a failure is the `details.reason` of the run that could not read an area, for ex
 | `model` | a collection of the export is not in the content model |
 | `route` | the export pipeline of an area is not configured any more |
 | `plan` | the stored export does not say what it reads |
+| `not-a-reference` | a ref field holds a value that is not an id, which no import would take |
+| `media-file-missing` | a media item is stored, and the store has lost its file, so an export would lack it |
 | `read` | an area of the export could not be read; `cause` holds the reason a failed run gave |
 | `forbidden` | the user who started the export has no right to read an area |
+| `withheld-fields` | the account that started the export may not see every field of an area, and a file without them would look complete |
 | `unauthenticated` | the user who started the export could not be identified when an area was read |
 | `kept-changing` | entries of an area were created, changed or deleted during every read of it, so the file could lack some |
 | `attempts` | the work was started `maxAttempts` times without success, and no cause was recorded |
@@ -554,9 +562,13 @@ of this list.
 | `not-checked` | the check pass has no result for the entry |
 | `broken-reference` | a link or media id in the entry points at nothing, and includeBroken is off |
 | `hidden-blocks` | the stored document has hidden blocks the file lacks, and removeHiddenBlocks is off |
+| `undeclared-content` | the stored document has parts the site no longer declares, which the write would delete, and removeUndeclared is off |
 | `incomplete` | a required field of live content is empty: the entry is left out or, with a note, written offline |
 | `parent-not-imported` | the document or media item the entry belongs to is not stored |
 | `own-account` | the entry is the account that runs the import, which an import never changes |
+| `invalid-entry` | an entry does not match the transfer format |
+| `not-a-reference` | a ref field holds a value that is not an id, which no import would take |
+| `media-file-missing` | a media item is stored, and the store has lost its file, so an export would lack it |
 | `stopped` | an import with conflictMode stop ended at an earlier failed entry |
 | `relink-not-run` | the job was cancelled before the references cut from the entry were filled in |
 | `target-not-imported` | the entry is written without a reference, because the import did not write the entry it refers to |

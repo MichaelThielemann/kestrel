@@ -49,6 +49,11 @@ describe("transfer/default: the reasons", () => {
     expect(Object.keys(set).filter((reason) => reason !== "unknown" && !everywhere.includes(`"${reason}"`) && !new RegExp(`\\b${reason}: `).test(sources))).toEqual([]);
   });
 
+  it("lists every set in a table of the README", () => {
+    const tables = [...readFileSync(join(dir, "README.md"), "utf8").matchAll(/\| Reason \| Situation \|\n\|---\|---\|\n((?:\|.*\n)+)/g)].map((match) => literals(match[1] ?? "", /^\| `([^`]+)` \|/gm).sort());
+    expect(tables).toEqual(Object.values(SETS).map((set) => Object.keys(set).sort()));
+  });
+
   it("gives a reason the same situation in every set", () => {
     const situations = new Map<string, Set<string>>();
     for (const set of Object.values(SETS)) for (const [reason, situation] of Object.entries(set)) situations.set(reason, (situations.get(reason) ?? new Set()).add(situation));

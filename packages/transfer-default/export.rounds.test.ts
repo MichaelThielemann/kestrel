@@ -11,7 +11,7 @@ import { createFakePersistence } from "@michaelthielemann/kestrel-contracts/test
 import { expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
 import { configSchema } from "./config.ts";
 import { createExporter, type ExportRequest } from "./exports.ts";
-import { ENTRIES, ENTRIES_SCHEMA, JOBS, JOBS_SCHEMA, type JobRow } from "./store.ts";
+import { ENTRIES, ENTRIES_SCHEMA, JOBS, JOBS_SCHEMA, type EntryRow, type JobRow } from "./store.ts";
 
 const CHUNK = 10;
 const COUNT = 35;
@@ -60,6 +60,7 @@ async function exporting(request: ExportRequest, chunk = CHUNK) {
     }
     const job = expectOk(await db.findOne<JobRow>(JOBS, { id }));
     const members = job?.phase === "finished" ? unzipSync(expectOk(await exporter.download(id, "u", 0)).data) : {};
+    const failed = async () => expectOk(await db.findMany<EntryRow>(ENTRIES, { jobId: id, outcome: "failed" }, { sort: { n: "asc" } })).items.map(({ area, sourceId, failure }) => ({ area, sourceId, failure }));
     const entries = (member: string) =>
       strFromU8(members[member] ?? new Uint8Array())
         .split("\n")
@@ -70,7 +71,7 @@ async function exporting(request: ExportRequest, chunk = CHUNK) {
       expect(new Set(ids).size).toBe(ids.length);
       return wanted.filter((wantedId) => !ids.includes(wantedId));
     };
-    return { job, reads, entries, missing };
+    return { job, reads, entries, missing, failed: await failed() };
   };
   return { db, content, media, run, warned };
 }
@@ -262,5 +263,73 @@ describe("transfer/default: an export of entries that change while it reads them
       else expect(job?.failure, `seed ${seed}`).toMatchObject({ reason: "kept-changing" });
     }
     expect(outcomes.finished).toBeGreaterThan(80);
+  });
+});
+
+describe("transfer/default: an export of media whose files the store has lost", () => {
+  const FIX = "replace the file of each of these media items or delete the item, then export again";
+
+  async function library(count: number) {
+    const on = await exporting({ media: true, locales: ["de"] });
+    const files = Array.from({ length: count }, (_, n) => ({ ...on.media.add({ filename: `${n}.txt`, contentType: "text/plain", data: new Uint8Array([n]) }), provenance: null }));
+    const read: Read = ({ limit, offset }) => ({ items: files.slice(offset, offset + limit).map((file) => ({ ...file })), total: files.length });
+    const idOf = (n: number): string => files[n]?.id ?? "";
+    return { ...on, files, read, idOf };
+  }
+
+  const lost = (id: string, n: number) => ({ area: "media", sourceId: id, failure: { code: "VALIDATION", reason: "media-file-missing", message: `file: ${n}.txt is missing in the store`, fields: [{ field: "file", message: `${n}.txt is missing in the store`, reason: "media-file-missing" }] } });
+
+  it("fails, and names each of them in the message and in the report", async () => {
+    const on = await library(COUNT);
+    for (const n of [3, 27]) on.media.loseBytes(on.idOf(n));
+    const { job, failed } = await on.run(on.read);
+    const named = [3, 27].map((n) => ({ id: on.idOf(n), text: `media.jsonl ${on.idOf(n)}: file: ${n}.txt is missing in the store` })).sort((a, b) => (a.id < b.id ? -1 : 1));
+    const message = `2 entries have lost their file: ${named.map(({ text }) => text).join("; ")}; ${FIX}`;
+    expect(job).toMatchObject({ phase: "failed", parts: [], failure: { reason: "media-file-missing", member: "media.jsonl", message } });
+    expect(failed).toEqual([lost(on.idOf(3), 3), lost(on.idOf(27), 27)]);
+    expect(on.warned).toEqual([expect.objectContaining({ reason: "media-file-missing", hint: FIX })]);
+  });
+
+  it("names a single one in a sentence of its own, and exports once it is deleted", async () => {
+    const on = await library(3);
+    on.media.loseBytes(on.idOf(1));
+    const { job } = await on.run(on.read);
+    expect(job?.failure?.message).toBe(`media.jsonl: the entry ${on.idOf(1)} has lost its file: file: 1.txt is missing in the store; ${FIX}`);
+    on.media.remove(on.idOf(1));
+    on.files.splice(1, 1);
+    const again = await on.run(on.read);
+    expect(again.job).toMatchObject({ phase: "finished" });
+    expect(again.missing("media.jsonl", on.files.map(({ id }) => id))).toEqual([]);
+  });
+
+  it("names it beside entries it stops at for another reason, and every cause of an entry that has two", async () => {
+    const on = await library(3);
+    on.media.loseBytes(on.idOf(0));
+    on.media.loseBytes(on.idOf(1));
+    for (const n of [1, 2]) Object.assign(on.files[n] ?? {}, { folder: "f".repeat(1025) });
+    const { job, failed } = await on.run(on.read);
+    expect(job?.failure).toMatchObject({ reason: "invalid-entry" });
+    const message = String(job?.failure?.message);
+    expect(message).toMatch(/^3 entries would not be read back: /);
+    expect(message).toContain(`${on.idOf(0)}: file: 0.txt is missing in the store`);
+    expect(message).toMatch(new RegExp(`${on.idOf(1)}: file: 1\\.txt is missing in the store; folder: `));
+    expect(message).toMatch(new RegExp(`${on.idOf(2)}: folder: `));
+    const told = failed.map(({ failure }) => ({ reason: failure?.reason, fields: boundaryCast<Array<{ field: string; reason?: string }>>(failure?.fields, "json").map(({ field, reason }) => [field, reason]) }));
+    expect(told).toEqual([
+      { reason: "media-file-missing", fields: [["file", "media-file-missing"]] },
+      { reason: "invalid-entry", fields: [["file", "media-file-missing"], ["folder", undefined]] },
+      { reason: "invalid-entry", fields: [["folder", undefined]] },
+    ]);
+  });
+
+  it("goes on when a medium is deleted between the list and the read of its file", async () => {
+    const on = await library(3);
+    const { job, missing } = await on.run((query) => {
+      const page = on.read(query);
+      on.media.remove(on.idOf(1));
+      return page;
+    });
+    expect(job).toMatchObject({ phase: "finished" });
+    expect(missing("media.jsonl", on.files.map(({ id }) => id))).toEqual([on.idOf(1)]);
   });
 });

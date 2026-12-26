@@ -265,7 +265,7 @@ describe("kestrel transfer", () => {
       dirs.push(dir);
       const file = join(dir, "site.zip");
       const args = ["transfer", "export", "--url", source.url, "--user", "ada", "--users", "--out", file, "--openapi", source.description, "--poll", "20"];
-      const hint = "hint: change what is named for each entry: shorten a value that is too long, choose the entry again or empty the field where a value is not an id, let the read pipeline show a member that is missing; then export again\n";
+      const hint = "hint: change what is named for each entry: shorten a value that is too long, choose the entry again or empty the field where a value is not an id, replace the file of a media item that lost it or delete the item, let the read pipeline show a member that is missing; then export again\n";
       const named = await runWithInput(args, `${PASSWORD}\n`, dir);
       expect(named.code, named.stderr).toBe(1);
       expect(named.stdout).toBe("");
@@ -333,6 +333,23 @@ describe("kestrel transfer", () => {
     await expect(runExport(new WrongBytes("http://127.0.0.1:1", new Map()), { content: ["pages"], media: false, users: false, locales: [] }, async () => file, quiet)).rejects.toThrow(TransferError);
     expect(readFileSync(file, "utf8")).toBe("kept");
     expect(readdirSync(dir)).toEqual(["site.zip"]);
+  });
+
+  it("names every media item that lost its file, with the fix", async () => {
+    class LostFiles extends TransferClient {
+      override async call(step: TransferStep): Promise<Record<string, unknown>> {
+        if (step === "transfer.startExport") return { id: "job-1" };
+        const failure = (name: string) => ({ code: "VALIDATION", reason: "media-file-missing", message: `file: ${name} is missing in the store` });
+        if (step === "transfer.report") return { items: ["a.png", "b.png"].map((name, entry) => ({ entry, area: "media", sourceId: `id-${entry}`, failure: failure(name) })), total: 2 };
+        return { id: "job-1", phase: "failed", failure: { reason: "media-file-missing", message: "2 entries have lost their file", member: "media.jsonl" } };
+      }
+    }
+    const quiet = { progress: new Writable({ write: (_chunk, _encoding, done) => done() }), pollMs: 1 };
+    await expect(runExport(new LostFiles("http://127.0.0.1:1", new Map()), { content: [], media: true, users: false, locales: [] }, async () => "unused", quiet)).rejects.toMatchObject({
+      message: "the export failed and nothing was written, because 2 entries have lost their file:",
+      entries: ["  media id-0: file: a.png is missing in the store", "  media id-1: file: b.png is missing in the store"],
+      hint: "replace the file of each of these media items or delete the item, then export again",
+    });
   });
 
   it("removes the hidden temporary file when the process is ended by SIGTERM during a download", async () => {

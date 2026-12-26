@@ -14,13 +14,17 @@ export const LIMIT_HINTS: Readonly<Partial<Record<TransferLimit, string>>> = {
 /** The fix for an export that failed because `ref` fields hold values that are not ids. */
 export const NOT_A_REFERENCE_HINT = "choose the entry again in each of these fields or empty it, then export again";
 
+/** The fix for an export that failed because the store has lost the files of media items. */
+export const MEDIA_FILE_MISSING_HINT = "replace the file of each of these media items or delete the item, then export again";
+
 /** The fix for an export that failed, by the reason of its job. */
 export const EXPORT_HINTS = {
   attempts: "look in the log for a restart of the server; when one read takes longer than stuckAfterSeconds, raise it",
   "withheld-fields": "export with an account that sees every field, or leave the area out of the export",
   expired: "run transfer.advance every minute; when the export kept moving, export less at once or raise jobRetentionDays",
-  "invalid-entry": "change what is named for each entry: shorten a value that is too long, choose the entry again or empty the field where a value is not an id, let the read pipeline show a member that is missing; then export again",
+  "invalid-entry": "change what is named for each entry: shorten a value that is too long, choose the entry again or empty the field where a value is not an id, replace the file of a media item that lost it or delete the item, let the read pipeline show a member that is missing; then export again",
   "kept-changing": "export again when fewer entries are being created, changed or deleted",
+  "media-file-missing": MEDIA_FILE_MISSING_HINT,
   "not-a-reference": NOT_A_REFERENCE_HINT,
 } as const satisfies Partial<Record<TransferJobReason, string>>;
 

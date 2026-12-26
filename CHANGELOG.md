@@ -2504,6 +2504,9 @@ section and later are checked against the rule reference.
 - `transfer-default`, `cli`: an export that a stored value of a `ref` field keeps from being written, such as a text a script
   wrote into the logo of the settings, fails with the reason `not-a-reference` and names every such entry and field with the
   value and the fix. In 6.1.0 it named the first one and said only that it would not be read back (`invalid-entry`).
+- `transfer-default`, `cli`: an export stops at media items whose file the store has lost, with the reason
+  `media-file-missing`, and names every one of them and the fix: replace the file or delete the item. Such an export used to
+  finish without them, and only a line in the log said so. Affected: 6.1.0.
 - `transfer-default`: `transfer.sweep` no longer removes an expired upload while `transfer.stage` reads it, which answered
   `404` and left the entries already staged without a job. Affected: 6.1.0.
 - `content-default`, `transfer-default`: an import of a single entry, such as the settings, keeps what its file leaves
