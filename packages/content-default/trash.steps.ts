@@ -8,7 +8,7 @@ import { isErr, ok } from "@michaelthielemann/kestrel/result";
 import type { ContentModel } from "@michaelthielemann/kestrel-contracts/content";
 import { GAP_LIMIT, incompleteCause, type Incomplete } from "@michaelthielemann/kestrel-contracts/helpers/completeness";
 import { pointerTo } from "@michaelthielemann/kestrel-contracts/helpers/corrections";
-import { addressOf, createJudge, judging, restoredAs, statusOf, type JudgingInstance, type Status } from "./complete.judge.ts";
+import { addressOf, createJudge, judged, restoredAs, statusOf, type JudgingInstance, type Status } from "./complete.judge.ts";
 import { TRASH_MAX_IDS, type ContentTrash, type TrashActor, type TrashEntry } from "./trash.ts";
 import type { ContentReason } from "./reasons.ts";
 import { contentFieldDefinition } from "@michaelthielemann/kestrel-contracts/helpers/content-schema";
@@ -169,7 +169,7 @@ export function requireRestorableStep(content: Instance) {
     const { type, live, status, address, always } = argumentOf(content, "requireRestorable", arg, ["liveField", "live", "initial", "always", "address"]);
     const trash = trashOf(content);
     const judge = status === undefined && !always ? undefined : createJudge(content, { type, ...(status === undefined ? {} : { status }), address });
-    return judging(async (ctx: Context) => {
+    return async (ctx: Context) => {
       const entryId = ctx.params.entry;
       if (!entryId) return ctx.fail("VALIDATION", "missing entry");
       const read = await trash.read(entryId);
@@ -198,7 +198,9 @@ export function requireRestorableStep(content: Instance) {
         if (comesBackLive) {
           const stored = await content.stored(type, entry.documentId);
           if (isErr(stored)) return ctx.fail(stored.error);
-          const incomplete = judge?.judge({ saved: entry.locale ?? content.model().defaultLocale, stored: stored.value, given: entry.fields }).incomplete ?? null;
+          const judgement = judged(() => judge?.judge({ saved: entry.locale ?? content.model().defaultLocale, stored: stored.value, given: entry.fields }));
+          if (isErr(judgement)) return ctx.fail(judgement.error);
+          const incomplete = judgement.value?.incomplete ?? null;
           const written = incomplete === null ? undefined : restoredAs(status, stored.value);
           const cause = incomplete === null ? "" : incompleteCause(incomplete);
           const what = written !== undefined ? `was live and comes back in the state ${written}: ${cause}` : `is live and comes back live${incomplete === null ? "" : `, although ${cause}`}`;
@@ -211,7 +213,7 @@ export function requireRestorableStep(content: Instance) {
         }
       }
       return ok(ctx);
-    });
+    };
   });
 }
 

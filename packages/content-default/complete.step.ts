@@ -8,7 +8,7 @@ import { stepFactory, type Context } from "@michaelthielemann/kestrel/context";
 import type { JsonSchema } from "@michaelthielemann/kestrel/defineModule";
 import { isErr, ok } from "@michaelthielemann/kestrel/result";
 import { NEVER_STORED } from "./impl.ts";
-import { addressOf, completeArgument, createJudge, judging, refuseArgument, restoredAs, type Judge, type Judgement, type JudgingInstance, type Save, type Status } from "./complete.judge.ts";
+import { addressOf, completeArgument, createJudge, judged, refuseArgument, restoredAs, type Judge, type Judgement, type JudgingInstance, type Save, type Status } from "./complete.judge.ts";
 import type { ContentReason } from "./reasons.ts";
 import { expectedOf, localeOf, payloadOf } from "./request.ts";
 
@@ -59,14 +59,8 @@ export function completeStep(content: JudgingInstance) {
     const address = extra.address === undefined ? undefined : addressOf(model, type, extra.address, (cause) => refuseArgument(STEP, arg, cause));
     const judge = createJudge(content, { type, ...(status === undefined ? {} : { status }), address });
 
-    const idOf = (ctx: Context): string | undefined => (judge.single || origin === "new" ? undefined : ctx.params.id);
-    const nameOf = (ctx: Context): string => {
-      const id = idOf(ctx);
-      return judge.single ? type : id === undefined ? `a new ${type} entry` : `${type}/${id}`;
-    };
-
-    return judging(async (ctx) => {
-      const id = idOf(ctx);
+    return async (ctx: Context) => {
+      const id = judge.single || origin === "new" ? undefined : ctx.params.id;
       const saved = judge.savedLocale(localeOf(ctx).locale);
       if (isErr(saved)) return ctx.fail(saved.error);
       const found = judge.single || id !== undefined ? await content.stored(type, id) : ok(null);
@@ -79,15 +73,16 @@ export function completeStep(content: JudgingInstance) {
       if ((stored !== null || judge.single) && (expected.value.expectedUpdatedAt ?? current) !== current) return ok(ctx);
 
       const save = { saved: saved.value, stored, given: payloadOf(ctx) };
-      const judged = origin === "import"
-        ? judgeImported(judge, status, save, { offline: ctx.importedDocument?.offline === true, fileState: status === undefined ? undefined : ctx.body[status.field], keepsState: ctx.transferJob?.mode === "migration" })
-        : judge.judge(save);
-      if (judged === "offline") {
+      const name = judge.single ? type : id === undefined ? `a new ${type} entry` : `${type}/${id}`;
+      const imported = { offline: ctx.importedDocument?.offline === true, fileState: status === undefined ? undefined : ctx.body[status.field], keepsState: ctx.transferJob?.mode === "migration" };
+      const judgement = judged(() => (origin === "import" ? judgeImported(judge, status, save, imported) : judge.judge(save)), origin === "trash" ? undefined : name);
+      if (isErr(judgement)) return ctx.fail(judgement.error);
+      if (judgement.value === "offline") {
         if (status?.initial === undefined) return ok(ctx);
         ctx.transferJob?.report({ reason: "incomplete" satisfies ContentReason, document: id ?? stored?.().id ?? type, ...(saved.value === undefined ? {} : { locale: saved.value }), field: status.field, value: status.live, written: status.initial });
         return ok({ ...ctx, payload: { ...ctx.payload, [status.field]: status.initial } });
       }
-      const { incomplete, kept } = judged;
+      const { incomplete, kept } = judgement.value;
       if (incomplete === null) return ok(ctx);
 
       if (origin === "trash") {
@@ -96,12 +91,12 @@ export function completeStep(content: JudgingInstance) {
       }
       const outcome = origin === "import" ? "; the entry was not imported" : origin === "revision" && ctx.revisionParent !== undefined ? `; nothing was restored, revision ${ctx.revisionParent} stays in the history` : "";
       return ctx.fail(
-        failure("VALIDATION", `content/default: ${nameOf(ctx)} cannot stand live: ${incompleteCause(incomplete)}${outcome}`, {
+        failure("VALIDATION", `content/default: ${name} cannot stand live: ${incompleteCause(incomplete)}${outcome}`, {
           details: { reason: "incomplete" satisfies ContentReason, ...incomplete },
           hint: incompleteHint(incomplete, kept),
         }),
       );
-    }, origin === "trash" ? undefined : nameOf);
+    };
   });
 }
 

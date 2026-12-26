@@ -2,7 +2,7 @@ import "@michaelthielemann/kestrel-contracts/importGaps";
 import "@michaelthielemann/kestrel-contracts/transferContext";
 import { stepFactory, type Context } from "@michaelthielemann/kestrel/context";
 import { isErr, ok } from "@michaelthielemann/kestrel/result";
-import { completeArgument, createJudge, judging, refuseArgument, type JudgingInstance } from "./complete.judge.ts";
+import { completeArgument, createJudge, judged, refuseArgument, type JudgingInstance } from "./complete.judge.ts";
 import { localeOf, payloadOf } from "./request.ts";
 
 const STEP = "content.planComplete";
@@ -21,7 +21,7 @@ export function planCompleteStep(content: JudgingInstance) {
     if (status !== undefined && status.initial === undefined) return refuseArgument(STEP, arg, "it needs initial, the state an entry with an empty required field comes in");
     const judge = createJudge(content, { type, ...(status === undefined ? {} : { status }) });
 
-    return judging(async (ctx: Context) => {
+    return async (ctx: Context) => {
       const { importCheck: check } = ctx;
       if (check === undefined) throw new Error(`${STEP}: no importCheck on the context (boot's dataflow check proves a preceding step sets it)`);
       const saved = judge.savedLocale(localeOf(ctx).locale);
@@ -36,11 +36,16 @@ export function planCompleteStep(content: JudgingInstance) {
       const elsewhere = (ctx.importedDocument?.locales ?? []).filter((locale) => locale !== saved.value);
       const save = { saved: saved.value, stored, elsewhere, follows: before === null && ctx.importedDocument?.locales[0] !== undefined && ctx.importedDocument.locales[0] !== saved.value };
 
-      const { incomplete } = judge.judge({ ...save, given });
+      const judgement = judged(() => {
+        const { incomplete } = judge.judge({ ...save, given });
+        const offline = incomplete !== null && status !== undefined && !judge.isLive(before) && judge.judge({ ...save, given: { ...given, [status.field]: status.initial } }).incomplete === null;
+        return { incomplete, offline };
+      }, "the entry");
+      if (isErr(judgement)) return ctx.fail(judgement.error);
+      const { incomplete, offline } = judgement.value;
       if (incomplete === null) return ok(ctx);
       const { gaps, total } = incomplete;
-      const offline = status !== undefined && !judge.isLive(before) && judge.judge({ ...save, given: { ...given, [status.field]: status.initial } }).incomplete === null;
-      return ok({ ...ctx, importGaps: offline ? { action: "offline" as const, ...(status.perLocale ? {} : { shared: true as const }), gaps, total } : { action: "skip" as const, gaps, total } });
-    }, () => "the entry");
+      return ok({ ...ctx, importGaps: offline ? { action: "offline" as const, ...(status?.perLocale === true ? {} : { shared: true as const }), gaps, total } : { action: "skip" as const, gaps, total } });
+    };
   });
 }
