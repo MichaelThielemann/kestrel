@@ -63,6 +63,19 @@ describe("restrictedReads", () => {
       warnings: ['authz/roles: pipeline "read" runs links.report, which names the fields of entries of every type and the addresses in them, also those fields.editor.pages keeps from a caller | give the permission of the pipeline only to roles without a field grant for a content type'],
     });
     expect(found(["authn.requireUser", "authz.require:reports.read", "links.report"], { others })).toEqual(NONE);
+    expect(found([...SIGNED, "site.applyRebuild"], { others }).warnings).toEqual([expect.stringContaining("site.applyRebuild, which names the addresses entries of every type would have")]);
+  });
+
+  it.each(["delivery.readStatus", "delivery.readTypeStatus"])("only warns of %s, whose addresses no other step cuts, for the type it names", (step) => {
+    const others = [[...SIGNED, "content.get:pages", CUT], [...SIGNED, "content.get:notes", "authz.fields:notes?shape=item"]];
+    expect(found([...SIGNED, KEEP, `${step}:pages`, CUT], { others }).warnings).toEqual([expect.stringMatching(new RegExp(`runs ${step.replace(".", "\\.")}:pages, which names the address.*, also those fields\\.editor\\.pages keeps from a caller`))]);
+    expect(found([...SIGNED, `${step}:notes`], { others })).toEqual(NONE);
+  });
+
+  it("only warns of a delete that references.guard refuses with the fields that refer to the entry", () => {
+    const guarded = [...SIGNED, "references.guard:pages", "content.remove:pages"];
+    expect(found(guarded, { others: [[...SIGNED, "content.get:pages", CUT]] })).toEqual({ problems: [], warnings: [expect.stringContaining("runs references.guard:pages, which names in its refusal the fields of entries of every type that refer to the item, also those fields.editor.pages keeps from a caller")] });
+    expect(found(guarded, { given: grants({}) })).toEqual(NONE);
   });
 
   it("holds media items and accounts to the grant they are cut with", () => {

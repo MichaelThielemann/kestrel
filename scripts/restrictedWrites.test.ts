@@ -42,6 +42,14 @@ describe("restrictedWrites", () => {
     expect(found([...SIGNED, KEEP, first, "content.update:pages", CUT])).toEqual(NONE);
   });
 
+  it.each([["media.update", "media"], ["images.setFraming", "media"], ["authn.updateUser", "users"]])("refuses %s where a role with a grant for the item reaches it without authz.keepFields in front", (step, kind) => {
+    const read = kind === "media" ? "media.get" : "authn.getUser";
+    const given = { grants: config({ fields: { editor: { [kind]: ["id"] } } }), others: [[...SIGNED, read, `authz.fields:${kind}?shape=item`]] };
+    expect(found([...SIGNED, step], given)).toEqual({ problems: [`authz/roles: pipeline "save" does not run authz.keepFields:${kind} before ${step}, so such a caller can change a field it does not see: fields.editor.${kind} keeps fields of "${kind}" from a caller – run authz.keepFields:${kind} before ${step}`], warnings: [] });
+    expect(found([...SIGNED, `authz.keepFields:${kind}`, step], given)).toEqual(NONE);
+    expect(found([...SIGNED, step])).toEqual(NONE);
+  });
+
   it("lets a step that only rewrites ids stand in front, as an import runs it", () => {
     expect(found(["authn.requireUser", "references.remap:pages", "authz.require:pages.write", KEEP, "content.update:pages", CUT])).toEqual(NONE);
   });

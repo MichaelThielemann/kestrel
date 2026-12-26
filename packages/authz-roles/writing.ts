@@ -1,23 +1,26 @@
 import type { PipelineManifest } from "@michaelthielemann/kestrel";
 import { expectedShape } from "./fields.ts";
 import type { Config, GateWarning } from "./impl.ts";
-import { answeringStep, answersEntry, answersSomeone, contentModulesOf, cutResourceOf, grantsOf, identifies, judge, KEEP, keptBefore, own, reaching, resourcesOf, typeOf, writtenTypes, type GateFindings, type GateManifest, type Lack } from "./restricted.ts";
+import { answeringStep, answersEntry, answersSomeone, contentModulesOf, cutResourceOf, grantsOf, identifies, judge, KEEP, keptBefore, own, reaching, resourcesOf, resourcesOfItems, typeOf, writtenTypes, type GateFindings, type GateManifest, type Lack, type ManifestStep } from "./restricted.ts";
 
 const NAMES_NO_FIELD: ReadonlySet<string> = new Set(["references.remap"]);
+const ITEM_WRITES: Readonly<Record<string, string>> = { "authn.updateUser": "users", "images.importFraming": "media", "images.setFraming": "media", "media.importTexts": "media", "media.update": "media" };
 
 const REPORTS = [
   { of: "revisions.restore", step: "revisions.reportRestore", member: "restore", says: "a restore leaves the fields a caller does not see as they are" },
   { of: "revisions.applyCopy", step: "revisions.reportCopy", member: "_appliedCopy", says: "a working copy is applied with the fields a caller does not see" },
 ] as const;
 
+function unkept(pipeline: PipelineManifest, step: ManifestStep, resource: string, so: string): Lack[] {
+  const kept = keptBefore(pipeline, step);
+  return kept.includes(resource) ? [] : [{ guard: kept[0], what: `does not run ${KEEP}:${resource} before ${step.spec}, so such a caller ${so}`, fix: `run ${KEEP}:${resource} before ${step.spec}` }];
+}
+
 function lacksOf(pipeline: PipelineManifest, type: string, resource: string, answers: boolean): Lack[] {
   const { steps } = pipeline;
   const lacks: Lack[] = [];
   const first = steps.find((step) => typeOf(step) === type && !step.name.startsWith("authz.") && !NAMES_NO_FIELD.has(step.name));
-  const kept = first === undefined ? [resource] : keptBefore(pipeline, first);
-  if (first !== undefined && !kept.includes(resource)) {
-    lacks.push({ guard: kept[0], what: `does not run ${KEEP}:${resource} before ${first.spec}, so such a caller can change a field it does not see, or a refusal can name one`, fix: `run ${KEEP}:${resource} before ${first.spec}` });
-  }
+  if (first !== undefined) lacks.push(...unkept(pipeline, first, resource, "can change a field it does not see, or a refusal can name one"));
   const cut = cutResourceOf(pipeline);
   if (answers && cut !== resource) {
     const step = `authz.fields:${resource}?shape=${expectedShape(steps)}`;
@@ -49,23 +52,30 @@ function reportWarnings(config: Config, pipeline: PipelineManifest, type: string
  * roles together hold the permissions, the grants name the type by another word, the one the pipelines that read it
  * give to `authz.fields`, or the answer to a restore or to an applied working copy does not tell the caller what became
  * of the fields it does not see. A pipeline only events or a schedule start answers nobody and needs the first step
- * alone, and one that never learns who the caller is needs neither.
+ * alone, and one that never learns who the caller is needs neither. A pipeline that changes a media item or an account
+ * is judged the same way; that it answers the item cut is left to `restrictedReads`.
  */
 export function restrictedWrites(config: Config, manifest: GateManifest): GateFindings {
   const contentModules = contentModulesOf(manifest);
   const answered = answersSomeone(manifest);
   const problems: string[] = [];
   const warnings: GateWarning[] = [];
+  const judged = (pipeline: PipelineManifest, type: string, resource: string, lacks: readonly Lack[]): void => {
+    for (const lack of lacks) {
+      const found = judge(config, pipeline, type, resource, lack, "restricted-write");
+      problems.push(...found.problems);
+      warnings.push(...found.warnings);
+    }
+  };
   for (const pipeline of manifest.pipelines.filter(identifies)) {
+    const item = pipeline.steps.find(({ name }) => Object.hasOwn(ITEM_WRITES, name));
+    const kind = item === undefined ? undefined : ITEM_WRITES[item.name];
+    if (item !== undefined && kind !== undefined) for (const resource of resourcesOfItems(manifest, kind)) judged(pipeline, kind, resource, unkept(pipeline, item, resource, "can change a field it does not see"));
     const answering = answered(pipeline) ? answeringStep(pipeline, contentModules) : undefined;
     for (const type of writtenTypes(pipeline, contentModules)) {
       const answers = answering !== undefined && typeOf(answering) === type && answersEntry(answering, contentModules);
       for (const resource of resourcesOf(manifest, contentModules, type)) {
-        for (const lack of lacksOf(pipeline, type, resource, answers)) {
-          const found = judge(config, pipeline, type, resource, lack, "restricted-write");
-          problems.push(...found.problems);
-          warnings.push(...found.warnings);
-        }
+        judged(pipeline, type, resource, lacksOf(pipeline, type, resource, answers));
         if (answers) warnings.push(...reportWarnings(config, pipeline, type, resource));
       }
     }

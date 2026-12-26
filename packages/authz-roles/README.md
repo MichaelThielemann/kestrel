@@ -119,7 +119,8 @@ resource sorts by anything.
 The same holds for a search: a listing step that searched fields beyond the name leaves their names in
 `searchedFields` on the context (`media.list` does for `texts=true`), and `authz.fields` with
 `?shape=list` answers 400 `VALIDATION` to a caller whose grant does not name every one of them whole,
-because a hit would show what the grant withholds. `content.list` with `filter=` leaves the fields a request
+because a hit would show what the grant withholds. `media.list` with `folder=` or `type=` leaves `folder` or `contentType`
+there, and `content.list` with `filter=` leaves the fields a request
 filtered on there too, so a filter by a field the grant withholds is refused the same way. The refusal carries
 `details.reason` `unreadable-field` and the `details.field`, for a sort as for a search or filter. The step knows no resource
 or field name; it only compares the names with the grant.
@@ -148,6 +149,9 @@ such as `provenance.origin`, does not make the field changeable. The steps that 
 | brings an entry back from the trash | the entry comes back whole |
 | runs, plans or takes back a workflow transition | the state field has to be in the grant, otherwise 400 with `kept-field` |
 
+`media.update`, `images.setFraming` and `authn.updateUser` refuse a field the caller does not see in the same way, behind
+`authz.keepFields:<resource>` with the word the pipelines give to `authz.fields` for media items or accounts.
+
 `authz.fields` ends every pipeline that answers the written entry, behind the steps that write, also where a read such as
 `content.get` stands between the write and the answer. A grant that names only
 content fields also cuts what the write says about itself, so name `_corrected`, `_incomplete`, `_unoffered`, `restore`,
@@ -168,8 +172,9 @@ caller does not see:
 
 | Step | What a caller that sees the entry in part receives |
 |---|---|
-| `revisions.read`, `revisions.readCopy`, `content.listTrash` | the version, the working copy with what it began from, or the deleted entry without those fields |
-| `revisions.list`, `revisions.label` | `status: null` and `live: false` when it does not see the state field |
+| `revisions.read`, `revisions.readCopy`, `content.listTrash` | the version, the working copy with what it began from, or the deleted entry without those fields, and without `bytes`, the size of the whole |
+| `revisions.list`, `revisions.label` | the versions without `bytes`, with `status: null` and `live: false` when it does not see the state field |
+| `revisions.saveCopy` | the working copy without those fields and without `bytes`; a copy that is too large is refused without its size |
 | `workflow.status` | a transition blocked by a field it does not see says so without naming it; without the state field no state, transition or plan |
 | `workflow.history` | an empty page when it does not see the state field |
 | `site.readTree`, `site.previewPath` | ids in place of labels it does not see, no address made of a slug or a parent it does not see, and no live state when it does not see the field that decides it |
@@ -181,15 +186,22 @@ The answers of `revisions.read`, `readCopy` and `list`, `content.listTrash`, `wo
 `examples/minimal/keptReads.test.ts` shows each step.
 
 The boot refuses a pipeline that answers an entry, a media item or an account without the step it needs, by the same rule
-as for writing. It warns (`restricted-read`) where that is not certain, where a step shows only a state, a title or an
-address, which the grant may name, and where a pipeline such a role reaches answers for entries of every type:
-`links.report`, `references.report`, `references.referrers`, `references.referrersMany`, and `insights.readStats` and
-`events.listDead`, which repeat the messages of failed runs. No step cuts those, so give their permission only to roles
-without a field grant for a content type. A refusal of `references.guard` names the fields that refer to an entry as well.
+as for writing. It warns (`restricted-read`) where that is not certain, where a step shows only a state, a title, an
+address or the crops of a picture (`images.generate`, `images.refresh`), which the grant may name, and where a pipeline such a role reaches has a step that no other one cuts. Give the
+permission of such a pipeline only to roles without a field grant for a content type:
 
-What the steps do not cover: a write of a module that keeps entries of its own, such as an item of `media-default` or a
-user, a step of your own that writes through the `persistence` provider, and code that calls the provider
-itself, such as a migration.
+| Step | What it shows |
+|---|---|
+| `links.report`, `references.report`, `references.referrers`, `references.referrersMany` | the names of the fields of entries of every type, with the addresses or entries they refer to |
+| `references.guard` | the same names in the refusal of a delete |
+| `insights.readStats`, `events.listDead` | the messages of failed runs, which can quote a value |
+| `delivery.readStatus`, `delivery.readTypeStatus`, `delivery.servedPaths` | addresses of entries and whether they are live |
+| `site.applyRebuild` | the addresses entries of every type would have after a rebuild |
+
+What the steps do not cover: the name of a file, which stands in its public address and which `media.list` with `q=` and
+`media.restore` show; the name of the field in a 500 with `value-too-deep` from `site.resolveLinks` and
+`site.omitHiddenBlocks`, whose value cannot be read by anyone; a step of your own that writes through the `persistence`
+provider; and code that calls the provider itself, such as a migration.
 
 At `attach()` boot fails, one line per problem, when a step that writes anything runs after `authz.fields`; when the
 declared output does not fit the shape parameter (`item` fits any object, `list` an object whose

@@ -57,13 +57,20 @@ const ANSWERS_WITHOUT_IT: Readonly<Record<string, string>> = {
   "media.replace": "answers a media item, which the check of authz-roles asks to be cut as a read",
   "media.upload": "answers media items, which the check of authz-roles asks to be cut as a read",
   "media.uploadWithId": "answers a media item, which the check of authz-roles asks to be cut as a read",
+  "authn.updateUser": "answers an account, which the check of authz-roles asks to be cut as a read",
+  "images.importFraming": "runs for an import, whose run answers nobody",
+  "images.setFraming": "answers a media item, which the check of authz-roles asks to be cut as a read",
+  "media.importTexts": "runs for an import, whose run answers nobody",
+  "media.update": "answers a media item, which the check of authz-roles asks to be cut as a read",
   "revisions.label": "answers the version it named",
   "revisions.saveCopy": "leaves the fields out of its answer itself",
   "workflow.schedule": "answers the plan",
   "workflow.unschedule": "answers how many plans it took back",
 };
 
-const GRANTS: Config = { roles: { editor: ["pages.*"] }, roleClaim: "roles", anonymous: [], fields: { editor: { pages: ["id", "title"] } } };
+const HELD_AS_ITEMS: Readonly<Record<string, readonly string[]>> = { media: ["images.importFraming", "images.setFraming", "media.importTexts", "media.update"], users: ["authn.updateUser"] };
+
+const GRANTS: Config = { roles: { editor: ["pages.*"] }, roleClaim: "roles", anonymous: [], fields: { editor: { pages: ["id", "title"], media: ["id"], users: ["id"] } } };
 
 let shipped: ShippedSteps;
 beforeAll(async () => {
@@ -72,11 +79,11 @@ beforeAll(async () => {
 
 const OWN_COLLECTIONS: Readonly<Record<string, string>> = {
   "audit/persistence": "writes audit entries",
-  "authn/multi": "writes accounts, sessions and login records, and of an account only what the request sends",
+  "authn/multi": "writes accounts, sessions and login records, and of an account only what the request sends and its caller sees",
   "events/queue": "writes queued events",
-  "images/default": "writes variants and framings, whole as the request sends them",
+  "images/default": "writes variants and framings, whole as the request sends them, for a caller that sees them",
   "inbox/default": "writes messages",
-  "media/default": "writes media items and folders, and of an item only what the request sends",
+  "media/default": "writes media items and folders, and of an item only what the request sends and its caller sees",
   "mfa/totp": "writes second factors",
 };
 
@@ -85,7 +92,7 @@ const storesWithoutContent = (mod: ShippedSteps["modules"][number]): boolean => 
 const reachesContent = ({ provides = [], requires = [], optional = [] }: ShippedSteps["modules"][number]): boolean =>
   provides.some(({ name }) => name === "content@1" || name.startsWith("persistence@")) || [...requires, ...optional].some(({ name }) => name === "content@1");
 
-const PREFIXES: Readonly<Record<string, string>> = { "content-default": "content", "media-default": "media", "migrations-default": "migrations", "persistence-sqlite": "persistence", "redirects-default": "redirects", "references-default": "references", "revisions-default": "revisions", "site-default": "site", "transfer-default": "transfer", "validate-jsonschema": "validate", "workflow-default": "workflow" };
+const PREFIXES: Readonly<Record<string, string>> = { "authn-multi": "authn", "images-default": "images", "content-default": "content", "media-default": "media", "migrations-default": "migrations", "persistence-sqlite": "persistence", "redirects-default": "redirects", "references-default": "references", "revisions-default": "revisions", "site-default": "site", "transfer-default": "transfer", "validate-jsonschema": "validate", "workflow-default": "workflow" };
 const honouring = new Set(Object.entries(KEPT_FIELD_STEPS).flatMap(([dir, steps]) => steps.map((step) => `${PREFIXES[dir] ?? dir}.${step}`)));
 
 describe("every step that writes an entry or makes another one write it, by what its description declares: one that declares read or none and writes all the same is not seen", () => {
@@ -108,7 +115,8 @@ describe("every step that writes an entry or makes another one write it, by what
     expect(explained.filter((name) => !candidates.has(name) || honouring.has(name))).toEqual([]);
   });
 
-  const problemsOf = (...specs: string[]): string[] => restrictedWrites(GRANTS, shippedManifest(shipped, { save: ["authn.requireUser", ...specs] })).problems;
+  const ITEMS = { getMedia: ["authn.requireUser", "media.get", "authz.fields:media?shape=item"], getUser: ["authn.requireUser", "authn.getUser", "authz.fields:users?shape=item"] };
+  const problemsOf = (...specs: string[]): string[] => restrictedWrites(GRANTS, shippedManifest(shipped, { save: ["authn.requireUser", ...specs], ...ITEMS })).problems;
   const writing = () =>
     shipped.steps.flatMap((step) => {
       const { effect, writes } = descriptionOf(step);
@@ -118,7 +126,15 @@ describe("every step that writes an entry or makes another one write it, by what
 
   it("is held to the grant by the check of authz-roles where it names the type it writes", () => {
     const unchecked = writing().flatMap(({ name, spec }) => (problemsOf(spec).some((problem) => problem.includes("authz.keepFields:pages")) ? [] : [name]));
-    expect(unchecked.sort()).toEqual(Object.keys(HONOURS_ON_ITS_OWN).sort());
+    expect(unchecked.sort()).toEqual([...Object.keys(HONOURS_ON_ITS_OWN), ...Object.values(HELD_AS_ITEMS).flat()].sort());
+  });
+
+  it("is held to the grant of the media items or the accounts where it changes one", () => {
+    for (const [kind, names] of Object.entries(HELD_AS_ITEMS)) {
+      const missing = `does not run authz.keepFields:${kind} before`;
+      expect(names.filter((name) => !problemsOf("authz.require:pages.write", name).some((problem) => problem.includes(missing)))).toEqual([]);
+      expect(names.flatMap((name) => problemsOf(`authz.keepFields:${kind}`, name))).toEqual([]);
+    }
   });
 
   it("is asked for the cut of its answer by the check of authz-roles where it answers the entry", () => {

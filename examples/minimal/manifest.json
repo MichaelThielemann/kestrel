@@ -9849,7 +9849,7 @@
           "additionalProperties": false
         },
         "errors": {
-          "400": "not exactly one file, an invalid provenance, an AI tool or model of more than 200 characters (`details.reason` `too-long`, with `field` and `limit`), or an image with more pixels than maxPixels (`details.reason` `too-many-pixels`)",
+          "400": "not exactly one file, an invalid provenance, an AI tool or model of more than 200 characters (`details.reason` `too-long`, with `field` and `limit`), a field its caller must not change (`details.reason` `kept-field`, named in `details.fields`), or an image with more pixels than maxPixels (`details.reason` `too-many-pixels`)",
           "404": "not found or not ready",
           "409": "replaceOriginals is off (`details.reason` `replace-disabled`), the item is being replaced by another request (`details.reason` `replace-in-progress`), or the item changed while it was replaced (`details.reason` `stale`)",
           "413": "file exceeds maxBytes",
@@ -10430,7 +10430,7 @@
           "additionalProperties": false
         },
         "errors": {
-          "400": "invalid name, folder, expectedUpdatedAt, text (texts are plain text, max 2000 chars) or text origin (kind ai or mixed, tool and model of 1 to 200 characters, only for a text sent in the same change), or a new folder of more than 1024 characters, a file name of more than 255 or an AI tool or model of more than 200 (`details.reason` `too-long`, with `field` and `limit`)",
+          "400": "invalid name, folder, expectedUpdatedAt, text (texts are plain text, max 2000 chars) or text origin (kind ai or mixed, tool and model of 1 to 200 characters, only for a text sent in the same change), a new folder of more than 1024 characters, a file name of more than 255 or an AI tool or model of more than 200 (`details.reason` `too-long`, with `field` and `limit`), or a field its caller must not change (`details.reason` `kept-field`, named in `details.fields`)",
           "404": "not found",
           "409": "the folder already has a file with that name (`details.reason` `name-taken`, `details.field: \"location\"`); or expectedUpdatedAt is stale (`details.reason` `stale`, `details.updatedAt`)"
         }
@@ -10956,7 +10956,7 @@
           "additionalProperties": false
         },
         "errors": {
-          "400": "unknown locale, text (texts are plain text, max 2000 chars) or text origin (kind ai or mixed, tool and model of 1 to 200 characters, only for a text sent in the same change)",
+          "400": "unknown locale, text (texts are plain text, max 2000 chars) or text origin (kind ai or mixed, tool and model of 1 to 200 characters, only for a text sent in the same change), or a field its caller must not change (`details.reason` `kept-field`, named in `details.fields`)",
           "404": "not found"
         }
       }
@@ -15273,7 +15273,7 @@
           ]
         },
         "errors": {
-          "400": "missing id or expectedUpdatedAt that is no non-negative integer, or an invalid focus or crop",
+          "400": "missing id or expectedUpdatedAt that is no non-negative integer, an invalid focus or crop, or a framing its caller must not change (`details.reason` `kept-field`)",
           "404": "media item not found, not ready, hidden or without variants",
           "409": "expectedUpdatedAt is stale (`details.reason` `stale`, `details.updatedAt`, `0` where nothing is stored)"
         }
@@ -15509,7 +15509,7 @@
           "additionalProperties": false
         },
         "errors": {
-          "400": "missing id, or an invalid focus or crop",
+          "400": "missing id, an invalid focus or crop, or a framing its caller must not change (`details.reason` `kept-field`)",
           "404": "media item not found, not ready, hidden or without variants"
         }
       }
@@ -16962,7 +16962,7 @@
           ]
         },
         "errors": {
-          "400": "neither username nor roles given, an empty one, or a name of more than 200 characters or a role of more than 200 (`details.reason` `too-long`)",
+          "400": "neither username nor roles given, an empty one, a name of more than 200 characters or a role of more than 200 (`details.reason` `too-long`), or one its caller must not change (`details.reason` `kept-field`)",
           "404": "user not found",
           "409": "another user holds the username, trimmed, in NFC and ignoring letter case (`CONFLICT`, `details.field` `username`), or the last active admin would lose the admin permission (`LAST_ADMIN`)"
         },
@@ -20620,7 +20620,8 @@
               "type": "object"
             },
             "bytes": {
-              "type": "number"
+              "type": "number",
+              "description": "Missing where the caller may not see every field, since the size of the whole tells what the others hold"
             },
             "updatedAt": {
               "type": "number"
@@ -20742,7 +20743,6 @@
             "documentId",
             "locale",
             "snapshot",
-            "bytes",
             "updatedAt",
             "baseUpdatedAt",
             "baseRevisionId",
@@ -20799,7 +20799,8 @@
               "type": "object"
             },
             "bytes": {
-              "type": "number"
+              "type": "number",
+              "description": "Missing where the caller may not see every field, since the size of the whole tells what the others hold"
             },
             "updatedAt": {
               "type": "number"
@@ -20847,7 +20848,6 @@
             "documentId",
             "locale",
             "snapshot",
-            "bytes",
             "updatedAt",
             "baseUpdatedAt",
             "baseRevisionId",
@@ -21174,7 +21174,8 @@
                     "type": "boolean"
                   },
                   "bytes": {
-                    "type": "number"
+                    "type": "number",
+                    "description": "Missing where the caller may not see every field, since the size of the whole tells what the others hold"
                   },
                   "skipped": {
                     "type": "boolean"
@@ -21192,7 +21193,6 @@
                   "label",
                   "status",
                   "live",
-                  "bytes",
                   "skipped"
                 ]
               }
@@ -21320,7 +21320,8 @@
               "type": "boolean"
             },
             "bytes": {
-              "type": "number"
+              "type": "number",
+              "description": "Missing where the caller may not see every field, since the size of the whole tells what the others hold"
             },
             "skipped": {
               "type": "boolean"
@@ -21407,7 +21408,6 @@
             "label",
             "status",
             "live",
-            "bytes",
             "skipped",
             "snapshot"
           ]
@@ -21660,7 +21660,8 @@
               "type": "boolean"
             },
             "bytes": {
-              "type": "number"
+              "type": "number",
+              "description": "Missing where the caller may not see every field, since the size of the whole tells what the others hold"
             },
             "skipped": {
               "type": "boolean"
@@ -21777,7 +21778,6 @@
             "label",
             "status",
             "live",
-            "bytes",
             "skipped"
           ]
         },
@@ -38322,7 +38322,8 @@
                   "type": "boolean"
                 },
                 "bytes": {
-                  "type": "number"
+                  "type": "number",
+                  "description": "Missing where the caller may not see every field, since the size of the whole tells what the others hold"
                 },
                 "skipped": {
                   "type": "boolean"
@@ -38439,7 +38440,6 @@
                 "label",
                 "status",
                 "live",
-                "bytes",
                 "skipped"
               ]
             },
@@ -43723,7 +43723,8 @@
                   "type": "boolean"
                 },
                 "bytes": {
-                  "type": "number"
+                  "type": "number",
+                  "description": "Missing where the caller may not see every field, since the size of the whole tells what the others hold"
                 },
                 "skipped": {
                   "type": "boolean"
@@ -43810,7 +43811,6 @@
                 "label",
                 "status",
                 "live",
-                "bytes",
                 "skipped",
                 "snapshot"
               ]
@@ -43982,7 +43982,8 @@
                         "type": "boolean"
                       },
                       "bytes": {
-                        "type": "number"
+                        "type": "number",
+                        "description": "Missing where the caller may not see every field, since the size of the whole tells what the others hold"
                       },
                       "skipped": {
                         "type": "boolean"
@@ -44000,7 +44001,6 @@
                       "label",
                       "status",
                       "live",
-                      "bytes",
                       "skipped"
                     ]
                   }
@@ -53715,7 +53715,7 @@
               ]
             },
             "errors": {
-              "400": "missing id or expectedUpdatedAt that is no non-negative integer, or an invalid focus or crop",
+              "400": "missing id or expectedUpdatedAt that is no non-negative integer, an invalid focus or crop, or a framing its caller must not change (`details.reason` `kept-field`)",
               "404": "media item not found, not ready, hidden or without variants",
               "409": "expectedUpdatedAt is stale (`details.reason` `stale`, `details.updatedAt`, `0` where nothing is stored)"
             }
@@ -58673,7 +58673,7 @@
               "additionalProperties": false
             },
             "errors": {
-              "400": "invalid name, folder, expectedUpdatedAt, text (texts are plain text, max 2000 chars) or text origin (kind ai or mixed, tool and model of 1 to 200 characters, only for a text sent in the same change), or a new folder of more than 1024 characters, a file name of more than 255 or an AI tool or model of more than 200 (`details.reason` `too-long`, with `field` and `limit`)",
+              "400": "invalid name, folder, expectedUpdatedAt, text (texts are plain text, max 2000 chars) or text origin (kind ai or mixed, tool and model of 1 to 200 characters, only for a text sent in the same change), a new folder of more than 1024 characters, a file name of more than 255 or an AI tool or model of more than 200 (`details.reason` `too-long`, with `field` and `limit`), or a field its caller must not change (`details.reason` `kept-field`, named in `details.fields`)",
               "404": "not found",
               "409": "the folder already has a file with that name (`details.reason` `name-taken`, `details.field: \"location\"`); or expectedUpdatedAt is stale (`details.reason` `stale`, `details.updatedAt`)"
             }
@@ -60250,7 +60250,7 @@
               ]
             },
             "errors": {
-              "400": "neither username nor roles given, an empty one, or a name of more than 200 characters or a role of more than 200 (`details.reason` `too-long`)",
+              "400": "neither username nor roles given, an empty one, a name of more than 200 characters or a role of more than 200 (`details.reason` `too-long`), or one its caller must not change (`details.reason` `kept-field`)",
               "404": "user not found",
               "409": "another user holds the username, trimmed, in NFC and ignoring letter case (`CONFLICT`, `details.field` `username`), or the last active admin would lose the admin permission (`LAST_ADMIN`)"
             },

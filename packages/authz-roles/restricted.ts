@@ -21,6 +21,20 @@ const ANSWERS_ENTRY: ReadonlySet<string> = new Set(["content.get", "content.list
 
 export const own = <T>(record: Readonly<Record<string, T>> | undefined, key: string): T | undefined => (record !== undefined && Object.hasOwn(record, key) ? record[key] : undefined);
 
+const kindsOf = (kind: string, names: readonly string[]): Array<[string, string]> => names.map((name) => [name, kind]);
+const ITEM_ANSWERS: Readonly<Record<string, string>> = Object.fromEntries([
+  ...kindsOf("media", ["media.get", "media.list", "media.listTrash", "media.update", "media.upload", "media.uploadWithId", "media.replace", "images.setFraming"]),
+  ...kindsOf("users", ["authn.getUser", "authn.listUsers", "authn.createUser", "authn.updateUser"]),
+]);
+
+/** What `step` answers whole when that is no entry of a content type: `media` or `users`. */
+export const itemKindOf = (step: ManifestStep): string | undefined => own(ITEM_ANSWERS, step.name);
+
+/** Every word the pipelines that answer items of `kind` give to `authz.fields`. */
+export function resourcesOfItems(manifest: Pick<Manifest, "pipelines">, kind: string): string[] {
+  return [...new Set(manifest.pipelines.flatMap((pipeline) => (pipeline.steps.some((step) => itemKindOf(step) === kind) ? [cutResourceOf(pipeline) ?? []].flat() : [])))];
+}
+
 /** The type or collection a step's argument names, without a field behind it. */
 export const typeOf = (step: ManifestStep): string | undefined => stepTargetOf(step.spec)?.split(".")[0];
 

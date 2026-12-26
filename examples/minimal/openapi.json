@@ -9550,7 +9550,8 @@
                             "type": "boolean"
                           },
                           "bytes": {
-                            "type": "number"
+                            "type": "number",
+                            "description": "Missing where the caller may not see every field, since the size of the whole tells what the others hold"
                           },
                           "skipped": {
                             "type": "boolean"
@@ -9568,7 +9569,6 @@
                           "label",
                           "status",
                           "live",
-                          "bytes",
                           "skipped"
                         ]
                       }
@@ -9792,7 +9792,8 @@
                       "type": "boolean"
                     },
                     "bytes": {
-                      "type": "number"
+                      "type": "number",
+                      "description": "Missing where the caller may not see every field, since the size of the whole tells what the others hold"
                     },
                     "skipped": {
                       "type": "boolean"
@@ -9879,7 +9880,6 @@
                     "label",
                     "status",
                     "live",
-                    "bytes",
                     "skipped",
                     "snapshot"
                   ]
@@ -10076,7 +10076,8 @@
                       "type": "boolean"
                     },
                     "bytes": {
-                      "type": "number"
+                      "type": "number",
+                      "description": "Missing where the caller may not see every field, since the size of the whole tells what the others hold"
                     },
                     "skipped": {
                       "type": "boolean"
@@ -10193,7 +10194,6 @@
                     "label",
                     "status",
                     "live",
-                    "bytes",
                     "skipped"
                   ]
                 }
@@ -19455,7 +19455,7 @@
             }
           },
           "400": {
-            "description": "invalid name, folder, expectedUpdatedAt, text (texts are plain text, max 2000 chars) or text origin (kind ai or mixed, tool and model of 1 to 200 characters, only for a text sent in the same change), or a new folder of more than 1024 characters, a file name of more than 255 or an AI tool or model of more than 200 (`details.reason` `too-long`, with `field` and `limit`)",
+            "description": "invalid name, folder, expectedUpdatedAt, text (texts are plain text, max 2000 chars) or text origin (kind ai or mixed, tool and model of 1 to 200 characters, only for a text sent in the same change), a new folder of more than 1024 characters, a file name of more than 255 or an AI tool or model of more than 200 (`details.reason` `too-long`, with `field` and `limit`), or a field its caller must not change (`details.reason` `kept-field`, named in `details.fields`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -20049,7 +20049,7 @@
             }
           },
           "400": {
-            "description": "missing id or expectedUpdatedAt that is no non-negative integer, or an invalid focus or crop; missing media id; unknown locale",
+            "description": "missing id or expectedUpdatedAt that is no non-negative integer, an invalid focus or crop, or a framing its caller must not change (`details.reason` `kept-field`); missing media id; unknown locale",
             "content": {
               "application/json": {
                 "schema": {
@@ -27403,7 +27403,7 @@
             }
           },
           "400": {
-            "description": "the value is not an array of known role names; neither username nor roles given, an empty one, or a name of more than 200 characters or a role of more than 200 (`details.reason` `too-long`)",
+            "description": "the value is not an array of known role names; neither username nor roles given, an empty one, a name of more than 200 characters or a role of more than 200 (`details.reason` `too-long`), or one its caller must not change (`details.reason` `kept-field`)",
             "content": {
               "application/json": {
                 "schema": {

@@ -31,7 +31,7 @@ const TYPES = {
   drafts: { kind: "multi", fields: { title: text(), status } },
 };
 const ENTRY = ["id", "createdAt", "updatedAt", "_translations"];
-const GRANTS = { posts: [...ENTRY, "title", "_workingCopy"], notes: [...ENTRY, "title"], pages: [...ENTRY, "name", "status"], drafts: [...ENTRY, "title"], media: ["id", "filename"] };
+const GRANTS = { posts: [...ENTRY, "title", "_workingCopy"], notes: [...ENTRY, "title"], pages: [...ENTRY, "name", "status"], drafts: [...ENTRY, "title"], media: ["id", "filename"], users: ["id", "username"] };
 
 const gate = (permission: string) => [...SIGNED, `authz.require:${permission}`];
 const kept = (type: string) => [...gate(`${type}.write`), `authz.keepFields:${type}`];
@@ -59,9 +59,11 @@ const PIPELINES = [
   owner("describeItem", "media.update"),
   pipeline("getPost", [...gate("posts.write"), "content.get:posts", cut("posts")]),
   pipeline("listCopies", [...gate("posts.write"), "revisions.listCopies:posts", cut("posts", "list")]),
-  pipeline("updateItem", [...gate("media.write"), "media.update", cut("media")]),
+  pipeline("updateItem", [...kept("media"), "media.update", cut("media")]),
+  pipeline("listItems", [...gate("media.write"), "media.list", cut("media", "list")]),
   pipeline("uploadItem", [...kept("media"), "media.upload", cut("media")]),
   pipeline("replaceItem", [...kept("media"), "media.replace", cut("media")]),
+  pipeline("changeUser", [...kept("users"), "authn.updateUser", cut("users")]),
   pipeline("getDraft", [...gate("drafts.write"), "content.get:drafts", cut("drafts")]),
   pipeline("getPage", [...gate("pages.write"), "content.get:pages", cut("pages")]),
   pipeline("listVersions", [...kept("posts"), "revisions.list:posts"]),
@@ -100,7 +102,7 @@ const run = (who: Who, name: string, input: Input = {}) =>
 async function done(who: Who, name: string, input: Input = {}): Promise<Row> {
   const answer = await run(who, name, input);
   expect(answer.status, `${name}: ${answer.error ?? ""}`).toBe(200);
-  if (who === "editor") expect(JSON.stringify(answer.result), name).not.toMatch(/Hidden|hidden-|"(?:remark|sku|proof)"|\/proof/);
+  if (who === "editor") expect(JSON.stringify(answer.result), name).not.toMatch(/Hidden|hidden-|"(?:remark|sku|proof|bytes)"|\/proof/);
   return boundaryCast<Row>(answer.result, "json");
 }
 
@@ -119,7 +121,7 @@ beforeAll(async () => {
     ["site", site, { routes: { pages: { parentField: "parent", labelField: "title", liveWhen: { status: "published" } } } }],
     ["revisions", revisions, { workingCopies: ["posts"] }],
     ["workflow", workflow, { collections: { pages: "default", drafts: "default" } }],
-    ["authz", authz, { roles: { admin: ["*"], editor: ["posts.write", "notes.write", "pages.write", "pages.publish", "drafts.write", "drafts.publish", "media.write"] }, fields: { editor: GRANTS } }],
+    ["authz", authz, { roles: { admin: ["*"], editor: ["posts.write", "notes.write", "pages.write", "pages.publish", "drafts.write", "drafts.publish", "media.write", "media.list", "users.write"] }, fields: { editor: GRANTS } }],
     ["authn", authn, { bootstrap: { username: "owner", passwordHash: hashPassword(PASSWORD), roles: ["admin"] } }],
     ["transfer", transfer, { exports: EXPORTS }],
   ];
@@ -152,7 +154,46 @@ describe("a read by an account that sees an entry in part", () => {
     const item = await done("owner", "upload", { files: [{ field: "file", filename: "a.png", contentType: "image/png", data: PNG }] });
     const params = { id: String(item.id) };
     await done("owner", "describeItem", { params, body: { locale: "de", alt: "Hidden alt" } });
-    expect(await done("editor", "updateItem", { params, body: { locale: "de", title: "Neu" } })).toEqual({ id: item.id, filename: "a.png" });
+    expect(await done("editor", "updateItem", { params, body: { locale: "de", filename: "a2.png" } })).toEqual({ id: item.id, filename: "a2.png" });
+  });
+
+  it("changes no text of a media item it does not see, and finds none by its type or folder", async () => {
+    const item = await done("owner", "upload", { body: { folder: "hidden-folder" }, files: [{ field: "file", filename: "d.png", contentType: "image/png", data: PNG }] });
+    const params = { id: String(item.id) };
+    await done("owner", "describeItem", { params, body: { locale: "de", alt: "Hidden alt" } });
+    const sent = { alt: "Neu", title: null, description: "", folder: "", provenance: { origin: "human" }, textOrigin: {} };
+    for (const [field, value] of Object.entries(sent)) {
+      const refused = await run("editor", "updateItem", { params, body: { locale: "de", filename: "e.png", [field]: value } });
+      expect(refused, field).toMatchObject({ status: 400, details: { reason: "kept-field", fields: [{ field }] } });
+    }
+    await done("owner", "upload", { body: { folder: "hidden-folder" }, files: [{ field: "file", filename: "f.png", contentType: "image/png", data: Buffer.concat([PNG, PNG]) }] });
+    const taken = await run("editor", "updateItem", { params, body: { filename: "f.png" } });
+    expect(taken).toMatchObject({ status: 409, details: { reason: "name-taken", filename: "f.png" }, error: "media/default: another item in the folder of this one is already named f.png" });
+    expect(JSON.stringify(taken)).not.toContain("hidden-folder");
+    expect(await done("owner", "listItems", { query: { folder: "hidden-folder", q: "d.png", type: "image", locale: "de" } })).toMatchObject({ total: 1, items: [{ filename: "d.png", alt: "Hidden alt" }] });
+    expect(await run("editor", "listItems", { query: { type: "image" } })).toMatchObject({ status: 400, details: { reason: "unreadable-field", field: "contentType" } });
+    expect(await run("editor", "listItems", { query: { folder: "hidden-folder" } })).toMatchObject({ status: 400, details: { reason: "unreadable-field", field: "folder" } });
+    expect(await done("editor", "listItems", { query: { q: "d.png" } })).toMatchObject({ total: 1, items: [{ filename: "d.png" }] });
+  });
+
+  it("changes neither the roles of an account nor the provenance of a replaced file, which it does not see", async () => {
+    const { id } = await done("owner", "createUser", { body: { username: "ada", password: PASSWORD, roles: ["editor"] } });
+    const params = { id: String(id) };
+    expect(await run("editor", "changeUser", { params, body: { username: "ida", roles: ["admin"] } })).toMatchObject({ status: 400, details: { reason: "kept-field", fields: [{ field: "roles" }] } });
+    expect(await done("editor", "changeUser", { params, body: { username: "ida" } })).toEqual({ id, username: "ida" });
+    const file = { field: "file", filename: "g.png", contentType: "image/png", data: PNG };
+    const item = await done("owner", "upload", { files: [file] });
+    expect(await run("editor", "replaceItem", { params: { id: String(item.id) }, body: { provenance: '{"origin":"human"}' }, files: [file] })).toMatchObject({ status: 400, details: { reason: "kept-field", fields: [{ field: "provenance" }] } });
+  });
+
+  it("learns from no size what a field it does not see holds", async () => {
+    const listed = async (remark: string) => {
+      const { id } = await done("owner", "createPost", { body: { locale: "de", title: "Titel", remark } });
+      const params = { id: String(id) };
+      expect(boundaryCast<Row[]>((await done("owner", "listVersions", { params })).items, "json")[0]).toHaveProperty("bytes");
+      return boundaryCast<Row[]>((await done("editor", "listVersions", { params })).items, "json").map((version) => Object.entries(version).filter(([name]) => !["id", "documentId", "createdAt"].includes(name)));
+    };
+    expect(await listed("Hidden")).toEqual(await listed("Hidden and longer"));
   });
 
   it("answers an upload without the rest, also when the file was there already", async () => {

@@ -84,8 +84,8 @@ const helpers = defineModule({
 
 const SAVE: PipelineDefinition[] = [
   definePipeline({ name: "uploadMedia", steps: ["authn.requireUser", "authz.requireRole", "authz.require:media.write", "authz.keepFields:media", "media.upload", "authz.fields:media?shape=item"] }),
-  definePipeline({ name: "updateMedia", steps: ["authn.requireUser", "authz.requireRole", "authz.require:media.write", "media.expectTexts", "media.update", "authz.fields:media?shape=item"] }),
-  definePipeline({ name: "frameMedia", steps: ["authn.requireUser", "authz.requireRole", "authz.require:media.write", "test.notYet", "images.setFraming"] }),
+  definePipeline({ name: "updateMedia", steps: ["authn.requireUser", "authz.requireRole", "authz.require:media.write", "media.expectTexts", "authz.keepFields:media", "media.update", "authz.fields:media?shape=item"] }),
+  definePipeline({ name: "frameMedia", steps: ["authn.requireUser", "authz.requireRole", "authz.require:media.write", "test.notYet", "authz.keepFields:media", "images.setFraming"] }),
 ];
 
 const ROUTES: TransferRoute[] = [
@@ -123,7 +123,7 @@ afterEach(async () => {
 
 const FRAMING_CUT: PipelineDefinition[] = [
   ...SAVE.filter((pipeline) => pipeline.name !== "frameMedia"),
-  definePipeline({ name: "setMediaFraming", steps: ["authn.requireUser", "authz.requireRole", "authz.require:media.write", "images.setFraming", "authz.fields:media?shape=item"] }),
+  definePipeline({ name: "setMediaFraming", steps: ["authn.requireUser", "authz.requireRole", "authz.require:media.write", "authz.keepFields:media", "images.setFraming", "authz.fields:media?shape=item"] }),
 ];
 
 const FRAMING_CUT_ROUTES: TransferRoute[] = [...ROUTES.filter((route) => route.kind !== "framing"), { pipeline: "importMediaFraming", save: "setMediaFraming", kind: "framing" }];
