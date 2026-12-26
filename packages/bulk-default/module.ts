@@ -294,6 +294,7 @@ export default defineModule({
         incomplete: answer._incomplete,
         unoffered: answer._unoffered,
         undeclared: answer._undeclared,
+        replaced: answer._replaced,
         ...(isText(ctx.body.locale) ? { locale: ctx.body.locale } : {}),
       });
       if (isErr(recorded)) return ctx.fail(recorded.error);
@@ -314,7 +315,7 @@ export default defineModule({
         input: moves ? MOVE_REQUEST : START_REQUEST,
         output: correctedOutput(JOB),
         errors: {
-          400: "a malformed body, or a selection of a kind the action does not know (`details.reason` `selection-kind`), one that names a job and entries (`selection-mixed`), of a job the caller does not have (`job-gone`) or that deleted no documents of the collection (`job-not-reversible`), without an entry (`no-entries`), with more than maxEntries (`too-many-entries`), with an entry twice (`duplicate-entry`) or without the version the action compares (`version-missing`), with a translation for an action that restores none (`translation-not-taken`), a move without a folder (`folder-missing`) or to one whose name is too long (`too-long`), a comment the transition does not take (`comment-not-taken`), a body that names a field the action sets with another value (`body-fixed`), or `dropUndeclared` in the query of the entries (`undeclared-consent`)",
+          400: "a malformed body, or a selection of a kind the action does not know (`details.reason` `selection-kind`), one that names a job and entries (`selection-mixed`), of a job the caller does not have (`job-gone`) or that deleted no documents of the collection (`job-not-reversible`), without an entry (`no-entries`), with more than maxEntries (`too-many-entries`), with an entry twice (`duplicate-entry`) or without the version the action compares (`version-missing`), with a translation for an action that restores none (`translation-not-taken`), a move without a folder (`folder-missing`) or to one whose name is too long (`too-long`), a comment the transition does not take (`comment-not-taken`), a body that names a field the action sets with another value (`body-fixed`), or `dropUndeclared` (`undeclared-consent`) or `omitFields` (`omit-consent`) in the query of the entries",
           409: "the caller has maxOpenJobs jobs under way (`details.reason` `too-many-jobs`), named a job to take back that is still under way (`under-way`), used the requestKey for another job (`request-key-used`), or the job was removed while it was being stored, as when the account is deleted (`removed-meanwhile`)",
         },
       };
@@ -322,7 +323,7 @@ export default defineModule({
     list: { effect: "read", summary: `The jobs the caller started, the newest first, with their counts and, for a stopped one, the reason. ${OWN_ONLY}`, reads: ["identity", "query"], writes: ["result"], query: PAGE_QUERY, output: JOBS_PAGE, errors: { 400: "an invalid limit or offset" } },
     job: {
       effect: "read",
-      summary: `The caller's job params.id with its counts, one page of its failed entries with the reason of each, one page of the entries without an outcome, one page of the entries of which a value was stored in another form than the action gave it or the trash held it, and, for a restore, one page each of the entries with an empty required text and of those with a value that is no longer offered; limit and offset hold for each. ${OWN_ONLY}`,
+      summary: `The caller's job params.id with its counts, one page of its failed entries with the reason of each, one page of the entries without an outcome, one page of the entries of which a value was stored in another form than the action gave it or the trash held it, and, for a restore, one page each of the entries with an empty required text, of those with a value that is no longer offered, of those with parts the site no longer declares and of those whose choice came back as another one; limit and offset hold for each. ${OWN_ONLY}`,
       reads: ["params.id", "identity", "query"],
       writes: ["result"],
       query: PAGE_QUERY,
@@ -407,7 +408,7 @@ export default defineModule({
     },
     recordRestore: {
       effect: "write",
-      summary: "Note in the transaction of the write that the entry this run holds is back from the trash, with its document params.id and the translations content.dropTrash left, which the next runs of the entry bring back, the texts the write corrected and the places result._incomplete, result._unoffered and result._undeclared name, which bulk.job answers; refuses a run that lost its entry, which undoes the transaction. deriveBulkPipelines puts it behind content.dropTrash",
+      summary: "Note in the transaction of the write that the entry this run holds is back from the trash, with its document params.id and the translations content.dropTrash left, which the next runs of the entry bring back, the texts the write corrected and the places result._incomplete, result._unoffered, result._undeclared and result._replaced name, which bulk.job answers; refuses a run that lost its entry, which undoes the transaction. deriveBulkPipelines puts it behind content.dropTrash",
       reads: ["params.id", "detachedTranslations", "query", "body", "result?", "corrections?"],
       writes: [],
       atomicSafe: true,

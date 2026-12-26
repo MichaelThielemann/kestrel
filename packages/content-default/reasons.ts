@@ -1,5 +1,6 @@
 import { JSON_DEPTH_LIMIT } from "@michaelthielemann/kestrel-contracts/helpers/json-depth";
 import { KEPT_REASONS } from "@michaelthielemann/kestrel-contracts/helpers/kept-fields";
+import { OMISSION_REASONS } from "@michaelthielemann/kestrel-contracts/helpers/trash-restore";
 
 /** The values `details.reason`, and the `reason` of a refused delete, take in content/default, with the situation each one stands for. */
 export const CONTENT_REASONS = {
@@ -18,6 +19,7 @@ export const CONTENT_REASONS = {
   "unsupported-filter-operator": "a field does not take the filter operator",
   "conflicting-filter-operators": "one field is filtered by two operators",
   ...KEPT_REASONS,
+  ...OMISSION_REASONS,
   unknown: "the failure names no reason of this list",
 } as const;
 

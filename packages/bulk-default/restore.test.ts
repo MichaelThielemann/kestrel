@@ -10,7 +10,7 @@ import { createFakePersistence } from "@michaelthielemann/kestrel-contracts/test
 import { expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
 import { configSchema } from "./config.ts";
 import { createBulkDefault } from "./impl.ts";
-import { gapsWith, undeclaredWith } from "./corrections.ts";
+import { gapsWith, replacedWith, undeclaredWith } from "./corrections.ts";
 import { bootSite, ROUTES, server, stopSites, type Site, type SiteOptions } from "./__fixtures__/site.ts";
 import { ENTRIES, JOBS } from "./store.ts";
 
@@ -683,4 +683,10 @@ describe("the undeclared parts the runs of one entry answered", () => {
     expect(undeclaredWith(undeclaredWith(null, answered("en", 1)), undefined)?.total).toBe(1);
     expect(undeclaredWith(null, { places: [{ path: "/a", kind: "member", name: "a" }, { path: 1 }], total: 1 })).toEqual({ places: [{ path: "/a", kind: "member", name: "a" }], total: 1 });
   });
+});
+
+it("the choices the runs of one entry answered as replaced are kept with the language of each, and stay for a run that answered none", () => {
+  const choice = (locale: string) => ({ locale, path: "/status", value: "finished", written: "draft" });
+  expect(replacedWith(null, undefined)).toBeNull();
+  expect(replacedWith(replacedWith(replacedWith(null, [choice("en")]), undefined), [choice("de"), { path: "/status" }])).toEqual([choice("en"), choice("de")]);
 });

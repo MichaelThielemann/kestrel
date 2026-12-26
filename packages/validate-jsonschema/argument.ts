@@ -7,6 +7,7 @@ import type { StoredOrigin } from "./restored.ts";
 const CHECK = "validate.check";
 const CLEAN = "validate.sanitize";
 const CLEAN_TEXT = "validate.sanitizeHtml";
+const FIND = "validate.findUnrestorable";
 
 const LOADED_BY: Readonly<Record<StoredOrigin, string>> = { trash: "content.loadTrash", revision: "revisions.restore" };
 const SOURCES: Readonly<Record<StoredOrigin, string>> = { trash: "an entry the trash brings back", revision: "an older version" };
@@ -32,6 +33,26 @@ export function checkArgument(arg: string, step: string = CHECK): CheckArgument 
   const origin = origins.find((candidate) => candidate === raw.origin);
   if (arg.includes("?") && (Object.keys(raw).length !== 1 || origin === undefined)) throw new KestrelBootError("validate/jsonschema", `${step}:${arg}: after the field it takes ${origins.map((candidate) => `origin=${candidate}, for ${SOURCES[candidate]}`).join(", or ")}`, "step-argument");
   return { target, field: target.slice(target.indexOf(".") + 1), origin };
+}
+
+/** What the argument of `validate.findUnrestorable` says. */
+export interface FindArgument {
+  type: string;
+  /** The fields that hold a text in HTML as a whole, which no schema describes. */
+  html: string[];
+}
+
+/** Reads `<type>[?html=<field>,<field>]`; fails the boot for another argument, and for a type with nothing to look into. */
+export function findArgument(arg: string, targets: readonly string[]): FindArgument {
+  const { target: type, raw } = parseStepArgument(arg);
+  const refuse = (cause: string): never => {
+    throw new KestrelBootError("validate/jsonschema", `${FIND}:${arg}: ${cause}`, "step-argument");
+  };
+  const unknown = Object.keys(raw).filter((key) => key !== "html");
+  if (unknown.length > 0) refuse(`unknown argument ${unknown.map((key) => `"${key}"`).join(", ")}; after the type it takes html, the fields that hold a text in HTML`);
+  const html = (raw.html ?? "").split(",").filter((field) => field !== "");
+  if (html.length === 0 && !targets.some((target) => target.startsWith(`${type}.`))) refuse(`there is no schema for a field of "${type}", and html names no field either; leave the step out`);
+  return { type, html };
 }
 
 /** Whether a step in front of another one put an entry of `type` on the run that was stored as `origin`; without `type` an entry of any. */
@@ -65,6 +86,10 @@ export function checkStoredWiring(manifest: Manifest): ModuleWarningInput[] {
   const warnings: ModuleWarningInput[] = [];
   for (const { name, steps } of manifest.pipelines) {
     for (const [index, { name: step, spec }] of steps.entries()) {
+      if (step === FIND) {
+        const type = parseStepArgument(spec.slice(step.length + 1)).target;
+        if (!loadsStored(steps.slice(0, index), "trash", type)) problems.push(`pipeline "${name}" runs ${spec} without ${LOADED_BY.trash}:${type} before it, so there is no entry to look into; add it in a restore, and leave ${spec} out in a save`);
+      }
       if (step !== CHECK && step !== CLEAN && step !== CLEAN_TEXT) continue;
       const { target, origin } = checkArgument(spec.slice(step.length + 1), step);
       const type = step === CLEAN_TEXT ? undefined : target.slice(0, target.indexOf("."));

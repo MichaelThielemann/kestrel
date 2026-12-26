@@ -1138,6 +1138,14 @@ part uses can be deleted, since nothing tells that a text there is the id of a f
 Where a declared block type for the same place keeps a file under a member of the same name, the file counts as used all the
 same, and deleting it answers `409`.
 
+The values of a field that was removed from the content model come back as well: they stay in the database as before, and an
+entry of the trash keeps them beside its other values. No answer shows them. When the database has no place for one any more,
+or the entry holds a text or a value no step can write, `content.requireRestorable` answers `409` with the parts in
+`details.omit`; ask the editor, and send the same request with `?omitFields=<names>` to restore the entry without them. In a
+restore pipeline of your own, put `validate.findUnrestorable:<type>?html=<fields>` before `content.requireRestorable`, with the
+fields that hold a text in HTML as a whole; without it an entry with such a text is refused and stays in the trash. A
+workflow state the site no longer has comes back as the initial one, and `_replaced` in the answer names both.
+
 An entry with a value above `maxDepth` or `maxNodes` of `validate-jsonschema` can no longer be delivered, because nothing can say
 what in it is undeclared. Writes refuse such a value in 6.x already, so it is only there when the limit was lowered or the
 value was stored before the field had a schema. Its page goes offline, and the log and the state of the page name the field,

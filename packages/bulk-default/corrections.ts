@@ -6,6 +6,7 @@ import { correctFolder } from "@michaelthielemann/kestrel-contracts/helpers/iden
 import type { BulkStart } from "./control.ts";
 import type { BulkKind } from "./derive.ts";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
+import type { ReplacedChoice } from "@michaelthielemann/kestrel-contracts/helpers/trash-restore";
 import type { EntryCorrections, EntryGaps, EntryUndeclared } from "./store.ts";
 
 /** The request of a start with the texts of its body and the folder of a move as they are stored, and the corrections in `noted` for the answer of the start, since the runs of the entries answer nobody. */
@@ -48,4 +49,14 @@ export function undeclaredWith(before: EntryUndeclared | null | undefined, answe
     return [{ path: place.path, kind: place.kind, name: place.name, ...(typeof locale === "string" ? { locale } : {}) }];
   });
   return { places: [...(before?.places ?? []), ...added].slice(0, GAP_LIMIT), total: (before?.total ?? 0) + answered.total };
+}
+
+/** `before`, the choices the earlier runs of an entry answered as replaced, with those in `answered`, the `_replaced` of this run. */
+export function replacedWith(before: ReplacedChoice[] | null | undefined, answered: unknown): ReplacedChoice[] | null {
+  if (!Array.isArray(answered)) return before ?? null;
+  const added = answered.flatMap((choice: unknown): ReplacedChoice[] => {
+    if (!isRecord(choice) || typeof choice.path !== "string" || typeof choice.value !== "string" || typeof choice.written !== "string") return [];
+    return [{ ...(typeof choice.locale === "string" ? { locale: choice.locale } : {}), path: choice.path, value: choice.value, written: choice.written }];
+  });
+  return [...(before ?? []), ...added];
 }

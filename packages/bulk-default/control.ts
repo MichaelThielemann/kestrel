@@ -4,6 +4,7 @@ import { err, isErr, ok, type Result } from "@michaelthielemann/kestrel/result";
 import { DROP_UNDECLARED } from "@michaelthielemann/kestrel-contracts/helpers/declared";
 import { moveJob } from "@michaelthielemann/kestrel-contracts/helpers/jobs.steps";
 import { isLongerThan, LENGTH_LIMITS, tooLongSentence } from "@michaelthielemann/kestrel-contracts/helpers/length-limits";
+import { OMIT_FIELDS, type ReplacedChoice } from "@michaelthielemann/kestrel-contracts/helpers/trash-restore";
 import type { Persistence } from "@michaelthielemann/kestrel-contracts/persistence2";
 import type { BulkConfig } from "./config.ts";
 import type { PipelineFacts } from "./derive.ts";
@@ -94,6 +95,13 @@ export interface BulkUndeclared {
   _undeclared: EntryUndeclared;
 }
 
+/** A restored entry with a choice that came back as another one, since the site no longer offers what it held. */
+export interface BulkReplaced {
+  id: string;
+  documentId: string;
+  _replaced: ReplacedChoice[];
+}
+
 /** A job with one page of its failed entries, one of the entries without an outcome and one of those with a corrected value. */
 export interface BulkJobDetail extends BulkJob {
   failures: { items: BulkFailure[]; total: number };
@@ -105,6 +113,8 @@ export interface BulkJobDetail extends BulkJob {
   unoffered?: { items: BulkUnoffered[]; total: number };
   /** Missing while no entry came back with such a part. */
   undeclared?: { items: BulkUndeclared[]; total: number };
+  /** Missing while no entry came back with another choice than it held. */
+  replaced?: { items: BulkReplaced[]; total: number };
 }
 
 export interface Page {
@@ -331,6 +341,7 @@ export function createControl(config: BulkConfig, { db, now, lifecycle, facts, n
       if (changed !== undefined) return refuse("VALIDATION", "body-fixed", `the body names "${changed[0]}" with another value than "${changed[1]}", which the action sets`, "leave the field out of the body, or start the action that is for the other value", { field: changed[0], value: changed[1] });
       const query = request.query ?? {};
       if (Object.hasOwn(query, DROP_UNDECLARED)) return refuse("VALIDATION", "undeclared-consent", `the query names ${DROP_UNDECLARED}, the number of parts one entry may lose, for every entry of the job`, "leave dropUndeclared out; the job lists each entry that would lose such parts as failed, and a save of that entry can agree to it");
+      if (Object.hasOwn(query, OMIT_FIELDS)) return refuse("VALIDATION", "omit-consent", `the query names ${OMIT_FIELDS}, the parts one entry of the trash may come back without, for every entry of the job`, "leave omitFields out; the job lists each entry that holds such parts as failed, and restoring that entry on its own can agree to it");
       const { kind, entries = [], job = null } = request.selection;
       const digest = createHash("sha256").update(JSON.stringify([pipeline, action, kind, job, entries.map(({ id, updatedAt = null, translationOf = null }) => [id, updatedAt, translationOf]), body, query])).digest("hex");
       const startKey = `${userId}:${request.requestKey}`;
@@ -386,10 +397,13 @@ export function createControl(config: BulkConfig, { db, now, lifecycle, facts, n
       if (isErr(unoffered)) return unoffered;
       const undeclared = await db.findMany<EntryRow>(ENTRIES, { jobId: id, undeclared: { ne: null } }, { ...page, withTotal: true });
       if (isErr(undeclared)) return undeclared;
+      const replaced = await db.findMany<EntryRow>(ENTRIES, { jobId: id, replaced: { ne: null } }, { ...page, withTotal: true });
+      if (isErr(replaced)) return replaced;
       const gaps = {
         ...(incomplete.value.total === 0 ? {} : { incomplete: { items: incomplete.value.items.map(({ targetId, documentId, incomplete: found }) => ({ id: targetId, documentId: documentId ?? targetId, _incomplete: found ?? { gaps: [], total: 0 } })), total: incomplete.value.total } }),
         ...(unoffered.value.total === 0 ? {} : { unoffered: { items: unoffered.value.items.map(({ targetId, documentId, unoffered: found }) => ({ id: targetId, documentId: documentId ?? targetId, _unoffered: found ?? { gaps: [], total: 0 } })), total: unoffered.value.total } }),
         ...(undeclared.value.total === 0 ? {} : { undeclared: { items: undeclared.value.items.map(({ targetId, documentId, undeclared: found }) => ({ id: targetId, documentId: documentId ?? targetId, _undeclared: found ?? { places: [], total: 0 } })), total: undeclared.value.total } }),
+        ...(replaced.value.total === 0 ? {} : { replaced: { items: replaced.value.items.map(({ targetId, documentId, replaced: found }) => ({ id: targetId, documentId: documentId ?? targetId, _replaced: found ?? [] })), total: replaced.value.total } }),
       };
       const failures = failed.value.items.map(({ targetId, retryable, failure: why }): BulkFailure => ({ id: targetId, retryable, ...(why ?? { code: "INTERNAL", message: "no cause was recorded" }) }));
       return ok({ ...view.value, ...gaps, failures: { items: failures, total: view.value.failed }, left: { items: left.value.items.map((entry) => entry.targetId), total: view.value.open }, corrected: { items: corrected.value.items.map(({ targetId, documentId, corrected: found }) => ({ id: targetId, ...(documentId === null ? {} : { documentId }), _corrected: found ?? { corrections: [], total: 0 } })), total: corrected.value.total } });

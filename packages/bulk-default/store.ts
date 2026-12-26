@@ -2,6 +2,7 @@ import type { UndeclaredPart } from "@michaelthielemann/kestrel-contracts/comple
 import type { LocaleGaps } from "@michaelthielemann/kestrel-contracts/helpers/completeness";
 import type { DetachedTranslation } from "@michaelthielemann/kestrel-contracts/detachedTranslations";
 import type { Correction } from "@michaelthielemann/kestrel-contracts/helpers/corrections";
+import type { ReplacedChoice } from "@michaelthielemann/kestrel-contracts/helpers/trash-restore";
 import type { EntryState } from "@michaelthielemann/kestrel-contracts/helpers/jobs.entries";
 import type { JobState } from "@michaelthielemann/kestrel-contracts/helpers/jobs.steps";
 import type { Schema } from "@michaelthielemann/kestrel-contracts/persistence2";
@@ -175,6 +176,8 @@ export interface EntryRow extends EntryState {
   unoffered?: EntryGaps | null;
   /** What came back although the site no longer declares it; `null` while nothing did. */
   undeclared?: EntryUndeclared | null;
+  /** The choices that came back as another one, since the site no longer offers what the entry held; `null` while none did. */
+  replaced?: ReplacedChoice[] | null;
 }
 
 /** The schema of {@link ENTRIES} this release reads and writes: no title and no time. */
@@ -198,6 +201,7 @@ export const ENTRIES_SCHEMA: Schema = {
   incomplete: "json",
   unoffered: "json",
   undeclared: "json",
+  replaced: "json",
 };
 
 /** The secondary indexes of {@link ENTRIES}. */

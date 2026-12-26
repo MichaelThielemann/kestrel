@@ -14,6 +14,7 @@ export const BULK_REQUEST_REASONS = {
   "comment-not-taken": "the body holds a comment, and the transition the action runs takes none; `transition` names it",
   "body-fixed": "the body names a field the action sets itself with another value; `field` and `value` name what it sets",
   "undeclared-consent": "the query names `dropUndeclared`, which agrees for one entry to the parts it loses",
+  "omit-consent": "the query names `omitFields`, which agrees for one entry of the trash to the parts it comes back without",
   "request-key-used": "the user started another job with the same `requestKey`",
   "too-many-jobs": "the user has as many jobs under way as the site allows at once; `max` says how many",
   ended: "the job has ended, so there is nothing to cancel; `state` names how",

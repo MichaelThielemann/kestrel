@@ -2,6 +2,7 @@ import type { RunEndEvent } from "@michaelthielemann/kestrel";
 import { failure, type KestrelError } from "@michaelthielemann/kestrel/errors";
 import { UNDECLARED } from "@michaelthielemann/kestrel-contracts/helpers/declared";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
+import { OMISSION_REASONS } from "@michaelthielemann/kestrel-contracts/helpers/trash-restore";
 import { EXPECT_UNTRANSLATED, type BulkRoute, type MediumSteps, type PipelineFacts } from "./derive.ts";
 import type { BulkEntryReason } from "./reasons.ts";
 import type { BulkStop, EntryFailure, EntryRow, JobRow } from "./store.ts";
@@ -31,9 +32,14 @@ const KEEP_OR_REPLACE = "leave the translation in the trash, or remove the one t
 
 const SAVE_ALONE = "open the entry and save it there, where dropUndeclared agrees to the parts it deletes, or declare them again to keep them";
 
+const RESTORE_ALONE = "restore the entry on its own, where omitFields agrees to leave out what cannot come back";
+
 function fixOf({ status, step, details }: RunEndEvent): string | undefined {
   if (step === EXPECT_UNTRANSLATED && status === 409) return KEEP_OR_REPLACE;
-  return status === 409 && details?.reason === UNDECLARED ? SAVE_ALONE : undefined;
+  if (status !== 409) return undefined;
+  if (details?.reason === UNDECLARED) return SAVE_ALONE;
+  if (typeof details?.reason !== "string" || !Object.hasOwn(OMISSION_REASONS, details.reason) || !Array.isArray(details.omit)) return undefined;
+  return details.reason === "no-field" ? `${RESTORE_ALONE}, or declare the field again to keep its value` : RESTORE_ALONE;
 }
 
 /** The refusal of a translation whose document holds content in `locale` that somebody wrote since it went to the trash. */

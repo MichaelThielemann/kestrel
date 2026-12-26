@@ -147,7 +147,8 @@ const isHtml = (judges: readonly Judge[]): boolean => judges.some((judge) => jud
  * `origin` is for a value that is written back as it was stored: every part the schema does not declare stays, which is
  * cleaned otherwise by whatever the schemas for its place say, and with `trash` so do the addresses of links.
  * The limits of {@link cleanHtml} hold for all texts of `value` together, those that stay aside. For a text
- * it refuses this throws `MarkupRefused` with the path, or leaves the text as it is and calls `onRefused`.
+ * it refuses this throws `MarkupRefused` with the path, or leaves the text as it is, counts nothing of it towards the limits
+ * of the whole value and calls `onRefused`.
  */
 export function sanitizeBySchema(schema: SchemaNode, value: unknown, onChange?: (path: ValuePath, cleaned: CleanedHtml, text: string) => void, isStored = false, origin?: StoredOrigin, onRefused?: (path: ValuePath, reason: MarkupReason) => void): unknown {
   const walk = schemaWalk(schema, matchesPattern);
@@ -160,6 +161,7 @@ export function sanitizeBySchema(schema: SchemaNode, value: unknown, onChange?: 
   let isUndeclared = undeclaredPaths(schema, value);
   const unlessRefused = <T>(path: ValuePath, readText: () => T): T | null => {
     if (refused.size > 0 && refused.has(pointerTo(...path))) return null;
+    const before = { ...read };
     try {
       return readText();
     } catch (thrown) {
@@ -168,6 +170,7 @@ export function sanitizeBySchema(schema: SchemaNode, value: unknown, onChange?: 
       if (onRefused === undefined) throw new MarkupRefused(thrown.reason, pointer);
       onRefused(path, thrown.reason);
       refused.add(pointer);
+      Object.assign(read, before);
       return null;
     }
   };

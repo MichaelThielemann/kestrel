@@ -4,6 +4,7 @@ import { basename, dirname, resolve } from "node:path";
 import { Ajv2020, type ErrorObject } from "ajv/dist/2020.js";
 import addFormats from "ajv-formats";
 import type { Completeness } from "@michaelthielemann/kestrel-contracts/completeness";
+import type { RestoreOmission } from "@michaelthielemann/kestrel-contracts/helpers/trash-restore";
 import type { CorrectedAt } from "@michaelthielemann/kestrel-contracts/helpers/corrections";
 import type { Problem, Validate, Validation } from "@michaelthielemann/kestrel-contracts/validate";
 import { ADDRESS_MARK, FILLED_MARKS, HTML_MARK } from "@michaelthielemann/kestrel-contracts/helpers/schema-marks";
@@ -23,7 +24,7 @@ import { compilePattern, matchesPattern, PatternError, schemaPatterns, unfollowe
 import { isNode, targetOf, unescapePointer, type Node } from "./pointer.ts";
 import { addRulesKeyword } from "./rules.ts";
 import { cleanHtml, HtmlReading, sanitizeBySchema, textsWithLoss, type CleanedHtml, type UncleanText } from "./sanitize.ts";
-import { inspectRest, type RestoredInspection, type StoredOrigin } from "./restored.ts";
+import { inspectRest, omissionsIn, type RestoredInspection, type StoredOrigin } from "./restored.ts";
 import { declaredPart, undeclaredParts, unreadOf } from "./undeclared.ts";
 import { mixedTexts } from "./unions.ts";
 import { htmlFields, type HtmlField } from "./writes.ts";
@@ -69,6 +70,8 @@ export interface Validator extends Validate, Completeness {
    * values that are not offered. Throws when the schema does not compile without them.
    */
   restoredInspector(target: string, origin: StoredOrigin): (value: unknown) => RestoredInspection;
+  /** What `sanitize` and `restoredInspector` would refuse of `value`, which an entry of the trash holds, so that the entry can come back without it: see `omissionsIn` of `./restored.ts`. A value over the size limits is not looked into. */
+  omissions(target: string, value: unknown): RestoreOmission[];
   /** `value` cleaned where its schema marks HTML, see `sanitizeBySchema` of `./sanitize.ts`. Throws `MarkupRefused` of `kestrel-contracts/helpers/markup`, as `sanitizeHtml` does. */
   sanitize(target: string, value: unknown, onChange?: (path: ValuePath, cleaned: CleanedHtml) => void, origin?: StoredOrigin): unknown;
   sanitizeHtml(html: string, keepsAddresses?: boolean): CleanedHtml;
@@ -518,6 +521,16 @@ export async function createValidator(config: Config, root: string, logger: Logg
     return unoffered.length === 0 ? stored : { ...stored, unoffered };
   }
 
+  function restoredInspector(target: string, origin: StoredOrigin): (value: unknown) => RestoredInspection {
+    if (origin === "trash") compiledFor(target).unbounded();
+    const judge = (value: unknown): Inspection => (origin === "trash" ? inspectTrashed(target, value) : inspect(target, value));
+    return (value) => {
+      const judged = judge(value);
+      if (judged.ok || unreadOf(measure(value), config) !== undefined) return judged;
+      return inspectRest(compiledFor(target).schema, value, judged, judge);
+    };
+  }
+
   return {
     targets: () => [...compiled.keys()],
     sanitize: (target, value, onChange, origin) => sanitizeBySchema(compiledFor(target).schema, value, onChange, false, origin),
@@ -532,14 +545,10 @@ export async function createValidator(config: Config, root: string, logger: Logg
     htmlFields: fields,
     rawHtml,
     inspect: (target, value) => inspect(target, value),
-    restoredInspector(target, origin) {
-      if (origin === "trash") compiledFor(target).unbounded();
-      const judge = (value: unknown): Inspection => (origin === "trash" ? inspectTrashed(target, value) : inspect(target, value));
-      return (value) => {
-        const judged = judge(value);
-        if (judged.ok || unreadOf(measure(value), config) !== undefined) return judged;
-        return inspectRest(compiledFor(target).schema, value, judged, judge);
-      };
+    restoredInspector,
+    omissions(target, value) {
+      if (unreadOf(measure(value), config) !== undefined) return [];
+      return omissionsIn(target.slice(target.indexOf(".") + 1), compiledFor(target).schema, value, restoredInspector(target, "trash"));
     },
     check(target, value) {
       const { ok, problems } = inspect(target, value);

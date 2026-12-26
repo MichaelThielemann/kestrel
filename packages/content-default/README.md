@@ -394,22 +394,30 @@ of a type whose documents are served without a status field: `409` with `details
 carries `?confirmed=true`. With `&initial=<state>`, the one `content.complete` names, the question tells an entry with an
 empty required field apart: `details.written` is the state it comes back in, `details.gaps` the empty places; the same
 `&address=<slug field>` as in `content.complete` counts the places the public address needs.
+A field the model no longer has does not keep its values out: the trash keeps them beside the others, `content.dropTrash` puts
+them back where the database still stores the field, and they are there again when the field is declared again. No answer shows
+them, and only the following question names such a field. A part of the entry that cannot come back is asked about by `content.requireRestorable`: `409` with
+`details.omit`, a list of `{ field, path?, reason }`, and the first reason in `details.reason`. `no-field` is a value of a field
+the database has no place for any more, `value-mismatch` one that is no value of its field, `markup-too-deep`,
+`frames-too-complex` and `formatting-too-complex` a text in HTML that no step can clean. Those about HTML and `value-mismatch` in
+a `json` field are only found when `validate.findUnrestorable:<type>` of `validate-jsonschema` stands before it. The same request with
+`?omitFields=<names>`, the `path` of each part or its `field` where it has none, brings the entry back without exactly these:
+a text inside a field becomes empty, a field is left out. Other names than those of `details.omit` are asked about again, so
+nothing is lost that the question did not name. When such a part stands in a field the caller may not see, the answer is `400`
+with `kept-undeclared` or `kept-invalid`, and an account that sees every field has to restore the entry.
 Then the write of the pipeline (`content.createWithId:<type>?origin=trash` for a document, `content.update:<type>?origin=trash`
 for a translation, with its reference check, index steps and revision record) and `content.dropTrash:<type>`, which
 removes the entry and leaves the translation entries of a restored document as entries of their own to restore; it names them
 to the steps behind it in `detachedTranslations`, in the order of the configured locales.
 With `origin=trash` the write takes the document and the language from the entry, not from the request, and brings back what
 was stored: neither a required field without a value, for example one the model requires only since the delete, nor
-`completeWhen` refuses it, nor does an option that an `enum` field does not offer now. An unknown field, a value of the wrong
-type or shape, a slug longer than 255
+`completeWhen` refuses it, nor does an option that an `enum` field does not offer now. A slug longer than 255
 characters, a `json` value with more than 512 lists and objects inside each other, a unique value another document holds and a taken id are refused as in every write, and the entry then stays in
 the trash. Boot refuses `origin=trash` in a pipeline
 without `content.loadTrash:<type>` before it. A step that checks the fields against a schema decides for itself:
 `validate.check:<type>.<field>?origin=trash` of `validate-jsonschema` passes a value outside a bound or against a rule the
 field has since, one a choice does not offer (`x-kestrel-choice`, see its README) and one that holds parts the schema does
 not declare any more.
-`validate.sanitize` and `validate.sanitizeHtml` refuse a text with more than 512 elements inside each other, which cannot be
-cleaned, and the entry stays in the trash.
 `content.dropTrash` names the values that are not offered in `_unoffered: { locale, gaps: [{ locale, paths, total }], total }`,
 the form of `_incomplete`, with the JSON Pointer of each value, such as `/tone` or `/body/0/props/tags/1`; `content.planImport`
 takes them for an entry `content.loadTrash` loaded. The next save that carries such a field refuses it and names the field.
@@ -420,6 +428,8 @@ not protected from deletion, since nothing tells that a text there is the id of 
 same place keeps a file under a member of the same name; an internal link in it still counts.
 With `content.complete:<type>?<field>=<live>&initial=<state>&origin=trash` before the write, an entry with an empty
 required field comes back in the state `initial` and the answer names the gaps (see **Required fields of live content**).
+A choice that comes back as another one, such as a workflow state the site no longer has, for which `workflow.guard?origin=trash`
+writes the initial one, stands in `_replaced: [{ locale, path, value, written }]` of the answer.
 A restored locale is not confirmed as up to date: `content.dropTrash` puts back the change stamps the locale held when it
 was trashed, so a translation that was out of date is out of date again, and the default locale's change time is the one
 it had before.
@@ -499,9 +509,9 @@ rewriting (see site-default), versioning.
 | `content.trash:<arg>` | Keep the stored <arg> document of params.id, every locale of it, in the trash; the document stays until a step removes it | `params.id`, `identity?` | – | – | – | 400 missing id; 404 not found | – | yes |
 | `content.trashTranslation:<arg>` | Keep one locale of the stored <arg> document of params.id in the trash; a locale that holds nothing keeps nothing | `params.id`, `params.locale?`, `identity?` | – | ?locale: "de" \| "en" | – | 400 missing id or locale, or an unknown locale; 404 not found | – | yes |
 | `content.listTrash:<arg>` | One page of the <arg> trash, newest first: a deleted document, with the entries of its other locales, or a translation removed from a document | – | `result` | ?limit: integer, offset: integer | { items: object[], total: number, recordsActor: boolean, notice?: object, … } | 400 invalid limit or offset | – | yes |
-| `content.loadTrash:<arg>` | Put the trash entry of params.entry into the body and set params.id to its document, so the steps behind it write it back like a save; the entry stays until content.dropTrash. params.entry names it by its id, or a deleted document as <document id>@<updatedAt>, the version it was deleted in, and holds the id of the entry from here on | `params.entry` | `params.entry`, `params.id`, `body`, `payload`, `keptFields?`, `unofferedRestore?`, `undeclaredRestore?` | – | – | 400 missing entry; 404 no such entry of this type and kind | – | yes |
-| `content.requireRestorable:<arg>` | Refuse to write back the entry of params.entry when importCheck names a conflict (a taken or reserved public path, a value that must be unique), or, for a deleted document, when it exists again; with the argument liveField and live, also a document, or a translation of a document, whose liveField holds live, and with always every document and translation, unless the request carries confirmed; with initial it says which entry comes back in that state, because a required field is empty, and with address, the slug field, also because a language would stand live under it without its texts | `params.entry`, `importCheck?` | – | ?confirmed: boolean | – | 400 missing entry; 404 no such <arg> entry; 409 details.reason names why: path, unique, exists, confirm; with confirm, `details.gaps` lists the empty required fields and `details.written` the state the entry comes back in instead of the live one | – | yes |
-| `content.dropTrash:<arg>` | Remove the <arg> entry of params.entry once it is written back, and put back the translation state the locale had when it was trashed; the entries of a restored document's other locales stay as translations to restore, and detachedTranslations names them | `params.entry`, `incompleteRestore?`, `unofferedRestore?`, `undeclaredRestore?`, `result?` | `detachedTranslations`, `result._incomplete?`, `result._unoffered?`, `result._undeclared?` | – | { _incomplete?: object, _unoffered?: object, _undeclared?: object, … } | 400 missing entry; 404 no such entry | – | yes |
+| `content.loadTrash:<arg>` | Put the trash entry of params.entry into the body and set params.id to its document, so the steps behind it write it back like a save; the entry stays until content.dropTrash. params.entry names it by its id, or a deleted document as <document id>@<updatedAt>, the version it was deleted in, and holds the id of the entry from here on. A value that cannot come back, because the site has no place for it or its field takes another kind, stays out and goes to restoreOmissions | `params.entry` | `params.entry`, `params.id`, `body`, `payload`, `keptFields?`, `unofferedRestore?`, `undeclaredRestore?`, `restoreOmissions?` | – | – | 400 missing entry; 404 no such entry of this type and kind | – | yes |
+| `content.requireRestorable:<arg>` | Refuse to write back the entry of params.entry when importCheck names a conflict (a taken or reserved public path, a value that must be unique), for a deleted document when it exists again, or when restoreOmissions names a value that cannot come back, unless the request names exactly these in omitFields, which takes them out of the body; with the argument liveField and live, also a document, or a translation of a document, whose liveField holds live, and with always every document and translation, unless the request carries confirmed; with initial it says which entry comes back in that state, because a required field is empty, and with address, the slug field, also because a language would stand live under it without its texts | `params.entry`, `importCheck?`, `restoreOmissions?` | `body?`, `payload?` | ?confirmed: boolean, omitFields: string | – | 400 missing entry, or a part that cannot come back in a field the caller may not see (`details.reason` `kept-undeclared`, `kept-invalid`); 404 no such <arg> entry; 409 details.reason names why: path, unique, exists, confirm, or the first `reason` of `details.omit` (no-field, value-mismatch, markup-too-deep, frames-too-complex, formatting-too-complex), which lists the parts that cannot come back; with confirm, `details.gaps` lists the empty required fields and `details.written` the state the entry comes back in instead of the live one | – | yes |
+| `content.dropTrash:<arg>` | Remove the <arg> entry of params.entry once it is written back, and put back the translation state the locale had when it was trashed and what the entry held in fields the site does not declare; the entries of a restored document's other locales stay as translations to restore, and detachedTranslations names them | `params.entry`, `incompleteRestore?`, `unofferedRestore?`, `undeclaredRestore?`, `restoreOmissions?`, `result?` | `detachedTranslations`, `result._incomplete?`, `result._unoffered?`, `result._replaced?`, `result._undeclared?` | ?omitFields: string | { _incomplete?: object, _unoffered?: object, _replaced?: object[], _undeclared?: object, … } | 400 missing entry, or a part that cannot come back in a field the caller may not see (`details.reason` `kept-undeclared`, `kept-invalid`); 404 no such entry; 409 the entry holds a value that cannot come back: the first `reason` of `details.omit` (no-field, value-mismatch, markup-too-deep, frames-too-complex, formatting-too-complex), which lists the parts that cannot come back | – | yes |
 | `content.anonymizeTrashActor` | Clear the recorded deleter of every trash entry that names the user in `params.id` or the event payload's `id`; the entries stay | `params.id`, `payload` | `result` | – | { entries: number, … } | 400 no user id, or the module has no trash | – | yes |
 | `content.selectTrash:<arg>` | Select the <arg> trash entries of body.ids, and those of the other locales of each deleted document among them, into result.entries for content.purgeTrash, reporting the unknown ids in result.skipped | – | `result` | { ids: string[] } | { entries: object[], skipped: object[], … } | 400 body.ids must list 1 to 200 entry ids | – | yes |
 | `content.selectAllTrash:<arg>` | Select every <arg> trash entry into result.entries for content.purgeTrash | – | `result` | – | { entries: object[], skipped: object[], … } | – | – | yes |
@@ -532,7 +542,11 @@ storage reason in `details.reason`, which is none of these.
 | `path` | the public path of an entry to restore is taken or reserved |
 | `conflict` | an entry to restore is refused without a more precise reason |
 | `confirm` | an entry to restore comes back live, which the request has to confirm |
+| `incomplete` | a required field would hold nothing in a document that stands live |
+| `undeclared` | the write would delete parts of the stored document that the site no longer declares, and its request does not agree to that number |
 | `lastTranslation` | the translation to remove is the only one of its document |
+| `value-too-deep` | more than 512 lists and objects stand inside each other in a field |
+| `value-too-large` | a field is too large to look for parts the site no longer declares, so the entry is not given out |
 | `invalid-filter-value` | a filter value does not parse for its field |
 | `unsupported-filter-operator` | a field does not take the filter operator |
 | `conflicting-filter-operators` | one field is filtered by two operators |
@@ -540,6 +554,11 @@ storage reason in `details.reason`, which is none of these.
 | `kept-required` | a required field the request must not change is empty |
 | `kept-invalid` | a stored value of a field the request must not change is refused |
 | `kept-undeclared` | the write would delete content the site no longer declares in a field the request must not change |
+| `no-field` | the entry holds a value of a field the site no longer has a place for |
+| `value-mismatch` | the entry holds a value its field does not take, such as one of another kind |
+| `markup-too-deep` | a text or a file has more elements inside each other than are read |
+| `frames-too-complex` | the texts of a field have more iframe elements, and pieces of text in them, than are read |
+| `formatting-too-complex` | the texts of a field have formatting, such as bold or a link, around more paragraphs and other blocks than are read |
 | `unknown` | the failure names no reason of this list |
 
 ## Instance state

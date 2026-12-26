@@ -13,6 +13,22 @@ atomicScopeTests(async () => {
   return { db, scope: (info, body) => db.scope(info, body), close: async () => {}, acquireTimeoutMs: db.acquireTimeoutMs };
 });
 
+it("fakePersistence: a rollback undoes a write of undeclared fields, and a commit keeps it", async () => {
+  const db = createFakePersistence();
+  expectOk(await db.ensureCollection("rows", { name: "string", note: "string" }));
+  expectOk(await db.createOne("rows", { id: "a", name: "alpha", note: "before" }));
+  expectOk(await db.ensureCollection("rows", { name: "string" }));
+  for (const [verdict, note] of [["rollback", "before"], ["commit", "after"]] as const) {
+    const outcome = await db.scope({ pipeline: "p", group: 1 }, async () => {
+      expectOk(await db.writeUndeclared("rows", "a", { note: "after" }));
+      expect(expectOk(await db.readUndeclared("rows", "a"))).toEqual({ note: "after" });
+      return verdict;
+    });
+    expect(outcome).toEqual({ kind: "settled", verdict });
+    expect(expectOk(await db.readUndeclared("rows", "a"))).toEqual({ note });
+  }
+});
+
 describe("fakePersistence.failNext", () => {
   it("fails the next call only, without touching the store", async () => {
     const db = createFakePersistence();

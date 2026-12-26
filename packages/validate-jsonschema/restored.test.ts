@@ -1,11 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import { checkBoot, type BootWarning } from "@michaelthielemann/kestrel";
-import { stepFactory, type Context } from "@michaelthielemann/kestrel/context";
+import { stepFactory, type Context, type Step } from "@michaelthielemann/kestrel/context";
 import { defineModule } from "@michaelthielemann/kestrel/defineModule";
 import { definePipeline } from "@michaelthielemann/kestrel/definePipeline";
 import { silentLogger } from "@michaelthielemann/kestrel/logger";
 import { ok } from "@michaelthielemann/kestrel/result";
+import { runPipeline } from "@michaelthielemann/kestrel/testing/runPipeline";
+import type { RestoreOmission } from "@michaelthielemann/kestrel-contracts/helpers/trash-restore";
 import { createValidator } from "./impl.ts";
 import module from "./module.ts";
 
@@ -19,6 +21,30 @@ const BLOCKS: Schema = { type: "array", items: { oneOf: [part("text", { html: HT
 const GONE = { type: "gone", html: "a <b and c", link: { type: "url", url: " /a " } };
 
 const make = (schema: Schema = BLOCKS, limits: { maxDepth?: number; maxNodes?: number } = {}) => createValidator({ schemas: { "notes.body": schema }, maxDepth: 32, maxNodes: 20_000, ...limits }, "/", silentLogger);
+
+const stored = (name: string, step: string) =>
+  defineModule({
+    name,
+    provides: [],
+    requires: [],
+    configSchema: z.object({}).strict(),
+    setup: async () => ({}),
+    steps: () => ({ [step]: stepFactory(() => async (ctx: Context) => ok(ctx)) }),
+    describe: () => ({ [step]: () => ({ summary: "a stored entry", reads: [], writes: ["payload", "undeclaredRestore?", "unofferedRestore?", "restoreOmissions?"] }) }),
+  });
+
+async function bootWith(...steps: string[]): Promise<{ problems: string; warnings: BootWarning[] }> {
+  const { errors, warnings } = await checkBoot(
+    {
+      config: { modules: [{ use: "./content" }, { use: "./revisions" }, { use: "./validate", config: { schemas: { "notes.body": PLAIN } } }], triggers: [], http: null },
+      modules: { "./content": stored("content/entries", "loadTrash"), "./revisions": stored("revisions/entries", "restore"), "./validate": module },
+      pipelines: [definePipeline({ name: "restoreNote", steps })],
+      logger: silentLogger,
+    },
+    { setup: "all" },
+  );
+  return { problems: errors.map((error) => error.reason).join("\n"), warnings: warnings.filter((warning) => warning.code === "module-warning" && warning.check !== "corrections-not-answered") };
+}
 
 describe("validate/jsonschema restoredInspector", () => {
   it.each(["trash", "revision"] as const)("names a problem where it stands in the stored value, behind entries that were left out, with origin=%s", async (origin) => {
@@ -68,6 +94,45 @@ describe("validate/jsonschema restoredInspector", () => {
   });
 });
 
+describe("what an entry of the trash cannot come back with", () => {
+  const DEEP = "<b>".repeat(600);
+  const run = async (payload: Record<string, unknown>, arg: string, before: readonly RestoreOmission[] = []) => {
+    const steps: Record<string, Step> = {
+      "content.loadTrash": (ctx) => Promise.resolve(ok({ ...ctx, payload, restoreOmissions: before })),
+      "test.answer": (ctx) => Promise.resolve(ok({ ...ctx, result: { found: ctx.restoreOmissions } })),
+    };
+    const validator = await createValidator({ schemas: { "notes.body": BLOCKS, "notes.tags": { type: "array", items: { enum: ["a"], "x-kestrel-choice": true } }, "pages.body": BLOCKS }, maxDepth: 32, maxNodes: 60 }, "/", silentLogger);
+    const pipeline = definePipeline({ name: "restoreNote", steps: ["content.loadTrash", `validate.findUnrestorable:${arg}`, "test.answer"] });
+    return (await runPipeline(pipeline, {}, { modules: [{ module, instance: validator }], steps, writes: { "content.loadTrash": ["payload", "restoreOmissions?"] } })).result;
+  };
+
+  it("are the texts over the limits, wherever they stand, and a field whose schema refuses the whole value", async () => {
+    const body = [GONE, { type: "text", html: DEEP, note: "<b>x</b>" }, { type: "gone", html: DEEP }, { type: "box", children: [{ type: "text", note: DEEP }] }];
+    const before: RestoreOmission[] = [{ field: "teaser", reason: "no-field" }];
+    expect(await run({ body, tags: "a", bio: DEEP, intro: "<p>x</p>" }, "notes?html=bio,intro", before)).toEqual({
+      found: [...before, { field: "body", path: "/body/1/html", reason: "markup-too-deep" }, { field: "body", path: "/body/3/children/0/note", reason: "markup-too-deep" }, { field: "tags", reason: "value-mismatch" }, { field: "bio", reason: "markup-too-deep" }],
+    });
+  });
+
+  it("are the texts over a limit of the whole field alone, so that the ones behind them stay", async () => {
+    const framed = (count: number) => ({ type: "text", html: `<p>x</p>${"<iframe></iframe>".repeat(count)}` });
+    expect(await run({ body: [framed(900), framed(200), framed(50), framed(100)] }, "notes")).toEqual({
+      found: [1, 3].map((n) => ({ field: "body", path: `/body/${n}/html`, reason: "frames-too-complex" })),
+    });
+  });
+
+  it("are nothing for an entry a restore writes, for one a problem inside a field keeps in the trash, and for a value too large to be looked into", async () => {
+    for (const body of [null, [], [{ type: "text", html: "<i>x</i>", size: "big" }], Array.from({ length: 100 }, () => ({ type: "text", html: DEEP }))]) expect(await run({ body, tags: ["b"] }, "notes")).toEqual({ found: [] });
+  });
+
+  it("are looked for behind content.loadTrash of the same type alone, where there is something to look into", async () => {
+    expect((await bootWith("validate.findUnrestorable:notes")).problems).toContain('pipeline "restoreNote" runs validate.findUnrestorable:notes without content.loadTrash:notes before it, so there is no entry to look into');
+    expect((await bootWith("content.loadTrash:pages", "validate.findUnrestorable:pages")).problems).toContain('validate.findUnrestorable:pages: there is no schema for a field of "pages", and html names no field either; leave the step out');
+    expect((await bootWith("content.loadTrash:notes", "validate.findUnrestorable:notes?fields=body")).problems).toContain('unknown argument "fields"; after the type it takes html');
+    for (const arg of ["notes", "notes?html=bio"]) expect(await bootWith("content.loadTrash:notes", `validate.findUnrestorable:${arg}`)).toEqual({ problems: "", warnings: [] });
+  });
+});
+
 describe("what a restore of a version corrects", () => {
   const value = [GONE, { type: "text", html: "a <b and c", link: { type: "url", url: " /a " } }];
 
@@ -91,30 +156,6 @@ describe("what a restore of a version corrects", () => {
 });
 
 describe("a step with an origin", () => {
-  const stored = (name: string, step: string) =>
-    defineModule({
-      name,
-      provides: [],
-      requires: [],
-      configSchema: z.object({}).strict(),
-      setup: async () => ({}),
-      steps: () => ({ [step]: stepFactory(() => async (ctx: Context) => ok(ctx)) }),
-      describe: () => ({ [step]: () => ({ summary: "a stored entry", reads: [], writes: ["payload", "undeclaredRestore?", "unofferedRestore?"] }) }),
-    });
-
-  async function bootWith(...steps: string[]): Promise<{ problems: string; warnings: BootWarning[] }> {
-    const { errors, warnings } = await checkBoot(
-      {
-        config: { modules: [{ use: "./content" }, { use: "./revisions" }, { use: "./validate", config: { schemas: { "notes.body": PLAIN } } }], triggers: [], http: null },
-        modules: { "./content": stored("content/entries", "loadTrash"), "./revisions": stored("revisions/entries", "restore"), "./validate": module },
-        pipelines: [definePipeline({ name: "restoreNote", steps })],
-        logger: silentLogger,
-      },
-      { setup: "all" },
-    );
-    return { problems: errors.map((error) => error.reason).join("\n"), warnings: warnings.filter((warning) => warning.code === "module-warning" && warning.check !== "corrections-not-answered") };
-  }
-
   it("stands behind revisions.restore of the same type, which no other origin takes the place of", async () => {
     for (const step of ["validate.check:notes.body", "validate.sanitize:notes.body"]) {
       const refusal = `pipeline "restoreNote" runs ${step}?origin=revision without revisions.restore:notes before it, so a sent part the schema does not declare would be saved`;

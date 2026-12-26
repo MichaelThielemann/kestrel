@@ -175,21 +175,6 @@ describe("restoring from the trash what lacks a required value", () => {
     });
   });
 
-  it.each([
-    ["a field the model no longer has", { notes: { kind: "multi", fields: { title, owner, status } } }, /slug/],
-  ])("still refuses %s, and the entry stays in the trash", async (_, types, cause) => {
-    const db = createFakePersistence();
-    const earlier = await boot(db);
-    const { id } = expectOk(await earlier.create("notes", { title: "Erste", owner: "Ada", slug: "first", status: "published" }, { locale: "de" }));
-    await remove(earlier, id);
-    const content = await boot(db, types);
-    const back = await restore(content, "document");
-    expect(back.status).toBe(400);
-    expect(back.error).toMatch(cause);
-    expect(await entries(content)).toHaveLength(1);
-    expect(await rowOf(db, id)).toBeNull();
-  });
-
   it("brings back a choice the model no longer offers and names it", async () => {
     const db = createFakePersistence();
     const earlier = await boot(db);

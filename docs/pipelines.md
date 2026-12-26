@@ -1337,7 +1337,11 @@ something stored already. `content.complete`, `content.createWithId`, `content.u
 bound its field has since, one a choice does not offer now (an `enum` field, or a schema `enum` that is the whole field or carries
 `x-kestrel-choice: true`), one that breaks a rule of `x-kestrel-rules` and a part the site no longer declares do not keep the
 entry in the trash; a slug
-longer than 255 characters, a dangling reference, a taken address and a missing permission do.
+longer than 255 characters, a dangling reference, a taken address and a missing permission do. A part that cannot come back,
+such as the value of a removed field the database has no place for or a text nested too deep to be cleaned, is asked about
+once: `content.requireRestorable` answers `409` with the list in `details.omit`, and the same request with
+`?omitFields=<names>` restores the entry without exactly these. `validate.findUnrestorable:<type>` before it finds the ones
+`validate.check` and `validate.sanitize` would refuse.
 
 ### Replaying a file of many entries
 

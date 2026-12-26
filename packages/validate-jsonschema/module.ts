@@ -2,17 +2,19 @@ import { z } from "zod";
 import "@michaelthielemann/kestrel-contracts/authn";
 import "@michaelthielemann/kestrel-contracts/helpers/completeness";
 import { COMPLETENESS } from "@michaelthielemann/kestrel-contracts/completeness";
-import { MARKUP_FIXES, markupFailure, MarkupRefused } from "@michaelthielemann/kestrel-contracts/helpers/markup";
+import { MARKUP_FIXES, markupFailure, MarkupRefused, type MarkupReason } from "@michaelthielemann/kestrel-contracts/helpers/markup";
 import { NOTES_CORRECTIONS, noteCorrections, pointerTo, unmergedCorrections, type CorrectedAt } from "@michaelthielemann/kestrel-contracts/helpers/corrections";
 import { DROP_UNDECLARED } from "@michaelthielemann/kestrel-contracts/helpers/declared";
 import { refusedKept } from "@michaelthielemann/kestrel-contracts/helpers/kept-fields";
 import "@michaelthielemann/kestrel-contracts/keptFields";
+import { parseStepArgument } from "@michaelthielemann/kestrel-contracts/helpers/step-argument";
+import type { RestoreOmission } from "@michaelthielemann/kestrel-contracts/helpers/trash-restore";
 import { VALIDATE } from "@michaelthielemann/kestrel-contracts/validate";
 import { stepFactory, type Context } from "@michaelthielemann/kestrel/context";
 import { defineModule } from "@michaelthielemann/kestrel/defineModule";
 import type { KestrelError } from "@michaelthielemann/kestrel/errors";
 import { ok } from "@michaelthielemann/kestrel/result";
-import { checkStoredWiring, checkArgument } from "./argument.ts";
+import { checkStoredWiring, checkArgument, findArgument } from "./argument.ts";
 import { createValidator, SIZE_LIMITS, type Validator } from "./impl.ts";
 import type { RestoredInspection, StoredOrigin } from "./restored.ts";
 import { checkHtmlWrites } from "./rawHtml.ts";
@@ -49,6 +51,16 @@ function refusedMarkup(ctx: Context, field: string, origin: StoredOrigin | undef
     ? markupFailure(`validate/jsonschema: the HTML at ${path} keeps the entry in the trash`, thrown.reason, { field, path })
     : markupFailure(`validate/jsonschema: the HTML at ${path} was not stored`, thrown.reason, { field, path }, MARKUP_FIXES[thrown.reason]);
   return refusedKept(ctx, "validate/jsonschema", [field], refusal.message) ?? refusal;
+}
+
+function refusedReason(v: Validator, html: string): MarkupReason | undefined {
+  try {
+    v.sanitizeHtml(html, true);
+    return undefined;
+  } catch (thrown) {
+    if (!(thrown instanceof MarkupRefused)) throw thrown;
+    return thrown.reason;
+  }
 }
 
 function leftOver(v: Validator, target: string, value: unknown): string {
@@ -106,6 +118,23 @@ export default defineModule({
         return ok({ ...noteCorrections(ctx, correctedHtml(pointerTo(field), cleaned)), payload: { ...ctx.payload, [field]: cleaned.html } });
       };
     }),
+    findUnrestorable: stepFactory((arg: string) => {
+      const { type, html } = findArgument(arg, v.targets());
+      const targets = v.targets().filter((target) => target.startsWith(`${type}.`));
+      return async (ctx: Context) => {
+        const held = (field: string): unknown => ctx.payload[field] ?? null;
+        const inside = targets.flatMap((target) => {
+          const value = held(target.slice(type.length + 1));
+          return value === null ? [] : v.omissions(target, value);
+        });
+        const texts = html.flatMap((field): RestoreOmission[] => {
+          const value = held(field);
+          const reason = typeof value === "string" ? refusedReason(v, value) : undefined;
+          return reason === undefined ? [] : [{ field, reason }];
+        });
+        return ok(inside.length + texts.length === 0 ? ctx : { ...ctx, restoreOmissions: [...(ctx.restoreOmissions ?? []), ...inside, ...texts] });
+      };
+    }),
     check: stepFactory((arg: string) => {
       const { target, field, origin } = checkArgument(arg);
       if (!v.targets().includes(target)) throw new Error(`validate.check: no schema configured for "${target}"`);
@@ -149,6 +178,7 @@ export default defineModule({
       const { target: field, origin } = checkArgument(arg, "validate.sanitizeHtml");
       return { errors: REFUSED, effect: "none" as const, summary: `Sanitize the HTML payload field ${field}${origin === "trash" ? KEEPS_ADDRESSES : ""}`, reads: [], writes: [`payload.${field}?`, NOTES_CORRECTIONS], input: { type: "object", additionalProperties: true }, atomicSafe: true };
     },
+    findUnrestorable: (arg: string) => ({ effect: "none" as const, summary: `Add to restoreOmissions what the steps behind it would refuse of the ${parseStepArgument(arg).target} entry content.loadTrash put into the payload: each text in HTML that cleaning refuses and each field whose schema refuses the whole value, so that content.requireRestorable asks about all of them at once`, reads: ["restoreOmissions?"], writes: ["restoreOmissions?"], atomicSafe: true }),
     check: (arg: string) => {
       const { target, field, origin } = checkArgument(arg);
       const corrects = origin !== "trash" && v.targets().includes(target) && v.marksAddresses(target);

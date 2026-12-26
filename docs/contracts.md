@@ -91,6 +91,8 @@ export type NewDocument<T extends Document> = Omit<T, "id"> & { id?: string };  
 export type IndexDeclaration = readonly string[];
 export interface CollectionOptions { indexes?: readonly IndexDeclaration[]; retiredFields?: readonly string[] }   // indexes never change a result, only its cost; retiredFields are fields outside the schema the caller gave up
 
+export type StoredValue = string | number;   // as the store holds it: a text, the JSON text of a json value, a number, 0 or 1 of a boolean
+
 export type PersistenceError = KestrelError<"CONFLICT" | "NOT_FOUND" | "TRANSIENT">;
 
 export interface Persistence {
@@ -106,11 +108,15 @@ export interface Persistence {
   updateMany<T extends Document>(collection: string, filter: Filter, patch: Partial<Omit<T, "id">>): Promise<Result<number, PersistenceError>>;
   deleteOne(collection: string, id: string): Promise<Result<void, PersistenceError>>;   // a missing id is Ok, not NOT_FOUND
   deleteMany(collection: string, filter: Filter): Promise<Result<number, PersistenceError>>;
+  undeclaredFields(collection: string): Promise<Result<string[], PersistenceError>>;   // the fields still stored outside the schema, retired or not; none is Ok([])
+  readUndeclared(collection: string, id: string): Promise<Result<Record<string, StoredValue>, PersistenceError>>;   // NOT_FOUND: id does not exist; a field without a value is left out
+  writeUndeclared(collection: string, id: string, values: Readonly<Record<string, StoredValue | null>>): Promise<Result<void, PersistenceError>>;   // NOT_FOUND: id does not exist; null clears a field, one not named keeps its value
 }
 
 export const PERSISTENCE = defineContract<Persistence>()("persistence@2", [
   "ensureCollection", "createOne", "createMany", "findOne", "findMany", "count",
   "updateOne", "updateMany", "deleteOne", "deleteMany",
+  "undeclaredFields", "readUndeclared", "writeUndeclared",
 ]);
 ```
 
@@ -138,8 +144,13 @@ silent about these; declaring one in `schema` again makes the values readable ag
 is a wiring error (`throw`); a name without a stored field is ignored. The module that owns a collection decides what
 it retires; no provider configuration does.
 
+A document can hold values in fields the schema no longer names. `readUndeclared` gives them out as the store holds them and
+`writeUndeclared` writes them back in that form, so a module that takes a document out and puts it back later loses none of
+them; declared again, such a field reads the value it held. Every other method treats these fields as unknown. A provider that
+drops a field with its declaration answers no names, and a name that is no undeclared field is a wiring error (`throw`).
+
 `E = PersistenceError` is everywhere `CONFLICT | NOT_FOUND | TRANSIENT`; only `createOne`/
-`createMany`/`updateOne`/`updateMany` answer `CONFLICT`, only `updateOne` answers `NOT_FOUND`, every method can return
+`createMany`/`updateOne`/`updateMany` answer `CONFLICT`, only `updateOne`, `readUndeclared` and `writeUndeclared` answer `NOT_FOUND`, every method can return
 `TRANSIENT` (e.g. `SQLITE_BUSY`). An unknown collection, an unknown field, `id` inside the
 schema, a non-string for a string column all stay `throw` — wiring errors, not a `Result`.
 A provider that cannot hold a value the contract allows, and would give it back changed, refuses the write before it
@@ -450,7 +461,7 @@ Not every file under `packages/contracts/src/` is a contract plus its test. The 
 - **`links.ts`** declares the frozen `content@1` underpinning (`INTERNAL_REF`, `InternalRef`,
   `LinkTarget`) at the package's top level; **`helpers/links.ts`**'s `collectInternalRefs` is its
   runtime counterpart and may change independently. **`helpers/persistence.owned`,
-  `helpers/mediaType`, `helpers/storage-reason`, `helpers/directory`, `helpers/entry-failure`, `helpers/completeness`, `helpers/empty-text-conditions`, `helpers/value-rules`, `helpers/field-bounds`, `helpers/length-limits`, `helpers/identifiers`, `helpers/corrections`, `helpers/corrections.texts`, `helpers/markup`, `helpers/json-depth`, `helpers/declared`, `helpers/undeclared-loss`, `helpers/text-characters`, `helpers/blocks`, `helpers/content-schema`, `helpers/guards`, `helpers/content-locale`, `helpers/step-argument`, `helpers/json-schema`, `helpers/schema-marks`, `helpers/schema-walk`, `helpers/html-allowlist`, `helpers/session-headers`, `helpers/instance-lock`, `helpers/process-lock`, `helpers/local-start`, `helpers/restore-sidecar`, `helpers/database-file`, `helpers/prepared-restore`, `helpers/private-file`,
+  `helpers/mediaType`, `helpers/storage-reason`, `helpers/directory`, `helpers/entry-failure`, `helpers/completeness`, `helpers/empty-text-conditions`, `helpers/value-rules`, `helpers/field-bounds`, `helpers/length-limits`, `helpers/identifiers`, `helpers/corrections`, `helpers/corrections.texts`, `helpers/markup`, `helpers/json-depth`, `helpers/declared`, `helpers/undeclared-loss`, `helpers/trash-restore`, `helpers/text-characters`, `helpers/blocks`, `helpers/content-schema`, `helpers/guards`, `helpers/content-locale`, `helpers/step-argument`, `helpers/json-schema`, `helpers/schema-marks`, `helpers/schema-walk`, `helpers/html-allowlist`, `helpers/session-headers`, `helpers/instance-lock`, `helpers/process-lock`, `helpers/local-start`, `helpers/restore-sidecar`, `helpers/database-file`, `helpers/prepared-restore`, `helpers/private-file`,
   `helpers/recipient`, `helpers/account-rights`, `helpers/deleteRefusals`, `helpers/events.recovery`, `helpers/fixed-word`, `helpers/live-when`, `helpers/migrations`, `helpers/shape-migrations`, `helpers/background-work`, `helpers/entry-rows`, `helpers/wal-database`, `helpers/paging`, `helpers/password`, `helpers/persistence`, `helpers/persistence.masked`, `helpers/renderer`, `helpers/session`, `helpers/transfer` and `helpers/user-names`**, documented in
   `packages/contracts/README.md`, are helpers shared by modules — not contracts either.
 - **The core of a module that works through stored jobs**, each entry in a run of its own (`transfer-default`,

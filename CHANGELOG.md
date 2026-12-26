@@ -900,7 +900,8 @@ section and later are checked against the rule reference.
   `persistence-sqlite` provides `persistence@2` only. Two things change for a caller. `findMany` counts only with
   `withTotal: true`: without it the page has no `total` and the provider runs no count, where `persistence@1`
   counted unless `withTotal: false` was passed; the compiler lists every read of `total`, and the calls that passed
-  `withTotal: false` drop the option. `ensureCollection(name, schema, { indexes })` takes the secondary indexes of
+  `withTotal: false` drop the option. A provider of your own also has `undeclaredFields`, `readUndeclared` and `writeUndeclared`
+  for the values it still stores in fields outside a schema; one that stores none answers no names. `ensureCollection(name, schema, { indexes })` takes the secondary indexes of
   the collection as lists of field names; a call that passes `indexes` names the complete set for the fields of its
   `schema` (`indexes: []` drops the last one), and a call without it leaves every index as it is. A module that
   requires or optionally uses `persistence@1` fails the boot with a missing provider whose message names the
@@ -1197,6 +1198,16 @@ section and later are checked against the rule reference.
   they were stored and judge everything else. `content.dropTrash` and `revisions.reportRestore` name them in `_undeclared` of
   the answer, and `bulk.job` lists the entries in `undeclared`. A step without the origin behind `revisions.restore` is a boot
   warning (`undeclared-in-version`), and so is a `validate.check` without it behind `content.loadTrash` (`trash-entry-refused`).
+- `content-default`, `validate-jsonschema`, `bulk-default`: an entry of the trash that holds parts which cannot come back can be
+  restored without them. `content.requireRestorable` answers 409 with `details.omit`, the field, the place and the reason of each,
+  and `?omitFields=<names>` agrees to leave out exactly these. The new step `validate.findUnrestorable:<type>?html=<fields>`
+  before it finds texts in HTML that cannot be cleaned and values of another kind than their field takes. A bulk restore lists
+  such an entry as failed with the fix, and refuses `omitFields` for all of them. A choice that comes back as another one, such
+  as a workflow state the site no longer has, stands in `_replaced` of the answer and in `replaced` of `bulk.job`.
+- `content-default`: the trash keeps the values of fields that were removed from the content model, and a restore puts them back
+  where the database still stores the field. No answer shows them.
+- `contracts`, `persistence-sqlite`: `undeclaredFields`, `readUndeclared` and `writeUndeclared` of `persistence@2` name, read and write
+  the values a collection still stores in fields outside its schema.
 - `contracts`: `keysOf` of `helpers/corrections` splits a JSON Pointer into its keys, as `pointerTo` takes them.
 - `contracts`: `declaredRest` of `helpers/schema-walk` answers a value without its undeclared parts together with the place each
   part of the rest has in it; `helpers/declared` has `undeclaredRestored`, which makes the `_undeclared` of an answer.
@@ -2560,6 +2571,8 @@ section and later are checked against the rule reference.
 - `contracts`: a server whose working directory was removed, such as by a deployment that deletes the old release folder,
   spun at full load and could not be stopped once it created a directory under a relative path, with Node 22. It now
   fails that once and names the cause and the fix. Affected: up to 6.1.0.
+- `content-default`: removing a language clears the texts it has in fields that were removed from the content model. In 5.0.0 to
+  6.1.0 they stayed in the database and were there again when the field was declared again.
 - `delivery-static`, `audit-persistence`, `images-default`, `media-default`, `site-default`, `migrations-default`: a run
   over many entries leaves none out when others are deleted while it runs. Each deletion moved the entries behind it out of
   the next page: `delivery.publishAll` neither rendered nor reported them, `delivery.markAll` and `delivery.checkBuild`

@@ -3385,6 +3385,7 @@
       "steps": [
         "validate.sanitize",
         "validate.sanitizeHtml",
+        "validate.findUnrestorable",
         "validate.check"
       ],
       "eventHook": false,
@@ -17700,6 +17701,22 @@
       }
     },
     {
+      "name": "validate.findUnrestorable",
+      "module": "validate/jsonschema",
+      "factory": true,
+      "description": {
+        "effect": "none",
+        "summary": "Add to restoreOmissions what the steps behind it would refuse of the <arg> entry content.loadTrash put into the payload: each text in HTML that cleaning refuses and each field whose schema refuses the whole value, so that content.requireRestorable asks about all of them at once",
+        "reads": [
+          "restoreOmissions?"
+        ],
+        "writes": [
+          "restoreOmissions?"
+        ],
+        "atomicSafe": true
+      }
+    },
+    {
       "name": "validate.check",
       "module": "validate/jsonschema",
       "factory": true,
@@ -19288,7 +19305,7 @@
       "factory": true,
       "description": {
         "effect": "read",
-        "summary": "Put the trash entry of params.entry into the body and set params.id to its document, so the steps behind it write it back like a save; the entry stays until content.dropTrash. params.entry names it by its id, or a deleted document as <document id>@<updatedAt>, the version it was deleted in, and holds the id of the entry from here on",
+        "summary": "Put the trash entry of params.entry into the body and set params.id to its document, so the steps behind it write it back like a save; the entry stays until content.dropTrash. params.entry names it by its id, or a deleted document as <document id>@<updatedAt>, the version it was deleted in, and holds the id of the entry from here on. A value that cannot come back, because the site has no place for it or its field takes another kind, stays out and goes to restoreOmissions",
         "reads": [
           "params.entry"
         ],
@@ -19299,7 +19316,8 @@
           "payload",
           "keptFields?",
           "unofferedRestore?",
-          "undeclaredRestore?"
+          "undeclaredRestore?",
+          "restoreOmissions?"
         ],
         "errors": {
           "400": "missing entry",
@@ -19314,22 +19332,30 @@
       "factory": true,
       "description": {
         "effect": "read",
-        "summary": "Refuse to write back the entry of params.entry when importCheck names a conflict (a taken or reserved public path, a value that must be unique), or, for a deleted document, when it exists again; with the argument liveField and live, also a document, or a translation of a document, whose liveField holds live, and with always every document and translation, unless the request carries confirmed; with initial it says which entry comes back in that state, because a required field is empty, and with address, the slug field, also because a language would stand live under it without its texts",
+        "summary": "Refuse to write back the entry of params.entry when importCheck names a conflict (a taken or reserved public path, a value that must be unique), for a deleted document when it exists again, or when restoreOmissions names a value that cannot come back, unless the request names exactly these in omitFields, which takes them out of the body; with the argument liveField and live, also a document, or a translation of a document, whose liveField holds live, and with always every document and translation, unless the request carries confirmed; with initial it says which entry comes back in that state, because a required field is empty, and with address, the slug field, also because a language would stand live under it without its texts",
         "reads": [
           "params.entry",
-          "importCheck?"
+          "importCheck?",
+          "restoreOmissions?"
         ],
-        "writes": [],
+        "writes": [
+          "body?",
+          "payload?"
+        ],
         "query": {
           "confirmed": {
             "type": "boolean",
             "description": "admits an entry the argument liveField and live, or always, mark as live"
+          },
+          "omitFields": {
+            "type": "string",
+            "description": "agrees to bring the entry back without the parts that cannot come back: the `path` of each entry of `details.omit`, or its `field` where it has none, separated by commas; other parts than these are asked about again"
           }
         },
         "errors": {
-          "400": "missing entry",
+          "400": "missing entry, or a part that cannot come back in a field the caller may not see (`details.reason` `kept-undeclared`, `kept-invalid`)",
           "404": "no such <arg> entry",
-          "409": "details.reason names why: path, unique, exists, confirm; with confirm, `details.gaps` lists the empty required fields and `details.written` the state the entry comes back in instead of the live one"
+          "409": "details.reason names why: path, unique, exists, confirm, or the first `reason` of `details.omit` (no-field, value-mismatch, markup-too-deep, frames-too-complex, formatting-too-complex), which lists the parts that cannot come back; with confirm, `details.gaps` lists the empty required fields and `details.written` the state the entry comes back in instead of the live one"
         },
         "atomicSafe": true
       }
@@ -19340,20 +19366,28 @@
       "factory": true,
       "description": {
         "effect": "write",
-        "summary": "Remove the <arg> entry of params.entry once it is written back, and put back the translation state the locale had when it was trashed; the entries of a restored document's other locales stay as translations to restore, and detachedTranslations names them",
+        "summary": "Remove the <arg> entry of params.entry once it is written back, and put back the translation state the locale had when it was trashed and what the entry held in fields the site does not declare; the entries of a restored document's other locales stay as translations to restore, and detachedTranslations names them",
         "reads": [
           "params.entry",
           "incompleteRestore?",
           "unofferedRestore?",
           "undeclaredRestore?",
+          "restoreOmissions?",
           "result?"
         ],
         "writes": [
           "detachedTranslations",
           "result._incomplete?",
           "result._unoffered?",
+          "result._replaced?",
           "result._undeclared?"
         ],
+        "query": {
+          "omitFields": {
+            "type": "string",
+            "description": "agrees to bring the entry back without the parts that cannot come back: the `path` of each entry of `details.omit`, or its `field` where it has none, separated by commas; other parts than these are asked about again"
+          }
+        },
         "extendsOutput": {
           "type": "object",
           "properties": {
@@ -19439,6 +19473,35 @@
                 "total"
               ]
             },
+            "_replaced": {
+              "type": "array",
+              "description": "the choices of the restored entry that the site no longer offers and that came back as another one, such as a state its workflow no longer has; missing when there is none",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "locale": {
+                    "type": "string"
+                  },
+                  "path": {
+                    "type": "string",
+                    "description": "JSON Pointer into the document, such as /status"
+                  },
+                  "value": {
+                    "type": "string",
+                    "description": "what the entry held"
+                  },
+                  "written": {
+                    "type": "string",
+                    "description": "what it holds now"
+                  }
+                },
+                "required": [
+                  "path",
+                  "value",
+                  "written"
+                ]
+              }
+            },
             "_undeclared": {
               "type": "object",
               "description": "what the restored entry holds although the site no longer declares it: blocks of a type that is gone (kind type) and members that were taken out (kind member); visitors do not get it, a save that leaves it out asks first; missing when there is none",
@@ -19486,8 +19549,9 @@
           "required": []
         },
         "errors": {
-          "400": "missing entry",
-          "404": "no such entry"
+          "400": "missing entry, or a part that cannot come back in a field the caller may not see (`details.reason` `kept-undeclared`, `kept-invalid`)",
+          "404": "no such entry",
+          "409": "the entry holds a value that cannot come back: the first `reason` of `details.omit` (no-field, value-mismatch, markup-too-deep, frames-too-complex, formatting-too-complex), which lists the parts that cannot come back"
         },
         "atomicSafe": true
       }

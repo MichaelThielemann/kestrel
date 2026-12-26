@@ -213,6 +213,10 @@ delete such parts. For a restore, which writes such parts back, it declares the 
 steps that judge the fields note them, and `undeclaredRestored` makes the member `_undeclared` of the answer from it.
 `helpers/undeclared-loss` says what a write deletes of them: `undeclaredLoss(completeness, type, stored, written)` compares the
 stored entry with the fields that are written and answers `{ places, total, unhidden }` with the first 20 parts, or `null`.
+`helpers/trash-restore` is what the steps of a restore share about the parts of an entry that cannot come back: the context key
+`restoreOmissions`, to which a step that finds one adds it, `OMIT_FIELDS`, the query parameter that agrees to leave them out,
+`agreesToOmit`, which compares it with them, `withoutOmissions`, the values without them, and `OMISSION_REASONS`. It also has
+the form of `_replaced` (`REPLACED_CHOICES`), the choices that came back as another one.
 `helpers/blocks` is not a contract either: `HIDDEN_BLOCK_KEY` names the node key `hidden` of the page builder's block
 tree and `HIDDEN_BLOCK_SCHEMA` its schema `{ "const": true }`; `isHiddenBlock` holds only for an own `hidden` that is
 exactly `true`; `omitHiddenBlocks` answers a tree without its hidden nodes and their subtrees, at any depth of `slots`,

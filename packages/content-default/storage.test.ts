@@ -321,7 +321,8 @@ describe("a start after the texts that stay have changed", () => {
         if (step === "without en") changed.locales = ["de"];
       });
       await settled(db, { model, conditions: step.endsWith("condition") ? reading("pages", "teaser") : new Map() });
-      expect((await rowsOf(db, "pages"))[0], step).toMatchObject({ teaser__en: "", updatedAt: 2 });
+      const [row] = await rowsOf(db, "pages");
+      expect({ ...row, ...expectOk(await db.readUndeclared("pages", String(row?.id))) }, step).toMatchObject({ teaser__en: "", updatedAt: 2 });
     }
   });
 

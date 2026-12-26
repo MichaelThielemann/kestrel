@@ -60,6 +60,23 @@ describe("persistence/sqlite atomic scope", () => {
     db.close();
   });
 
+  it("a rollback undoes a write of undeclared fields, and a commit keeps it", async () => {
+    const db = createPersistenceSqlite({ file: ":memory:" });
+    expectOk(await db.ensureCollection("rows", { name: "string", note: "string" }));
+    expectOk(await db.createOne("rows", { id: "a", name: "alpha", note: "before" }));
+    expectOk(await db.ensureCollection("rows", { name: "string" }));
+    for (const [verdict, note] of [["rollback", "before"], ["commit", "after"]] as const) {
+      const outcome = await db.scope({ pipeline: "p", group: 1 }, async () => {
+        expectOk(await db.writeUndeclared("rows", "a", { note: "after" }));
+        expect(expectOk(await db.readUndeclared("rows", "a"))).toEqual({ note: "after" });
+        return verdict;
+      });
+      expect(outcome).toEqual({ kind: "settled", verdict });
+      expect(expectOk(await db.readUndeclared("rows", "a"))).toEqual({ note });
+    }
+    db.close();
+  });
+
   it("a late call after a committed scope takes the queued path and writes for real", async () => {
     const db = createPersistenceSqlite({ file: ":memory:" });
     expectOk(await db.ensureCollection("rows", { name: "string" }));

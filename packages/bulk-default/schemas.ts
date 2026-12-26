@@ -2,6 +2,7 @@ import type { JsonSchema } from "@michaelthielemann/kestrel/defineModule";
 import { GAP_LIMIT } from "@michaelthielemann/kestrel-contracts/helpers/completeness";
 import { CORRECTED_OUTPUT } from "@michaelthielemann/kestrel-contracts/helpers/corrections";
 import { LENGTH_LIMITS, textOfAtMost } from "@michaelthielemann/kestrel-contracts/helpers/length-limits";
+import { REPLACED_ANSWER, REPLACED_CHOICES } from "@michaelthielemann/kestrel-contracts/helpers/trash-restore";
 
 /** The most items one page of `bulk.list` or `bulk.job` holds, and how many it holds when the request names no `limit`. */
 export const MAX_LIMIT = 100;
@@ -120,6 +121,12 @@ const UNDECLARED_ENTRY: JsonSchema = {
   required: ["id", "documentId", "_undeclared"],
 };
 
+const REPLACED_ENTRY: JsonSchema = {
+  type: "object",
+  properties: { id: { type: "string" }, documentId: { type: "string", description: "The document to lead to" }, [REPLACED_ANSWER]: REPLACED_CHOICES },
+  required: ["id", "documentId", REPLACED_ANSWER],
+};
+
 /** A job with a page of its failures, one of the entries without an outcome and one of those with a corrected value, as `bulk.job` answers it. */
 export const JOB_DETAIL: JsonSchema = {
   type: "object",
@@ -131,6 +138,7 @@ export const JOB_DETAIL: JsonSchema = {
     incomplete: gapsList("_incomplete", "The restored entries that have empty required places; missing while there is none"),
     unoffered: gapsList("_unoffered", "The restored entries that hold a value its choice does not offer, which the next save of the field refuses; missing while there is none"),
     undeclared: { type: "object", description: "The restored entries that hold parts the site no longer declares, which visitors do not get; missing while there is none", properties: { items: { type: "array", items: UNDECLARED_ENTRY, description: `At most ${GAP_LIMIT} parts each, in the order they came back; every total counts all` }, total: { type: "integer" } }, required: ["items", "total"] },
+    replaced: { type: "object", description: "The restored entries with a choice that came back as another one, since the site no longer offers what they held; missing while there is none", properties: { items: { type: "array", items: REPLACED_ENTRY }, total: { type: "integer" } }, required: ["items", "total"] },
   },
   required: [...JOB_REQUIRED, "failures", "left", "corrected"],
 };

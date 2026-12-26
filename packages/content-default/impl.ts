@@ -24,6 +24,7 @@ import { createRows } from "./rows.ts";
 import { deletedParts, DROPPED_UNDECLARED, type DropConsent } from "./undeclared.guard.ts";
 import { loadModelPlan, refuseStoredValues, settleRenames, writeModel, type Acknowledgements, type ModelFinding } from "./model.ts";
 import { SYSTEM_FIELDS, validateModel, refusesEmpty, type Presence } from "./modelRules.ts";
+import { languageOf } from "./trash.places.ts";
 import { createContentTrash, type ContentTrash, type TrashEntry, type TrashOptions } from "./trash.ts";
 import type { ContentReason } from "./reasons.ts";
 export { CONTENT_REASONS, type ContentReason } from "./reasons.ts";
@@ -435,6 +436,11 @@ export async function createContentDefault(model: ContentModel, db: Persistence,
     }
     const row = await write(typeName, existing.value, { ...cleared, updatedAt: touched(existing.value) }, expected);
     if (isErr(row)) return row;
+    const undeclared = await db.undeclaredFields(typeName);
+    if (isErr(undeclared)) return undeclared;
+    const left = undeclared.value.filter((name) => languageOf(name, [locale]) !== undefined);
+    const emptied = left.length === 0 ? ok() : await db.writeUndeclared(typeName, existing.value.id, Object.fromEntries(left.map((name) => [name, null])));
+    if (isErr(emptied)) return emptied;
     return ok(fromRow(typeName, row.value, defaultLocale));
   };
 
@@ -491,7 +497,7 @@ export async function createContentDefault(model: ContentModel, db: Persistence,
     },
   };
 
-  const trash = options.trashRetentionDays === undefined ? undefined : await createContentTrash(model, db, now, options.trashRetentionDays, options.trashRecordsActor === true);
+  const trash = options.trashRetentionDays === undefined ? undefined : await createContentTrash(model, db, now, options.trashRetentionDays, { recordsActor: options.trashRecordsActor === true, ledger: (type) => plan.desired.get(type)?.fields ?? {} });
   const api: ContentDefault = {
     async translationRemoval(typeName, id, locale) {
       typeOf(typeName);

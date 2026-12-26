@@ -1,10 +1,13 @@
 import type { UndeclaredPart } from "@michaelthielemann/kestrel-contracts/completeness";
 import { pointerTo } from "@michaelthielemann/kestrel-contracts/helpers/corrections";
 import { MarkupRefused } from "@michaelthielemann/kestrel-contracts/helpers/markup";
+import type { SchemaNode } from "@michaelthielemann/kestrel-contracts/helpers/json-schema";
 import { schemaWalk } from "@michaelthielemann/kestrel-contracts/helpers/schema-walk";
+import { withoutOmissions, type RestoreOmission } from "@michaelthielemann/kestrel-contracts/helpers/trash-restore";
 import type { Inspection } from "./impl.ts";
 import { matchesPattern } from "./patterns.ts";
 import { unescapePointer } from "./pointer.ts";
+import { sanitizeBySchema } from "./sanitize.ts";
 
 /**
  * Where a value that is written back was stored: an entry of the trash, which a delete took away and which comes back
@@ -38,4 +41,16 @@ export function inspectRest(schema: Readonly<Record<string, unknown>>, value: un
     ...(judged.refused === undefined ? {} : { refused: new MarkupRefused(judged.refused.reason, placed(judged.refused.path), judged.refused.locale) }),
     undeclared,
   };
+}
+
+/**
+ * What of `value`, which an entry of the trash holds in `field`, no restore can write: the texts in HTML that cleaning
+ * refuses, or the whole of it when `inspect`, the check of a value from the trash, refuses it as a whole.
+ */
+export function omissionsIn(field: string, schema: SchemaNode, value: unknown, inspect: (value: unknown) => Inspection): RestoreOmission[] {
+  const texts: RestoreOmission[] = [];
+  sanitizeBySchema(schema, value, undefined, false, "trash", (path, reason) => void texts.push({ field, ...(path.length === 0 ? {} : { path: pointerTo(field, ...path) }), reason }));
+  const { [field]: rest = null } = withoutOmissions({ [field]: value }, texts);
+  if (rest === null) return texts;
+  return inspect(rest).problems.some(({ path }) => path === "/") ? [{ field, reason: "value-mismatch" }] : texts;
 }

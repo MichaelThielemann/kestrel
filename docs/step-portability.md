@@ -116,6 +116,7 @@ prefix).
 | `authn.confirmPassword` | beside |
 | `validate.sanitize` | none |
 | `validate.sanitizeHtml` | none |
+| `validate.findUnrestorable` | none |
 | `validate.check` | none |
 | `content.validate` | none |
 | `content.create` | none |
