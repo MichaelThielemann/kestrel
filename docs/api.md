@@ -445,8 +445,8 @@ own. When a page's path changes (slug renamed, translation removed, taken over),
 answers `{ redirect: { to: "<new path>", status: 301 } }` from then on, and `redirects.json` lists
 it after the editor's rules. An old path under `reservedPaths` of `redirects-default` (`/admin`, `/api`
 and `/media` by default) gets no automatic redirect: `redirects.lookup`, `redirects.export` and
-`redirects.render` leave it out. With `waitForDelivery` of `redirects-default`, `redirects.json` names an old path only once the
-static files of the page lie at its new one; the route itself redirects at once.
+`redirects.render` leave it out. With `waitForDelivery` of `redirects-default`, `redirects.json` leads an old path to where the
+static files of the page lie, and not to its new one before they do; the route itself redirects at once.
 When a redirect rule matches, the route responds with `{ redirect: { to, status } }` instead of a
 document — even if a page exists at that path. `redirects.lookup` runs only after
 `authz.require:pages.read`; if `anonymous` lacks the `pages.read` permission on a deployment, logged

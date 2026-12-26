@@ -68,10 +68,10 @@ export interface Redirects {
    */
   match(paths: readonly string[], draft?: unknown): Promise<Result<{ matches: Array<{ path: string; rule: RedirectMatch | null }>; skippedRules: RedirectRuleDetails[] }, RedirectsError>>;
   /**
-   * Writes the list. With `waitForDelivery` an automatic redirect stays out while the delivery does not serve its
-   * document at the target, so that what lies at the old address goes on answering; when `delivered` cannot say,
-   * nothing is written, and without `delivered` the call throws. The same holds for the list `isCurrent` compares and
-   * `render` answers.
+   * Writes the list. With `waitForDelivery` an automatic redirect leads to the address the delivery serves its document
+   * at, and stays out while there is none, while it is the old one, whose files go on answering, or while another
+   * automatic redirect leads away from it. When `delivered` cannot say, nothing is written, and without `delivered` the
+   * call throws. The same holds for the list `isCurrent` compares and `render` answers.
    */
   export(run?: string, delivered?: DeliveredPaths): Promise<Result<{ rules: number; skipped: string[]; skippedRules: RedirectRuleDetails[] }, RedirectsError>>;
   /** Raises `redirects.stale`, for a pipeline that exports the list. A queue makes one run of the requests that wait in it. */
@@ -235,7 +235,7 @@ export async function createRedirects(config: Config, deps: { content: Content; 
   }
 
   async function answering(redirects: AutoRedirect[], delivered: DeliveredPaths): Promise<Result<{ served: AutoRedirect[]; waiting: AutoRedirect[] }, RedirectsError>> {
-    const served: AutoRedirect[] = [];
+    const leading: Array<{ auto: AutoRedirect; to: string }> = [];
     const waiting: AutoRedirect[] = [];
     for (let i = 0; i < redirects.length; i += PAGE) {
       const part = redirects.slice(i, i + PAGE);
@@ -246,8 +246,16 @@ export async function createRedirects(config: Config, deps: { content: Content; 
       }
       part.forEach((auto, at) => {
         const answer = answers.value[at];
-        (answer === undefined || (answer.delivered && answer.path !== auto.to) ? waiting : served).push(auto);
+        const to = answer === undefined ? null : answer.delivered ? answer.path : auto.to;
+        if (to === null || to === auto.from) waiting.push(auto);
+        else leading.push({ auto, to });
       });
+    }
+    const sources = new Set(leading.map(({ auto }) => auto.from));
+    const served: AutoRedirect[] = [];
+    for (const { auto, to } of leading) {
+      if (to !== auto.to && sources.has(to)) waiting.push(auto);
+      else served.push({ ...auto, to });
     }
     return ok({ served, waiting });
   }

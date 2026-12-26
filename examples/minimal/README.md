@@ -39,7 +39,7 @@ exported page and every page linking to it (`delivery-static`). Every page write
 group with `site.indexPath:pages` and continues with `site.announcePaths`; `site.pathsMoved` feeds
 `pathsMovedRedirects` and `pathsMovedDelivery`, `resumePaths` runs every minute, `refreshRedirects`
 writes `redirects.json` when the redirects changed (on `redirects.stale`, on `delivery.pathsChanged` and every five minutes).
-An old path is listed there only once the page is exported at the new one (`waitForDelivery`), and
+An old path leads there only to a path the page is exported at (`waitForDelivery`), and
 `rebuildPathsAfterMigrations` recomputes every path after `migrations.applied`, and
 `rebuildIndexesAfterMigrations` rebuilds the reference index (then `references.scan` marks broken
 references again) and the link index. `events-direct` runs both only for an apply through

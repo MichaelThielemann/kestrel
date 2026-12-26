@@ -816,15 +816,15 @@ definePipeline({ name: "pathsMovedDelivery", steps: ["delivery.markMoved"] });
 **Where a page is served.** `delivery.deliveredPaths` lets the steps after it ask, at the moment they need it, at which
 address the last stored files of a document lie: `{ delivered: true, path }`, with `path` `null` while there are none, and
 `{ delivered: false }` for a type or a language this module does not deliver. While the render at a new address fails, that
-is still the old one. A step that publishes addresses, such as `redirects.export` with `waitForDelivery`, leaves out what is not
-served yet. The function answers `TRANSIENT` when the status rows cannot be read.
+is still the old one. A step that publishes addresses, such as `redirects.export` with `waitForDelivery`, names only those.
+The function answers `TRANSIENT` when the status rows cannot be read.
 
 `delivery.pathsChanged` (`coalesceKey: "paths"`) is raised after renders that changed at which address a page is served:
 delivered for the first time, moved, or withdrawn. With `dependencies.render: "background"` the loop raises it once per
 window of `dependencies.indexesDelayMs`, again after `dependencies.backoffSeconds` when that failed; with `"events"` every such render raises
-it, and `events-queue` makes one run of them. A process that ends in between loses it, so a pipeline on this event also
-belongs on a cron. Boot fails when a pipeline stores what a step after `delivery.deliveredPaths` answers and no trigger runs
-on the event.
+it, and `events-queue` makes one run of them. A process may end in between, so where a pipeline stores what a step after
+`delivery.deliveredPaths` answers, the event is also raised about a second after every start. Boot fails when no trigger runs
+such a pipeline on the event. Put it on a cron too, which makes up for a run that failed.
 
 ```ts
 triggers: [{ event: "delivery.pathsChanged", pipeline: "refreshRedirects" }, { cron: "*/5 * * * *", pipeline: "refreshRedirects" }],

@@ -46,7 +46,8 @@ async function domain(rules: unknown = [], logger: Logger = silentLogger) {
     return ok(documents.map(({ type, docId }) => (type === "pages" ? { delivered: true, path: served.get(docId) ?? null } : { delivered: false })));
   };
   const listed = () => blobs.writes.map((text) => [...text.matchAll(/"from":"([^"]*)"/g)].map(([, from]) => from));
-  return { redirects, blobs, served, asked, delivered, listed };
+  const ways = async () => expectOk(await redirects.render(delivered)).map(({ from, target }) => `${from} ${target}`);
+  return { redirects, blobs, served, asked, delivered, listed, ways };
 }
 
 describe("redirects/default: waitForDelivery", () => {
@@ -65,6 +66,25 @@ describe("redirects/default: waitForDelivery", () => {
     served.set("p2", "/d");
     expectOk(await redirects.export("four", delivered));
     expect(listed()).toEqual([["/kept"], ["/kept", "/a"], ["/kept", "/a", "/c"]]);
+  });
+
+  it("leads every earlier address to the one the page is served at while a later one is not delivered", async () => {
+    const { redirects, served, ways } = await domain();
+    expectOk(await redirects.recordMoves([moved("p1", "/a", "/b", 1), moved("p1", "/b", "/c", 2), moved("p1", "/c", "/d", 3)]));
+    expect(await ways()).toEqual([]);
+    served.set("p1", "/b");
+    expect(await ways()).toEqual(["/a /b", "/c /b"]);
+    served.set("p1", "/d");
+    expect(await ways()).toEqual(["/a /d", "/b /d", "/c /d"]);
+  });
+
+  it("leads to no address that is redirected itself, so two pages that swapped theirs do not point at each other", async () => {
+    const { redirects, served, ways } = await domain([{ from: "/ruled", to: "/anywhere" }]);
+    expectOk(await redirects.recordMoves([moved("p2", "/b", "/e", 1), moved("p1", "/a", "/b", 2), moved("p2", "/e", "/a", 3), moved("p1", "/b", "/f", 4), moved("p2", "/a", "/g", 5), moved("p3", "/h", "/ruled", 6), moved("p3", "/ruled", "/i", 7)]));
+    served.set("p1", "/a").set("p2", "/b").set("p3", "/ruled");
+    expect(await ways()).toEqual(["/ruled /anywhere"]);
+    served.set("p1", "/f");
+    expect(await ways()).toEqual(["/ruled /anywhere", "/b /f"]);
   });
 
   it("publishes a redirect to a page of a type that is not delivered at once", async () => {

@@ -938,11 +938,12 @@ section and later are checked against the rule reference.
 - `upgrade`: `data/unclean-html` reads `richtext` fields as well, whether or not a schema marks them.
 - `contracts`: `helpers/schema-walk` with the walk through a JSON Schema that the sanitizer and the reference index share
   and the keywords it depends on (`WALK_KEYWORDS`), and `helpers/schema-marks` with the marks it looks for.
-- `redirects-default`: `waitForDelivery: true` leaves an automatic redirect out of `redirects.json` and `redirects.render` until
-  the page is delivered at the new address. Rules of editors, `redirects.lookup` and `redirects.listAuto` do not wait. When
-  the delivery cannot say where the pages lie, the steps answer 503 and the file stays as it is.
+- `redirects-default`: with `waitForDelivery: true`, `redirects.json` and `redirects.render` lead an old address only to one the
+  page is delivered at, and leave the redirect out while there is none. Rules of editors, `redirects.lookup` and
+  `redirects.listAuto` do not wait. When the delivery cannot say where the pages lie, the steps answer 503 and the file
+  stays as it is.
 - `delivery-static`: the step `delivery.deliveredPaths` lets the steps after it ask at which address the files of a page lie,
-  and the event `delivery.pathsChanged` is raised once renders changed that. `contracts` declares the context field
+  and the event `delivery.pathsChanged` is raised once renders changed that, and after a start. `contracts` declares the context field
   `deliveredPaths` between the two.
 - `upgrade`: `redirects/before-delivery` names a project with `delivery-static` and automatic redirects that do not wait for the
   page, which `kestrel check` lists as the boot warning `redirects-before-delivery`.

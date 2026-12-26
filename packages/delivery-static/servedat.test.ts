@@ -68,6 +68,7 @@ interface Options {
   db?: Persistence;
   emit?: (name: string) => Promise<void>;
   withoutEvents?: boolean;
+  localStart?: boolean;
 }
 
 const open: Delivery[] = [];
@@ -75,7 +76,7 @@ afterEach(async () => {
   for (const delivery of open.splice(0)) await delivery.close();
 });
 
-async function harness({ render = "events", redirectedFiles, db = createFakePersistence(), emit, withoutEvents }: Options = {}) {
+async function harness({ render = "events", redirectedFiles, db = createFakePersistence(), emit, withoutEvents, localStart = false }: Options = {}) {
   const { content, put } = fakeContent();
   const blobs = fakeBlobs();
   const raised: unknown[] = [];
@@ -96,7 +97,7 @@ async function harness({ render = "events", redirectedFiles, db = createFakePers
   };
   const logger: Logger = { step() {}, info() {}, error: (message) => void errors.push(message) };
   const config = configSchema.parse({ types: { pages: {} }, precompress: false, sitemap: false, robots: false, dependencies: { render, indexesDelayMs: 40, backoffSeconds: [0] }, ...(redirectedFiles === undefined ? {} : { redirectedFiles }) });
-  const delivery = await createDeliveryStatic(config, { content, site, renderer, blobs, db, logger, ...(withoutEvents === true ? {} : { events }) });
+  const delivery = await createDeliveryStatic(config, { content, site, renderer, blobs, db, logger, localStart, ...(withoutEvents === true ? {} : { events }) });
   open.push(delivery);
   const publish = async (id: string) => expectOk(await delivery.publish("pages", id))[0];
   const servedAt = async (...ids: string[]) => expectOk(await delivery.deliveredPaths(ids.map((docId) => ({ type: "pages", docId, locale: "" }))));
@@ -193,6 +194,16 @@ describe("delivery/static: delivery.pathsChanged", () => {
     await publish("p");
     await expect.poll(() => raised, { timeout: 5000 }).toHaveLength(2);
     expect(errors).toEqual(["delivery/static: delivery.pathsChanged could not be raised and is raised again"]);
+  });
+
+  it.each(["background", "events"] as const)("is raised once after a start that asks for it, but in no local start (%s)", async (render) => {
+    const { delivery, raised } = await harness({ render });
+    const local = await harness({ render, localStart: true });
+    for (const started of [delivery, delivery, local.delivery]) started.announcePathsAfterStart();
+    expect(raised).toEqual([]);
+    await expect.poll(() => raised, { timeout: 5000 }).toEqual([{ coalesceKey: "paths" }]);
+    await new Promise((resolve) => setTimeout(resolve, 120));
+    expect([raised.length, local.raised.length]).toEqual([1, 0]);
   });
 
   it("is left out without an events module", async () => {

@@ -26,7 +26,7 @@ export const configSchema = z
       .array(z.string().regex(/^(\/[A-Za-z0-9._-]+)+$/))
       .default([...DEFAULT_RESERVED_PATHS])
       .describe("Path prefixes no redirect source may match, each the path itself and everything below it; a rule already stored under one is left out of the published list with a log line"),
-    waitForDelivery: z.boolean().default(false).describe("Leaves an automatic redirect out of the published list until the delivery serves its page at the new address, so that the old address goes on answering while a render fails; needs a step that writes `deliveredPaths`, such as `delivery.deliveredPaths`, in front of `redirects.export`, `redirects.skipCurrent` and `redirects.render`"),
+    waitForDelivery: z.boolean().default(false).describe("Publishes an automatic redirect only to an address the delivery serves the page at, so that the old address goes on answering while the render at the new one fails; needs a step that writes `deliveredPaths`, such as `delivery.deliveredPaths`, in front of `redirects.export`, `redirects.skipCurrent` and `redirects.render`"),
   })
   .strict();
 
@@ -246,7 +246,7 @@ export default defineModule({
     },
     export: {
       effect: "write",
-      summary: "Write redirects.json to the blobstore: editor rules first, then automatic ones (adds `redirects: { rules, skipped, skippedRules }` to the result); with waitForDelivery an automatic redirect stays out until its page is delivered at the target",
+      summary: "Write redirects.json to the blobstore: editor rules first, then automatic ones (adds `redirects: { rules, skipped, skippedRules }` to the result); with waitForDelivery an automatic redirect leads to the address its page is delivered at, and stays out while there is none or it is the old one",
       reads: redirects.waitForDelivery ? ["deliveredPaths?"] : [],
       writes: ["result.redirects"],
       extendsOutput: { type: "object", properties: { redirects: { type: "object", properties: { rules: { type: "integer" }, skipped: { type: "array", items: { type: "string" } }, skippedRules: { type: "array", items: SKIPPED_RULE_SCHEMA } }, required: ["rules", "skipped", "skippedRules"] } }, required: ["redirects"] },

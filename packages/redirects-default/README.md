@@ -255,9 +255,9 @@ A pipeline with `redirects.requestRefresh` stops the boot when no module provide
 
 An automatic redirect is recorded when the address changes; the static file at the new address comes with the render
 after it. A host that answers from the stored files and `redirects.json` would send visitors to an address without a page
-in between, and for as long as the render fails. With `waitForDelivery: true` the published list names an automatic
-redirect only once the delivery serves the page at the target. Until then the last stored version goes on answering at
-the old address:
+in between, and for as long as the render fails. With `waitForDelivery: true` the published list redirects an old address
+only to one the delivery serves the page at. Until the render at the new address succeeds, the last stored version goes on
+answering where it lies, and the addresses the page had before lead there:
 
 ```ts
 { use: "@michaelthielemann/kestrel-redirects-default", config: { waitForDelivery: true } }
@@ -280,6 +280,8 @@ definePipeline({ name: "renderRedirects", steps: ["delivery.deliveredPaths", "re
   Keep the pipeline on `redirects.stale` and on the cron too.
 - The rules of editors apply at once, and so does a redirect to a page of a type or a language that is not delivered.
 - When the delivery cannot say where the pages lie, the steps answer 503 and `redirects.json` stays as it is.
+- An automatic redirect whose target would be redirected by another one waits as well, so that two pages that swapped their
+  addresses do not lead to each other.
 - An export and `redirects.render` log how many redirects wait, with the first 20 of them.
 - `redirects.lookup`, `redirects.validate` and `redirects.listAuto` do not wait: a server that renders on request has the
   page at the new address as soon as it is saved.
@@ -325,7 +327,7 @@ on every request.
 | `redirects.lookup` | End the pipeline with { redirect: { to, status } } on an editor rule or an automatic redirect (a moved document's old path); pass through otherwise | `params.path` | `result?` | – | – (ends: { redirect: object }) | – | – | no |
 | `redirects.match` | Answer { matches, skippedRules }: per path in payload.paths the editor rule that redirects it, or null; tests the rules in the payload when it carries them, the stored rules otherwise, and applies the reserved paths, the skipped rows and the matching of redirects.lookup | `payload` | `result` | { paths: string[], rules?: object[] } | { matches: object[], skippedRules: object[], … } | 400 payload.paths is missing, not a list of strings or longer than 1000; the rules in the payload are not a list | – | no |
 | `redirects.coveredPaths` | Answer the paths a stored editor rule redirects, out of payload.paths or else out of result.paths, as result.paths; matches as redirects.match does | `payload`, `result.paths?` | `result` | { paths?: string[], … } | { paths: string[], … } | 400 neither payload.paths nor result.paths is a list of strings, or payload.paths is longer than 1000 | – | no |
-| `redirects.export` | Write redirects.json to the blobstore: editor rules first, then automatic ones (adds `redirects: { rules, skipped, skippedRules }` to the result); with waitForDelivery an automatic redirect stays out until its page is delivered at the target | `deliveredPaths?` | `result.redirects` | – | { redirects: object, … } | 503 the stored rules, the automatic redirects or the delivered addresses could not be read, or the file could not be written; the file stays as it is | – | no |
+| `redirects.export` | Write redirects.json to the blobstore: editor rules first, then automatic ones (adds `redirects: { rules, skipped, skippedRules }` to the result); with waitForDelivery an automatic redirect leads to the address its page is delivered at, and stays out while there is none or it is the old one | `deliveredPaths?` | `result.redirects` | – | { redirects: object, … } | 503 the stored rules, the automatic redirects or the delivered addresses could not be read, or the file could not be written; the file stays as it is | – | no |
 | `redirects.requestRefresh` | Ask for an export of redirects.json: raises redirects.stale; requests that wait in a queue become one run | – | – | – | – | 503 the request could not be stored | – | no |
 | `redirects.skipCurrent` | End the pipeline with { skipped: "current" } while redirects.json holds the list an export would write, so no later step runs, events.emit included; goes on when the file is missing or differs, on the first check of a process, when an automatic redirect changed since the last run with redirects.export after this step, and when another run exported the change | `deliveredPaths?` | `result?` | – | – (ends: { skipped: "current" }) | 503 redirects.json, the automatic redirects or the delivered addresses could not be read | – | no |
 | `redirects.render` | The compiled redirect list (same content as redirects.json) | `deliveredPaths?` | `result` | – | object[] | 503 the stored rules, the automatic redirects or the delivered addresses could not be read | – | no |

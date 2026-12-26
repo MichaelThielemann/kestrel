@@ -341,15 +341,20 @@ describe("delivery/static: dependencies config and the events wiring", () => {
   });
 
   it("refuses a pipeline that stores what a step after delivery.deliveredPaths answers when nothing runs on delivery.pathsChanged", () => {
+    let announced = 0;
     const attach = (effect: "read" | "write", events: Array<{ event: string; pipeline: string }>) => () => {
-      const base = introspection({ pipelines: [{ name: "refreshList", steps: ["delivery.deliveredPaths", "list.export"] }], events, hook: "events/direct" });
+      const base = introspection({ pipelines: [{ name: "refreshList", steps: ["delivery.deliveredPaths", "list.export"] }, { name: "showList", steps: ["list.show"] }], events, hook: "events/direct" });
       const manifest = base.describe();
       const pipelines = manifest.pipelines.map(({ name, steps }) => ({ name, steps: steps.map((step) => (step.name === "list.export" ? { ...step, description: { ...step.description, effect, reads: ["deliveredPaths?"] } } : step)) }));
-      module.attach!(boundaryCast<Delivery>({ render: "background", exportChangedOptions: () => {} }, "host"), { ...base, describe: () => ({ ...manifest, pipelines }) });
+      announced = 0;
+      module.attach!(boundaryCast<Delivery>({ render: "background", exportChangedOptions: () => {}, announcePathsAfterStart: () => void (announced += 1) }, "host"), { ...base, describe: () => ({ ...manifest, pipelines }) });
     };
-    expect(attach("write", [])).toThrow('delivery/static: delivery.deliveredPaths runs in refreshList, but no trigger runs a pipeline on "delivery.pathsChanged"');
+    expect(attach("write", [])).toThrow('delivery/static: delivery.deliveredPaths runs in refreshList, but no trigger runs it on "delivery.pathsChanged"');
+    expect(attach("write", [{ event: "delivery.pathsChanged", pipeline: "showList" }])).toThrow('delivery/static: delivery.deliveredPaths runs in refreshList, but no trigger runs it on "delivery.pathsChanged"');
     expect(attach("write", [{ event: "delivery.pathsChanged", pipeline: "refreshList" }])).not.toThrow();
+    expect(announced).toBe(1);
     expect(attach("read", [])).not.toThrow();
+    expect(announced).toBe(0);
   });
 
   it("refuses a collection in data.collections whose changes run no delivery.markDependents, also in background mode", () => {

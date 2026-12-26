@@ -213,7 +213,7 @@ export default defineModule({
   attach: (instance, kestrel) => {
     instance.addresses = createAddressWait(kestrel, instance.logger);
     checkDataWiring(kestrel, instance);
-    checkPathsWiring(kestrel);
+    if (checkPathsWiring(kestrel)) instance.announcePathsAfterStart();
     if (instance.render === "events") checkEventsWiring(kestrel, instance);
     else instance.exportChangedOptions();
   },

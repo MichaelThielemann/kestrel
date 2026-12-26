@@ -4662,7 +4662,7 @@
             "waitForDelivery": {
               "type": "boolean",
               "default": false,
-              "description": "Leaves an automatic redirect out of the published list until the delivery serves its page at the new address, so that the old address goes on answering while a render fails; needs a step that writes `deliveredPaths`, such as `delivery.deliveredPaths`, in front of `redirects.export`, `redirects.skipCurrent` and `redirects.render`"
+              "description": "Publishes an automatic redirect only to an address the delivery serves the page at, so that the old address goes on answering while the render at the new one fails; needs a step that writes `deliveredPaths`, such as `delivery.deliveredPaths`, in front of `redirects.export`, `redirects.skipCurrent` and `redirects.render`"
             }
           },
           "additionalProperties": false
@@ -23741,7 +23741,7 @@
       "factory": false,
       "description": {
         "effect": "write",
-        "summary": "Write redirects.json to the blobstore: editor rules first, then automatic ones (adds `redirects: { rules, skipped, skippedRules }` to the result); with waitForDelivery an automatic redirect stays out until its page is delivered at the target",
+        "summary": "Write redirects.json to the blobstore: editor rules first, then automatic ones (adds `redirects: { rules, skipped, skippedRules }` to the result); with waitForDelivery an automatic redirect leads to the address its page is delivered at, and stays out while there is none or it is the old one",
         "reads": [
           "deliveredPaths?"
         ],
@@ -43343,7 +43343,7 @@
           "module": "redirects/default",
           "description": {
             "effect": "write",
-            "summary": "Write redirects.json to the blobstore: editor rules first, then automatic ones (adds `redirects: { rules, skipped, skippedRules }` to the result); with waitForDelivery an automatic redirect stays out until its page is delivered at the target",
+            "summary": "Write redirects.json to the blobstore: editor rules first, then automatic ones (adds `redirects: { rules, skipped, skippedRules }` to the result); with waitForDelivery an automatic redirect leads to the address its page is delivered at, and stays out while there is none or it is the old one",
             "reads": [
               "deliveredPaths?"
             ],
@@ -45824,7 +45824,7 @@
           "module": "redirects/default",
           "description": {
             "effect": "write",
-            "summary": "Write redirects.json to the blobstore: editor rules first, then automatic ones (adds `redirects: { rules, skipped, skippedRules }` to the result); with waitForDelivery an automatic redirect stays out until its page is delivered at the target",
+            "summary": "Write redirects.json to the blobstore: editor rules first, then automatic ones (adds `redirects: { rules, skipped, skippedRules }` to the result); with waitForDelivery an automatic redirect leads to the address its page is delivered at, and stays out while there is none or it is the old one",
             "reads": [
               "deliveredPaths?"
             ],
@@ -46335,7 +46335,7 @@
           "module": "redirects/default",
           "description": {
             "effect": "write",
-            "summary": "Write redirects.json to the blobstore: editor rules first, then automatic ones (adds `redirects: { rules, skipped, skippedRules }` to the result); with waitForDelivery an automatic redirect stays out until its page is delivered at the target",
+            "summary": "Write redirects.json to the blobstore: editor rules first, then automatic ones (adds `redirects: { rules, skipped, skippedRules }` to the result); with waitForDelivery an automatic redirect leads to the address its page is delivered at, and stays out while there is none or it is the old one",
             "reads": [
               "deliveredPaths?"
             ],
@@ -53012,7 +53012,7 @@
           "module": "redirects/default",
           "description": {
             "effect": "write",
-            "summary": "Write redirects.json to the blobstore: editor rules first, then automatic ones (adds `redirects: { rules, skipped, skippedRules }` to the result); with waitForDelivery an automatic redirect stays out until its page is delivered at the target",
+            "summary": "Write redirects.json to the blobstore: editor rules first, then automatic ones (adds `redirects: { rules, skipped, skippedRules }` to the result); with waitForDelivery an automatic redirect leads to the address its page is delivered at, and stays out while there is none or it is the old one",
             "reads": [
               "deliveredPaths?"
             ],

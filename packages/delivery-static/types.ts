@@ -254,6 +254,8 @@ export interface Delivery {
   requestIndexes(): Promise<Result<void, DeliveryError>>;
   /** With `dependencies.render: "background"`, asks for every data file about a second later, and for an index export when `unlistedPaths` or the search options differ from those of the last export or a collection has left `data.collections`. */
   exportChangedOptions(): void;
+  /** Raises `delivery.pathsChanged` about a second later, once in a process: the one before may have ended between a render and the event. Does nothing in a local start. */
+  announcePathsAfterStart(): void;
   /** The recovery pass; it also asks for the export of the index files, llms-full.txt, the search index and the data files of a collection, each while its last export failed or used another configuration, other pages or other stored entries, or while a file may hold anything but what that export wrote. The first time in a process it asks for all data files. `undelivered` lists the outputs this pass unpublished because their type or locale is no longer delivered. */
   resumeStale(): Promise<Result<{ released: number; swept: number; dispatched: number; aged: number; orphans: number; undelivered: UndeliveredCount[] }, DeliveryError>>;
   retryStale(): Promise<Result<{ retried: number }, DeliveryError>>;

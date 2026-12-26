@@ -68,18 +68,20 @@ export function checkDataWiring(kestrel: AttachContext, { dataCollections: colle
 }
 
 /**
- * Throws when a pipeline stores what a step after `delivery.deliveredPaths` answers and no trigger runs a pipeline on
- * `delivery.pathsChanged`: what such a step leaves out, because the delivery does not serve it yet, would stay out
- * after the render.
+ * Whether a pipeline stores what a step after `delivery.deliveredPaths` answers. Throws when no trigger runs one of
+ * these on `delivery.pathsChanged`: what such a step leaves out, because the delivery does not serve it yet, would stay
+ * out after the render.
  */
-export function checkPathsWiring(kestrel: AttachContext): void {
+export function checkPathsWiring(kestrel: AttachContext): boolean {
   const { pipelines, triggers } = kestrel.describe();
   const storing = pipelines.filter(({ steps }) => {
     const asked = steps.findIndex(({ name }) => name === "delivery.deliveredPaths");
     return asked !== -1 && steps.slice(asked + 1).some(({ description }) => description.effect === "write" && description.reads.some((read) => read.replace(/\?$/, "") === "deliveredPaths"));
   });
-  if (storing.length === 0 || triggers.events.some(({ event }) => event === PATHS_CHANGED)) return;
-  throw new Error(`delivery/static: delivery.deliveredPaths runs in ${storing.map(({ name }) => name).join(", ")}, but no trigger runs a pipeline on "${PATHS_CHANGED}", so what these pipelines leave out while a page is not delivered would stay out once it is; add the trigger { event: "${PATHS_CHANGED}", pipeline: "refreshRedirects" }, or the pipeline of yours that writes the list`);
+  if (storing.length === 0) return false;
+  const names = storing.map(({ name }) => name);
+  if (triggers.events.some(({ event, pipeline }) => event === PATHS_CHANGED && names.includes(pipeline))) return true;
+  throw new Error(`delivery/static: delivery.deliveredPaths runs in ${names.join(", ")}, but no trigger runs ${names.length === 1 ? "it" : "one of them"} on "${PATHS_CHANGED}", so what is left out of the stored list while a page is not delivered would stay out once it is; add the trigger { event: "${PATHS_CHANGED}", pipeline: "refreshRedirects" }, or name the pipeline of yours that writes the list`);
 }
 
 /** Throws when a step that `dependencies.render: "events"` relies on is not wired, and warns when nothing asks for an index export. */

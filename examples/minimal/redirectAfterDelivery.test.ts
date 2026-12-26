@@ -73,7 +73,7 @@ describe.each([["direct", false], ["queue", true]] as const)("a static host with
     await until(dir, { "/old/b": to("/new/b"), "/new/b": page("b") });
   });
 
-  it("follows a page that moved twice only once the last address is delivered", async () => {
+  it("leads to the address a page that moved twice is still delivered at", async () => {
     const failing = new Set(["/c2", "/c3"]);
     const { dir, site: running } = await site(failing);
     const id = await running.create("c1");
@@ -81,7 +81,23 @@ describe.each([["direct", false], ["queue", true]] as const)("a static host with
     await running.run("updatePage", { id, payload: { slug: "c2" } });
     await running.run("updatePage", { id, payload: { slug: "c3" } });
     await settled();
-    expect([staticAnswer(dir, "/c1"), staticAnswer(dir, "/c2"), staticAnswer(dir, "/c3")]).toEqual([page("c1"), gone, gone]);
+    expect([staticAnswer(dir, "/c1"), staticAnswer(dir, "/c2"), staticAnswer(dir, "/c3")]).toEqual([page("c1"), to("/c1"), gone]);
+
+    failing.clear();
+    await running.run("publishPage", { payload: { id } });
+    await until(dir, { "/c1": to("/c3"), "/c2": to("/c3"), "/c3": page("c1") });
+  });
+
+  it("leads the first address to the second while the render at the third fails", async () => {
+    const failing = new Set(["/c3"]);
+    const { dir, site: running } = await site(failing);
+    const id = await running.create("c1");
+    await until(dir, { "/c1": page("c1") });
+    await running.run("updatePage", { id, payload: { slug: "c2" } });
+    await until(dir, { "/c1": to("/c2"), "/c2": page("c1") });
+    await running.run("updatePage", { id, payload: { slug: "c3" } });
+    await settled();
+    expect([staticAnswer(dir, "/c1"), staticAnswer(dir, "/c2"), staticAnswer(dir, "/c3")]).toEqual([to("/c2"), page("c1"), gone]);
 
     failing.clear();
     await running.run("publishPage", { payload: { id } });
@@ -160,7 +176,7 @@ describe.each([["direct", false], ["queue", true]] as const)("a static host with
     expect(staticAnswer(dir, "/old")).toEqual(to("/other"));
   });
 
-  it("has the redirect after a restart when the process ended between the move and the render", async () => {
+  async function killedWhileMoving(at: "render" | "delivered"): Promise<{ dir: string; id: string }> {
     const dir = tempDir("kestrel-redirect-after-crash-");
     const first = await booted({ dir, queued });
     const id = await first.create("old");
@@ -169,12 +185,24 @@ describe.each([["direct", false], ["queue", true]] as const)("a static host with
     await first.kestrel.stop();
     running.splice(0);
 
-    const child = spawn(process.execPath, ["--no-warnings", PROCESS, dir, queued ? "queue" : "direct", id, "new"], { stdio: "inherit" });
+    const child = spawn(process.execPath, ["--no-warnings", PROCESS, dir, queued ? "queue" : "direct", id, "new", at], { stdio: "inherit" });
     const signal = await new Promise<NodeJS.Signals | null>((resolve, reject) => {
       child.on("error", reject);
       child.on("close", (_code, ended) => resolve(ended));
     });
     expect(signal).toBe("SIGKILL");
+    return { dir, id };
+  }
+
+  it("has the redirect after a restart when the process ended between the render and the news of it", async () => {
+    const { dir } = await killedWhileMoving("delivered");
+    expect([staticAnswer(dir, "/old"), staticAnswer(dir, "/new")]).toEqual([gone, page("old")]);
+    await booted({ dir, queued });
+    await until(dir, { "/old": to("/new"), "/new": page("old") });
+  }, 30_000);
+
+  it("has the redirect after a restart when the process ended between the move and the render", async () => {
+    const { dir, id } = await killedWhileMoving("render");
     expect(staticAnswer(dir, "/old")).toEqual(page("old"));
 
     const restarted = await booted({ dir, queued });

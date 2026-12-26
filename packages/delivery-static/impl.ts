@@ -32,6 +32,7 @@ export async function createDeliveryStatic(config: Config, deps: DeliveryDeps, n
   const leftovers = await rt.datafiles.leftovers();
   await rt.datafiles.warnAboutPages();
   let startExport: NodeJS.Timeout | undefined;
+  let startPaths: NodeJS.Timeout | undefined;
 
   const requestOutdated = async (rowsSwept: boolean, requested: ReadonlySet<string> = new Set()): Promise<ReadonlySet<string>> => {
     const outdated = await rt.exportfiles.outdated(rowsSwept);
@@ -205,6 +206,13 @@ export async function createDeliveryStatic(config: Config, deps: DeliveryDeps, n
       }, Math.max(START_EXPORT_DELAY_MS, dependencies.indexesDelayMs));
       startExport.unref();
     },
+    announcePathsAfterStart() {
+      if (deps.localStart === true || startPaths !== undefined) return;
+      startPaths = setTimeout(() => {
+        if (!state.stopping) void rt.scheduler.announcePaths().then(logged("could not announce after the start that a page may be served at another address, so a redirect to it waits for the next recovery pass", {}));
+      }, START_EXPORT_DELAY_MS);
+      startPaths.unref();
+    },
     async resumeStale() {
       const settled = await rt.copies.settleCopies();
       if (isErr(settled)) logger.error("delivery/static: could not settle the precompressed copies, the next recovery pass tries again", errorData(settled.error));
@@ -312,6 +320,7 @@ export async function createDeliveryStatic(config: Config, deps: DeliveryDeps, n
       await rt.mediachanges.flush();
       state.stopping = true;
       clearTimeout(startExport);
+      clearTimeout(startPaths);
       await state.loop?.stop();
     },
   };
