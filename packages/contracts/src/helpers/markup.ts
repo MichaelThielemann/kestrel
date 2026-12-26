@@ -7,6 +7,13 @@ import { failure, type KestrelError } from "../errors.ts";
  */
 export const MARKUP_DEPTH_LIMIT = 512;
 
+/** The value `details.reason` takes for a text or a file over {@link MARKUP_DEPTH_LIMIT}, with the situation it stands for. */
+export const MARKUP_REASONS = {
+  "markup-too-deep": "a text or a file has more elements inside each other than are read",
+} as const;
+
+export type MarkupReason = keyof typeof MARKUP_REASONS;
+
 /** Thrown while a text or a file is read whose elements stand deeper inside each other than {@link MARKUP_DEPTH_LIMIT}. */
 export class MarkupTooDeep extends Error {
   /** The JSON Pointer to the text inside the value that was read, empty for the value itself. */
@@ -22,21 +29,23 @@ export class MarkupTooDeep extends Error {
 /** Counts the elements a parser has open. */
 export interface NestingGuard {
   /** It opened one. Throws {@link MarkupTooDeep} for the first one below {@link MARKUP_DEPTH_LIMIT}. */
-  onOpenTag: () => void;
-  /** It closed one. */
-  onCloseTag: () => void;
+  onOpenTag: (name: string) => void;
+  /**
+   * It closed one. Counts only for the element that was opened last: `sanitize-html` also reports the end of a tag that is
+   * cut off at the end of an `<iframe>`, although it never reported its start.
+   */
+  onCloseTag: (name: string) => void;
 }
 
 /** A {@link NestingGuard} for reading one text once, with the names `sanitize-html` gives these options. */
 export function nestingGuard(): NestingGuard {
-  let open = 0;
+  const open: string[] = [];
   return {
-    onOpenTag() {
-      open += 1;
-      if (open > MARKUP_DEPTH_LIMIT) throw new MarkupTooDeep();
+    onOpenTag(name) {
+      if (open.push(name) > MARKUP_DEPTH_LIMIT) throw new MarkupTooDeep();
     },
-    onCloseTag() {
-      open -= 1;
+    onCloseTag(name) {
+      if (open.at(-1) === name) open.pop();
     },
   };
 }
@@ -48,7 +57,7 @@ export function nestingGuard(): NestingGuard {
  */
 export function tooDeepFailure(effect: string, place: { field: string; path: string }, hint?: string): KestrelError<"VALIDATION"> {
   return failure("VALIDATION", `${effect}, because more than ${MARKUP_DEPTH_LIMIT} of its elements stand inside each other, and reading it could keep the server busy`, {
-    details: { reason: "markup-too-deep", ...place, depth: MARKUP_DEPTH_LIMIT + 1, limit: MARKUP_DEPTH_LIMIT },
+    details: { reason: "markup-too-deep" satisfies MarkupReason, ...place, depth: MARKUP_DEPTH_LIMIT + 1, limit: MARKUP_DEPTH_LIMIT },
     ...(hint === undefined ? {} : { hint }),
   });
 }
@@ -145,9 +154,25 @@ const ENDS_ANY_TAG = `>">'>`;
 
 /**
  * The element whose start tag is cut off at the end of `text`, such as `a` in `<a href="/x>link</a>`: a parser drops
- * everything from there on. `opens` lists the elements a parser opens in a text, `opened` is how many it opened in `text`.
+ * everything from there on. `opened` is how many elements it opened in `text`. `read` reads a text as `text` was read, with
+ * every option that decides which elements open, and is stopped with a thrown error at the one that is cut off, so it never
+ * has more open than it had in `text`, and that one.
  */
-export function cutOffElement(text: string, opened: number, opens: (text: string) => readonly string[]): string | undefined {
+export function cutOffElement(text: string, opened: number, read: (text: string, onOpenTag: (name: string) => void) => unknown): string | undefined {
   if ((text.match(TAG_START)?.length ?? 0) <= opened) return undefined;
-  return opens(text + ENDS_ANY_TAG)[opened];
+  const found = new Error("the element that is cut off");
+  let left = opened;
+  let element: string | undefined;
+  try {
+    read(text + ENDS_ANY_TAG, (name) => {
+      if (left === 0) {
+        element = name;
+        throw found;
+      }
+      left -= 1;
+    });
+  } catch (thrown) {
+    if (thrown !== found) throw thrown;
+  }
+  return element;
 }

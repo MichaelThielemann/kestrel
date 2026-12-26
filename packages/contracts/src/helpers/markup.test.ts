@@ -47,13 +47,19 @@ describe("helpers/markup", () => {
 
   it("asks the parser for a tag that is cut off only when the text has more tags than it opened", () => {
     const asked: string[] = [];
-    const opens = (names: string[]) => (text: string) => {
+    const opens = (names: string[]) => (text: string, onOpenTag: (name: string) => void) => {
       asked.push(text);
-      return names;
+      for (const name of names) onOpenTag(name);
     };
     expect(cutOffElement("a <b>c</b> < 3", 1, opens([]))).toBeUndefined();
     expect(asked).toEqual([]);
     expect(cutOffElement("<b>a</b><I title='", 1, opens(["b", "I"]))).toBe("I");
+    expect(cutOffElement("<b>a</b><i><u", 1, (_text, onOpenTag) => {
+      onOpenTag("b");
+      onOpenTag("i");
+      throw new Error("it read on");
+    })).toBe("i");
+    expect(() => cutOffElement("<b", 0, () => { throw new Error("it cannot be read"); })).toThrow("it cannot be read");
     expect(cutOffElement("<!-- <b> -->", 0, opens([]))).toBeUndefined();
     expect(asked).toHaveLength(2);
   });

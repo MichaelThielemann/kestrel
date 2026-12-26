@@ -418,7 +418,10 @@ function namesOf(attribs: sanitizeHtml.Attributes): string[] {
   return Object.entries(attribs).flatMap(([name, value]) => ((name === "style" ? isCarriedOver(value) : value === "" && KEPT_ATTRIBUTES.has(name)) ? [] : [name]));
 }
 
-const PARSER = { lowerCaseTags: false, lowerCaseAttributeNames: false };
+const READING = {
+  nonTextTags: ["script", "style", "textarea", "option", "xmp", "foreignObject"],
+  parser: { lowerCaseTags: false, lowerCaseAttributeNames: false },
+};
 
 function options(sheet: StyleSheet, tally: MarkupTally, copies: StyleCopies): sanitizeHtml.IOptions {
   let hasRoot = false;
@@ -426,7 +429,6 @@ function options(sheet: StyleSheet, tally: MarkupTally, copies: StyleCopies): sa
     allowedTags: ALLOWED_TAGS,
     allowedAttributes: { "*": ALLOWED_ATTRIBUTES },
     allowedSchemes: [],
-    nonTextTags: ["script", "style", "textarea", "option", "xmp", "foreignObject"],
     transformTags: {
       "*": (tagName, attribs) => {
         const stored = dropExternalReferences(tagName, withDeclaredStyles(attribs, sheet, copies));
@@ -435,14 +437,8 @@ function options(sheet: StyleSheet, tally: MarkupTally, copies: StyleCopies): sa
         return stored;
       },
     },
-    parser: PARSER,
+    ...READING,
   };
-}
-
-function opensIn(svg: string): string[] {
-  const opened: string[] = [];
-  sanitizeHtml(svg, { allowedTags: [], onOpenTag: (tagName) => void opened.push(tagName), parser: PARSER });
-  return opened;
 }
 
 /**
@@ -464,7 +460,7 @@ export function cleanSvg(file: string, maxBytes = DEFAULT_MAX_BYTES): { svg: str
   const cleaned = sanitizeHtml(svg, {
     ...options(sheet, tally, copies),
     onOpenTag: (tagName) => {
-      nesting.onOpenTag();
+      nesting.onOpenTag(tagName);
       opened += 1;
       if (tagName !== "style" || unreadStyles > 0) tally.opened(tagName);
       if (tagName === "style") unreadStyles -= 1;
@@ -473,7 +469,7 @@ export function cleanSvg(file: string, maxBytes = DEFAULT_MAX_BYTES): { svg: str
   }).trim();
   const start = cleaned.indexOf("<svg");
   if (start === -1) throw new Error("sanitize/svg: no svg root element");
-  const cutOff = cutOffElement(svg, opened, opensIn);
+  const cutOff = cutOffElement(svg, opened, (text, onOpenTag) => sanitizeHtml(text, { allowedTags: [], ...READING, onOpenTag }));
   return { svg: cleaned.slice(start), removed: [...tally.parts(), ...(cutOff === undefined ? [] : [{ element: cutOff, count: 1 }])] };
 }
 

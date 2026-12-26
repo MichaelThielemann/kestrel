@@ -337,7 +337,7 @@ values it corrected, and the pipelines that do not say it),
 alone, in a value of any depth or in the body of a request, without the two characters no text column holds),
 `helpers/markup` (`tallyMarkup`, `cutOffElement`, `markupLoss`, `mergedMarkupLoss`, `MARKUP_LIMIT`, `MARKUP_NAME_LENGTH` — what a
 sanitizer took out of a text, by the names of the elements and attributes and their number; `nestingGuard`,
-`MARKUP_DEPTH_LIMIT`, `MarkupTooDeep`, `tooDeepFailure` — how deep elements may nest before reading them is stopped),
+`MARKUP_DEPTH_LIMIT`, `MarkupTooDeep`, `tooDeepFailure`, `MARKUP_REASONS` — how deep elements may nest before reading them is stopped),
 `helpers/text-characters` (`controlCharactersIn`, `withoutControlCharacters`, `unstorableCharactersIn`,
 `withoutUnstorableCharacters`, `maskUnstorableCharacters`, `removedCharacters`, `REMOVED_LIMIT` — the control characters of a
 text and the two among them no text column holds, with their positions),

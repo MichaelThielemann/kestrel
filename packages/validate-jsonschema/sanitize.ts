@@ -38,12 +38,6 @@ export interface CleanedHtml {
 const ALLOWED_ON_EVERY = HTML_ALLOWED_ATTRIBUTES["*"] ?? [];
 const ALLOWED_ON = new Map(HTML_ALLOWED_TAGS.map((tag) => [tag, new Set([...ALLOWED_ON_EVERY, ...(HTML_ALLOWED_ATTRIBUTES[tag] ?? [])])]));
 
-function opensIn(html: string): string[] {
-  const opened: string[] = [];
-  sanitizeHtml(html, { allowedTags: [], onOpenTag: (tagName) => void opened.push(tagName) });
-  return opened;
-}
-
 interface Corrections {
   changes: Set<CorrectionChange>;
   removed: Set<string>;
@@ -71,7 +65,7 @@ export function cleanHtml(html: string, keepsAddresses = false): CleanedHtml {
   const cleaned = sanitizeHtml(html, {
     ...HTML_ALLOWLIST,
     onOpenTag: (tagName) => {
-      nesting.onOpenTag();
+      nesting.onOpenTag(tagName);
       opened += 1;
       tally.opened(tagName);
     },
@@ -86,7 +80,7 @@ export function cleanHtml(html: string, keepsAddresses = false): CleanedHtml {
       },
     },
   });
-  const cutOff = cutOffElement(html, opened, opensIn);
+  const cutOff = cutOffElement(html, opened, (text, onOpenTag) => sanitizeHtml(text, { allowedTags: [], onOpenTag }));
   const { changes, removed } = addresses;
   const corrected = changes.size === 0 ? undefined : { changes: CORRECTION_CHANGES.filter((change) => changes.has(change)), removed: [...removed].slice(0, REMOVED_LIMIT) };
   return { html: cleaned, removed: tally.parts(), ...(corrected === undefined ? {} : { addresses: corrected }), ...(cutOff === undefined ? {} : { cutOff }) };
