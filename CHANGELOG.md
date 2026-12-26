@@ -987,7 +987,9 @@ section and later are checked against the rule reference.
   `movedFilesSeconds: 0`; a front server that fetches the list less often than every 120 seconds raises it.
   Upgrade rule: none, by hand
 - `media-default`: a file name keeps the letters, marks and digits of every script, so `фото.jpg` is stored as it is and
-  no longer as `jpg`; Latin letters are still spelled in ASCII. The `path` of an item holds such a name percent-encoded, a
+  no longer as `jpg`. As before, `ä`, `ö`, `ü`, `ß`, `æ`, `œ`, `ø` and `ł` are spelled out and the accents of other Latin
+  letters are dropped where a letter is made of a base letter and accents; any other Latin letter, such as `đ`, `ı` or `ﬁ`,
+  now stays as it is instead of becoming `-`. The `path` of an item holds such a name percent-encoded, a
   name is cut at 200 bytes between two characters, and `media.uploadWithId` and `media.planImport` take `body.filename`,
   the name of the item. A host or a check of yours that expects ASCII names has to accept these. Names already stored do
   not change.

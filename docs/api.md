@@ -228,7 +228,7 @@ without Nuxt: [`../examples/h3`](../examples/h3).
   document in the answer then holds it. `changes` holds one or more of
   `edge-white-space`, `control-characters`, `unicode-form` (a name was put in Unicode NFC), `address-form` (a slash
   added at the start or removed at the end of an address inside the site, an empty part of a folder name removed, or a
-  file name put in letters, marks and digits, `.`, `_` and `-`, its Latin letters spelled in ASCII, with the extension of
+  file name put in letters, marks and digits, `.`, `_` and `-`, `ä`, `ö`, `ü`, `ß`, `æ`, `œ`, `ø` and `ł` spelled out and other accents of Latin letters dropped, with the extension of
   its type) and `shortened` (a part of a file name was lost: what it has over 200 bytes in that form was cut off in front
   of its extension) and `disallowed-markup` (cleaning took something out of HTML or
   SVG, see [below](#removed-markup)). Most uploads have an `address-form`; an upload of several

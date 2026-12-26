@@ -16,7 +16,7 @@ export function uploadedFile(sent: string, n: number, item: Pick<MediaItem, "con
 
 /** How the name of an item taken over under the `filename` that was `sent` differs from it. */
 export function takenFile(sent: string): CorrectedAt {
-  return { path: pointerTo("files", 0, "filename"), sent: { field: "filename", value: sent }, ...correctFileName(sent) };
+  return { path: pointerTo("filename"), sent: { field: "filename", value: sent }, ...correctFileName(sent) };
 }
 
 /** `ctx` with the names of an upload noted. Those that lost a part come first: an answer names a limited number of them, and most uploads only have their name formed. */

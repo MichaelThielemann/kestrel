@@ -13,9 +13,9 @@ const NOT_TAKEN = /(?:[^\p{L}\p{M}\p{N}._-]|\p{Default_Ignorable_Code_Point})+/g
 const LOOSE_MARKS = /(?<![\p{L}\p{M}\p{N}])\p{M}+/gu;
 
 function formed(filename: string, cap: Cap): string {
-  const spelled = transliterate(fileNameOf(filename)).trim().replace(NOT_TAKEN, "-").replace(LOOSE_MARKS, "");
-  const named = spelled.replace(/^[.-]+/, "");
-  const extension = extensionIn(spelled);
+  const replaced = transliterate(fileNameOf(filename)).trim().replace(NOT_TAKEN, "-");
+  const named = replaced.replace(LOOSE_MARKS, "").replace(/^[.-]+/, "");
+  const extension = extensionIn(replaced);
   const cleaned = extension !== "" && named === extension.slice(1) ? `file${extension}` : named;
   return cap(cleaned === "" ? "file" : cleaned).replace(/\.meta\.json$/i, "-meta.json");
 }
@@ -35,7 +35,9 @@ function corrected(sent: string, uncut: string, stored: string): CorrectedValue 
   const changes: CorrectionChange[] = [];
   if (readable !== readable.trim()) changes.push("edge-white-space");
   if (removed.length > 0) changes.push("control-characters");
-  if (uncut !== readable.trim()) changes.push("address-form");
+  const composed = readable.trim().normalize("NFC");
+  if (composed !== readable.trim()) changes.push("unicode-form");
+  if (uncut !== composed) changes.push("address-form");
   if (stored !== uncut) changes.push("shortened");
   return { value: stored, changes, ...(removed.length === 0 ? {} : { removed }) };
 }

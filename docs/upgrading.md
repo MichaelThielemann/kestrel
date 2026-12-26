@@ -968,7 +968,10 @@ move, and are public until then. A script or a check of yours that expects the o
 
 A file name keeps the letters, marks and digits of every script; 6.x replaced every other than an ASCII one. An upload
 of `фото.jpg` is stored and published as `фото.jpg`, and the `path` of the item holds it percent-encoded. A check of yours
-that expects file names of `[A-Za-z0-9._-]` accepts other letters now. Stored names and addresses do not change. An item
+that expects file names of `[A-Za-z0-9._-]` accepts other letters now. A proxy or bucket rule in front of the media that
+allows only those, such as an nginx `map` or `location` on `^/media/[^/]+/[A-Za-z0-9._-]+$`, answers `404` for a new name
+such as `фото.jpg`: let the last segment be any run without `/`, as `^/media/[^/]+/[^/]+$` does. nginx matches such a
+rule against the decoded address, a bucket or CDN rule may see the percent-encoded one, so it has to admit `%` as well. Stored names and addresses do not change. An item
 a 5.x release stored is renamed by the storage migration by the same rule.
 
 ### delivery-static: outputs of removed types and locales go offline

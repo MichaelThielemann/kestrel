@@ -225,7 +225,7 @@ describe("transfer/default importing names and addresses that are stored in anot
     expect((await report()).find(({ area }) => area === "media")).toMatchObject({
       outcome: "created",
       failure: null,
-      notes: [{ reason: "corrected", document: ITEM, field: "filename", value: filename, written, path: "/files/0/filename", changes: ["control-characters", "address-form", "shortened"], removed: ["U+0007"] }, { reason: "corrected", document: ITEM, field: "folder" }],
+      notes: [{ reason: "corrected", document: ITEM, field: "filename", value: filename, written, path: "/filename", changes: ["control-characters", "address-form", "shortened"], removed: ["U+0007"] }, { reason: "corrected", document: ITEM, field: "folder" }],
     });
     expect(await run("getMedia", { params: { id: ITEM } })).toMatchObject({ filename: written });
     expect((await (await checked(booted, user, transferFile({ filename }))).report()).find(({ area }) => area === "media")).toMatchObject({ check: "unchanged" });
@@ -250,7 +250,7 @@ describe("transfer/default importing names and addresses that are stored in anot
     ]);
     expect(entries.find(({ area }) => area === "media")?.notes).toEqual([
       { reason: "corrected", document: ITEM, field: "file", path: "/files/0", changes: ["disallowed-markup"], markup: markup({ element: "rect", attribute: "onload", count: 1 }) },
-      { reason: "corrected", document: ITEM, field: "filename", value: "a plan.svg", written: "a-plan.svg", path: "/files/0/filename", changes: ["address-form"] },
+      { reason: "corrected", document: ITEM, field: "filename", value: "a plan.svg", written: "a-plan.svg", path: "/filename", changes: ["address-form"] },
       { reason: "corrected", document: ITEM, field: "folder", value: " plans //2026", written: "plans/2026", path: "/folder", changes: ["edge-white-space", "address-form"] },
     ]);
     expect(JSON.stringify(entries)).not.toContain("steal");
