@@ -1,5 +1,10 @@
-import { declaresType, isSchemaNode, resolveSchema, typeTag, type SchemaNode } from "@michaelthielemann/kestrel-contracts/helpers/json-schema";
+import { isSchemaNode, type SchemaNode } from "@michaelthielemann/kestrel-contracts/helpers/json-schema";
 import { isMediaTypePattern, mediaTypeEssence } from "@michaelthielemann/kestrel-contracts/helpers/mediaType";
+import { REFERENCE_MARKS } from "@michaelthielemann/kestrel-contracts/helpers/schema-marks";
+import { schemaWalk, unreadMarksText, type Judge, type ValuePath } from "@michaelthielemann/kestrel-contracts/helpers/schema-walk";
+import { matchesPattern } from "./patterns.ts";
+
+export type { ValuePath } from "@michaelthielemann/kestrel-contracts/helpers/schema-walk";
 
 /** The JSON Schema keyword that marks a string position as holding an id of a references target. */
 export const REF_KEYWORD = "x-kestrel-ref";
@@ -15,9 +20,6 @@ export interface SchemaRef {
   target: string;
   id: string;
 }
-
-/** Where a marked id sits in a json field value: the keys and indexes from the value's root. */
-export type ValuePath = ReadonlyArray<string | number>;
 
 /** A marked id and the position it was found at. */
 export interface SchemaRefAt extends SchemaRef {
@@ -36,59 +38,17 @@ function acceptList(value: unknown): readonly string[] {
   return Array.isArray(value) ? value.filter((pattern): pattern is string => typeof pattern === "string") : [];
 }
 
-const WALKED_KEYWORDS = new Set(["$ref", "$defs", "definitions", "oneOf", "anyOf", "allOf", "properties", "additionalProperties", "items", "type", "const", REF_KEYWORD]);
-const NAME_MAPS = new Set(["$defs", "definitions", "properties"]);
+const WALKED_KEYWORDS = new Set(["$id", "$anchor", "$dynamicAnchor", "$ref", "$defs", "definitions", "oneOf", "anyOf", "allOf", "properties", "patternProperties", "additionalProperties", "prefixItems", "items", "type", "const", REF_KEYWORD]);
+const NAME_MAPS = new Set(["$defs", "definitions", "properties", "patternProperties"]);
 
-function list(value: unknown): unknown[] {
-  return Array.isArray(value) ? value : [];
-}
-
-function branches(root: SchemaNode, candidates: unknown[], value: unknown): unknown[] {
-  const resolved = candidates.map((candidate) => ({ candidate, schema: resolveSchema(root, candidate) }));
-  const tag = isSchemaNode(value) ? value.type : undefined;
-  return resolved
-    .filter(({ schema }) => {
-      if (schema === undefined) return false;
-      const own = typeTag(schema);
-      if (own !== undefined) return own === tag;
-      return schema.type === undefined || declaresType(schema, value);
-    })
-    .map(({ candidate }) => candidate);
-}
-
-function walk(root: SchemaNode, schema: unknown, value: unknown, path: ValuePath, out: SchemaRefAt[], seen: Set<unknown>): void {
-  if (seen.has(schema)) return;
-  seen.add(schema);
-  const s = resolveSchema(root, schema);
-  if (!s) return;
-  if (seen.has(s) && s !== schema) return;
-  seen.add(s);
-  const target = s[REF_KEYWORD];
-  if (typeof value === "string" && typeof target === "string" && target !== "" && value !== "") {
-    out.push(Object.hasOwn(s, ACCEPT_KEYWORD) ? { target, id: value, path, accept: acceptList(s[ACCEPT_KEYWORD]) } : { target, id: value, path });
-  }
-  for (const member of list(s.allOf)) walk(root, member, value, path, out, seen);
-  for (const union of [s.oneOf, s.anyOf]) {
-    for (const branch of branches(root, list(union), value)) walk(root, branch, value, path, out, seen);
-  }
-  if (Array.isArray(value)) {
-    if (s.items !== undefined) for (const [index, item] of value.entries()) walk(root, s.items, item, [...path, index], out, new Set());
-    return;
-  }
-  if (isSchemaNode(value)) {
-    const properties = isSchemaNode(s.properties) ? s.properties : {};
-    for (const [key, child] of Object.entries(value)) {
-      const childSchema = properties[key] ?? (isSchemaNode(s.additionalProperties) ? s.additionalProperties : undefined);
-      if (childSchema !== undefined) walk(root, childSchema, child, [...path, key], out, new Set());
-    }
-  }
+function nearest(judge: Judge, keyword: string): unknown {
+  return judge.find((node) => Object.hasOwn(node, keyword))?.[keyword];
 }
 
 /**
  * Every non-empty string in `value` whose position in `schema` carries `"x-kestrel-ref": "<target>"`, deduped.
- * The walk follows local `$ref`s (a marker next to a `$ref` counts), every `allOf` member, every `oneOf`/`anyOf`
- * branch that fits the value (by its `type` const, else by its `type`), `properties`, `additionalProperties` and
- * `items`. It errs towards finding an id: a branch without `type` is walked for any value.
+ * The walk is `mapStrings` of `kestrel-contracts/helpers/schema-walk`; a marker next to a `$ref` wins over one at its
+ * target. It errs towards finding an id: every branch of a union the value can match is walked.
  */
 export function collectSchemaRefs(schema: Record<string, unknown>, value: unknown): SchemaRef[] {
   const out = new Map<string, SchemaRef>();
@@ -96,90 +56,86 @@ export function collectSchemaRefs(schema: Record<string, unknown>, value: unknow
   return [...out.values()];
 }
 
-/** Every position `collectSchemaRefs` finds an id at, in walk order, one entry per visit and not deduped. */
+/** Every position `collectSchemaRefs` finds an id at, in walk order, one entry per schema that marks it and not deduped. */
 export function schemaRefPositions(schema: Record<string, unknown>, value: unknown): SchemaRefAt[] {
   const out: SchemaRefAt[] = [];
-  walk(schema, schema, value, [], out, new Set());
+  schemaWalk(schema, matchesPattern).mapStrings(value, (id, judges, path) => {
+    for (const judge of id === "" ? [] : judges) {
+      const target = nearest(judge, REF_KEYWORD);
+      if (typeof target !== "string" || target === "") continue;
+      const accept = nearest(judge, ACCEPT_KEYWORD);
+      out.push({ target, id, path, ...(accept === undefined ? {} : { accept: acceptList(accept) }) });
+    }
+    return id;
+  });
   return out;
 }
 
-/** The keywords of `schema` that decide what `collectSchemaRefs` finds, dropping annotations and validation-only keywords. */
-export function walkedProjection(schema: unknown): unknown {
-  if (Array.isArray(schema)) return schema.map(walkedProjection);
+function walkedKeywords(schema: unknown): unknown {
+  if (Array.isArray(schema)) return schema.map(walkedKeywords);
   if (!isSchemaNode(schema)) return schema;
   const out: SchemaNode = {};
   for (const [key, value] of Object.entries(schema)) {
     if (!WALKED_KEYWORDS.has(key)) continue;
-    out[key] = NAME_MAPS.has(key) && isSchemaNode(value) ? Object.fromEntries(Object.entries(value).map(([name, child]) => [name, walkedProjection(child)])) : walkedProjection(value);
+    out[key] = NAME_MAPS.has(key) && isSchemaNode(value) ? Object.fromEntries(Object.entries(value).map(([name, child]) => [name, walkedKeywords(child)])) : walkedKeywords(value);
   }
   return out;
 }
 
-function pointerPart(key: string): string {
-  return key.replaceAll("~", "~0").replaceAll("/", "~1");
+/** The keywords of every node `collectSchemaRefs` visits in `schema` that decide what it finds, by place, dropping annotations and validation-only keywords. */
+export function walkedProjection(schema: Record<string, unknown>): Record<string, unknown> {
+  return Object.fromEntries(
+    schemaWalk(schema, matchesPattern)
+      .nodes()
+      .map(({ node, place }) => [place, walkedKeywords(node)]),
+  );
 }
 
-function refTarget(root: SchemaNode, ref: string): unknown {
-  return ref
-    .slice(2)
-    .split("/")
-    .map((part) => part.replaceAll("~1", "/").replaceAll("~0", "~"))
-    .reduce<unknown>((node, key) => (isSchemaNode(node) ? node[key] : undefined), root);
+function patternProblems(schema: Record<string, unknown>): string[] {
+  return schemaWalk(schema, matchesPattern)
+    .nodes()
+    .flatMap(({ node, place }) =>
+      Object.keys(isSchemaNode(node.patternProperties) ? node.patternProperties : {}).flatMap((pattern) => {
+        try {
+          matchesPattern(pattern, "");
+          return [];
+        } catch (cause) {
+          return [`the pattern ${JSON.stringify(pattern)} of patternProperties at ${place} does not compile: ${cause instanceof Error ? cause.message : String(cause)}; write it in RE2 syntax`];
+        }
+      }),
+    );
 }
 
-function eachAccept(root: SchemaNode, node: unknown, pointer: string, visit: (node: SchemaNode, pointer: string) => void, seen: Set<unknown>): void {
-  if (!isSchemaNode(node) || seen.has(node)) return;
-  seen.add(node);
-  if (Object.hasOwn(node, ACCEPT_KEYWORD)) visit(node, pointer);
-  if (typeof node.$ref === "string" && node.$ref.startsWith("#/")) eachAccept(root, refTarget(root, node.$ref), node.$ref, visit, seen);
-  for (const key of NAME_MAPS) {
-    const map = node[key];
-    if (isSchemaNode(map)) for (const [name, child] of Object.entries(map)) eachAccept(root, child, `${pointer}/${key}/${pointerPart(name)}`, visit, seen);
-  }
-  for (const key of ["allOf", "oneOf", "anyOf"]) for (const [index, child] of list(node[key]).entries()) eachAccept(root, child, `${pointer}/${key}/${index}`, visit, seen);
-  for (const key of ["items", "additionalProperties"]) eachAccept(root, node[key], `${pointer}/${key}`, visit, seen);
+/** Why the ids `schema` marks cannot all be found: a marker where the walk never looks, and a pattern of `patternProperties` that does not compile. */
+export function markProblems(schema: Record<string, unknown>): string[] {
+  const unread = schemaWalk(schema, matchesPattern).unread(REFERENCE_MARKS);
+  return [...patternProblems(schema), ...(unread.length === 0 ? [] : [unreadMarksText(unread)])];
 }
 
 /**
- * Every `x-kestrel-accept` in `schema`, under a keyword or a local `$ref` the walk follows, that cannot work: one that is not a
+ * Every `x-kestrel-accept` in `schema`, under a keyword or a `$ref` the walk follows, that cannot work: one that is not a
  * non-empty list of {@link isAcceptPattern} patterns, one without an `x-kestrel-ref` next to it (after `$ref`s),
  * and one whose marker names a target `mediaTarget` answers `false` for. A target it answers `undefined` for is
  * not configured, and its marker is ignored like the ids it marks.
  */
 export function acceptProblems(schema: Record<string, unknown>, mediaTarget: (target: string) => boolean | undefined): string[] {
-  const out: string[] = [];
-  eachAccept(
-    schema,
-    schema,
-    "#",
-    (node, pointer) => {
-      const patterns = node[ACCEPT_KEYWORD];
-      const target = (resolveSchema(schema, node) ?? node)[REF_KEYWORD];
-      const where = `${ACCEPT_KEYWORD} at ${pointer}`;
-      if (!Array.isArray(patterns) || patterns.length === 0 || !patterns.every((pattern) => typeof pattern === "string" && isAcceptPattern(pattern))) {
-        out.push(`${where} must be a non-empty list of media type patterns such as "video/*" or "video/mp4"`);
-      } else if (typeof target !== "string" || target === "") {
-        out.push(`${where} needs ${REF_KEYWORD} next to it`);
-      } else if (mediaTarget(target) === false) {
-        out.push(`${where} sits next to ${REF_KEYWORD} "${target}", which is not a media target`);
-      }
-    },
-    new Set(),
-  );
-  return out;
+  const walk = schemaWalk(schema, matchesPattern);
+  return walk.nodes().flatMap(({ node, place }) => {
+    if (!Object.hasOwn(node, ACCEPT_KEYWORD)) return [];
+    const patterns = node[ACCEPT_KEYWORD];
+    const target = nearest(walk.chainOf(node), REF_KEYWORD);
+    const where = `${ACCEPT_KEYWORD} at ${place}`;
+    if (!Array.isArray(patterns) || patterns.length === 0 || !patterns.every((pattern) => typeof pattern === "string" && isAcceptPattern(pattern))) {
+      return [`${where} must be a non-empty list of media type patterns such as "video/*" or "video/mp4"`];
+    }
+    if (typeof target !== "string" || target === "") return [`${where} needs ${REF_KEYWORD} next to it`];
+    return mediaTarget(target) === false ? [`${where} sits next to ${REF_KEYWORD} "${target}", which is not a media target`] : [];
+  });
 }
 
-/** Whether `schema` has an `x-kestrel-accept` under a keyword or a local `$ref` the walk follows, the ones {@link acceptProblems} checks. */
+/** Whether `schema` has an `x-kestrel-accept` under a keyword or a `$ref` the walk follows, the ones {@link acceptProblems} checks. */
 export function carriesAccept(schema: Record<string, unknown>): boolean {
-  let found = false;
-  eachAccept(
-    schema,
-    schema,
-    "#",
-    () => {
-      found = true;
-    },
-    new Set(),
-  );
-  return found;
+  return schemaWalk(schema, matchesPattern)
+    .nodes()
+    .some(({ node }) => Object.hasOwn(node, ACCEPT_KEYWORD));
 }

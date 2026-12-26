@@ -423,7 +423,7 @@ Not every file under `packages/contracts/src/` is a contract plus its test. The 
 - **`links.ts`** declares the frozen `content@1` underpinning (`INTERNAL_REF`, `InternalRef`,
   `LinkTarget`) at the package's top level; **`helpers/links.ts`**'s `collectInternalRefs` is its
   runtime counterpart and may change independently. **`helpers/persistence.owned`,
-  `helpers/mediaType`, `helpers/storage-reason`, `helpers/directory`, `helpers/entry-failure`, `helpers/completeness`, `helpers/value-rules`, `helpers/field-bounds`, `helpers/length-limits`, `helpers/identifiers`, `helpers/corrections`, `helpers/corrections.texts`, `helpers/text-characters`, `helpers/blocks`, `helpers/content-schema`, `helpers/guards`, `helpers/content-locale`, `helpers/step-argument`, `helpers/json-schema`, `helpers/html-allowlist`, `helpers/session-headers`, `helpers/instance-lock`, `helpers/process-lock`, `helpers/local-start`, `helpers/restore-sidecar`, `helpers/database-file`, `helpers/prepared-restore`, `helpers/private-file`,
+  `helpers/mediaType`, `helpers/storage-reason`, `helpers/directory`, `helpers/entry-failure`, `helpers/completeness`, `helpers/value-rules`, `helpers/field-bounds`, `helpers/length-limits`, `helpers/identifiers`, `helpers/corrections`, `helpers/corrections.texts`, `helpers/text-characters`, `helpers/blocks`, `helpers/content-schema`, `helpers/guards`, `helpers/content-locale`, `helpers/step-argument`, `helpers/json-schema`, `helpers/schema-marks`, `helpers/schema-walk`, `helpers/html-allowlist`, `helpers/session-headers`, `helpers/instance-lock`, `helpers/process-lock`, `helpers/local-start`, `helpers/restore-sidecar`, `helpers/database-file`, `helpers/prepared-restore`, `helpers/private-file`,
   `helpers/recipient`, `helpers/deleteRefusals`, `helpers/events.recovery`, `helpers/fixed-word`, `helpers/live-when`, `helpers/migrations`, `helpers/shape-migrations`, `helpers/background-work`, `helpers/paging`, `helpers/password`, `helpers/persistence`, `helpers/persistence.masked`, `helpers/renderer`, `helpers/session`, `helpers/transfer` and `helpers/user-names`**, documented in
   `packages/contracts/README.md`, are helpers shared by modules — not contracts either.
 - **The core of a module that works through stored jobs**, each entry in a run of its own (`transfer-default`,
@@ -534,10 +534,10 @@ root or an inline schema). Every non-empty string at a position whose schema car
   "gallery": { "type": "array", "items": { "type": "string", "x-kestrel-ref": "media" } } } }
 ```
 
-The walk follows local `$ref`s (a marker next to a `$ref` counts), every `allOf` member, every
-`oneOf`/`anyOf` branch that fits the value (by its `type` const, else by its `type`) and descends
-`properties`, `additionalProperties` and `items`, so nested blocks and repeaters are covered. A schema
-file is read at setup, and with `watch: true` again whenever its modification time changes. The
+The walk follows a `$ref` by JSON Pointer or `$anchor` (a marker next to a `$ref` counts), every `allOf` member, every
+`oneOf`/`anyOf` branch the value can match, and descends `properties`, `patternProperties`, `additionalProperties`,
+`prefixItems` and `items`, so nested blocks and repeaters are covered. A marker at any other place, such as under `then`,
+stops the boot. A schema file is read at setup, and with `watch: true` again whenever its modification time changes. The
 index rebuilds itself at boot whenever the extraction config — targets, `ref` and `json` fields,
 locales, the walked part of each schema — differs from the one it was built with, so documents
 written before a schema was configured are indexed without a manual `references.rebuild`.

@@ -36,6 +36,7 @@
     "@michaelthielemann/kestrel-contracts": "workspace:^"
   },
   "dependencies": {
+    "re2js": "2.12.0",
     "zod": "^4.6.6"
   },
   "devDependencies": {

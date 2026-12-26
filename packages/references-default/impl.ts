@@ -9,7 +9,7 @@ import type { Document, Persistence } from "@michaelthielemann/kestrel-contracts
 import type { FoundRef } from "@michaelthielemann/kestrel-contracts/transferContext";
 import { isGeneratedId } from "@michaelthielemann/kestrel-contracts/helpers/transfer";
 import { mediaTypeMatches } from "@michaelthielemann/kestrel-contracts/helpers/mediaType";
-import { acceptProblems, carriesAccept, isAcceptPattern, schemaRefPositions, walkedProjection, type ValuePath } from "./schema-refs.ts";
+import { acceptProblems, carriesAccept, isAcceptPattern, markProblems, schemaRefPositions, walkedProjection, type ValuePath } from "./schema-refs.ts";
 import { createPacer, type Building } from "@michaelthielemann/kestrel-contracts/helpers/background-work";
 import { createRebuild, INDEX, META, type IndexBasis, type ReadFindings, type Rebuilt, type Reconciled } from "./rebuild.ts";
 import { fieldWalk, type FieldRef } from "./walk.ts";
@@ -28,7 +28,7 @@ export { INDEX, INDEX_BUILDING, INDEX_MIGRATION_PENDING, META } from "./rebuild.
 export type { Building } from "@michaelthielemann/kestrel-contracts/helpers/background-work";
 
 /** Part of the extraction hash; changes whenever what the index extracts from a document changes. */
-export const EXTRACTOR_VERSION = 2;
+export const EXTRACTOR_VERSION = 3;
 
 /** Where a reference was found: a `ref` field of the content model, or inside a `json` field (an internal link, or an id at a position its schema marks). */
 export type Via = "field" | "body";
@@ -239,7 +239,7 @@ export function createReferencesDefault(config: Config, content: Content, db: Pe
     const target = Object.hasOwn(config.targets, name) ? config.targets[name] : undefined;
     return target === undefined ? undefined : "media" in target;
   };
-  const schemaProblems = (schema: Record<string, unknown>): string[] => acceptProblems(schema, mediaTarget);
+  const schemaProblems = (schema: Record<string, unknown>): string[] => [...markProblems(schema), ...acceptProblems(schema, mediaTarget)];
   const schemas = new Map<string, SchemaReader>();
   for (const [key, source] of Object.entries(config.schemas ?? {})) {
     if (fieldAt(key)?.type !== "json") throw new Error(`references/default: schema "${key}" must name a json field of the content model`);
