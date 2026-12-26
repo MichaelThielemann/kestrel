@@ -26,12 +26,12 @@ afterEach(async () => {
   for (const root of projectRoots.splice(0)) await rm(root, { recursive: true, force: true });
 });
 
-async function projectRoot(schemas: Record<string, unknown>): Promise<string> {
+async function projectRoot(schemas: Record<string, unknown>, rawHtml?: Record<string, string>): Promise<string> {
   const root = tempDir(".tmp-unclean-html-test-", join(PROJECT_ROOT, "__fixtures__"));
   projectRoots.push(root);
   const modules = [
-    { use: "@michaelthielemann/kestrel-content-default", config: { locales: ["de", "en"], types: { notes: { kind: "multi", fields: { body: { type: "json", localized: true }, teaser: "text" } } } } },
-    { use: "@michaelthielemann/kestrel-validate-jsonschema", config: { schemas } },
+    { use: "@michaelthielemann/kestrel-content-default", config: { locales: ["de", "en"], types: { notes: { kind: "multi", fields: { body: { type: "json", localized: true }, teaser: "text", intro: "richtext" } } } } },
+    { use: "@michaelthielemann/kestrel-validate-jsonschema", config: { schemas, rawHtml } },
   ];
   await writeFile(join(root, "package.json"), JSON.stringify({ name: "tmp", type: "module" }));
   await writeFile(join(root, "body.json"), JSON.stringify(body));
@@ -43,8 +43,8 @@ describe("data/unclean-html", () => {
   it("lists entry, language, place and what cleaning takes out, and leaves clean and unmarked text out", async () => {
     const root = await projectRoot({ "notes.body": "body.json", "notes.teaser": html });
     const db = createPersistenceSqlite({ file });
-    await db.ensureCollection("notes", { body__de: "json", body__en: "json", teaser: "string" });
-    await db.createOne("notes", { id: "a", body__de: [{ text: "<p>clean</p>", note: EVIL }], body__en: [{ text: "ok" }, { text: EVIL }], teaser: "a<br>b" });
+    await db.ensureCollection("notes", { body__de: "json", body__en: "json", teaser: "string", intro: "string" });
+    await db.createOne("notes", { id: "a", intro: "<p>clean</p>", body__de: [{ text: "<p>clean</p>", note: EVIL }], body__en: [{ text: "ok" }, { text: EVIL }], teaser: "a<br>b" });
     await db.createOne("notes", { id: "b", body__de: null, body__en: null, teaser: '<a href="javascript:alert(1)">x</a>' });
     db.close();
     const result = await runDataStep(file, root);
@@ -89,6 +89,19 @@ describe("data/unclean-html", () => {
     expect(message).toContain("narrowed (body__de/0/text: onclick on <p>, <script>)");
     expect(message).toContain("split (body__de/0/text: ");
     expect(message).not.toContain("valid (");
+  });
+
+  it("lists a richtext field without a mark in a schema too, and leaves out a field the config states raw", async () => {
+    const root = await projectRoot({ "notes.body": "body.json", "notes.intro": { type: "string", maxLength: 500 } }, { "notes.body": "an import from our own editor" });
+    const db = createPersistenceSqlite({ file });
+    await db.ensureCollection("notes", { body__de: "json", body__en: "json", teaser: "string", intro: "string" });
+    await db.createOne("notes", { id: "a", body__de: [{ text: EVIL }], body__en: null, teaser: EVIL, intro: EVIL });
+    db.close();
+    const result = await runDataStep(file, root);
+    const found = result.report?.findings.filter(({ rule }) => rule === "data/unclean-html") ?? [];
+    expect(found.map(({ id, where }) => [id, where.path])).toEqual([["data/unclean-html:notes.intro", "notes.intro"]]);
+    expect(found[0]?.message).toContain("a (intro: onclick on <p>, <script>)");
+    expect(found[0]?.suggestion).toContain("a pipeline that runs validate.sanitizeHtml:intro, which stores the cleaned text");
   });
 
   it("prints stored names without a character a terminal acts on, and cuts them", async () => {

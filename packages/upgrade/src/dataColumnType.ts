@@ -14,10 +14,10 @@ export function storageTypeOf(contentType: unknown): FieldType | undefined {
   return typeof contentType === "string" ? CONTENT_FIELD_STORAGE[contentType] : undefined;
 }
 
-/** What a `content-default` field given as its type name adds to its `DataContentField`: the storage type, and the mark of a `slug` field. */
+/** What a `content-default` field given as its type name adds to its `DataContentField`: the storage type, and the mark of a `slug` or `richtext` field. */
 export function declaredFieldOf(contentType: unknown): DataContentField {
   const stored = storageTypeOf(contentType);
-  return { ...(stored === undefined ? {} : { type: stored }), ...(contentType === "slug" && { slug: true }) };
+  return { ...(stored === undefined ? {} : { type: stored }), ...(contentType === "slug" && { slug: true }), ...(contentType === "richtext" && { richtext: true }) };
 }
 
 interface Declared {

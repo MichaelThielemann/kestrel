@@ -73,6 +73,8 @@ export interface DataContentField {
   type?: FieldType;
   /** Whether the field is a `slug` field, whose stored length `data/slug-length` judges. */
   slug?: boolean;
+  /** Whether the field is a `richtext` field, whose stored HTML `data/unclean-html` reads whether or not a schema marks it. */
+  richtext?: boolean;
 }
 
 /** One content type the `data` command's underscore-field counter reads; `fields` in the shape stored in `persistence@2`, one column (or one per locale) per field. */

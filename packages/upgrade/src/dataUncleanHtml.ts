@@ -16,6 +16,7 @@ const RULE = "data/unclean-html";
 const SHOWN = 10;
 const SHOWN_PARTS = 5;
 const LONGEST_NAME = 60;
+const RICHTEXT: SchemaNode = { type: "string", format: "html" };
 
 function parsed(text: string): unknown {
   try {
@@ -46,18 +47,29 @@ function schemaOf(root: string, source: unknown): SchemaNode {
   return schema;
 }
 
+function htmlSources(config: unknown, model: DataContentModel | undefined): Array<{ target: string; source: unknown; step: string }> {
+  const { schemas, rawHtml } = isRecord(config) ? config : {};
+  const found = new Map((isRecord(schemas) ? Object.entries(schemas) : []).map(([target, source]) => [target, { target, source, step: `validate.sanitize:${target}` }]));
+  for (const [type, { fields }] of Object.entries(model?.types ?? {})) {
+    for (const [field, declared] of Object.entries(fields)) {
+      const target = `${type}.${field}`;
+      if (declared.richtext === true) found.set(target, { target, source: RICHTEXT, step: `validate.sanitizeHtml:${field}` });
+    }
+  }
+  return [...found.values()].filter(({ target }) => !isRecord(rawHtml) || !Object.hasOwn(rawHtml, target));
+}
+
 /**
- * `data/unclean-html`: stored texts at a place a schema of the `validate-jsonschema` config marks with `format: "html"`
- * that lose something when they are cleaned, such as a script. A write cleans them; until then they are read as they
- * are stored. One finding per field, naming entry, place and what cleaning takes out: for the first ten texts, or for
- * each one with `isComplete`.
+ * `data/unclean-html`: stored texts at a place a schema of the `validate-jsonschema` config marks with `format: "html"`,
+ * and in a `richtext` field, that lose something when they are cleaned, such as a script. A write cleans them; until then
+ * they are read as they are stored. A field the config names in `rawHtml` is left out. One finding per field, naming
+ * entry, place and what cleaning takes out: for the first ten texts, or for each one with `isComplete`.
  */
 export function uncleanHtmlFindings(file: string, root: string, config: unknown, model: DataContentModel | undefined, isComplete = false): Finding[] {
-  const schemas = isRecord(config) && isRecord(config.schemas) ? Object.entries(config.schemas) : [];
   const findings: Finding[] = [];
   const db = new DatabaseSync(file, { readOnly: true });
   try {
-    for (const [target, source] of schemas) {
+    for (const { target, source, step } of htmlSources(config, model)) {
       const [typeName = "", field = ""] = target.split(".");
       const declared = model?.types[typeName]?.fields[field];
       const locales = declared?.localized === true ? (model?.locales ?? []) : undefined;
@@ -79,7 +91,7 @@ export function uncleanHtmlFindings(file: string, root: string, config: unknown,
         }
         if (count === 0) continue;
         const more = count > named.length ? `, and ${count - named.length} more, which --all names` : "";
-        report(target, `${count} stored text(s) of "${target}" lose markup when they are cleaned, and are read uncleaned until then: ${named.join(", ")}${more}`, "look at each text, then save the entry through a pipeline that runs validate.sanitize for the field, which stores the cleaned text");
+        report(target, `${count} stored text(s) of "${target}" lose markup when they are cleaned, and are read uncleaned until then: ${named.join(", ")}${more}`, `look at each text, then save the entry through a pipeline that runs ${step}, which stores the cleaned text`);
       } catch (thrown) {
         report(`${target}:unread`, `the stored HTML of "${target}" was not checked, because its schema cannot be used: ${errorText(thrown)}`, "correct the schema, then run data again");
       }

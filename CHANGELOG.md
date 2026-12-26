@@ -18,6 +18,11 @@ section and later are checked against the rule reference.
   opens a page that shows it. Projects with a schema of one of these forms are concerned. A place the sanitizer does not
   read, such as `then`, stops the start. `kestrel upgrade data` lists stored HTML that cleaning would change
   (`data/unclean-html`). See `docs/upgrading.md` § HTML and references in composed schemas.
+- `validate-jsonschema`: a pipeline that stores a field with `format: "html"` in its schema and does not run
+  `validate.sanitize` for it stored the HTML as it was sent, a script included, and neither the boot nor `kestrel check` said
+  so. This holds for 5.0.0 to 6.1.0. Projects with such a pipeline are concerned; `kestrel upgrade check` names them
+  (`validate/raw-html`), and `kestrel upgrade data` what they have stored (`data/unclean-html`). See `docs/upgrading.md`
+  § Pipelines that store HTML without cleaning it.
 
 ### Breaking
 
@@ -30,6 +35,11 @@ section and later are checked against the rule reference.
   `patternProperties` that is no RE2 syntax. An id there was missing from the index, so its target could be deleted. See
   `docs/upgrading.md` § HTML and references in composed schemas.
   Upgrade rule: `validate/schema-mark`
+- `validate-jsonschema`: the boot refuses a pipeline that stores a field with `format: "html"` in its schema and does not
+  clean it before. Add `validate.sanitize:<type>.<field>` where the message says, or state the field with a reason in the new
+  `rawHtml` config when the HTML comes from a system you trust; its output is then the job of the site. See
+  `docs/upgrading.md` § Pipelines that store HTML without cleaning it.
+  Upgrade rule: `validate/raw-html`, `data/unclean-html`
 - `validate-jsonschema`: `pattern` and `patternProperties` of the schemas in its config are run by re2js, the RE2 syntax,
   where JavaScript's `RegExp` ran them. A pattern with a lookahead, a lookbehind, a back reference, `\u…` or more than
   1000 repetitions stops the boot, and `\s`, `\S` and `.` differ. See `docs/upgrading.md` § Patterns of your own schemas.
@@ -901,6 +911,14 @@ section and later are checked against the rule reference.
   another as plain text (`html-or-plain-text`), because such a string is cleaned. A `const` or an `enum` under one property
   that the branches require, such as `type` or `kind`, tells them apart, also for `validate.sanitize`.
   `uncleanTexts` of `./impl` lists what cleaning would take out of a stored value.
+- `validate-jsonschema`: `rawHtml`, per `<type>.<field>` the reason why its HTML is stored as it was sent. The boot and
+  `kestrel check` list every field in it with the pipelines that store it raw (`raw-html`), and each pipeline whose steps
+  leave open whether they clean a field (`html-not-cleaned`). `htmlFields` and `uncleanedWrites` of `./impl` compute both
+  from a manifest.
+- `migrations-default`: the result of `migrations.apply` names under `uncleaned` each `richtext` field a migration wrote,
+  whose HTML no step cleans, and the start that applies one warns with `migrated-html-not-cleaned`. The README shows how a
+  plain text moves into a field with HTML.
+- `upgrade`: `data/unclean-html` reads `richtext` fields as well, whether or not a schema marks them.
 - `contracts`: `helpers/schema-walk` with the walk through a JSON Schema that the sanitizer and the reference index share
   and the keywords it depends on (`WALK_KEYWORDS`), and `helpers/schema-marks` with the marks it looks for.
 - `redirects-default`: a refusal of `redirects.validate` carries `details.fields`, `[{ field, path, message }]`, with the

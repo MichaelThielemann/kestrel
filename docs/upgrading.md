@@ -856,6 +856,31 @@ plain text, and that changes plain text such as `a <b`. `kestrel check` reports 
 branches apart by a `const` or an `enum` under one property, such as `type`, that they require, or give the plain text a
 property of its own.
 
+### Pipelines that store HTML without cleaning it
+
+`format: "html"` in a schema marks the texts `validate.sanitize:<type>.<field>` cleans. A pipeline without that step stored
+them as they were sent, a script included, and nothing said so. 7.0 refuses to start with one:
+
+```text
+validate/jsonschema: pipeline "createNote" runs content.create:notes, which stores the field "body" of "notes", without
+validate.sanitize:notes.body before it, although the schema of the field marks HTML with format: "html", so a script would
+be stored as it was sent; add validate.sanitize:notes.body behind validate.check:notes.body, or, when the HTML comes from a
+system you trust, name the field with the reason in rawHtml of validate-jsonschema
+```
+
+[`validate/raw-html`](#validate-raw-html) lists these pipelines before the update. For each one:
+
+1. Add the step before the one that writes, between two `validate.check`. 6.x runs it as well, so do it before the update.
+2. Or keep the field raw, when a system you trust or a step of your own writes the HTML. The config takes `rawHtml` from 7.0
+   on, so it goes in with the update: `rawHtml: { "notes.body": "written by our own form builder only" }`. The site then
+   cleans or escapes the field where it outputs it.
+3. Run `kestrel upgrade data --db <copy>`: [`data/unclean-html`](#data-unclean-html) lists what such a pipeline has stored so
+   far.
+
+A pipeline whose steps leave open whether they clean the field starts and is reported as `html-not-cleaned`. The
+[README of `validate-jsonschema`](../packages/validate-jsonschema/README.md#fields-no-pipeline-cleans) says what counts as
+cleaning, and which writes no pipeline makes and the check therefore does not see, such as a migration.
+
 ### Time zone of cron expressions
 
 Nothing to change: without `cron.timezone` the expressions are read in the time zone of the process, as in 6.x. With
@@ -1692,6 +1717,7 @@ old entry's `defaults`, because they belong to the module being removed.
 | [`steps/effect`](#steps-effect) | source | manual (warning / error) | a step of a project module whose `describe()` entry declares no `effect`, or one other than `none`, `read` and `write` |
 | [`validate/schema-pattern`](#validate-schema-pattern) | load | manual (error / warning) | a `pattern` or `patternProperties` key of a `validate-jsonschema` schema that is no RE2 syntax (error) or uses `\s` or `\S` (warning) |
 | [`validate/schema-mark`](#validate-schema-mark) | load | manual (error) | `format: "html"`, `x-kestrel-filled` or `x-kestrel-filled-unless` in a `validate-jsonschema` schema, or `x-kestrel-ref` or `x-kestrel-accept` in a `references-default` one, at a place 7.0 refuses to start with |
+| [`validate/raw-html`](#validate-raw-html) | boot | manual (error / warning) | a pipeline that stores a field with `format: "html"` in its `validate-jsonschema` schema without `validate.sanitize` for it (error), or whose steps leave open whether they clean it (warning) |
 | [`authn/password-hash`](#authn-password-hash) | load | manual | a three-part `scrypt$` hash in authn-single's `passwordHash` or authn-multi's `bootstrap.passwordHash` that checks no password or has further parts |
 | [`authn/hash-format`](#authn-hash-format) | load | none (info) | authn-multi without `hashFormat`, which writes `scrypt2` from 7.0.0 on |
 | [`runtime/bus-subscriber-queue`](#runtime-bus-subscriber-queue) | source | none (info) | a local `events.on` subscriber under `events-queue` |
@@ -1701,7 +1727,7 @@ old entry's `defaults`, because they belong to the module being removed.
 | [`data/json-body-limit`](#data-json-body-limit) | data | none (warning) | a stored document of a content collection whose columns add up to more than the JSON body limit (`http.maxJsonBodyBytes`, 1 MiB by default, or `http.maxBodyBytes` if smaller), which no editor can save from 7.0 on |
 | [`data/slug-length`](#data-slug-length) | data | none (warning) | a stored value of a `slug` field longer than 255 characters, which 7.0 refuses on every write |
 | [`data/unstorable-characters`](#data-unstorable-characters) | data | manual (warning) / none (info) | a stored text with U+0000, which reads as ended there and loses the rest with its next save (warning, with the full text), or with a surrogate without its partner (info) |
-| [`data/unclean-html`](#data-unclean-html) | data | none (warning) | a stored text at a `format: "html"` place of a `validate-jsonschema` schema that loses markup, such as a script, when it is cleaned |
+| [`data/unclean-html`](#data-unclean-html) | data | none (warning) | a stored text at a `format: "html"` place of a `validate-jsonschema` schema or in a `richtext` field that loses markup, such as a script, when it is cleaned |
 | [`data/column-type`](#data-column-type) | data | none (error) | a field of the content model whose `persistence-sqlite` column is stored as the other kind of type, text against number, which 7.0 refuses to open |
 | [`data/password-hash`](#data-password-hash) | data | none (error / warning) | an `authn-multi` account whose stored password hash checks no password: a `scrypt$` hash with more than three parts, which can no longer sign in from 7.0 (error), or one that already fails on 6.x (warning) |
 | [`data/username-fold`](#data-username-fold) | data | none (error) | `authn-multi` accounts whose names differ only by letter case, Unicode form or surrounding spaces, for which the storage migration `authn-multi:username-key` of 7.0 refuses to run |
@@ -1841,6 +1867,14 @@ and files, and names each mark at a place 7.0 refuses to start with, and each `$
 mark. The finding says under which keyword the mark stands;
 [HTML and references in composed schemas](#html-and-references-in-composed-schemas) shows what to write instead. No fix is
 written. A schema file that cannot be read is left to the boot check.
+
+#### validate-raw-html
+`validate/raw-html` reads the `schemas` of the `validate-jsonschema` entry, inline ones and files, and the pipelines of the
+checked project, and names each pipeline that stores a field with `format: "html"` without cleaning it before, with the place
+where `validate.sanitize` belongs. From 7.0 on the start fails with it (error). Where the declarations of the steps leave
+open whether the field is cleaned or taken at all, the finding is a warning, and 7.0 starts and reports the same. A field in
+`rawHtml` is left out. It needs a project that passes the boot check far enough to have a manifest. No fix is written:
+[Pipelines that store HTML without cleaning it](#pipelines-that-store-html-without-cleaning-it) shows both ways.
 
 #### authn-password-hash
 A three-part `scrypt$<salt>$<hash>` whose salt or hash is not hex of even length, whose hash is under 16 bytes, or
@@ -2260,15 +2294,18 @@ A collection of a module of your own is not read. For it, run
 fields of its content; one without a `type` is read as text and as JSON. The tool reads the verified copy only.
 
 #### data-unclean-html
-`data/unclean-html` reads, for every field with a schema in the `validate-jsonschema` config, the stored values, one column
-per locale for a localized field, and cleans each text at a `format: "html"` place as `validate.sanitize` does in 7.0. In a
-value that no longer fits its schema, such as one saved before an `enum` was narrowed, it looks in every branch of a union
-the value may have been saved for. One finding per field names the number of texts that lose something and the first ten with their entry `id`, place and the first
-five parts that are taken out, such as `<script>` or `onclick on <p>`; `kestrel upgrade data --all` names every text. 50,000
-entries with five short texts each take 6 to 20 seconds. 6.x stored HTML at some places of a composed schema as it was sent, see
-[HTML and references in composed schemas](#html-and-references-in-composed-schemas). Look at each entry, then save it once
+`data/unclean-html` reads, for every field with a schema in the `validate-jsonschema` config and every `richtext` field of the
+content model, the stored values, one column per locale for a localized field, and cleans each text at a `format: "html"`
+place, and the whole text of a `richtext` field, as 7.0 does. In a value that no longer fits its schema, such as one saved
+before an `enum` was narrowed, it looks in every branch of a union the value may have been saved for. A field in `rawHtml` is
+left out. One finding per field names the number of texts that lose something and the first ten with their entry `id`, place
+and the first five parts that are taken out, such as `<script>` or `onclick on <p>`; `kestrel upgrade data --all` names every
+text. 50,000 entries with five short texts each take 6 to 20 seconds. 6.x stored HTML at some places of a composed schema as
+it was sent, see [HTML and references in composed schemas](#html-and-references-in-composed-schemas), and so did every pipeline
+[without the step](#pipelines-that-store-html-without-cleaning-it) and every migration. Look at each entry, then save it once
 under 7.0, which stores the cleaned text; until then a page shows what is stored. Older versions of an entry are not read:
-restoring one runs `validate.sanitize` where the restore pipeline has it. A field whose schema cannot be used is named as
+restoring one runs `validate.sanitize` where the restore pipeline has it. A `dataModel` of a plugin marks a `richtext` field
+with `richtext: true`. A field whose schema cannot be used is named as
 not checked. The tool reads the verified copy only.
 
 #### data-json-body-limit
