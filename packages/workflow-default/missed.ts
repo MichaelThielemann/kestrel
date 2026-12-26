@@ -1,3 +1,4 @@
+import { createPacer } from "@michaelthielemann/kestrel-contracts/helpers/background-work";
 import type { EventData, Events } from "@michaelthielemann/kestrel-contracts/events";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 import type { Persistence } from "@michaelthielemann/kestrel-contracts/persistence2";
@@ -84,7 +85,9 @@ export function emitMissedStep(workflow: MissedInstance): Step {
     const claimed = await missed.claim();
     if (isErr(claimed)) return ctx.fail(claimed.error);
     const failed: { scheduleId: string; message: string }[] = [];
+    const pace = createPacer();
     for (const row of claimed.value) {
+      await pace();
       try {
         await events.emit(MISSED_EVENT, missedEvent(row));
         const recorded = await missed.recordAnnounced(row);

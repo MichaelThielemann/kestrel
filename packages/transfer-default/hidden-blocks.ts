@@ -1,5 +1,6 @@
 import type { KestrelError } from "@michaelthielemann/kestrel/errors";
 import { err, isErr, ok, type Result } from "@michaelthielemann/kestrel/result";
+import { createPacer, type Pace } from "@michaelthielemann/kestrel-contracts/helpers/background-work";
 import type { Content } from "@michaelthielemann/kestrel-contracts/content";
 import { hiddenBlockCounts } from "@michaelthielemann/kestrel-contracts/helpers/blocks";
 import { causedOutsideEntry } from "@michaelthielemann/kestrel-contracts/helpers/entry-failure";
@@ -71,11 +72,12 @@ export interface HiddenBlockFinding {
  * document answers every marked field with `count: null`, so the entry needs the same consent as one with hidden
  * blocks; a failure whose cause lies outside the entry is answered as it is.
  */
-export async function storedHiddenBlocks(content: Pick<Content, "model" | "get"> | undefined, rows: readonly CompactRow[], checkOf: (row: CompactRow) => EntryCheck | null, marked: ReadonlyMap<string, readonly string[]>): Promise<Result<Map<number, HiddenBlockFinding[]>, KestrelError>> {
+export async function storedHiddenBlocks(content: Pick<Content, "model" | "get"> | undefined, rows: readonly CompactRow[], checkOf: (row: CompactRow) => EntryCheck | null, marked: ReadonlyMap<string, readonly string[]>, pace: Pace = createPacer()): Promise<Result<Map<number, HiddenBlockFinding[]>, KestrelError>> {
   const found = new Map<number, HiddenBlockFinding[]>();
   if (content === undefined || marked.size === 0) return ok(found);
   const types = content.model().types;
   for (const row of rows) {
+    await pace();
     const fields = row.area === "content" && row.collection !== null ? marked.get(row.collection) : undefined;
     const check = checkOf(row);
     if (fields === undefined || row.collection === null || check === null || check.status === "invalid" || check.existingId === undefined) continue;

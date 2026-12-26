@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { createPacer } from "@michaelthielemann/kestrel-contracts/helpers/background-work";
 import type { Completeness } from "@michaelthielemann/kestrel-contracts/completeness";
 import type { Content, ContentDocument } from "@michaelthielemann/kestrel-contracts/content";
 import { err, failure, isErr, ok, type KestrelError, type Result } from "@michaelthielemann/kestrel-contracts/errors";
@@ -541,7 +542,9 @@ export async function createWorkflowDefault(config: WorkflowConfig, workflows: R
       const claimed = await instance.claimDue();
       if (isErr(claimed)) return claimed;
       let ran = 0;
+      const pace = createPacer();
       for (const schedule of claimed.value.won) {
+        await pace();
         const outcome = await instance.applyScheduled(schedule.id);
         if (isErr(outcome)) return outcome;
         if ("ran" in outcome.value) ran += 1;

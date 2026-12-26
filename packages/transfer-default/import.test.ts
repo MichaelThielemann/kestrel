@@ -508,6 +508,27 @@ describe("transfer/default import", () => {
     expect(stored).toHaveLength(1);
   });
 
+  it("lets the server answer between two entries it stages", async () => {
+    const kestrel = await boot();
+    const admin = await seedAdmin(kestrel);
+    let clock = 0;
+    const now = vi.spyOn(performance, "now").mockImplementation(() => (clock += 1000));
+    let turns = 0;
+    let watching = true;
+    const watch = (): void => {
+      turns += 1;
+      if (watching) setImmediate(watch);
+    };
+    setImmediate(watch);
+    try {
+      await staged(kestrel, admin, transferFile([{ id: CLARA, username: "clara", roles: ["editor"], active: true }]));
+    } finally {
+      watching = false;
+      now.mockRestore();
+    }
+    expect(turns).toBeGreaterThanOrEqual(4);
+  });
+
   it("imports through events-queue as through events-direct", async () => {
     const kestrel = await boot("queue");
     const admin = await seedAdmin(kestrel);

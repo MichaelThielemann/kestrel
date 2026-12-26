@@ -4,7 +4,7 @@ import { failure, type KestrelError } from "@michaelthielemann/kestrel/errors";
 import { errorData, type Logger } from "@michaelthielemann/kestrel/logger";
 import type { RunEndEvent } from "@michaelthielemann/kestrel";
 import { err, isErr, ok, type Result } from "@michaelthielemann/kestrel/result";
-import { createPacer } from "@michaelthielemann/kestrel-contracts/helpers/background-work";
+import { createPacer, runPaced } from "@michaelthielemann/kestrel-contracts/helpers/background-work";
 import type { Blobstore } from "@michaelthielemann/kestrel-contracts/blobstore";
 import type { Content } from "@michaelthielemann/kestrel-contracts/content";
 import type { Events } from "@michaelthielemann/kestrel-contracts/events";
@@ -21,7 +21,7 @@ import { omittedFields, storedHiddenBlocks } from "./hidden-blocks.ts";
 import { createAdvancing } from "./advancing.ts";
 import { whileHeld } from "./hold.ts";
 import { holdSharedOffline, INCOMPLETE, refusedGaps } from "./incomplete.ts";
-import { completeChecks, outsideRefs, planImport, planOverwrite, summarize, targetKey, type Decision, type OverwritePlan } from "./plan.ts";
+import { completeChecksParts, outsideRefs, planImportParts, planOverwriteParts, summarize, targetKey, type Decision, type OverwritePlan } from "./plan.ts";
 import { createRecorder } from "./record.ts";
 import { judgedRows } from "./rejudge.ts";
 import { chunks, compactRows, incomingData, requestOf, storedIdOf, storedKeys, type LoadedEntry } from "./rows.ts";
@@ -172,16 +172,17 @@ export function createScheduler(config: TransferConfig, deps: SchedulerDeps, inf
   const isHeld = (job: JobRow): boolean => job.busyAt >= now() - stuckMs;
 
   const judge = async (job: JobRow, held: Persistence): Promise<Result<Partial<JobRow>, KestrelError>> => {
-    const rows = await judgedRows(held, deps.content, job, now);
+    const rows = await judgedRows(held, deps.content, job, now, pace);
     if (isErr(rows)) return rows;
-    const stored = await storedKeys(deps, outsideRefs(rows.value));
+    const stored = await storedKeys(deps, outsideRefs(rows.value), pace);
     if (isErr(stored)) return stored;
     const canRelink = (collection: string): boolean => routeOf("update", collection) !== undefined || routeOf("set", collection) !== undefined;
-    const changed = completeChecks(rows.value, stored.value, canRelink);
+    const changed = await runPaced(completeChecksParts(rows.value, stored.value, canRelink), pace);
     const marked = omittedFields(job.manifest, job.omitHiddenBlockFields ?? null);
-    const hidden = await storedHiddenBlocks(deps.content, rows.value, (row) => changed.get(row.n) ?? row.check, marked);
+    const hidden = await storedHiddenBlocks(deps.content, rows.value, (row) => changed.get(row.n) ?? row.check, marked, pace);
     if (isErr(hidden)) return hidden;
     const hiddenBlocks: Record<string, number> | null = marked.size === 0 ? null : Object.fromEntries([...marked.keys()].map((collection) => [collection, 0]));
+    await pace();
     for (const row of rows.value) {
       const counts = hidden.value.get(row.n);
       const check = changed.get(row.n) ?? row.check;
@@ -193,10 +194,11 @@ export function createScheduler(config: TransferConfig, deps: SchedulerDeps, inf
     for (const row of rows.value) {
       const check = changed.get(row.n);
       if (check === undefined) continue;
+      await pace();
       const updated = await held.updateOne<EntryRow>(ENTRIES, row.id, { check, updatedAt: now() });
       if (isErr(updated)) return updated;
     }
-    const overwrite = planOverwrite(rows.value.map((row) => ({ ...row, check: changed.get(row.n) ?? row.check })), config.routes);
+    const overwrite = await runPaced(planOverwriteParts(rows.value.map((row) => ({ ...row, check: changed.get(row.n) ?? row.check })), config.routes), pace);
     const byPlan = new Map<string, { plan: OverwritePlan | null; ids: string[] }>();
     for (const row of rows.value) {
       const plan = overwrite.entries.get(row.n) ?? null;
@@ -207,6 +209,7 @@ export function createScheduler(config: TransferConfig, deps: SchedulerDeps, inf
     }
     for (const { plan, ids } of byPlan.values()) {
       for (const part of chunks(ids)) {
+        await pace();
         const updated = await held.updateMany<EntryRow>(ENTRIES, { id: { in: part } }, { overwrite: plan, updatedAt: now() });
         if (isErr(updated)) return updated;
       }
@@ -231,6 +234,7 @@ export function createScheduler(config: TransferConfig, deps: SchedulerDeps, inf
     }
     for (const { patch, ids } of groups.values()) {
       for (const part of chunks(ids)) {
+        await pace();
         const updated = await held.updateMany<EntryRow>(ENTRIES, { id: { in: part } }, { ...patch, updatedAt: now() });
         if (isErr(updated)) return updated.error;
       }
@@ -241,9 +245,9 @@ export function createScheduler(config: TransferConfig, deps: SchedulerDeps, inf
   const planned = async (job: JobRow, held: Persistence): Promise<Result<Partial<JobRow>, KestrelError>> => {
     const removed = await held.deleteMany(ENTRIES, { jobId: job.id, area: { in: ["details", "flag"] } });
     if (isErr(removed)) return removed;
-    const rows = await compactRows(db, job, true);
+    const rows = await compactRows(db, job, true, pace);
     if (isErr(rows)) return rows;
-    const { decisions, added } = planImport(rows.value, config.routes, { conflictMode: job.conflictMode ?? "skip", includeBroken: job.includeBroken, removeHiddenBlocks: job.removeHiddenBlocks });
+    const { decisions, added } = await runPaced(planImportParts(rows.value, config.routes, { conflictMode: job.conflictMode ?? "skip", includeBroken: job.includeBroken, removeHiddenBlocks: job.removeHiddenBlocks }), pace);
     const parents = new Map<number, number>();
     const firsts = new Map<string, number>();
     for (const row of rows.value) {
@@ -258,6 +262,7 @@ export function createScheduler(config: TransferConfig, deps: SchedulerDeps, inf
     const next = rows.value.reduce((max, row) => Math.max(max, row.n), -1) + 1;
     const extra = added.map((row, index): Omit<EntryRow, "id"> => ({ jobId: job.id, n: next + index, area: row.area, collection: null, locale: row.locale, sourceId: row.sourceId, file: null, data: row.data, state: "staged", ...UNSCHEDULED, passes: [], updatedAt: now() }));
     for (const part of chunks(extra)) {
+      await pace();
       const created = await held.createMany(ENTRIES, part);
       if (isErr(created)) return created;
     }
@@ -285,7 +290,7 @@ export function createScheduler(config: TransferConfig, deps: SchedulerDeps, inf
   };
 
   const finish = async (job: JobRow): Promise<KestrelError | null> => {
-    const rows = await compactRows(db, job, false);
+    const rows = await compactRows(db, job, false, pace);
     if (isErr(rows)) return rows.error;
     const summary = summarize(rows.value.map((row) => ({ area: row.area, collection: row.collection, value: row.outcome ?? "skipped" })));
     const at = now();
@@ -342,7 +347,7 @@ export function createScheduler(config: TransferConfig, deps: SchedulerDeps, inf
   };
 
   const holdUnlinked = async (job: JobRow): Promise<KestrelError | null> => {
-    const rows = await compactRows(db, job, false);
+    const rows = await compactRows(db, job, false, pace);
     if (isErr(rows)) return rows.error;
     const landed = new Set(rows.value.filter((row) => row.outcome !== null && LANDED.includes(row.outcome)).map(targetKey));
     for (const row of rows.value) {

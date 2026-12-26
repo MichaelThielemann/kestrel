@@ -1,5 +1,6 @@
 import type { KestrelError } from "@michaelthielemann/kestrel/errors";
 import { isErr, ok, type Result } from "@michaelthielemann/kestrel/result";
+import { createPacer, type Pace } from "@michaelthielemann/kestrel-contracts/helpers/background-work";
 import type { Content, ContentDocument } from "@michaelthielemann/kestrel-contracts/content";
 import { isEmptyValue } from "@michaelthielemann/kestrel-contracts/helpers/completeness";
 import { contentFieldDefinition } from "@michaelthielemann/kestrel-contracts/helpers/content-schema";
@@ -44,8 +45,8 @@ function rejudged({ path, refs, incomplete }: EntryCheck, verdict: Verdict, exis
  * unique value or the path belongs to yet another document, else `changed`. Where the first entry matches several
  * documents, the other languages are a `conflict` with the same ones. The new verdicts are stored with the entries.
  */
-export async function judgedRows(db: Persistence, content: Content | undefined, job: JobRow, now: () => number): Promise<Result<CompactRow[], KestrelError>> {
-  const read = await compactRows(db, job, false);
+export async function judgedRows(db: Persistence, content: Content | undefined, job: JobRow, now: () => number, pace: Pace = createPacer()): Promise<Result<CompactRow[], KestrelError>> {
+  const read = await compactRows(db, job, false, pace);
   if (isErr(read) || content === undefined) return read;
   const firsts = primaries(read.value);
   const judge = async (row: CompactRow): Promise<Result<Pick<EntryRow, "check" | "storedAt"> | null, KestrelError>> => {
@@ -69,6 +70,7 @@ export async function judgedRows(db: Persistence, content: Content | undefined, 
   };
   const rows: CompactRow[] = [];
   for (const row of read.value) {
+    await pace();
     const judged = await judge(row);
     if (isErr(judged)) return judged;
     if (judged.value !== null) {

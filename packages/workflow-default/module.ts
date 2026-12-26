@@ -1,3 +1,4 @@
+import { createPacer } from "@michaelthielemann/kestrel-contracts/helpers/background-work";
 import type { Identity } from "@michaelthielemann/kestrel-contracts/authn";
 import { AUTHZ, type AuthzError } from "@michaelthielemann/kestrel-contracts/authz";
 import "@michaelthielemann/kestrel-contracts/revisions";
@@ -266,7 +267,9 @@ export default defineModule({
       const claimed = await workflow.claimDue();
       if (isErr(claimed)) return ctx.fail(claimed.error);
       const failed: { scheduleId: string; message: string }[] = [];
+      const pace = createPacer();
       for (const schedule of claimed.value.won) {
+        await pace();
         const params = { id: schedule.documentId, locale: schedule.locale };
         try {
           await events.emit(DUE_EVENT, { ...params, collection: schedule.collection, transition: schedule.transition, scheduleId: schedule.id, params });

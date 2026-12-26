@@ -1,6 +1,9 @@
+import { runAtOnce } from "@michaelthielemann/kestrel-contracts/helpers/background-work";
 import type { FoundRef } from "@michaelthielemann/kestrel-contracts/transferContext";
 import type { TransferRoute } from "./derive.ts";
 import type { Area, ConflictMode, EntryCheck, MissingRef, Outcome, Summary } from "./store.ts";
+
+const PART = 100;
 
 /** What the planning reads of one entry row: never a document's fields, only a medium's texts and a user's flag. */
 export interface PlanRow {
@@ -125,13 +128,19 @@ function sccs(nodes: readonly string[], edges: ReadonlyMap<string, readonly stri
  * run. Returns the rows whose verdict changed.
  */
 export function completeChecks(rows: readonly PlanRow[], stored: ReadonlySet<string>, canRelink: (collection: string) => boolean): Map<number, EntryCheck> {
+  return runAtOnce(completeChecksParts(rows, stored, canRelink));
+}
+
+/** {@link completeChecks} as a computation that yields between its parts, for {@link runPaced}. */
+export function* completeChecksParts(rows: readonly PlanRow[], stored: ReadonlySet<string>, canRelink: (collection: string) => boolean): Generator<void, Map<number, EntryCheck>, void> {
   const changed = new Map<number, EntryCheck>();
   const checkOf = (row: PlanRow): EntryCheck | null => changed.get(row.n) ?? row.check;
   const view = (row: PlanRow): PlanRow => ({ ...row, check: checkOf(row) });
   const inFile = primaries(rows);
   for (let round = 0; round < rows.length + 1; round++) {
     let again = false;
-    for (const row of rows) {
+    for (const [index, row] of rows.entries()) {
+      if (index % PART === 0) yield;
       const check = checkOf(row);
       if (check === null || check.status === "invalid") continue;
       const missing: MissingRef[] = [];
@@ -149,6 +158,7 @@ export function completeChecks(rows: readonly PlanRow[], stored: ReadonlySet<str
         changed.set(row.n, { ...check, broken });
       }
     }
+    yield;
     const docs = [...inFile.values()].filter((row) => row.area === "content" && row.sourceId !== null && checkOf(row)?.status !== "invalid");
     const keys = new Set(docs.map((row) => targetKey(row) ?? ""));
     const refsOf = documentRefs(rows, checkOf);
@@ -186,7 +196,8 @@ export function completeChecks(rows: readonly PlanRow[], stored: ReadonlySet<str
     if (!again) break;
   }
   const paths = new Map<string, number>();
-  for (const row of rows) {
+  for (const [index, row] of rows.entries()) {
+    if (index % PART === 0) yield;
     const check = checkOf(row);
     if (check === null || check.status === "invalid" || check.path === undefined || row.collection === null) continue;
     const key = check.path.path !== null ? `${row.collection}|${row.locale ?? ""}|${check.path.path}` : typeof row.slug === "string" && row.slug !== "" ? `${row.collection}|${row.locale ?? ""}|${check.path.parent ?? ""}|${row.slug}` : null;
@@ -322,9 +333,16 @@ function addCounts<K extends string>(found: Record<K, number>, total: Record<K, 
  * import writes it offline and its report names it.
  */
 export function planOverwrite(rows: readonly PlanRow[], routes: readonly TransferRoute[]): { entries: Map<number, OverwritePlan>; summary: OverwriteSummary; broken: BrokenSummary; incomplete: IncompleteSummary } {
-  const under = (includeBroken: boolean, removeHiddenBlocks: boolean) => planImport(rows, routes, { conflictMode: "overwrite", includeBroken, removeHiddenBlocks }).decisions;
-  const both = under(true, true);
-  const plans = { neither: under(false, false), includeBroken: under(true, false), removeHiddenBlocks: under(false, true), both };
+  return runAtOnce(planOverwriteParts(rows, routes));
+}
+
+/** {@link planOverwrite} as a computation that yields between its parts, for {@link runPaced}. */
+export function* planOverwriteParts(rows: readonly PlanRow[], routes: readonly TransferRoute[]): Generator<void, { entries: Map<number, OverwritePlan>; summary: OverwriteSummary; broken: BrokenSummary; incomplete: IncompleteSummary }, void> {
+  function* under(includeBroken: boolean, removeHiddenBlocks: boolean): Generator<void, ReadonlyMap<number, Decision>, void> {
+    return (yield* planImportParts(rows, routes, { conflictMode: "overwrite", includeBroken, removeHiddenBlocks })).decisions;
+  }
+  const both = yield* under(true, true);
+  const plans = { neither: yield* under(false, false), includeBroken: yield* under(true, false), removeHiddenBlocks: yield* under(false, true), both };
   const runs = (decisions: ReadonlyMap<number, Decision>, n: number): boolean => decisions.get(n)?.run === true;
   const replaces = (decisions: ReadonlyMap<number, Decision>, n: number): boolean => {
     const decision = decisions.get(n);
@@ -341,10 +359,14 @@ export function planOverwrite(rows: readonly PlanRow[], routes: readonly Transfe
   const noGaps = (): IncompleteCounts => ({ skipped: 0, skippedOverwrite: 0, offline: 0, offlineOverwrite: 0 });
   const underNone = (): IncompleteChoices => ({ neither: noGaps(), includeBroken: noGaps(), removeHiddenBlocks: noGaps(), both: noGaps() });
   const incomplete: IncompleteSummary = { total: underNone(), areas: {} };
-  const keeping = (includeBroken: boolean) => planImport(rows, routes, { conflictMode: "skip", includeBroken }).decisions;
-  const [without, including] = [keeping(false), keeping(true)];
+  function* keeping(includeBroken: boolean): Generator<void, ReadonlyMap<number, Decision>, void> {
+    return (yield* planImportParts(rows, routes, { conflictMode: "skip", includeBroken })).decisions;
+  }
+  const without = yield* keeping(false);
+  const including = yield* keeping(true);
   const kept = { neither: without, includeBroken: including, removeHiddenBlocks: without, both: including };
-  for (const row of rows) {
+  for (const [index, row] of rows.entries()) {
+    if (index % PART === 0) yield;
     const area = row.area === "content" ? `content.${row.collection ?? ""}` : row.area;
     addCounts({ skipped: leftFor("broken-reference", kept.neither, row.n), skippedOverwrite: leftFor("broken-reference", plans.neither, row.n) }, broken.total, () => (broken.areas[area] ??= { skipped: 0, skippedOverwrite: 0 }));
     const offline = row.check?.incomplete?.action === "offline";
@@ -383,6 +405,11 @@ export function planOverwrite(rows: readonly PlanRow[], routes: readonly Transfe
  * without the gap and with every option on; any other keeps the reason that leaves it out either way.
  */
 export function planImport(rows: readonly PlanRow[], routes: readonly TransferRoute[], choices: PlanChoices): { decisions: Map<number, Decision>; added: AddedRow[] } {
+  return runAtOnce(planImportParts(rows, routes, choices));
+}
+
+/** {@link planImport} as a computation that yields between its parts, for {@link runPaced}. */
+export function* planImportParts(rows: readonly PlanRow[], routes: readonly TransferRoute[], choices: PlanChoices): Generator<void, { decisions: Map<number, Decision>; added: AddedRow[] }, void> {
   const decisions = new Map<number, Decision>();
   const added: AddedRow[] = [];
   const firsts = primaries(rows);
@@ -410,7 +437,8 @@ export function planImport(rows: readonly PlanRow[], routes: readonly TransferRo
     return decision;
   };
   const isSingle = (collection: string | null): boolean => collection !== null && routeFor(routes, "set", collection) !== null;
-  for (const row of rows) {
+  for (const [index, row] of rows.entries()) {
+    if (index % PART === 0) yield;
     if (row.area === "media") {
       const decision = byStatus(row, "upload", null, 0);
       decisions.set(row.n, decision);
@@ -438,7 +466,8 @@ export function planImport(rows: readonly PlanRow[], routes: readonly TransferRo
   }
   const docs = rows.filter((row) => row.area === "content");
   const primaryOf = (row: PlanRow): PlanRow | undefined => firsts.get(row.sourceId === null ? `${row.collection ?? ""}:` : (targetKey(row) ?? ""));
-  for (const row of docs) {
+  for (const [index, row] of docs.entries()) {
+    if (index % PART === 0) yield;
     const single = isSingle(row.collection);
     const primary = primaryOf(row);
     if (primary === row) {
@@ -455,7 +484,9 @@ export function planImport(rows: readonly PlanRow[], routes: readonly TransferRo
     const defer = first.run ? first.defer : undefined;
     decisions.set(row.n, decision.run && defer !== undefined ? { ...decision, defer } : decision);
   }
+  yield;
   const refsOf = documentRefs(rows, (row) => row.check);
+  yield;
   const running = docs.filter((row) => primaryOf(row) === row && decisions.get(row.n)?.run === true);
   const keys = new Map(running.map((row) => [targetKey(row) ?? `${row.collection ?? ""}:`, row]));
   const depth = new Map<string, number>();
@@ -480,6 +511,7 @@ export function planImport(rows: readonly PlanRow[], routes: readonly TransferRo
       if (left === 0) ready.push(next);
     }
   }
+  yield;
   const deepest = Math.max(0, ...depth.values()) + 1;
   for (const row of docs) {
     const decision = decisions.get(row.n);

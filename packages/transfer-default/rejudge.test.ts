@@ -40,6 +40,16 @@ const FIRST: EntryCheck = { status: "changed", existingId: "stored", reason: "di
 const OLD = { id: "stored", title: "Old", body: null, slug: "alt" };
 const pathOf = (conflict: ImportPathCheck["conflict"]): ImportPathCheck => ({ path: "/en/alt", conflict });
 
+describe("judgedRows on many entries", () => {
+  it("paces itself once for each entry it reads and once for each it judges", async () => {
+    let paces = 0;
+    const rows = Array.from({ length: 3 }, (_, n) => ({ id: String(n), n, area: "content", collection: "pages", locale: "de", sourceId: String(n), outcome: null, data: {}, check: null }));
+    const db = boundaryCast<Persistence>({ findMany: async () => ok({ items: rows, total: rows.length }) }, "host");
+    await judgedRows(db, reading(null), job(), () => 1, async () => void (paces += 1));
+    expect(paces).toBeGreaterThanOrEqual(6);
+  });
+});
+
 describe("judgedRows", () => {
   it("stores the new verdict with the entry and keeps what else the check found", async () => {
     const refs = [{ target: "pages", id: "a", field: "body", via: "body" as const, required: false }];

@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import type { KestrelError } from "@michaelthielemann/kestrel/errors";
 import { isErr } from "@michaelthielemann/kestrel/result";
+import { createPacer, type Pace } from "@michaelthielemann/kestrel-contracts/helpers/background-work";
 import type { Blobstore } from "@michaelthielemann/kestrel-contracts/blobstore";
 import type { Persistence } from "@michaelthielemann/kestrel-contracts/persistence2";
 import type { TransferConfig } from "./config.ts";
@@ -22,6 +23,8 @@ export interface StageInput {
   config: TransferConfig;
   /** The default locale of the content model, when there is one. */
   defaultLocale?: string | undefined;
+  /** Awaited before each entry; without it staging paces itself. */
+  pace?: Pace | undefined;
 }
 
 /** The size of one blob a staged media file is cut into. */
@@ -214,11 +217,13 @@ export async function stageArchive(input: StageInput, source: ByteSource): Promi
   const problem = membersProblem(manifest, members);
   if (problem !== null) return problem;
   const listed = manifest.members ?? {};
+  const pace = input.pace ?? createPacer();
   const writer = new EntryWriter(input.db, input.jobId, manifest, input.config.maxImportEntries, input.defaultLocale);
   const each = async (name: string, onLine: (value: unknown, origin: Origin) => ReturnType<EntryWriter["user"]>) => {
     const member = members.get(name);
     if (member === undefined) return null;
     return readLines(source, member, budget, input.config.maxEntryBytes, listed[name]?.sha256 ?? "", async (text, origin) => {
+      await pace();
       const json = readJson(text);
       if (!json.ok) return { reason: "invalid-entry", message: json.message, ...origin };
       return onLine(json.value, origin);
@@ -262,8 +267,10 @@ export async function stageJson(input: StageInput, source: ByteSource): Promise<
   const manifest = parsed.manifest;
   if ((manifest.areas.media?.count ?? 0) > 0) return refusal("format", "media need the archive shape; the JSON shape carries no files");
   const writer = new EntryWriter(input.db, input.jobId, manifest, input.config.maxImportEntries, input.defaultLocale);
+  const pace = input.pace ?? createPacer();
   const each = async (member: string, values: readonly unknown[], write: (value: unknown, origin: Origin) => ReturnType<EntryWriter["user"]>) => {
     for (const [index, value] of values.entries()) {
+      await pace();
       const origin = { member, line: index + 1 };
       if (JSON.stringify(value).length > input.config.maxEntryBytes) return refusal("limit", `an entry is longer than ${input.config.maxEntryBytes} bytes`, { ...origin, limit: "maxEntryBytes" });
       const outcome = await write(value, origin);

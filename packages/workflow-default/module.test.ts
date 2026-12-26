@@ -484,6 +484,40 @@ describe("workflow/default schedules in a booted instance", () => {
     await kestrel.stop();
   });
 
+  it("lets the server answer between two transitions that are due at once", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(1_000_000);
+    const kestrel = await boot(SCHEDULING, { pages: "default" }, { events: true, triggers: DUE });
+    await kestrel.start();
+    let raised = 0;
+    kestrel.contracts.get(EVENTS).on("workflow.due", async () => void (raised += 1));
+    for (let n = 0; n < 4; n++) {
+      const page = await createDraft(kestrel);
+      expect((await kestrel.run("schedulePagePublish", { trigger, headers: as("publisher"), params: { id: page.id }, body: { at: Date.now() + MINUTE } })).status).toBe(200);
+    }
+    vi.setSystemTime(Date.now() + 2 * MINUTE);
+    let clock = 0;
+    const now = vi.spyOn(performance, "now").mockImplementation(() => (clock += 1000));
+    let seen = 0;
+    let most = 0;
+    let watching = true;
+    const watch = (): void => {
+      most = Math.max(most, raised - seen);
+      seen = raised;
+      if (watching) setImmediate(watch);
+    };
+    setImmediate(watch);
+    try {
+      expect((await kestrel.run("emitDueTransitions", { trigger: cron })).result).toEqual({ emitted: 4, late: 0, failed: [] });
+    } finally {
+      watching = false;
+      now.mockRestore();
+    }
+    most = Math.max(most, raised - seen);
+    expect(most).toBe(1);
+    await kestrel.stop();
+  });
+
   it("answers a missed publish with the empty places, in the run and in the status", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(1_000_000);

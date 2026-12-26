@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { FoundRef } from "@michaelthielemann/kestrel-contracts/transferContext";
 import type { TransferRoute } from "./derive.ts";
 import { holdSharedOffline, refusedGaps } from "./incomplete.ts";
-import { completeChecks, outsideRefs, planImport, planOverwrite, type BrokenCounts, type IncompleteCounts, type OverwriteOption, type PlanRow } from "./plan.ts";
+import { completeChecks, outsideRefs, planImport, planOverwrite, planOverwriteParts, completeChecksParts, type BrokenCounts, type IncompleteCounts, type OverwriteOption, type PlanRow } from "./plan.ts";
 import type { ConflictMode, EntryCheck } from "./store.ts";
 
 const id = (n: number): string => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
@@ -71,6 +71,26 @@ function countsWhatTheImportDoes(rows: readonly PlanRow[], routes: readonly Tran
     }
   }
 }
+
+describe("the parts of the check verdict", () => {
+  const rows = Array.from({ length: 1000 }, (_, n) => page(n, n));
+  const parts = <T>(work: Generator<void, T, void>): { pauses: number; value: T } => {
+    let pauses = 0;
+    for (let part = work.next(); ; part = work.next()) {
+      if (part.done === true) return { pauses, value: part.value };
+      pauses += 1;
+    }
+  };
+
+  it("lets many entries be interrupted and answers as the whole does", () => {
+    const overwrite = parts(planOverwriteParts(rows, ROUTES));
+    expect(overwrite.pauses).toBeGreaterThanOrEqual(60);
+    expect(overwrite.value).toEqual(planOverwrite(rows, ROUTES));
+    const checks = parts(completeChecksParts(rows, new Set(), always));
+    expect(checks.pauses).toBeGreaterThanOrEqual(20);
+    expect(checks.value).toEqual(completeChecks(rows, new Set(), always));
+  });
+});
 
 describe("completeChecks", () => {
   it("cuts a cycle at its optional ref fields, and makes the members of a cycle of required fields invalid", () => {

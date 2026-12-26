@@ -69,6 +69,32 @@ describe("a schedule that is missed", () => {
     expect(await s.inbox("owner")).toEqual([]);
   });
 
+  it("lets the server answer between two schedules that are missed at once", async () => {
+    const s = await site();
+    await s.addUser("edda", ["editor"]);
+    for (let n = 0; n < 4; n++) await emptyPlanned(s);
+    pass(2 * MINUTE);
+    let clock = 0;
+    const now = vi.spyOn(performance, "now").mockImplementation(() => (clock += 1000));
+    let seen = 0;
+    let most = 0;
+    let watching = true;
+    const watch = (): void => {
+      most = Math.max(most, s.missed.length - seen);
+      seen = s.missed.length;
+      if (watching) setImmediate(watch);
+    };
+    setImmediate(watch);
+    try {
+      expect(await s.cron()).toMatchObject({ missed: { emitted: 4, failed: [] } });
+    } finally {
+      watching = false;
+      now.mockRestore();
+    }
+    most = Math.max(most, s.missed.length - seen);
+    expect(most).toBe(1);
+  });
+
   it("raises nothing for a publication that runs", async () => {
     const s = await site();
     await s.addUser("edda", ["editor"]);

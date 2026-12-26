@@ -1,6 +1,7 @@
 import type { UploadedFile } from "@michaelthielemann/kestrel/context";
 import { failure, type KestrelError } from "@michaelthielemann/kestrel/errors";
 import { err, isErr, ok, type Result } from "@michaelthielemann/kestrel/result";
+import { createPacer, type Pace } from "@michaelthielemann/kestrel-contracts/helpers/background-work";
 import type { Blobstore } from "@michaelthielemann/kestrel-contracts/blobstore";
 import type { Content } from "@michaelthielemann/kestrel-contracts/content";
 import { omitHiddenBlocksIn } from "@michaelthielemann/kestrel-contracts/helpers/blocks";
@@ -15,6 +16,8 @@ import type { PlanRow } from "./plan.ts";
 import { ENTRIES, type EntryRow, type JobRow, type Outcome } from "./store.ts";
 
 const PAGE = 500;
+const FIRST_PAGE = 50;
+const SLOW_PAGE_MS = 10;
 const CHUNK = 400;
 
 /** `values` in parts of at most 400, as many as one write names. */
@@ -109,7 +112,7 @@ export async function requestOf(blobs: Blobstore, route: TransferRoute, row: Ent
 }
 
 /** Every entry of a job as the planning reads it, page by page; `withData` adds a medium's texts and a user's flag. */
-export async function compactRows(db: Persistence, job: JobRow, withData: boolean): Promise<Result<CompactRow[], KestrelError>> {
+export async function compactRows(db: Persistence, job: JobRow, withData: boolean, pace: Pace = createPacer()): Promise<Result<CompactRow[], KestrelError>> {
   const rows: CompactRow[] = [];
   const manifest = job.manifest;
   const slugField = (collection: string | null): string | undefined => {
@@ -120,10 +123,15 @@ export async function compactRows(db: Persistence, job: JobRow, withData: boolea
     if (typeof declared !== "object" || declared === null || !("fields" in declared) || typeof declared.fields !== "object" || declared.fields === null) return undefined;
     return Object.entries(declared.fields).find(([, type]) => type === "slug")?.[0];
   };
-  for (let offset = 0; ; offset += PAGE) {
-    const page = await db.findMany<EntryRow>(ENTRIES, { jobId: job.id }, { sort: { n: "asc" }, limit: PAGE, offset });
+  let after = -1;
+  for (let limit = FIRST_PAGE; ; ) {
+    await pace();
+    const asked = performance.now();
+    const page = await db.findMany<EntryRow>(ENTRIES, { jobId: job.id, n: { gt: after } }, { sort: { n: "asc" }, limit });
     if (isErr(page)) return page;
+    const slow = performance.now() - asked > SLOW_PAGE_MS;
     for (const row of page.value.items) {
+      await pace();
       const slugKey = slugField(row.collection);
       const slug = slugKey === undefined ? undefined : row.data[slugKey];
       rows.push({
@@ -140,14 +148,17 @@ export async function compactRows(db: Persistence, job: JobRow, withData: boolea
         ...(withData && row.area === "users" && typeof row.data.active === "boolean" ? { active: row.data.active } : {}),
       });
     }
-    if (page.value.items.length < PAGE) return ok(rows);
+    if (page.value.items.length < limit) return ok(rows);
+    after = page.value.items.at(-1)?.n ?? after;
+    limit = slow ? Math.max(1, Math.floor(limit / 2)) : Math.min(PAGE, limit * 2);
   }
 }
 
 /** Which of the reference keys `<target>:<id>` the target system holds, asked through `content@1` and `media@1`. */
-export async function storedKeys(deps: { content?: Content; media?: MediaFiles }, keys: readonly string[]): Promise<Result<Set<string>, KestrelError>> {
+export async function storedKeys(deps: { content?: Content; media?: MediaFiles }, keys: readonly string[], pace: Pace = createPacer()): Promise<Result<Set<string>, KestrelError>> {
   const stored = new Set<string>();
   for (const key of keys) {
+    await pace();
     const colon = key.indexOf(":");
     const target = key.slice(0, colon);
     const id = key.slice(colon + 1);
