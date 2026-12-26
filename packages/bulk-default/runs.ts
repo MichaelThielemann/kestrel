@@ -166,7 +166,7 @@ export function createRuns(config: BulkConfig, { db, events, logger, now, conten
   };
 
   const versionToCompare = async (row: EntryRow, job: JobRow): Promise<Result<number | null, KestrelError>> => {
-    const repeated = row.generation > 1;
+    const repeated = row.generation > 1 || row.attempts > 0;
     const movesOnly = Object.keys(job.body).every((field) => field === "folder");
     if (!repeated || !movesOnly || routes.get(job.pipeline)?.kind !== "moveMedia") return ok(row.version);
     const moved = await isCarriedOut(row, job, "moveMedia");
