@@ -176,7 +176,7 @@ const LOAD_SAMPLE: JsonSchema = {
     externalBytes: described("Memory held outside the heap, such as buffers"),
     cpuShare: described("CPU time of all threads as a share of one core, so it can be over 1"),
     loopShare: described("Share of the time the event loop was not idle"),
-    loopDelayP99Ms: described("How late a timer of 20 ms fired, 99th percentile"),
+    loopDelayP99Ms: described("How late a timer of 50 ms fired, 99th percentile"),
     loopDelayMaxMs: NUMBER,
     groupShare: described("Share of the time an atomic group held its store, counted where the group ended, so it can be over 1"),
     busyShare: described("Share of the time calls of the modules that report their usage ran, added up"),

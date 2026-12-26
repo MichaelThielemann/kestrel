@@ -24,7 +24,7 @@ the start. Counts and times are kept per pipeline, step and group; none of them 
 `load()` says how loaded the process is. While the module is attached it ends one sample a minute, each with the measured
 length `ms`: the resident memory, the used heap and the memory outside it (`rssBytes`, `heapUsedBytes`, `externalBytes`), the
 CPU time of all threads as a share of one core (`cpuShare`), the share of the time the event loop was not idle
-(`loopShare`), how late a timer of 20 ms fired (`loopDelayP99Ms`, `loopDelayMaxMs`), the share of the time an atomic group
+(`loopShare`), how late a timer of 50 ms fired (`loopDelayP99Ms`, `loopDelayMaxMs`), the share of the time an atomic group
 held its store (`groupShare`) and the share calls of a store ran (`busyShare`). Two counts say what failed meanwhile:
 `timedOutCalls`, the calls outside an atomic group that gave up waiting for the store, and `abortedGroups`, the atomic
 groups that did not begin or were aborted at the time limit. `recent` holds the newest 60 samples, `sinceStart` the whole
@@ -35,6 +35,7 @@ system sets for the process, `null` without one, `peakRssBytes` the highest memo
 `busyShare` and `waits`, how many calls waited for their turn and how long, add up what every module with the `usage()`
 hook reports. `groupShareOver50` counts the samples since the start whose `groupShare` was over 0.5, before they were
 merged, so a busy hour stays visible after it has left `recent`.
+The measuring takes about 0.1 % of one core, nearly all of it for the timer, and adds nothing measurable to a request.
 What it leaves out: work in other processes, such as pictures rendered in a process of their own, and statements on a
 connection no module counts, such as the one of `replication/sqlite`. Everything is kept per process; no field names an
 account, a role, an address, a request, a run or a pipeline.

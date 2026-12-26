@@ -9,7 +9,7 @@ export const SAMPLE_MS = 60_000;
 
 const RECENT = 60;
 const SINCE_START = 360;
-const LOOP_TIMER_MS = 20;
+const LOOP_TIMER_MS = 50;
 
 type Field = keyof LoadSample;
 const FIELDS = ["at", "ms", "rssBytes", "heapUsedBytes", "externalBytes", "cpuShare", "loopShare", "loopDelayP99Ms", "loopDelayMaxMs", "groupShare", "busyShare", "timedOutCalls", "abortedGroups"] as const satisfies readonly Field[];
@@ -123,7 +123,7 @@ export function memoryLimit(constrained: number | undefined, total: number): num
 }
 
 export interface LoopDelayWatch {
-  /** How late a timer of 20 ms fired since the last call. */
+  /** How late a timer of 50 ms fired since the last call. */
   read(): { p99Ms: number; maxMs: number };
   stop(): void;
 }
