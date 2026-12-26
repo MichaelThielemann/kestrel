@@ -288,8 +288,9 @@ definePipeline({ name: "renderRedirects", steps: ["delivery.deliveredPaths", "re
 ```
 
 - `delivery.deliveredPaths` of `delivery-static` writes the context field `deliveredPaths`, a function that says where the
-  files of a page lie at that moment. It runs in front of every `redirects.export`, `redirects.skipCurrent` and
-  `redirects.render`, or the boot stops: otherwise the list would change with the pipeline that wrote it last. A step of
+  files of a page lie at that moment. It runs in front of every `redirects.export`, `redirects.skipCurrent`,
+  `redirects.render` and `redirects.listAuto`, or the boot stops: otherwise the list would change with the pipeline that
+  wrote it last, and the one for editors would name redirects that are not published. A step of
   your own that writes the field does as well. The boot also stops when a pipeline runs the step and the setting is off.
 - `delivery.pathsChanged` is raised once a page is served at another address, and the pipeline on it writes the file.
   Keep the pipeline on `redirects.stale` and on the cron too.
@@ -298,8 +299,13 @@ definePipeline({ name: "renderRedirects", steps: ["delivery.deliveredPaths", "re
 - An automatic redirect whose target would be redirected by another one waits as well, so that two pages that swapped their
   addresses do not lead to each other.
 - An export and `redirects.render` log how many redirects wait, with the first 20 of them.
-- `redirects.lookup`, `redirects.validate` and `redirects.listAuto` do not wait: a server that renders on request has the
-  page at the new address as soon as it is saved.
+- `redirects.listAuto` lists every automatic redirect, `to` being the current address of the page, and says what the
+  published list makes of it. `waiting` names why it is left out: `not-delivered` (the page is not delivered at any address),
+  `still-answered` (the old address still answers with the last version of the page) or `target-redirected` (the address the
+  page is delivered at is redirected to another page). `leadsTo` is the address it leads to while the page is delivered at an earlier
+  one than `to`. Both are absent from a redirect that leads to `to`.
+- `redirects.lookup` and `redirects.validate` do not wait: a server that renders on request has the page at the new address as
+  soon as it is saved.
 - The delivery removes the file at the old address with the render, and the list follows with the next run of its
   pipeline, so a static host answers 404 at the old address in between, for about a second.
 
@@ -347,12 +353,12 @@ on every request.
 | `redirects.requestRefresh` | Ask for an export of redirects.json: raises redirects.stale; requests that wait in a queue become one run | – | – | – | – | 503 the request could not be stored | – | no |
 | `redirects.skipCurrent` | End the pipeline with { skipped: "current" } while redirects.json holds the list an export would write, so no later step runs, events.emit included; goes on when the file is missing or differs, on the first check of a process, when an automatic redirect changed since the last run with redirects.export after this step, and when another run exported the change | `deliveredPaths?` | `result?` | – | – (ends: { skipped: "current" }) | 503 redirects.json, the automatic redirects or the delivered addresses could not be read | – | no |
 | `redirects.render` | The compiled redirect list (same content as redirects.json) | `deliveredPaths?` | `result` | – | object[] | 503 the stored rules, the automatic redirects or the delivered addresses could not be read | – | no |
-| `redirects.listAuto` | Effective automatic redirects (a moved document's old path, sorted by from) | – | `result` | – | object[] | – | – | no |
+| `redirects.listAuto` | Automatic redirects (a moved document's old path, sorted by from); with waitForDelivery each names in `waiting` why the published list leaves it out, or in `leadsTo` where that list leads it while its page is delivered at an earlier address than `to` | `deliveredPaths?` | `result` | – | object[] | 503 the automatic redirects or the delivered addresses could not be read | – | no |
 | `redirects.removeAuto` | Turn the automatic redirect at params.path into a removed tombstone; a replay of the move that created it cannot restore it | `params.path` | – | – | – | 400 missing path; 404 no automatic redirect at that path | – | no |
 
 Pipelines in `examples/minimal` using these steps:
 
-- **listAutoRedirects** (GET /admin/redirects/auto): `authn.requireUser` → `authz.requireRole` → `authz.require:redirects.read` → **`redirects.listAuto`**
+- **listAutoRedirects** (GET /admin/redirects/auto): `authn.requireUser` → `authz.requireRole` → `authz.require:redirects.read` → `delivery.deliveredPaths` → **`redirects.listAuto`**
 - **pathsMovedRedirects** (event site.pathsMoved): **`redirects.recordMoves`** → **`redirects.requestRefresh`**
 - **publishAllPages** (POST /admin/publish-all/pages): `authn.requireUser` → `authz.requireRole` → `authz.require:pages.manage` → `delivery.publishAll:pages` → `delivery.deliveredPaths` → **`redirects.export`** → `delivery.requestIndexes`
 - **refreshRedirects** (event redirects.stale, event delivery.pathsChanged, cron */5 * * * *): `delivery.deliveredPaths` → **`redirects.skipCurrent`** → **`redirects.export`**

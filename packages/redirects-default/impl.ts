@@ -47,6 +47,23 @@ export interface AutoRedirect {
   seq: number;
 }
 
+/**
+ * Why an automatic redirect is not published yet with `waitForDelivery`: its page is not delivered at any address
+ * (`not-delivered`), the old address still answers with the last version of the page (`still-answered`), or the address the
+ * page is delivered at is itself redirected to another page (`target-redirected`).
+ */
+export const AUTO_REDIRECT_WAITS = ["not-delivered", "still-answered", "target-redirected"] as const;
+
+export type AutoRedirectWait = (typeof AUTO_REDIRECT_WAITS)[number];
+
+/** An entry of `redirects.listAuto`: an automatic redirect to the current address of its document, `to`, and what the published list makes of it. */
+export interface ListedAutoRedirect extends AutoRedirect {
+  /** Why the published list leaves it out; absent once it is published. */
+  waiting?: AutoRedirectWait;
+  /** Where the published list leads it, when the document is still delivered at an earlier address than `to`. */
+  leadsTo?: string;
+}
+
 /** The editor rule that redirects a path: `row` is its 1-based position in the list the rules came from, `to` its target as compiled, with `$n` placeholders unfilled. */
 export interface RedirectMatch {
   row: number;
@@ -86,7 +103,11 @@ export interface Redirects {
    */
   isCurrent(run: string, delivered?: DeliveredPaths): Promise<Result<boolean, RedirectsError>>;
   render(delivered?: DeliveredPaths): Promise<Result<RedirectRule[], RedirectsError>>;
-  listAuto(): Promise<Result<AutoRedirect[], RedirectsError>>;
+  /**
+   * The automatic redirects by `from`. With `waitForDelivery` each says whether it waits and where it leads, as the list
+   * `export` writes has it; without `delivered` the call throws then.
+   */
+  listAuto(delivered?: DeliveredPaths): Promise<Result<ListedAutoRedirect[], RedirectsError>>;
   removeAuto(path: string): Promise<Result<void, RedirectsError | KestrelError<"NOT_FOUND">>>;
 }
 
@@ -236,30 +257,31 @@ export async function createRedirects(config: Config, deps: { content: Content; 
     return ok({ to: target.value.path });
   }
 
-  async function answering(redirects: AutoRedirect[], delivered: DeliveredPaths): Promise<Result<{ served: AutoRedirect[]; waiting: AutoRedirect[] }, RedirectsError>> {
-    const leading: Array<{ auto: AutoRedirect; to: string }> = [];
-    const waiting: AutoRedirect[] = [];
+  async function markWaiting(redirects: AutoRedirect[], delivered: DeliveredPaths | undefined, refusal: { list: string; unknown: string; hint: string }): Promise<Result<ListedAutoRedirect[], RedirectsError>> {
+    if (config.waitForDelivery !== true) return ok(redirects);
+    if (delivered === undefined) throw new Error(`redirects/default: waitForDelivery is on, but no step in front of this one wrote deliveredPaths in this run, so ${refusal.list}`);
+    const found: Array<{ auto: AutoRedirect; at: string | null }> = [];
     for (let i = 0; i < redirects.length; i += PAGE) {
       const part = redirects.slice(i, i + PAGE);
       const answers = await delivered(part.map(({ type, docId, locale }) => ({ type, docId, locale })));
       if (isErr(answers)) {
         const { message } = answers.error;
-        return err(failure("TRANSIENT", `redirects/default: could not find out which automatic redirects lead to a delivered page, so ${config.key} is neither written nor answered: ${message}`, { cause: answers.error, hint: "look up the cause in the error of the delivery; the next run writes the list" }));
+        return err(failure("TRANSIENT", `redirects/default: could not find out which automatic redirects lead to a delivered page, so ${refusal.unknown}: ${message}`, { cause: answers.error, hint: refusal.hint }));
       }
-      part.forEach((auto, at) => {
-        const answer = answers.value[at];
-        const to = answer === undefined ? null : answer.delivered ? answer.path : auto.to;
-        if (to === null || to === auto.from) waiting.push(auto);
-        else leading.push({ auto, to });
+      part.forEach((auto, n) => {
+        const answer = answers.value[n];
+        found.push({ auto, at: answer === undefined ? null : answer.delivered ? answer.path : auto.to });
       });
     }
-    const sources = new Set(leading.map(({ auto }) => auto.from));
-    const served: AutoRedirect[] = [];
-    for (const { auto, to } of leading) {
-      if (to !== auto.to && sources.has(to)) waiting.push(auto);
-      else served.push({ ...auto, to });
-    }
-    return ok({ served, waiting });
+    const leading = new Set(found.flatMap(({ auto, at }) => (at === null || at === auto.from ? [] : [auto.from])));
+    return ok(
+      found.map(({ auto, at }): ListedAutoRedirect => {
+        if (at === null) return { ...auto, waiting: "not-delivered" };
+        if (at === auto.from) return { ...auto, waiting: "still-answered" };
+        if (at === auto.to) return auto;
+        return leading.has(at) ? { ...auto, waiting: "target-redirected" } : { ...auto, leadsTo: at };
+      }),
+    );
   }
 
   const kept = typeof config.autoMaxAge === "number" ? { maxAge: config.autoMaxAge } : {};
@@ -267,10 +289,10 @@ export async function createRedirects(config: Config, deps: { content: Content; 
   async function autoRules(editorRules: RedirectRule[], delivered: DeliveredPaths | undefined, report: (message: string, details: Record<string, unknown>) => void): Promise<Result<RedirectRule[], RedirectsError>> {
     const effective = await effectiveAutoRedirects();
     if (isErr(effective)) return effective;
-    if (config.waitForDelivery === true && delivered === undefined) throw new Error("redirects/default: waitForDelivery is on, but no step in front of this one wrote deliveredPaths in this run, so the list is neither written nor answered");
-    const split = config.waitForDelivery !== true || delivered === undefined ? ok({ served: effective.value, waiting: [] }) : await answering(effective.value, delivered);
-    if (isErr(split)) return split;
-    const { served, waiting } = split.value;
+    const marked = await markWaiting(effective.value, delivered, { list: "the list is neither written nor answered", unknown: `${config.key} is neither written nor answered`, hint: "look up the cause in the error of the delivery; the next run writes the list" });
+    if (isErr(marked)) return marked;
+    const waiting = marked.value.filter((auto) => auto.waiting !== undefined);
+    const served = marked.value.flatMap(({ waiting: waits, leadsTo, ...auto }) => (waits === undefined ? [{ ...auto, to: leadsTo ?? auto.to }] : []));
     if (waiting.length > 0) report(`redirects/default: ${waiting.length} automatic redirect(s) wait, because the delivery does not serve their pages at the new address yet`, { count: waiting.length, redirects: waiting.slice(0, WAITING_LISTED).map(({ from, to }) => ({ from, to })) });
     const rules: RedirectRule[] = [];
     for (const auto of served) {
@@ -440,10 +462,12 @@ export async function createRedirects(config: Config, deps: { content: Content; 
       const list = await publishedList(delivered);
       return isErr(list) ? list : ok(list.value.rules);
     },
-    async listAuto() {
+    async listAuto(delivered) {
       const effective = await effectiveAutoRedirects();
       if (isErr(effective)) return effective;
-      return ok([...effective.value].sort((a, b) => (a.from < b.from ? -1 : a.from > b.from ? 1 : 0)));
+      const marked = await markWaiting(effective.value, delivered, { list: "the automatic redirects are not listed", unknown: "they are not listed", hint: "look up the cause in the error of the delivery, then load the list again" });
+      if (isErr(marked)) return marked;
+      return ok([...marked.value].sort((a, b) => (a.from < b.from ? -1 : a.from > b.from ? 1 : 0)));
     },
     removeAuto: (rawPath) =>
       serial(async (): Promise<Result<void, RedirectsError | KestrelError<"NOT_FOUND">>> => {

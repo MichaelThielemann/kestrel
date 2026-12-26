@@ -1916,9 +1916,9 @@ without a page, although the last version still lies at the old one. 7.0 keeps t
 `delivery-static` and automatic redirects without it (`redirects/before-delivery`). In a project with pipelines of its own:
 
 1. Set `waitForDelivery: true` in the config of `redirects/default`.
-2. Put `delivery.deliveredPaths` in front of every `redirects.export`, `redirects.skipCurrent` and `redirects.render`, such as
-   `["delivery.deliveredPaths", "redirects.skipCurrent", "redirects.export"]`. After `delivery.publishAll:<type>` it stands
-   between the two steps.
+2. Put `delivery.deliveredPaths` in front of every `redirects.export`, `redirects.skipCurrent`, `redirects.render` and
+   `redirects.listAuto`, such as `["delivery.deliveredPaths", "redirects.skipCurrent", "redirects.export"]`. After
+   `delivery.publishAll:<type>` it stands between the two steps.
 3. Trigger the pipeline that writes `redirects.json` on `delivery.pathsChanged`, besides `redirects.stale` or
    `site.pathsMoved` and a cron.
 

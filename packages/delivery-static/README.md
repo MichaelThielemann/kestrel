@@ -1353,7 +1353,7 @@ Not included: CDN invalidation, a sitemap index for more than 50 000 URLs.
 | `delivery.readSearchIndex` | Answer the search index file params.file, `<locale>.json` of a delivered locale, as the last export stored it, as application/json with its sha256 as ETag and `cache-control: no-cache`; no permission check (the file is public) and it never starts an export | `params.file` | `result` | – | – | 404 the name is not the file of a delivered locale, the search is off or no export has written the file; 503 the blob store could not be read | – | no |
 | `delivery.readData` | Answer the data file params.file (`<locale>.json` or `<locale>.<part>.json`) of the collection params.collection as an export would write it now, built from the stored documents, as application/json with its sha256 as ETag and `cache-control: no-cache`; no permission check (the file is public) | `params.collection`, `params.file` | `result` | – | – | 404 the collection is not in `data.collections`, or it has no part of this name; 503 the documents could not be read | – | no |
 
-Used by 18 of 150 pipelines in `examples/minimal`.
+Used by 19 of 150 pipelines in `examples/minimal`.
 
 <!-- kestrel-docs:end -->
 

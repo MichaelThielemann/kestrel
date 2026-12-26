@@ -4683,7 +4683,7 @@
             "waitForDelivery": {
               "type": "boolean",
               "default": false,
-              "description": "Publishes an automatic redirect only to an address the delivery serves the page at, so that the old address goes on answering while the render at the new one fails; needs a step that writes `deliveredPaths`, such as `delivery.deliveredPaths`, in front of `redirects.export`, `redirects.skipCurrent` and `redirects.render`"
+              "description": "Publishes an automatic redirect only to an address the delivery serves the page at, so that the old address goes on answering while the render at the new one fails; needs a step that writes `deliveredPaths`, such as `delivery.deliveredPaths`, in front of `redirects.export`, `redirects.skipCurrent`, `redirects.render` and `redirects.listAuto`"
             },
             "autoMaxAge": {
               "anyOf": [
@@ -25405,8 +25405,10 @@
       "factory": false,
       "description": {
         "effect": "read",
-        "summary": "Effective automatic redirects (a moved document's old path, sorted by from)",
-        "reads": [],
+        "summary": "Automatic redirects (a moved document's old path, sorted by from); with waitForDelivery each names in `waiting` why the published list leaves it out, or in `leadsTo` where that list leads it while its page is delivered at an earlier address than `to`",
+        "reads": [
+          "deliveredPaths?"
+        ],
         "writes": [
           "result"
         ],
@@ -25432,6 +25434,17 @@
               },
               "seq": {
                 "type": "number"
+              },
+              "waiting": {
+                "type": "string",
+                "enum": [
+                  "not-delivered",
+                  "still-answered",
+                  "target-redirected"
+                ]
+              },
+              "leadsTo": {
+                "type": "string"
               }
             },
             "required": [
@@ -25443,6 +25456,9 @@
               "seq"
             ]
           }
+        },
+        "errors": {
+          "503": "the automatic redirects or the delivered addresses could not be read"
         }
       }
     },
@@ -39124,13 +39140,28 @@
           }
         },
         {
+          "spec": "delivery.deliveredPaths",
+          "name": "delivery.deliveredPaths",
+          "module": "delivery/static",
+          "description": {
+            "effect": "read",
+            "summary": "Let the steps after it ask where the files of a page are stored at that moment, so that a redirect is published only once its target is delivered; run it in front of them, and trigger their pipeline on delivery.pathsChanged",
+            "reads": [],
+            "writes": [
+              "deliveredPaths"
+            ]
+          }
+        },
+        {
           "spec": "redirects.listAuto",
           "name": "redirects.listAuto",
           "module": "redirects/default",
           "description": {
             "effect": "read",
-            "summary": "Effective automatic redirects (a moved document's old path, sorted by from)",
-            "reads": [],
+            "summary": "Automatic redirects (a moved document's old path, sorted by from); with waitForDelivery each names in `waiting` why the published list leaves it out, or in `leadsTo` where that list leads it while its page is delivered at an earlier address than `to`",
+            "reads": [
+              "deliveredPaths?"
+            ],
             "writes": [
               "result"
             ],
@@ -39156,6 +39187,17 @@
                   },
                   "seq": {
                     "type": "number"
+                  },
+                  "waiting": {
+                    "type": "string",
+                    "enum": [
+                      "not-delivered",
+                      "still-answered",
+                      "target-redirected"
+                    ]
+                  },
+                  "leadsTo": {
+                    "type": "string"
                   }
                 },
                 "required": [
@@ -39167,6 +39209,9 @@
                   "seq"
                 ]
               }
+            },
+            "errors": {
+              "503": "the automatic redirects or the delivered addresses could not be read"
             }
           }
         }

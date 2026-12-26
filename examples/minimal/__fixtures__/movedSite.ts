@@ -86,7 +86,7 @@ function pipelinesOf(asking: boolean, queued: boolean) {
     definePipeline({ name: "refreshRedirects", steps: [...ask, "redirects.skipCurrent", "redirects.export"] }),
     definePipeline({ name: "setRedirects", steps: ["redirects.validate", "content.set:redirects", ...ask, "redirects.export"] }),
     definePipeline({ name: "renderRedirects", steps: [...ask, "redirects.render"] }),
-    definePipeline({ name: "listAutoRedirects", steps: ["redirects.listAuto"] }),
+    definePipeline({ name: "listAutoRedirects", steps: [...ask, "redirects.listAuto"] }),
     definePipeline({ name: "resolvePage", steps: ["redirects.lookup", "site.resolve:pages?status=published"] }),
     definePipeline({ name: "readLinked", steps: ["site.resolve:pages?status=published", "site.resolveLinks:pages?status=published"] }),
     definePipeline({ name: "pageStatus", steps: ["delivery.readStatus:pages"] }),

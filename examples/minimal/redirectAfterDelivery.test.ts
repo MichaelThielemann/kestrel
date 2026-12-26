@@ -54,13 +54,22 @@ describe.each([["direct", false], ["queue", true]] as const)("a static host with
     expect(staticAnswer(dir, "/old")).toEqual(page("old"));
     expect(staticAnswer(dir, "/new")).toEqual(gone);
     expect(await running.run("renderRedirects")).toEqual([]);
-    expect(await running.run("listAutoRedirects")).toMatchObject([{ from: "/old", to: "/new" }]);
+    expect(await running.run("listAutoRedirects")).toMatchObject([{ from: "/old", to: "/new", waiting: "still-answered" }]);
     expect((await running.kestrel.run("resolvePage", { trigger: { kind: "http", name: "test" }, params: { path: "old" } })).result).toEqual({ redirect: { to: "/new", status: 301, maxAge: 3600 } });
 
     failing.clear();
     await running.run("publishPage", { payload: { id } });
     await until(dir, { "/old": to("/new"), "/new": page("old") });
     expect(await running.run("renderRedirects")).toMatchObject([{ from: "/old", target: "/new" }]);
+    const [delivered] = await running.run<Array<Record<string, unknown>>>("listAutoRedirects");
+    expect(delivered).toMatchObject({ from: "/old", to: "/new" });
+    expect(Object.keys(delivered ?? {}).sort()).toEqual(["docId", "from", "locale", "seq", "to", "type"]);
+
+    failing.add("/newest");
+    await running.run("updatePage", { id, payload: { slug: "newest" } });
+    await settled();
+    expect(staticAnswer(dir, "/old")).toEqual(to("/new"));
+    expect(await running.run("listAutoRedirects")).toMatchObject([{ from: "/new", to: "/newest", waiting: "still-answered" }, { from: "/old", to: "/newest", leadsTo: "/new" }]);
   });
 
   it("redirects the subpages that are delivered and keeps the one that is not", async () => {

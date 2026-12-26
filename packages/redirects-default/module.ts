@@ -13,7 +13,7 @@ import type { Context } from "@michaelthielemann/kestrel/context";
 import { defineModule } from "@michaelthielemann/kestrel/defineModule";
 import { isErr, ok } from "@michaelthielemann/kestrel/result";
 import { correctedRules, refuseOnlySlashes } from "./corrections.ts";
-import { COLLECTIONS, createRedirects, REDIRECTS_STALE, requestPath, type Move, type Redirects } from "./impl.ts";
+import { AUTO_REDIRECT_WAITS, COLLECTIONS, createRedirects, REDIRECTS_STALE, requestPath, type Move, type Redirects } from "./impl.ts";
 import { DEFAULT_RESERVED_PATHS, MAX_MATCH_PATHS, REDIRECT_RULE_REASONS, RedirectRuleError } from "./rules.ts";
 import { checkListWiring, checkRefreshWiring } from "./wiring.ts";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
@@ -28,7 +28,7 @@ export const configSchema = z
       .array(z.string().regex(/^(\/[A-Za-z0-9._-]+)+$/))
       .default([...DEFAULT_RESERVED_PATHS])
       .describe("Path prefixes no redirect source may match, each the path itself and everything below it; a rule already stored under one is left out of the published list with a log line"),
-    waitForDelivery: z.boolean().default(false).describe("Publishes an automatic redirect only to an address the delivery serves the page at, so that the old address goes on answering while the render at the new one fails; needs a step that writes `deliveredPaths`, such as `delivery.deliveredPaths`, in front of `redirects.export`, `redirects.skipCurrent` and `redirects.render`"),
+    waitForDelivery: z.boolean().default(false).describe("Publishes an automatic redirect only to an address the delivery serves the page at, so that the old address goes on answering while the render at the new one fails; needs a step that writes `deliveredPaths`, such as `delivery.deliveredPaths`, in front of `redirects.export`, `redirects.skipCurrent`, `redirects.render` and `redirects.listAuto`"),
     autoMaxAge: z.union([z.number().int().nonnegative(), z.literal(false)]).default(3600).describe("Seconds a browser may keep an automatic redirect, so that a page moved back is not looped between a kept redirect and the new one; `redirects.lookup` and the published list say it as `maxAge` on automatic redirects only, never on the rules of an editor. 0 lets a browser keep nothing, `false` says nothing"),
   })
   .strict();
@@ -51,7 +51,7 @@ const ROW_SCHEMA = { type: "object", properties: { from: { type: "string" }, to:
 const SKIPPED_RULE_SCHEMA = { type: "object", properties: { row: { type: "integer" }, field: { type: "string", enum: ["from", "to", "status"] }, reason: { type: "string", enum: [...REDIRECT_RULE_REASONS] }, path: { type: "string" } }, required: ["row", "reason"] };
 const MATCH_SCHEMA = { type: "object", properties: { row: { type: "integer" }, from: { type: "string" }, to: { type: "string" }, status: { type: "integer", enum: [301, 302, 307, 308] } }, required: ["row", "from", "to", "status"] };
 const MOVE_SCHEMA = { type: "object", properties: { type: { type: "string" }, id: { type: "string" }, locale: { type: "string" }, from: { type: ["string", "null"] }, to: { type: ["string", "null"] }, seq: { type: "number" } }, required: ["type", "id", "locale", "from", "to", "seq"] };
-const AUTO_REDIRECT_SCHEMA = { type: "object", properties: { from: { type: "string" }, to: { type: "string" }, type: { type: "string" }, docId: { type: "string" }, locale: { type: "string" }, seq: { type: "number" } }, required: ["from", "to", "type", "docId", "locale", "seq"] };
+const AUTO_REDIRECT_SCHEMA = { type: "object", properties: { from: { type: "string" }, to: { type: "string" }, type: { type: "string" }, docId: { type: "string" }, locale: { type: "string" }, seq: { type: "number" }, waiting: { type: "string", enum: [...AUTO_REDIRECT_WAITS] }, leadsTo: { type: "string" } }, required: ["from", "to", "type", "docId", "locale", "seq"] };
 
 function isMove(value: unknown): value is Move {
   if (!isRecord(value)) return false;
@@ -177,7 +177,7 @@ export default defineModule({
       return ok({ ...ctx, result: rendered.value });
     },
     listAuto: async (ctx: Context) => {
-      const list = await redirects.listAuto();
+      const list = await redirects.listAuto(ctx.deliveredPaths);
       if (isErr(list)) return ctx.fail(list.error);
       return ok({ ...ctx, result: list.value });
     },
@@ -282,10 +282,11 @@ export default defineModule({
     },
     listAuto: {
       effect: "read",
-      summary: "Effective automatic redirects (a moved document's old path, sorted by from)",
-      reads: [],
+      summary: "Automatic redirects (a moved document's old path, sorted by from); with waitForDelivery each names in `waiting` why the published list leaves it out, or in `leadsTo` where that list leads it while its page is delivered at an earlier address than `to`",
+      reads: redirects.waitForDelivery ? ["deliveredPaths?"] : [],
       writes: ["result"],
       output: { type: "array", items: AUTO_REDIRECT_SCHEMA },
+      errors: { 503: "the automatic redirects or the delivered addresses could not be read" },
     },
     removeAuto: {
       effect: "write",

@@ -1039,8 +1039,8 @@ section and later are checked against the rule reference.
   that reached the length only that way is refused; a stored one keeps signing in.
   Upgrade rule: none, by hand
 - `redirects-default`: with the new setting `waitForDelivery: true`, which is off by default, a pipeline of your own with
-  `redirects.export`, `redirects.skipCurrent` or `redirects.render` needs `delivery.deliveredPaths` in front of it, or the boot
-  stops and names the pipeline. Without the setting nothing changes, and a site that delivers static files boots with the
+  `redirects.export`, `redirects.skipCurrent`, `redirects.render` or `redirects.listAuto` needs `delivery.deliveredPaths` in
+  front of it, or the boot stops and names the pipeline. Without the setting nothing changes, and a site that delivers static files boots with the
   warning `redirects-before-delivery`. See `docs/upgrading.md` § redirects-default: a redirect waits for its page.
   Upgrade rule: `redirects/before-delivery`
 - `redirects-default`: an automatic redirect carries `maxAge`, 3600 seconds, in `redirects.json`, `redirects.render`
@@ -1225,9 +1225,11 @@ section and later are checked against the rule reference.
   `undeclared` of a walk names the parts of a value the schema does not declare, a block whose type is gone or a member no
   schema for its place knows, and its `withoutUndeclared` answers the value without them.
 - `redirects-default`: with `waitForDelivery: true`, `redirects.json` and `redirects.render` lead an old address only to one the
-  page is delivered at, and leave the redirect out while there is none. Rules of editors, `redirects.lookup` and
-  `redirects.listAuto` do not wait. When the delivery cannot say where the pages lie, the steps answer 503 and the file
-  stays as it is.
+  page is delivered at, and leave the redirect out while there is none. Rules of editors and `redirects.lookup` do not
+  wait. When the delivery cannot say where the pages lie, the steps answer 503 and the file stays as it is.
+- `redirects-default`: with `waitForDelivery: true`, `redirects.listAuto` says what the published list makes of an automatic
+  redirect: `waiting` names why it is left out (`not-delivered`, `still-answered` or `target-redirected`), and `leadsTo` the
+  address it leads to while its page is delivered at an earlier one than `to`. Without the setting the answer is unchanged.
 - `delivery-static`: the step `delivery.deliveredPaths` lets the steps after it ask at which address the files of a page lie,
   and the event `delivery.pathsChanged` is raised once renders changed that, and after a start. `contracts` declares the context field
   `deliveredPaths` between the two.

@@ -94,11 +94,53 @@ describe("redirects/default: waitForDelivery", () => {
     expect(listed()).toEqual([["/a"]]);
   });
 
-  it("answers lookups and the list of automatic redirects as before", async () => {
+  it("answers lookups at once", async () => {
     const { redirects } = await domain();
     expectOk(await redirects.recordMoves([moved("p1", "/a", "/b", 1)]));
     expect(expectOk(await redirects.lookup("/a"))).toEqual({ to: "/b", status: 301 });
-    expect(expectOk(await redirects.listAuto())).toMatchObject([{ from: "/a", to: "/b" }]);
+  });
+
+  it("lists why a redirect waits, and where one leads whose page is served at an earlier address", async () => {
+    const { redirects, served, delivered } = await domain();
+    const listed = async () => expectOk(await redirects.listAuto(delivered)).map(({ from, to, waiting, leadsTo }) => ({ from, to, ...(waiting === undefined ? {} : { waiting }), ...(leadsTo === undefined ? {} : { leadsTo }) }));
+    expectOk(await redirects.recordMoves([moved("p1", "/a", "/b", 1), moved("p1", "/b", "/c", 2)]));
+    expect(await listed()).toEqual([{ from: "/a", to: "/c", waiting: "not-delivered" }, { from: "/b", to: "/c", waiting: "not-delivered" }]);
+    served.set("p1", "/a");
+    expect(await listed()).toEqual([{ from: "/a", to: "/c", waiting: "still-answered" }, { from: "/b", to: "/c", leadsTo: "/a" }]);
+    served.set("p1", "/b");
+    expect(await listed()).toEqual([{ from: "/a", to: "/c", leadsTo: "/b" }, { from: "/b", to: "/c", waiting: "still-answered" }]);
+    served.set("p1", "/c");
+    expect(await listed()).toEqual([{ from: "/a", to: "/c" }, { from: "/b", to: "/c" }]);
+  });
+
+  it("lists that a redirect waits whose page is served at an address another one leads away from", async () => {
+    const { redirects, served, delivered, ways } = await domain();
+    expectOk(await redirects.recordMoves([moved("p1", "/a", "/b", 1), moved("p1", "/b", "/c", 2), moved("p2", "/b", "/d", 3)]));
+    served.set("p1", "/b").set("p2", "/d");
+    expect(expectOk(await redirects.listAuto(delivered))).toEqual([
+      { from: "/a", to: "/c", type: "pages", docId: "p1", locale: "de", seq: 1, waiting: "target-redirected" },
+      { from: "/b", to: "/d", type: "pages", docId: "p2", locale: "de", seq: 3 },
+    ]);
+    expect(await ways()).toEqual(["/b /d"]);
+  });
+
+  it("lists every redirect as in effect when the setting is off, whatever a step in front knows", async () => {
+    const redirects = await createRedirects({ ...CONFIG, waitForDelivery: false }, { content: contentWith([]), blobs: memoryBlobs(), db: createFakePersistence(), logger: silentLogger });
+    expectOk(await redirects.recordMoves([moved("p1", "/a", "/b", 1)]));
+    const nowhere: DeliveredPaths = async (documents) => ok(documents.map(() => ({ delivered: true, path: null })));
+    for (const delivered of [undefined, nowhere]) expect(expectOk(await redirects.listAuto(delivered))).toEqual([{ from: "/a", to: "/b", type: "pages", docId: "p1", locale: "de", seq: 1 }]);
+  });
+
+  it("does not list the redirects when the delivery cannot say where the pages are", async () => {
+    const { redirects } = await domain();
+    expectOk(await redirects.recordMoves([moved("p1", "/a", "/b", 1)]));
+    const cause = failure("TRANSIENT", "the disk does not answer");
+    expect(expectErr(await redirects.listAuto(async () => err(cause)), "TRANSIENT")).toMatchObject({
+      message: "redirects/default: could not find out which automatic redirects lead to a delivered page, so they are not listed: the disk does not answer",
+      cause,
+      hint: "look up the cause in the error of the delivery, then load the list again",
+    });
+    await expect(redirects.listAuto()).rejects.toThrow("redirects/default: waitForDelivery is on, but no step in front of this one wrote deliveredPaths in this run, so the automatic redirects are not listed");
   });
 
   it("asks in parts of at most 200 and logs the waiting redirects in one line", async () => {
@@ -164,6 +206,7 @@ describe("redirects/default: wiring of waitForDelivery", () => {
     ["redirects.export", { setRedirects: ["redirects.export"], refreshRedirects: [ASK, "redirects.skipCurrent", "redirects.export"] }, "redirects.export in setRedirects"],
     ["redirects.skipCurrent", { refreshRedirects: ["redirects.skipCurrent"], setRedirects: [ASK, "redirects.export"] }, "redirects.skipCurrent in refreshRedirects"],
     ["redirects.render", { renderRedirects: ["redirects.render"], setRedirects: [ASK, "redirects.export"] }, "redirects.render in renderRedirects"],
+    ["redirects.listAuto", { listAutoRedirects: ["redirects.listAuto"], setRedirects: [ASK, "redirects.export"] }, "redirects.listAuto in listAutoRedirects"],
   ])("refuses to boot when %s runs without the step in one pipeline, naming it, the cause and the fix", async (_step, pipelines, where) => {
     await expect(booted({ waitForDelivery: true, pipelines })).rejects.toThrow(`redirects/default: waitForDelivery is on, but no step in front of ${where} writes deliveredPaths, so it cannot tell which pages are delivered; run delivery.deliveredPaths, or another step that writes deliveredPaths, in front of it`);
   });
@@ -173,7 +216,7 @@ describe("redirects/default: wiring of waitForDelivery", () => {
   });
 
   it("boots without a word with the step in front of every list", async () => {
-    const kestrel = await booted({ waitForDelivery: true, pipelines: { moved: ["redirects.recordMoves", ASK, "redirects.export"], refreshRedirects: [ASK, "redirects.skipCurrent", "redirects.export"], renderRedirects: [ASK, "redirects.render"] } });
+    const kestrel = await booted({ waitForDelivery: true, pipelines: { moved: ["redirects.recordMoves", ASK, "redirects.export"], refreshRedirects: [ASK, "redirects.skipCurrent", "redirects.export"], renderRedirects: [ASK, "redirects.render"], listAutoRedirects: [ASK, "redirects.listAuto"] } });
     expect(kestrel.warnings).toEqual([]);
     await kestrel.stop();
   });
@@ -192,7 +235,7 @@ describe("redirects/default: wiring of waitForDelivery", () => {
     expect(found(warned)[0]?.hint).toContain("set waitForDelivery: true in the config of redirects/default, run delivery.deliveredPaths in front of");
     await warned.stop();
     expect((await checkBoot(inputOf({ pipelines }), { setup: "all" })).warnings).toMatchObject([{ module: "redirects/default", check: "redirects-before-delivery" }]);
-    for (const options of [{ pipelines, name: "delivery/other" }, { pipelines: { setRedirects: ["redirects.export"] } }, { pipelines: { moved: ["redirects.recordMoves"] } }]) {
+    for (const options of [{ pipelines, name: "delivery/other" }, { pipelines: { setRedirects: ["redirects.export"] } }, { pipelines: { moved: ["redirects.recordMoves"], listAutoRedirects: ["redirects.listAuto"] } }]) {
       const silent = await booted(options);
       expect(found(silent)).toEqual([]);
       expect(silent.warnings).toEqual([]);
