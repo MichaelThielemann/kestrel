@@ -95,6 +95,18 @@ describe("references/default module steps", () => {
     expect(bad.code).toBe("DANGLING_REF");
   });
 
+  it("check names a field the run must leave as it is only where the request sent it", async () => {
+    const { instance } = await boot();
+    const refused = async (whole: boolean) => {
+      const keep = { "test.keep": async (ctx: Context) => ok({ ...ctx, keptFields: { except: ["title"], ...(whole ? { whole: true as const } : {}) } }) };
+      return runPipeline(definePipeline({ name: "test", steps: ["test.keep", "references.check:pages"] }), { body: { hero: "nope" } }, { modules: [{ module, instance }], steps: keep, writes: { "test.keep": ["keptFields"] } });
+    };
+    expect((await refused(false)).details).toMatchObject({ reason: "kept-field", fields: [{ field: "hero" }] });
+    const stored = await refused(true);
+    expect(stored).toMatchObject({ status: 400, code: "VALIDATION", details: { reason: "kept-invalid" } });
+    expect(`${stored.error ?? ""} ${JSON.stringify(stored.details)}`).not.toMatch(/hero|nope/);
+  });
+
   it("index records the references of a document, referrers finds them", async () => {
     const { instance, content } = await boot();
     const page = expectOk(await content.create("pages", { title: "A", hero: "m1" }));

@@ -8,7 +8,7 @@ import { PERSISTENCE } from "@michaelthielemann/kestrel-contracts/persistence2";
 import { createFakePersistence } from "@michaelthielemann/kestrel-contracts/testing/fakePersistence";
 import { expectErr, expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
-import { createContext } from "@michaelthielemann/kestrel/context";
+import { createContext, type Context } from "@michaelthielemann/kestrel/context";
 import type { Contract } from "@michaelthielemann/kestrel/defineContract";
 import type { Deps } from "@michaelthielemann/kestrel/defineModule";
 import { definePipeline } from "@michaelthielemann/kestrel/definePipeline";
@@ -77,6 +77,20 @@ function run(steps: string[], input: Record<string, unknown>, instance: unknown)
 }
 
 describe("redirects/default module steps", () => {
+  it("validate names the list only where the request sent it, when the run must leave it as it is", async () => {
+    const { instance } = await boot();
+    const refused = (whole: boolean) =>
+      runPipeline(definePipeline({ name: "test", steps: ["test.keep", "redirects.validate"] }), { body: { rules: [{ from: "/secret", to: "" }] } }, {
+        modules: [{ module, instance }],
+        steps: { "test.keep": async (ctx: Context) => ok({ ...ctx, keptFields: { except: ["title"], ...(whole ? { whole: true as const } : {}) } }) },
+        writes: { "test.keep": ["keptFields"] },
+      });
+    expect((await refused(false)).details).toMatchObject({ reason: "kept-field", fields: [{ field: "rules" }] });
+    const stored = await refused(true);
+    expect(stored).toMatchObject({ status: 400, details: { reason: "kept-invalid" } });
+    expect(`${stored.error ?? ""} ${JSON.stringify(stored.details)}`).not.toMatch(/rules|secret/);
+  });
+
   it("validate accepts good rules and rejects a bad row with the row number", async () => {
     const { instance } = await boot();
     const good = await run(["redirects.validate"], { body: { rules } }, instance);

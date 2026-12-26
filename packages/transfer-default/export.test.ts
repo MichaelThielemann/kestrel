@@ -80,8 +80,8 @@ const SITE = { kind: "single" as const, fields: { name: { type: "text" as const,
 
 const signedIn = ["authn.requireUser", "authz.requireRole"];
 const SAVE: PipelineDefinition[] = [
-  definePipeline({ name: "createPage", steps: [...signedIn, "authz.require:pages.write", { atomic: ["references.check:pages", "content.create:pages", "references.index:pages"] }] }),
-  definePipeline({ name: "updatePage", steps: [...signedIn, "authz.require:pages.write", { atomic: ["references.check:pages", "content.update:pages", "references.index:pages"] }] }),
+  definePipeline({ name: "createPage", steps: [...signedIn, "authz.require:pages.write", "authz.keepFields:pages", { atomic: ["references.check:pages", "content.create:pages", "references.index:pages"] }, "authz.fields:pages?shape=item"] }),
+  definePipeline({ name: "updatePage", steps: [...signedIn, "authz.require:pages.write", "authz.keepFields:pages", { atomic: ["references.check:pages", "content.update:pages", "references.index:pages"] }, "authz.fields:pages?shape=item"] }),
   definePipeline({ name: "setSite", steps: [...signedIn, "authz.require:site.write", { atomic: ["content.set:site"] }] }),
   definePipeline({ name: "uploadMedia", steps: [...signedIn, "authz.require:media.write", "media.upload"] }),
   definePipeline({ name: "updateMedia", steps: [...signedIn, "authz.require:media.write", "media.update"] }),
@@ -156,7 +156,7 @@ afterEach(async () => {
 async function boot(options: { partBytes?: number; exports?: ExportRoute[]; read?: PipelineDefinition[]; delayMs?: Record<string, number>; logger?: Logger } = {}): Promise<Kestrel> {
   const exports = options.exports ?? EXPORTS;
   const read = [...READ, ...(options.read ?? [])];
-  const derived = deriveTransferPipelines([...SAVE, ...read], ROUTES, { moduleOf: moduleOfSteps([{ name: "authz/roles", steps: ["authz.requireRole", "authz.require"] }]) }, exports);
+  const derived = deriveTransferPipelines([...SAVE, ...read], ROUTES, { moduleOf: moduleOfSteps([{ name: "authz/roles", steps: ["authz.requireRole", "authz.require", "authz.keepFields", "authz.fields"] }]) }, exports);
   const kestrel = await bootKestrel({
     config: {
       modules: [
@@ -166,7 +166,7 @@ async function boot(options: { partBytes?: number; exports?: ExportRoute[]; read
         { use: "@michaelthielemann/kestrel-references-default", config: { targets: { pages: { content: "pages" } } } },
         { use: "@michaelthielemann/kestrel-media-default", config: { locales: ["de", "en"], defaultLocale: "de" } },
         { use: "@michaelthielemann/kestrel-images-default", config: {} },
-        { use: "@michaelthielemann/kestrel-authz-roles", config: { roles: { admin: ["pages.*", "site.*", "media.*", "users.*"], editor: ["pages.*", "media.*"] }, fields: { editor: { pages: ["id", "title", "parent"], media: ["id", "path"] } } } },
+        { use: "@michaelthielemann/kestrel-authz-roles", config: { roles: { admin: ["pages.*", "site.*", "media.*", "users.*"], editor: ["pages.*", "media.*"] }, fields: { editor: { pages: ["id", "title", "parent", "_corrected"], media: ["id", "path"] } } } },
         { use: "@michaelthielemann/kestrel-authn-multi", config: {} },
         { use: "./signIn.ts", config: {} },
         { use: "./site/stub.ts", config: {} },

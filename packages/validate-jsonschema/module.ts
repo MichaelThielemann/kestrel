@@ -4,6 +4,8 @@ import "@michaelthielemann/kestrel-contracts/helpers/completeness";
 import { COMPLETENESS } from "@michaelthielemann/kestrel-contracts/completeness";
 import { MARKUP_FIXES, markupFailure, MarkupRefused } from "@michaelthielemann/kestrel-contracts/helpers/markup";
 import { NOTES_CORRECTIONS, noteCorrections, pointerTo, unmergedCorrections, type CorrectedAt } from "@michaelthielemann/kestrel-contracts/helpers/corrections";
+import { refusedKept } from "@michaelthielemann/kestrel-contracts/helpers/kept-fields";
+import "@michaelthielemann/kestrel-contracts/keptFields";
 import { VALIDATE } from "@michaelthielemann/kestrel-contracts/validate";
 import { stepFactory, type Context } from "@michaelthielemann/kestrel/context";
 import { defineModule } from "@michaelthielemann/kestrel/defineModule";
@@ -34,11 +36,13 @@ function summaryOf(arg: string, corrects: boolean): string {
 
 const REFUSED = { 400: "a text with more than 512 elements inside each other, or a field with more than 1,000 `<iframe>` elements and pieces of text in them (`details.reason` `markup-too-deep`, `frames-too-complex`)" };
 
-function refusedMarkup(field: string, stored: boolean, thrown: unknown): KestrelError {
+function refusedMarkup(ctx: Context, field: string, stored: boolean, thrown: unknown): KestrelError {
   if (!(thrown instanceof MarkupRefused)) throw thrown;
   const path = pointerTo(field) + thrown.path;
-  if (stored) return markupFailure(`validate/jsonschema: the HTML at ${path} keeps the entry in the trash`, thrown.reason, { field, path });
-  return markupFailure(`validate/jsonschema: the HTML at ${path} was not stored`, thrown.reason, { field, path }, MARKUP_FIXES[thrown.reason]);
+  const refusal = stored
+    ? markupFailure(`validate/jsonschema: the HTML at ${path} keeps the entry in the trash`, thrown.reason, { field, path })
+    : markupFailure(`validate/jsonschema: the HTML at ${path} was not stored`, thrown.reason, { field, path }, MARKUP_FIXES[thrown.reason]);
+  return refusedKept(ctx, "validate/jsonschema", [field], refusal.message) ?? refusal;
 }
 
 export default defineModule({
@@ -70,7 +74,7 @@ export default defineModule({
         try {
           cleaned = v.sanitize(target, ctx.payload[field], (path, text) => void corrected.push(...correctedHtml(pointerTo(field, ...path), text)), stored);
         } catch (thrown) {
-          return ctx.fail(refusedMarkup(field, stored, thrown));
+          return ctx.fail(refusedMarkup(ctx, field, stored, thrown));
         }
         return ok({ ...noteCorrections(ctx, corrected, ctx.params.id ?? type), payload: { ...ctx.payload, [field]: cleaned } });
       };
@@ -84,7 +88,7 @@ export default defineModule({
         try {
           cleaned = v.sanitizeHtml(value, stored);
         } catch (thrown) {
-          return ctx.fail(refusedMarkup(field, stored, thrown));
+          return ctx.fail(refusedMarkup(ctx, field, stored, thrown));
         }
         return ok({ ...noteCorrections(ctx, correctedHtml(pointerTo(field), cleaned)), payload: { ...ctx.payload, [field]: cleaned.html } });
       };
@@ -104,8 +108,10 @@ export default defineModule({
         const ctx = corrects ? corrected(given) : given;
         const result = inspect(ctx.payload[field]);
         if (result.ok) return ok(result.unoffered === undefined ? ctx : { ...ctx, unofferedRestore: [...new Set([...(ctx.unofferedRestore ?? []), ...result.unoffered.map((path) => `${pointerTo(field)}${path}`)])] });
-        if (result.refused !== undefined) return ctx.fail(refusedMarkup(field, stored, result.refused));
+        if (result.refused !== undefined) return ctx.fail(refusedMarkup(ctx, field, stored, result.refused));
         const message = `${target}: ${result.problems.map((p) => `${p.path} ${p.message}`).join("; ")}`;
+        const kept = refusedKept(ctx, type, [field], message);
+        if (kept !== undefined) return ctx.fail(kept);
         const details: Record<string, unknown> = { problems: result.problems };
         if (result.unknownProperties.length > 0) details.unknownProperties = result.unknownProperties;
         const rootProblems = result.problems.filter((p) => p.path === "/");

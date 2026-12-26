@@ -195,7 +195,7 @@ function refuseRequestBound(derived: DerivedTransfer, source: string, steps: rea
  * names the version the entry was checked against, notes with `transfer.recordWrite` after each write of a document the
  * version it left, and, for content whose save pipeline checks references, rewrites ids with `references.remap`. A check pipeline runs the same prefix, the steps
  * before the first atomic group whose module `moduleOf` names as one that writes nothing (`authz/roles`,
- * `validate/jsonschema`, `sanitize/svg`), `redirects.correct` in the place of `redirects.validate`, so that the corrected addresses are compared and the import alone refuses one, the owning module's `planImport` steps, `content.planComplete` for a save pipeline
+ * `validate/jsonschema`, `sanitize/svg`) without `authz.fields`, since a check answers no entry, `redirects.correct` in the place of `redirects.validate`, so that the corrected addresses are compared and the import alone refuses one, the owning module's `planImport` steps, `content.planComplete` for a save pipeline
  * with `content.complete`, and `transfer.recordCheck` with the names of what these steps write. `content.planImport` runs with `completeWhen=true` where neither
  * `content.complete` nor `workflow.guard` stands in the save pipeline: the first keeps such an entry offline, the second
  * may still change its state. Without `moduleOf` no step of the prefix is checked. With `describe`, a save pipeline whose mirrored steps read the request (`token`,
@@ -221,6 +221,7 @@ export function deriveTransferPipelines(saved: readonly PipelineDefinition[], ro
     const check: string[] = [];
     for (const spec of prefix) {
       const name = stepNameOf(spec);
+      if (name === "authz.fields") continue;
       const module = moduleOf?.(name);
       const correcting = correctingStep(name, moduleOf);
       if (correcting !== null) check.push(correcting);

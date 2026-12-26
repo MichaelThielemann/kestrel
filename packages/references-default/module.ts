@@ -7,6 +7,7 @@ import { MEDIA } from "@michaelthielemann/kestrel-contracts/media";
 import { MIGRATIONS } from "@michaelthielemann/kestrel-contracts/migrations";
 import { PERSISTENCE } from "@michaelthielemann/kestrel-contracts/persistence2";
 import { maskedPersistence } from "@michaelthielemann/kestrel-contracts/helpers/persistence.masked";
+import "@michaelthielemann/kestrel-contracts/keptFields";
 import "@michaelthielemann/kestrel-contracts/transferContext";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import { first, stepFactory, type Context } from "@michaelthielemann/kestrel/context";
@@ -21,6 +22,7 @@ import { progressText } from "@michaelthielemann/kestrel-contracts/helpers/backg
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 import { DELETE_REFUSAL_SCHEMA, deletePipelineSteps, type DeletePipelineRuns, type DeleteRefusal } from "@michaelthielemann/kestrel-contracts/helpers/deleteRefusals";
 import { parseStepArgument } from "@michaelthielemann/kestrel-contracts/helpers/step-argument";
+import { refusedKept } from "@michaelthielemann/kestrel-contracts/helpers/kept-fields";
 import { missingWriteCompanions } from "@michaelthielemann/kestrel-contracts/helpers/content-writes";
 export { REFERENCES_INSTANCE_STATE } from "./instanceState.ts";
 
@@ -162,7 +164,10 @@ export default defineModule({
       const missing = await refs.missing(type, ctx.payload);
       if (isErr(missing)) return ctx.fail(missing.error);
       if (missing.value.length > 0) {
-        return ctx.fail("DANGLING_REF", `${type}: ${missing.value.map((m) => `${m.field} references ${m.to}/${m.id} which does not exist`).join("; ")}`, {
+        const message = missing.value.map((m) => `${m.field} references ${m.to}/${m.id} which does not exist`).join("; ");
+        const kept = refusedKept(ctx, type, missing.value.map(({ field }) => field), message);
+        if (kept !== undefined) return ctx.fail(kept);
+        return ctx.fail("DANGLING_REF", `${type}: ${message}`, {
           fields: missing.value.map((m) => ({ field: m.field, message: `references ${m.to}/${m.id} which does not exist` })),
           refs: missing.value.map((m) => ({ field: m.field, to: m.to, id: m.id })),
         });
@@ -170,8 +175,11 @@ export default defineModule({
       const refused = await refs.refused(type, ctx.payload);
       if (isErr(refused)) return ctx.fail(refused.error);
       if (refused.value.length > 0) {
+        const message = refused.value.map((r) => `${r.field} ${refusalReason(r)}`).join("; ");
+        const kept = refusedKept(ctx, type, refused.value.map(({ field }) => field), message);
+        if (kept !== undefined) return ctx.fail(kept);
         return ctx.fail(
-          customFailure(MEDIA_TYPE_NOT_ACCEPTED, MEDIA_TYPE_NOT_ACCEPTED_STATUS, `${type}: ${refused.value.map((r) => `${r.field} ${refusalReason(r)}`).join("; ")}`, {
+          customFailure(MEDIA_TYPE_NOT_ACCEPTED, MEDIA_TYPE_NOT_ACCEPTED_STATUS, `${type}: ${message}`, {
             details: {
               fields: refused.value.map((r) => ({ field: r.field, message: refusalReason(r) })),
               refs: refused.value.map((r) => ({ field: r.field, path: r.path, to: r.to, id: r.id, contentType: r.contentType, accept: r.accept })),

@@ -73,6 +73,26 @@ describe("validate/jsonschema steps via runPipeline", () => {
     expect(bad.code).toBe("VALIDATION");
   });
 
+  it("check: names a field the run must leave as it is only where the request sent it", async () => {
+    const validator = await makeInstance({ "pages.body": bodySchema });
+    const refused = (whole: boolean) =>
+      runPipeline(pipeline("test.keep", "validate.check:pages.body"), { body: { body: { secret: "x" } } }, { modules: [{ module, instance: validator }], steps: { "test.keep": async (ctx: Context) => ok({ ...ctx, keptFields: { except: ["title"], ...(whole ? { whole: true as const } : {}) } }) }, writes: { "test.keep": ["keptFields"] } });
+    expect((await refused(false)).details).toMatchObject({ reason: "kept-field", fields: [{ field: "body" }] });
+    const stored = await refused(true);
+    expect(stored).toMatchObject({ status: 400, details: { reason: "kept-invalid" } });
+    expect(`${stored.error ?? ""} ${JSON.stringify(stored.details)}`).not.toMatch(/body|secret/);
+  });
+
+  it.each(["validate.check:pages.body", "validate.sanitize:pages.body", "validate.sanitizeHtml:body"])("%s: names no field the run must leave as it is whose stored text cannot be read", async (step) => {
+    const validator = await makeInstance({ "pages.body": { type: "string", format: "html", "x-kestrel-rules": ["noEmptyContent"] } });
+    const run = (except: string[]) =>
+      runPipeline(pipeline("test.keep", step), { body: { body: `<svg><iframe>${"<".repeat(1000)}` } }, { modules: [{ module, instance: validator }], steps: { "test.keep": async (ctx: Context) => ok({ ...ctx, keptFields: { except, whole: true as const } }) }, writes: { "test.keep": ["keptFields"] } });
+    expect((await run(["title", "body"])).details).toMatchObject({ reason: "frames-too-complex", field: "body" });
+    const refused = await run(["title"]);
+    expect(refused).toMatchObject({ status: 400, details: { reason: "kept-invalid" } });
+    expect(`${refused.error ?? ""} ${JSON.stringify(refused.details)}`).not.toContain("body");
+  });
+
   it("check: names each property the schema does not allow in details.unknownProperties, apart from the messages", async () => {
     const validator = await makeInstance({ "pages.body": bodySchema, "pages.list": { type: "array", items: bodySchema } });
     const nested = await runPipeline(pipeline("validate.check:pages.list"), { body: { list: [{ text: "a", colour: "red" }, { text: "b", colour: "blue", size: 1 }, { text: 5 }] } }, { modules: [{ module, instance: validator }] });

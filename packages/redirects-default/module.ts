@@ -5,6 +5,8 @@ import "@michaelthielemann/kestrel-contracts/deliveredPaths";
 import { EVENTS } from "@michaelthielemann/kestrel-contracts/events";
 import { PERSISTENCE } from "@michaelthielemann/kestrel-contracts/persistence2";
 import { maskedPersistence } from "@michaelthielemann/kestrel-contracts/helpers/persistence.masked";
+import { refusedKept } from "@michaelthielemann/kestrel-contracts/helpers/kept-fields";
+import "@michaelthielemann/kestrel-contracts/keptFields";
 import { noteCorrections, NOTES_CORRECTIONS, pointerTo, unmergedCorrections } from "@michaelthielemann/kestrel-contracts/helpers/corrections";
 import { ownedPersistence } from "@michaelthielemann/kestrel-contracts/helpers/persistence.owned";
 import type { Context } from "@michaelthielemann/kestrel/context";
@@ -106,11 +108,13 @@ export default defineModule({
         const { rules, corrections } = correctedRules(sent, redirects.field);
         refuseOnlySlashes(rules);
         const validated = await redirects.validate(rules);
-        if (isErr(validated)) return ctx.fail(validated.error);
+        if (isErr(validated)) return ctx.fail(refusedKept(ctx, redirects.type, [redirects.field], validated.error.message) ?? validated.error);
         if (corrections.length === 0) return ok(ctx);
         return ok({ ...noteCorrections(ctx, corrections, redirects.type), payload: { ...ctx.payload, [redirects.field]: rules } });
       } catch (e) {
         if (!(e instanceof RedirectRuleError)) throw e;
+        const kept = refusedKept(ctx, redirects.type, [redirects.field], e.message);
+        if (kept !== undefined) return ctx.fail(kept);
         const details = e.toDetails();
         const place = details.row === undefined ? [] : [details.row - 1, ...(details.field === undefined ? [] : [details.field])];
         return ctx.fail("VALIDATION", `redirects: ${e.message}`, { ...details, fields: [{ field: redirects.field, path: pointerTo(redirects.field, ...place), message: e.message }] });
