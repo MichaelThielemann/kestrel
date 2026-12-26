@@ -119,9 +119,10 @@ export interface References {
   scan(): Promise<Result<{ checked: number; broken: number }, ReferencesError>>;
   report(target?: string): Promise<Result<IndexEntry[], ReferencesError>>;
   /**
-   * Indexes every document again and then removes the entries whose document is gone, one rebuild after the other. The
-   * event loop gets its turn at least every few milliseconds, and saves may go on meanwhile. From the call until the
-   * last rebuild asked for succeeds, `referrers`, `scan` and `report` answer `TRANSIENT` with `details.reason`
+   * Indexes every document again and then removes the entries whose document is gone. The event loop gets its turn at
+   * least every few milliseconds, and saves may go on meanwhile. A call while another rebuild runs starts a new one
+   * after it, and every open call is answered with the result of the one asked for last. From the call until that one
+   * succeeds, `referrers`, `scan` and `report` answer `TRANSIENT` with `details.reason`
    * {@link INDEX_BUILDING}, since they need the whole index, and the stored index counts as unfinished for the next
    * start. A rebuild that cannot store that changes nothing and fails.
    */

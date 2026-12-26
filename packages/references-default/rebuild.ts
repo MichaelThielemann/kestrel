@@ -75,13 +75,15 @@ export interface RebuildInput {
  * again after it, and the save never waits for the walk, since it may hold the store in an atomic group.
  *
  * From the call of a rebuild the index counts as incomplete: here through `building`, and for the next start through a
- * stored hash that matches none, written ahead of the first changed row. Only the build of the newest call ends that.
+ * stored hash that matches none, written ahead of the first changed row. Only the build of the newest call ends that,
+ * and its result is the answer to every call that is still open.
  */
 export function createRebuild({ db, content, hashNow, types, ready, write }: RebuildInput) {
   const saves = new Map<string, Promise<void>>();
   let own: { key: string; overtaken: boolean } | null = null;
   let building: Building | null = null;
   let asked = 0;
+  let newest: Promise<Result<Rebuilt, RebuildError> | null> = Promise.resolve(null);
   let stopping = false;
   let last: Promise<unknown> = Promise.resolve();
   let lastMark: Promise<unknown> = Promise.resolve();
@@ -238,17 +240,26 @@ export function createRebuild({ db, content, hashNow, types, ready, write }: Reb
     }
   };
 
-  const rebuild = (): Promise<Result<Rebuilt, RebuildError>> => {
+  const rebuild = async (): Promise<Result<Rebuilt, RebuildError>> => {
     asked += 1;
     const turn = asked;
     const progress = (building ??= { done: 0, total: 0, failed: false });
     const marked = markUnfinished();
-    return alone(() =>
-      orFailed(progress, async () => {
+    newest = alone(async () => {
+      if (turn !== asked) return null;
+      return orFailed(progress, async () => {
         const mark = await marked;
         return isErr(mark) ? mark : build(turn, progress);
-      }),
-    );
+      });
+    });
+    for (;;) {
+      const awaited = newest;
+      const result = await awaited.catch((thrown: unknown) => {
+        if (awaited === newest) throw thrown;
+        return null;
+      });
+      if (result !== null && awaited === newest) return result;
+    }
   };
 
   return {

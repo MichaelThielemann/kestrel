@@ -1986,6 +1986,7 @@ section and later are checked against the rule reference.
 - `references-default`: the start builds the index anew after a migration `migrations-default` has applied since the last
   build, and after the migrations of the same start. Until now a start whose module order put `references-default`
   first indexed the entries from before the migration, and a process that ended before `references.rebuild` ran kept that index.
+  A site with an applied migration builds its index once at the first start with this version.
 - `content-default`: a `date` field written over HTTP as an ISO date or date-time is accepted, as documented; the
   declared input of the write steps refused every string with `expected number, got string`. The answer stays
   milliseconds. A step of a project's own behind `content.validate`, `content.planImport` or a write step now sees the

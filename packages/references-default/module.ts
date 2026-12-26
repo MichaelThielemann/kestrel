@@ -274,7 +274,10 @@ export default defineModule({
       return ok({ ...ctx, result: { filtered } });
     },
     rebuild: async (ctx: Context) => {
-      const result = await refs.rebuild();
+      const result = await refs.rebuild().catch((thrown: unknown) => {
+        refs.upkeep.retry(thrown);
+        throw thrown;
+      });
       if (isErr(result)) {
         refs.upkeep.retry(result.error);
         return ctx.fail(result.error);

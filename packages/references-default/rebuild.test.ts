@@ -417,20 +417,72 @@ describe("a rebuild that is asked for", () => {
 
   it("keeps deletes refused when an earlier rebuild ends before it", async () => {
     const { made, db, started, rebuild, remove } = await complete();
-    const [second] = gatesAt(made.hooks, 101);
+    const [first, second] = gatesAt(made.hooks, 1, 101);
     const valid = await hashOf(db);
-    const first = rebuild();
+    const earlier = rebuild();
+    await first!.waiting;
     move(made, "m2");
     const later = rebuild();
-    expectOk(await first);
+    first!.open();
     await second!.waiting;
     expect(started.refs.building()).toEqual({ done: 20, total: 40, failed: false });
     expectErr(await remove("m2"), "TRANSIENT");
     expect(await hashOf(db)).toBe("");
     second!.open();
-    expectOk(await later);
+    expectOk(await earlier);
     expectErr(await remove("m2"), "CONFLICT");
     expect(await hashOf(db)).toBe(valid);
+    expectOk(await later);
+  });
+
+  it.each([["at the same time", 0], ["while the first one runs", 21]])("lets a scan behind each of two rebuilds run, the second asked for %s", async (_when, at) => {
+    const { made, started, rebuild } = await complete();
+    const { scan } = module.steps!(started.refs);
+    const thenScan = async () => {
+      expectOk(await rebuild());
+      return scan(contextOf({}));
+    };
+    const [gate] = gatesAt(made.hooks, at);
+    const first = thenScan();
+    if (at > 0) await gate!.waiting;
+    const second = thenScan();
+    gate!.open();
+    expect(expectOk(await first).result).toEqual({ checked: 40, broken: 40 });
+    expect(expectOk(await second).result).toEqual({ checked: 40, broken: 40 });
+  });
+
+  it("answers a rebuild that throws with the result of the one asked for after it", async () => {
+    const { made, started, rebuild } = await complete();
+    const gate = gateAt(made.hooks, 21);
+    const first = rebuild();
+    await gate.waiting;
+    const second = rebuild();
+    made.hooks.list = () => {
+      made.hooks.list = undefined;
+      throw new Error("the driver broke");
+    };
+    gate.open();
+    expect(expectOk(await first).result).toEqual({ documents: 40, entries: 40 });
+    expectOk(await second);
+    expect(started.refs.building()).toBeNull();
+  });
+
+  it("answers a rebuild with the failure of the one asked for after it, and is complete after the next attempt", async () => {
+    const { made, started, rebuild } = await complete();
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const [ofFirst, ofSecond] = gatesAt(made.hooks, 1, 81);
+    const first = rebuild();
+    await ofFirst!.waiting;
+    const second = rebuild();
+    ofFirst!.open();
+    await ofSecond!.waiting;
+    made.hooks.list = () => err(failure("TRANSIENT", "the store does not answer"));
+    ofSecond!.open();
+    expectErr(await first, "TRANSIENT");
+    expectErr(await second, "TRANSIENT");
+    made.hooks.list = undefined;
+    await vi.advanceTimersByTimeAsync(5000);
+    await vi.waitFor(() => expect(started.refs.building()).toBeNull());
   });
 
   it("keeps deletes refused when the build of the start ends before it", async () => {
@@ -468,6 +520,24 @@ describe("a rebuild that is asked for", () => {
     expectErr(await remove("m2"), "TRANSIENT");
     expect(errors).toHaveLength(1);
     update.mockRestore();
+    await vi.advanceTimersByTimeAsync(5000);
+    await vi.waitFor(() => expect(started.refs.building()).toBeNull());
+    expectErr(await remove("m2"), "CONFLICT");
+  });
+
+  it("is tried again by the module when it throws", async () => {
+    const errors: Array<Record<string, unknown> | undefined> = [];
+    const { made, started, rebuild, remove } = await complete(40, { ...silentLogger, error: (_message, data) => errors.push(data) });
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    move(made, "m2");
+    made.hooks.get = () => {
+      made.hooks.get = undefined;
+      throw new Error("the driver broke");
+    };
+    await expect(rebuild()).rejects.toThrow("the driver broke");
+    expect(started.refs.building()).toMatchObject({ failed: true });
+    expectErr(await remove("m2"), "TRANSIENT");
+    expect(errors).toEqual([expect.objectContaining({ error: "the driver broke", retryInMs: 5000 })]);
     await vi.advanceTimersByTimeAsync(5000);
     await vi.waitFor(() => expect(started.refs.building()).toBeNull());
     expectErr(await remove("m2"), "CONFLICT");

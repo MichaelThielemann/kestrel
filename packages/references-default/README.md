@@ -120,7 +120,9 @@ every entry and marks `broken`; `references.report` lists broken entries (option
 payload); `references.rebuild` reindexes every document of all content one by one and then removes the
 entries whose document no longer exists or whose type has no `ref` or `json` field any more. From its call until it
 succeeds the steps that read the index refuse with 503, and a failed run leaves the entries it did not reach as they
-were. Two rebuilds or scans never run at the same time: the later one waits and then reads every entry itself.
+were. Two rebuilds or scans never run at the same time: the later one waits and then reads every entry itself. A
+rebuild that is still running or waiting when another one is asked for is answered together with it, so the step
+behind it in the pipeline, such as `references.scan`, finds the index complete.
 Reindexed entries start unchecked (`broken: false`), so `references.report` lists nothing for them until
 the next `references.scan`;
 `references.referrers:<target>` answers "who references `params.id`" (for delete dialogs) with
