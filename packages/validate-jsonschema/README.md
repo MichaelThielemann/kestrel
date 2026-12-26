@@ -33,7 +33,9 @@ marks such an entry `invalid` in the check pass and names the field in its failu
 A restore from the trash undoes a delete, so there `validate.check:<type>.<field>?origin=trash` passes a value outside a
 bound of its schema. The bounds are `minLength`, `maxLength`, `minimum`, `maximum`, `exclusiveMinimum`,
 `exclusiveMaximum`, `multipleOf`, `minItems`, `maxItems`, `minProperties`, `maxProperties`, `x-kestrel-decimals` and the rules of
-`x-kestrel-rules`, at any depth, and `integer` accepts any number. In two places such a value is still refused: in a
+`x-kestrel-rules`, at any depth, and `integer` accepts any number. A value that an `enum` of single values does not list, the
+option of a choice that is not offered now, passes too; its type is judged, taken from `type` or else from the listed values.
+The step notes where such a value stands, and `content.dropTrash` names it in the answer as `_unoffered`. In two places such a value is still refused: in a
 `oneOf` whose branches only a bound tells apart, since without it more than one of them matches, and in a `$defs` entry
 that an `if`, `not`, `contains` or `propertyNames` refers to as well, whose bounds stay. Everything else refuses as in a save: another type, a missing or unknown property, an
 unknown block, `enum`, `const`, `pattern`, `format`, `uniqueItems`, `x-kestrel-ascending`, `maxDepth` and `maxNodes`. A

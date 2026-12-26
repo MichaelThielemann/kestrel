@@ -654,7 +654,8 @@ The document then comes back as a draft, and the answer names what is missing in
 and publish it. With `requireTranslatedFields: false` on the route nothing changes, and `address` stays out.
 
 In the same pipelines, write each `validate.check:<type>.<field>` as `validate.check:<type>.<field>?origin=trash`. Without
-it, an entry outside a bound its field has now, such as `maxLength` or `maxItems`, or one that breaks a rule of
+it, an entry outside a bound its field has now, such as `maxLength` or `maxItems`, one that holds a value a choice does not
+offer now, or one that breaks a rule of
 `x-kestrel-rules`, such as `noEmptyContent`, `email` or a pattern rule, is refused at every attempt and is deleted for good
 when its time in the trash is over.
 

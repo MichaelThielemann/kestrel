@@ -69,9 +69,10 @@ export interface ImportWrites {
    * the given locale; a field `data` leaves out is not compared and not required, so a translation of a stored
    * document can be checked too; only a single type, which `set` replaces as a whole, needs every required one. With
    * `creates`, an entry that nothing is stored for is refused as `createWithId` with `draft` refuses it; with
-   * `completes`, one that would change the stored document is refused as `completeWhen` refuses the write. Writes nothing.
+   * `completes`, one that would change the stored document is refused as `completeWhen` refuses the write. An entry
+   * that is `stored` already, as one of the trash, is not held to the options of a choice. Writes nothing.
    */
-  planImport(type: string, id: string | undefined, data: Record<string, unknown>, options?: LocaleOptions & { creates?: boolean; completes?: boolean }): Promise<Result<ImportCheck, ContentError>>;
+  planImport(type: string, id: string | undefined, data: Record<string, unknown>, options?: LocaleOptions & { creates?: boolean; completes?: boolean; stored?: boolean }): Promise<Result<ImportCheck, ContentError>>;
 }
 
 /** The write that brings an entry of the trash back; not part of `content@1`. */
@@ -151,7 +152,7 @@ export async function createContentDefault(model: ContentModel, db: Persistence,
   await settleRenames(db, plan, rows);
   await writeModel(db, plan, rows);
 
-  const validate = (typeName: string, data: Record<string, unknown>, presence: Presence, localeOptions?: LocaleOptions): Validation => {
+  const validate = (typeName: string, data: Record<string, unknown>, presence: Presence, localeOptions?: LocaleOptions, stored = presence === "restore"): Validation => {
     const type = typeOf(typeName);
     const errors: FieldError[] = [];
     if (localeOptions?.locale !== undefined && !locales.includes(localeOptions.locale)) errors.push({ field: "locale", message: `unknown locale "${localeOptions.locale}"` });
@@ -168,7 +169,7 @@ export async function createContentDefault(model: ContentModel, db: Persistence,
         else if (value === null) out[field] = null;
         continue;
       }
-      const result = check(def, value);
+      const result = check(def, value, stored);
       if (result.ok) out[field] = result.value;
       else errors.push({ field, message: result.message });
     }
@@ -368,7 +369,7 @@ export async function createContentDefault(model: ContentModel, db: Persistence,
     if (id !== undefined && !isGeneratedId(id)) return err(failure("VALIDATION", `content/default: the id of a ${typeName} taken from outside must be a lower-case UUID`));
     const locale = localeOf(options);
     if (isErr(locale)) return locale;
-    const validation = validate(typeName, data, typeOf(typeName).kind === "single" ? "create" : "update", options);
+    const validation = validate(typeName, data, typeOf(typeName).kind === "single" ? "create" : "update", options, options?.stored);
     if (!validation.ok) return fieldFailure(typeName, validation.errors);
     const fields = validation.data;
     const match = await matchingDocument(typeName, id, fields, locale.value);

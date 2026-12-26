@@ -132,7 +132,6 @@ describe("restoring from the trash what lacks a required value", () => {
 
   it.each([
     ["a field the model no longer has", { notes: { kind: "multi", fields: { title, owner, status } } }, /slug/],
-    ["a value the model no longer takes", { notes: { kind: "multi", fields: { title, owner, slug, status: { ...status, options: ["draft", "live"] } } } }, /status/],
   ])("still refuses %s, and the entry stays in the trash", async (_, types, cause) => {
     const db = createFakePersistence();
     const earlier = await boot(db);
@@ -144,6 +143,17 @@ describe("restoring from the trash what lacks a required value", () => {
     expect(back.error).toMatch(cause);
     expect(await entries(content)).toHaveLength(1);
     expect(await rowOf(db, id)).toBeNull();
+  });
+
+  it("brings back a choice the model no longer offers and names it", async () => {
+    const db = createFakePersistence();
+    const earlier = await boot(db);
+    const { id } = expectOk(await earlier.create("notes", { title: "Erste", owner: "Ada", slug: "first", status: "published" }, { locale: "de" }));
+    await remove(earlier, id);
+    const content = await boot(db, { notes: { kind: "multi", fields: { title, owner, slug, status: { ...status, options: ["draft", "live"] } } } });
+    const back = await restore(content, "document");
+    expect(back.result).toMatchObject({ status: "published", _unoffered: { locale: "de", gaps: [{ locale: "de", paths: ["/status"], total: 1 }], total: 1 } });
+    expect((await content.update("notes", id, { status: "published" }, { locale: "de" })).ok).toBe(false);
   });
 
   it("writes the document and the language the entry names, not the ones of the request", async () => {

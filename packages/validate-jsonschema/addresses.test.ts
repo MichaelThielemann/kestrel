@@ -151,7 +151,7 @@ describe("validate.check corrects the addresses a schema marks", () => {
     expect(described?.("pages.link").writes).toEqual(["payload.link?", "corrections?"]);
     expect(described?.("pages.link").summary).toContain("Correct the link addresses");
     expect(described?.("pages.title").writes).toEqual([]);
-    expect(described?.("pages.link?origin=trash").writes).toEqual([]);
+    expect(described?.("pages.link?origin=trash").writes).toEqual(["unofferedRestore?"]);
   });
 
   it("refuses to start with a mark that names no part of an address, or that nothing reads", async () => {

@@ -5,7 +5,9 @@ import { first, stepFactory, type Context, type Step } from "@michaelthielemann/
 import type { JsonSchema } from "@michaelthielemann/kestrel/defineModule";
 import { KestrelBootError } from "@michaelthielemann/kestrel/errors";
 import { isErr, ok } from "@michaelthielemann/kestrel/result";
-import { incompleteCause } from "@michaelthielemann/kestrel-contracts/helpers/completeness";
+import type { ContentModel } from "@michaelthielemann/kestrel-contracts/content";
+import { GAP_LIMIT, incompleteCause, type Incomplete } from "@michaelthielemann/kestrel-contracts/helpers/completeness";
+import { pointerTo } from "@michaelthielemann/kestrel-contracts/helpers/corrections";
 import { addressOf, createJudge, restoredAs, statusOf, type JudgingInstance, type Status } from "./complete.judge.ts";
 import { TRASH_MAX_IDS, type ContentTrash, type TrashActor, type TrashEntry } from "./trash.ts";
 import type { ContentReason } from "./reasons.ts";
@@ -135,7 +137,7 @@ export function loadTrashStep(content: Instance) {
       const entry = read.value;
       if (entry === null || entry.type !== type || (kind !== undefined && entry.kind !== kind)) return ctx.fail("NOT_FOUND", `the trash of ${type} has no ${kind ?? "entry"} "${entryId}"`);
       const fields = { ...entry.fields, ...(entry.locale === null ? {} : { locale: entry.locale }) };
-      return ok({ ...ctx, params: { ...ctx.params, entry: entry.id, id: entry.documentId }, body: fields, payload: fields });
+      return ok({ ...ctx, params: { ...ctx.params, entry: entry.id, id: entry.documentId }, body: fields, payload: fields, unofferedRestore: [] });
     };
   });
 }
@@ -213,6 +215,19 @@ export function requireRestorableStep(content: Instance) {
   });
 }
 
+function unofferedIn(model: ContentModel, type: string, held: Readonly<Record<string, unknown>>, written: Readonly<Record<string, unknown>>, inside: readonly string[], locale: string | undefined): Incomplete | undefined {
+  const paths = Object.entries(model.types[type]?.fields ?? {}).flatMap(([name, raw]) => {
+    const { type: kind, options = [] } = contentFieldDefinition(raw);
+    const pointer = pointerTo(name);
+    const value = held[name] === written[name] ? written[name] : undefined;
+    if (kind === "enum" && typeof value === "string" && !options.includes(value)) return [pointer];
+    return inside.filter((path) => path === pointer || path.startsWith(`${pointer}/`));
+  });
+  if (paths.length === 0) return undefined;
+  const language = locale === undefined ? {} : { locale };
+  return { ...language, gaps: [{ ...language, paths: paths.slice(0, GAP_LIMIT), total: paths.length }], total: paths.length };
+}
+
 export function dropTrashStep(content: Instance) {
   return stepFactory((arg: string) => {
     const { type } = argumentOf(content, "dropTrash", arg, []);
@@ -223,7 +238,7 @@ export function dropTrashStep(content: Instance) {
       const read = await trash.read(entryId);
       if (isErr(read)) return ctx.fail(read.error);
       if (read.value === null || read.value.type !== type) return ctx.fail("NOT_FOUND", `the trash of ${type} has no entry "${entryId}"`);
-      const { locale, documentId, stamps } = read.value;
+      const { locale, documentId, stamps, fields } = read.value;
       if (locale !== null) {
         const stated = await trash.restoreStamps(type, documentId, locale, stamps);
         if (isErr(stated)) return ctx.fail(stated.error);
@@ -231,8 +246,9 @@ export function dropTrashStep(content: Instance) {
       const dropped = await trash.drop(entryId);
       if (isErr(dropped)) return ctx.fail(dropped.error);
       const left = { ...ctx, detachedTranslations: dropped.value };
-      if (ctx.incompleteRestore === undefined) return ok(left);
-      return ok({ ...left, result: { ...(isRecord(ctx.result) ? ctx.result : {}), _incomplete: ctx.incompleteRestore } });
+      const unoffered = unofferedIn(content.model(), type, fields, isRecord(ctx.result) ? ctx.result : {}, ctx.unofferedRestore ?? [], locale ?? content.model().defaultLocale);
+      if (ctx.incompleteRestore === undefined && unoffered === undefined) return ok(left);
+      return ok({ ...left, result: { ...(isRecord(ctx.result) ? ctx.result : {}), ...(ctx.incompleteRestore === undefined ? {} : { _incomplete: ctx.incompleteRestore }), ...(unoffered === undefined ? {} : { _unoffered: unoffered }) } });
     };
   });
 }

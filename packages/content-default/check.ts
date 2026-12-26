@@ -14,7 +14,8 @@ function isCalendarDay(day: string): boolean {
   return Number.isFinite(ms) && new Date(ms).toISOString().slice(0, 10) === day;
 }
 
-export function check(def: FieldDefinition, value: unknown): { ok: true; value: unknown } | { ok: false; message: string } {
+/** Judges a value against the type of its field; a `stored` one is not held to the options of a choice. */
+export function check(def: FieldDefinition, value: unknown, stored = false): { ok: true; value: unknown } | { ok: false; message: string } {
   switch (def.type) {
     case "text":
     case "richtext":
@@ -26,7 +27,7 @@ export function check(def: FieldDefinition, value: unknown): { ok: true; value: 
     case "ref":
       return typeof value === "string" && value !== "" ? { ok: true, value } : { ok: false, message: "expected a reference id" };
     case "enum":
-      return typeof value === "string" && (def.options ?? []).includes(value) ? { ok: true, value } : { ok: false, message: `expected one of ${(def.options ?? []).join(", ")}` };
+      return typeof value === "string" && (stored || (def.options ?? []).includes(value)) ? { ok: true, value } : { ok: false, message: `expected one of ${(def.options ?? []).join(", ")}` };
     case "number":
       return typeof value === "number" && Number.isFinite(value) ? { ok: true, value } : { ok: false, message: "expected a number" };
     case "boolean":

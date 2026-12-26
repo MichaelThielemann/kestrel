@@ -135,13 +135,17 @@ function describeContent(content: ContentInstance) {
   const model = content.model();
   const docSchema = (type: string): JsonSchema => documentSchema(model, type);
   const answerSchema = (type: string): JsonSchema => correctedOutput(docSchema(type));
-  const writeSchema = (type: string, presence: Presence): JsonSchema => {
+  const restoredSchema = (type: string): JsonSchema => {
+    const fields = Object.fromEntries(Object.entries(model.types[type]?.fields ?? {}).map(([name, raw]) => [name, contentFieldDefinition(raw).type === "enum" ? { ...contentFieldDefinition(raw), type: "text" as const } : raw]));
+    return correctedOutput(documentSchema({ ...model, types: { ...model.types, [type]: { kind: "multi", ...model.types[type], fields } } }, type));
+  };
+  const writeSchema = (type: string, presence: Presence, stored = presence === "restore"): JsonSchema => {
     const fields = model.types[type]?.fields ?? {};
     const properties: Record<string, JsonSchema> = {};
     const required: string[] = [];
     for (const [name, raw] of Object.entries(fields)) {
       const def = contentFieldDefinition(raw);
-      properties[name] = writtenSchema(raw, !refusesEmpty(def, null, presence, content.rejectNullRequired));
+      properties[name] = writtenSchema(stored && def.type === "enum" ? "text" : raw, !refusesEmpty(def, null, presence, content.rejectNullRequired));
       if (refusesEmpty(def, undefined, presence, content.rejectNullRequired)) required.push(name);
     }
     if (model.locales) properties.locale = { type: "string", enum: model.locales };
@@ -198,7 +202,7 @@ function describeContent(content: ContentInstance) {
       writes: WRITES,
       input: writeSchema(typeOf(arg), "restore"),
       query: localeQuery(),
-      output: answerSchema(typeOf(arg)),
+      output: restoredSchema(typeOf(arg)),
       errors: { 400: "missing entry, or validation failed", 404: "no such entry", 409: "the id is taken (`details.reason` `exists`)" },
       atomicSafe: true,
     }) : ({
@@ -215,9 +219,9 @@ function describeContent(content: ContentInstance) {
     planImport: (arg: string) => ({
       effect: "read" as const,
       summary: `Compare a ${typeOf(arg)} to import with the stored document of params.id, else with the one holding the same value in a unique field, and write the verdict to importCheck${planArgument(arg).creates ? "; when none is stored, refuse what content.createWithId with origin=import refuses" : ""}${planArgument(arg).completes ? "; refuse what completeWhen keeps from being written" : ""}; writes nothing else`,
-      reads: model.types[typeOf(arg)]?.kind === "single" ? [] : ["params.id"],
+      reads: model.types[typeOf(arg)]?.kind === "single" ? ["unofferedRestore?"] : ["params.id", "unofferedRestore?"],
       writes: ["importCheck"],
-      input: writeSchema(typeOf(arg), "update"),
+      input: writeSchema(typeOf(arg), "update", true),
       query: localeQuery(),
       errors: { 400: "validation failed, an unknown locale, or params.id is not a lower-case UUID" },
       atomicSafe: true,
@@ -243,7 +247,7 @@ function describeContent(content: ContentInstance) {
       errors: { 400: listFilterSpec(model, arg) === undefined ? "invalid limit, offset, sort or locale" : "invalid limit, offset, sort, locale or filter value (details.reason invalid-filter-value, unsupported-filter-operator or conflicting-filter-operators)" },
       atomicSafe: true,
     }),
-    update: (arg: string) => ({ effect: "write" as const, summary: writeArgument("update", arg).restores ? `Put the translation of the trash entry params.entry back into the stored ${typeOf(arg)}; neither an empty required field nor completeWhen refuses it` : `Update a ${typeOf(arg)}`, reads: writeArgument("update", arg).restores ? ["params.entry"] : ["params.id"], writes: WRITES, input: writeSchema(typeOf(arg), writeArgument("update", arg).restores ? "restore" : "update"), query: writeQuery(), requiredQuery: requiredQuery("update", arg), output: answerSchema(typeOf(arg)), errors: { 400: `validation failed${missing("update", arg)}`, 404: "not found", 409: STALE }, atomicSafe: true }),
+    update: (arg: string) => ({ effect: "write" as const, summary: writeArgument("update", arg).restores ? `Put the translation of the trash entry params.entry back into the stored ${typeOf(arg)}; neither an empty required field nor completeWhen refuses it` : `Update a ${typeOf(arg)}`, reads: writeArgument("update", arg).restores ? ["params.entry"] : ["params.id"], writes: WRITES, input: writeSchema(typeOf(arg), writeArgument("update", arg).restores ? "restore" : "update"), query: writeQuery(), requiredQuery: requiredQuery("update", arg), output: writeArgument("update", arg).restores ? restoredSchema(typeOf(arg)) : answerSchema(typeOf(arg)), errors: { 400: `validation failed${missing("update", arg)}`, 404: "not found", 409: STALE }, atomicSafe: true }),
     remove: (arg: string) => ({ effect: "write" as const, summary: `Delete a ${typeOf(arg)}`, reads: ["params.id"], writes: ["result"], output: { type: "object", properties: { ok: { type: "boolean" } }, required: ["ok"] }, errors: { 400: "missing id" }, atomicSafe: true }),
     removeTranslation: (arg: string) => ({
       effect: "write" as const,
@@ -328,9 +332,9 @@ function describeContent(content: ContentInstance) {
     trash: (arg: string) => ({ effect: "write" as const, summary: `Keep the stored ${typeOf(arg)} document of params.id, every locale of it, in the trash; the document stays until a step removes it`, reads: ["params.id", "identity?"], writes: [], errors: { 400: "missing id", 404: "not found" }, atomicSafe: true }),
     trashTranslation: (arg: string) => ({ effect: "write" as const, summary: `Keep one locale of the stored ${typeOf(arg)} document of params.id in the trash; a locale that holds nothing keeps nothing`, reads: ["params.id", "params.locale?", "identity?"], writes: [], query: localeQuery(), errors: { 400: "missing id or locale, or an unknown locale", 404: "not found" }, atomicSafe: true }),
     listTrash: (arg: string) => ({ effect: "read" as const, summary: `One page of the ${typeOf(arg)} trash, newest first: a deleted document, with the entries of its other locales, or a translation removed from a document`, reads: [], writes: ["result"], query: { limit: { type: "integer", minimum: 1, maximum: content.maxLimit }, offset: { type: "integer", minimum: 0 } }, output: { type: "object", properties: { items: { type: "array", items: ITEM_SCHEMA }, total: { type: "number" }, recordsActor: { type: "boolean", description: "whether the entries record who deleted them (trashRecordsActor); without it every deletedBy is empty" } }, required: ["items", "total", "recordsActor"] }, errors: { 400: "invalid limit or offset" }, atomicSafe: true }),
-    loadTrash: (arg: string) => ({ effect: "read" as const, summary: `Put the ${parseStepArgument(arg).raw.kind ?? "trash"} entry of params.entry into the body and set params.id to its document, so the steps behind it write it back like a save; the entry stays until content.dropTrash. params.entry names it by its id, or a deleted document as <document id>@<updatedAt>, the version it was deleted in, and holds the id of the entry from here on`, reads: ["params.entry"], writes: ["params.entry", "params.id", "body", "payload"], errors: { 400: "missing entry", 404: "no such entry of this type and kind" }, atomicSafe: true }),
+    loadTrash: (arg: string) => ({ effect: "read" as const, summary: `Put the ${parseStepArgument(arg).raw.kind ?? "trash"} entry of params.entry into the body and set params.id to its document, so the steps behind it write it back like a save; the entry stays until content.dropTrash. params.entry names it by its id, or a deleted document as <document id>@<updatedAt>, the version it was deleted in, and holds the id of the entry from here on`, reads: ["params.entry"], writes: ["params.entry", "params.id", "body", "payload", "unofferedRestore?"], errors: { 400: "missing entry", 404: "no such entry of this type and kind" }, atomicSafe: true }),
     requireRestorable: (arg: string) => ({ effect: "read" as const, summary: `Refuse to write back the entry of params.entry when importCheck names a conflict (a taken or reserved public path, a value that must be unique), or, for a deleted document, when it exists again; with the argument liveField and live, also a document, or a translation of a document, whose liveField holds live, and with always every document and translation, unless the request carries confirmed; with initial it says which entry comes back in that state, because a required field is empty, and with address, the slug field, also because a language would stand live under it without its texts`, reads: ["params.entry", "importCheck?"], writes: [], query: { confirmed: { type: "boolean", description: "admits an entry the argument liveField and live, or always, mark as live" } }, errors: { 400: "missing entry", 404: `no such ${typeOf(arg)} entry`, 409: "details.reason names why: path, unique, exists, confirm; with confirm, `details.gaps` lists the empty required fields and `details.written` the state the entry comes back in instead of the live one" }, atomicSafe: true }),
-    dropTrash: (arg: string) => ({ effect: "write" as const, summary: `Remove the ${typeOf(arg)} entry of params.entry once it is written back, and put back the translation state the locale had when it was trashed; the entries of a restored document's other locales stay as translations to restore, and detachedTranslations names them`, reads: ["params.entry", "incompleteRestore?", "result?"], writes: ["detachedTranslations", "result._incomplete?"], extendsOutput: INCOMPLETE_OUTPUT, errors: { 400: "missing entry", 404: "no such entry" }, atomicSafe: true }),
+    dropTrash: (arg: string) => ({ effect: "write" as const, summary: `Remove the ${typeOf(arg)} entry of params.entry once it is written back, and put back the translation state the locale had when it was trashed; the entries of a restored document's other locales stay as translations to restore, and detachedTranslations names them`, reads: ["params.entry", "incompleteRestore?", "unofferedRestore?", "result?"], writes: ["detachedTranslations", "result._incomplete?", "result._unoffered?"], extendsOutput: INCOMPLETE_OUTPUT, errors: { 400: "missing entry", 404: "no such entry" }, atomicSafe: true }),
     anonymizeTrashActor: { effect: "write" as const, summary: "Clear the recorded deleter of every trash entry that names the user in `params.id` or the event payload's `id`; the entries stay", reads: ["params.id", "payload"], writes: ["result"], output: { type: "object", properties: { entries: { type: "number" } }, required: ["entries"] }, errors: { 400: "no user id, or the module has no trash" }, atomicSafe: true },
     selectTrash: (arg: string) => ({ effect: "read" as const, summary: `Select the ${typeOf(arg)} trash entries of body.ids, and those of the other locales of each deleted document among them, into result.entries for content.purgeTrash, reporting the unknown ids in result.skipped`, reads: [], writes: ["result"], input: IDS_INPUT, output: SELECTION_SCHEMA, errors: { 400: IDS_REFUSAL }, atomicSafe: true }),
     selectAllTrash: (arg: string) => ({ effect: "read" as const, summary: `Select every ${typeOf(arg)} trash entry into result.entries for content.purgeTrash`, reads: [], writes: ["result"], output: SELECTION_SCHEMA, atomicSafe: true }),
@@ -446,7 +450,7 @@ export default defineModule({
       const single = content.model().types[type]?.kind === "single";
       return async (ctx: Context) => {
         if (!single && !ctx.params.id) return ctx.fail("VALIDATION", "missing id");
-        const planned = await content.imports.planImport(type, single ? undefined : ctx.params.id, payloadOf(ctx), { ...localeOf(ctx), creates, completes });
+        const planned = await content.imports.planImport(type, single ? undefined : ctx.params.id, payloadOf(ctx), { ...localeOf(ctx), creates, completes, stored: ctx.unofferedRestore !== undefined });
         if (isErr(planned)) return ctx.fail(planned.error);
         return ok({ ...ctx, importCheck: planned.value });
       };

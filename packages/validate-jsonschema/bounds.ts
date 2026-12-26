@@ -62,10 +62,21 @@ function withoutWholeNumber(type: unknown): unknown {
   return type === "integer" ? "number" : type;
 }
 
+/** The options of a choice: an `enum` of single values. */
+export function isChoice(values: unknown): values is unknown[] {
+  return Array.isArray(values) && values.every((value) => value === null || ["string", "number", "boolean"].includes(typeof value));
+}
+
+/** The JSON types of the options of a choice. */
+export function typesOfChoice(values: readonly unknown[]): string[] {
+  return [...new Set(values.map((value) => (value === null ? "null" : typeof value)))];
+}
+
 /**
- * A copy of `root` that says the same of the type, the structure and the allowed values, and nothing of how long, how
- * large or how many, nor of the rules of an input: without the bounds, and with `number` for `integer`. A bound in `if`,
- * `not`, `contains` or `propertyNames`, or in a part such a condition refers to, decides which rule applies and stays.
+ * A copy of `root` that says the same of the type and the structure, and nothing of which options a choice offers, how
+ * long, how large or how many, nor of the rules of an input: without the bounds, with `number` for `integer`, and with
+ * the type of its options for an `enum` that names no type. A bound or an `enum` in `if`, `not`, `contains` or
+ * `propertyNames`, or in a part such a condition refers to, decides which rule applies and stays.
  */
 export function withoutBounds(root: Node): Node {
   const { judging, deciding } = partsOf(root);
@@ -73,11 +84,12 @@ export function withoutBounds(root: Node): Node {
     if (Array.isArray(part)) return part.map(copy);
     if (!isNode(part) || deciding.has(part)) return part;
     const judges = judging.has(part);
-    return Object.fromEntries(
-      Object.entries(part)
-        .filter(([key]) => !judges || !BOUNDS.has(key))
-        .map(([key, value]) => [key, judges && key === "type" ? withoutWholeNumber(value) : copy(value)]),
-    );
+    const offered = judges && isChoice(part.enum) ? part.enum : undefined;
+    const kept = Object.entries(part)
+      .filter(([key]) => !judges || (!BOUNDS.has(key) && !(key === "enum" && offered !== undefined)))
+      .map(([key, value]): [string, unknown] => [key, judges && key === "type" ? withoutWholeNumber(value) : copy(value)]);
+    if (offered !== undefined && part.type === undefined) kept.push(["type", typesOfChoice(offered)]);
+    return Object.fromEntries(kept);
   };
   const copied = copy(root);
   return isNode(copied) ? copied : root;

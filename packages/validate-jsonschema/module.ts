@@ -1,5 +1,6 @@
 import { z } from "zod";
 import "@michaelthielemann/kestrel-contracts/authn";
+import "@michaelthielemann/kestrel-contracts/helpers/completeness";
 import { COMPLETENESS } from "@michaelthielemann/kestrel-contracts/completeness";
 import { NOTES_CORRECTIONS, noteCorrections, pointerTo, unmergedCorrections, type CorrectedAt } from "@michaelthielemann/kestrel-contracts/helpers/corrections";
 import { VALIDATE } from "@michaelthielemann/kestrel-contracts/validate";
@@ -26,7 +27,7 @@ const KEEPS_ADDRESSES = ", keeping the addresses of links as the trash holds the
 function summaryOf(arg: string, corrects: boolean): string {
   const { target, stored } = checkArgument(arg);
   const first = corrects ? `Correct the link addresses that the JSON Schema of payload field ${target} marks, then validate the field against it` : `Validate payload field ${target} against its JSON Schema`;
-  return `${first}${stored ? ", whose bounds refuse nothing here, since an entry of the trash was stored already" : ""}`;
+  return `${first}${stored ? ", whose bounds and choice options refuse nothing here, since an entry of the trash was stored already" : ""}`;
 }
 
 export default defineModule({
@@ -81,7 +82,7 @@ export default defineModule({
         if (!(field in given.payload) || given.payload[field] === null) return ok(given);
         const ctx = corrects ? corrected(given) : given;
         const result = inspect(ctx.payload[field]);
-        if (result.ok) return ok(ctx);
+        if (result.ok) return ok(result.unoffered === undefined ? ctx : { ...ctx, unofferedRestore: [...(ctx.unofferedRestore ?? []), ...result.unoffered.map((path) => `${pointerTo(field)}${path}`)] });
         const message = `${target}: ${result.problems.map((p) => `${p.path} ${p.message}`).join("; ")}`;
         const details: Record<string, unknown> = { problems: result.problems };
         if (result.unknownProperties.length > 0) details.unknownProperties = result.unknownProperties;
@@ -104,7 +105,7 @@ export default defineModule({
     check: (arg: string) => {
       const { target, field, stored } = checkArgument(arg);
       const corrects = !stored && v.targets().includes(target) && v.marksAddresses(target);
-      return { effect: "none" as const, summary: summaryOf(arg, corrects), reads: [], writes: corrects ? [`payload.${field}?`, NOTES_CORRECTIONS] : [], input: { type: "object", additionalProperties: true }, errors: { 400: "schema violation (path and message per problem, and the properties the schema does not allow)" }, atomicSafe: true };
+      return { effect: "none" as const, summary: summaryOf(arg, corrects), reads: stored ? ["unofferedRestore?"] : [], writes: stored ? ["unofferedRestore?"] : corrects ? [`payload.${field}?`, NOTES_CORRECTIONS] : [], input: { type: "object", additionalProperties: true }, errors: { 400: "schema violation (path and message per problem, and the properties the schema does not allow)" }, atomicSafe: true };
     },
   }),
 });

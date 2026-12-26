@@ -1,6 +1,18 @@
 import type { Completeness, Gaps } from "../completeness.ts";
 import type { FieldDefinition, FieldType } from "../content.ts";
 
+declare global {
+  namespace Kestrel {
+    interface ContextExtensions {
+      /**
+       * Set on a run that brings an entry back from the trash: the JSON Pointers into the entry of the stored values
+       * its choices do not offer, which a step that judges a field adds to and the step that drops the entry answers.
+       */
+      unofferedRestore?: string[];
+    }
+  }
+}
+
 /** How many empty places an answer names by path; its total counts them all. */
 export const GAP_LIMIT = 50;
 

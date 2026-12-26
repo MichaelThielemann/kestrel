@@ -1259,7 +1259,8 @@ and adds to the finished result, last because only there is the response shape s
 A restore from the trash uses the same chain with one difference: it undoes a delete, so its steps judge the entry as
 something stored already. `content.complete`, `content.createWithId`, `content.update`, `workflow.guard` and
 `validate.check` take `origin=trash` for that, each behind `content.loadTrash`. An empty required field, a value outside a
-bound its field has since and one that breaks a rule of `x-kestrel-rules` do not keep the entry in the trash; a slug
+bound its field has since, one a choice does not offer now and one that breaks a rule of `x-kestrel-rules` do not keep the
+entry in the trash; a slug
 longer than 255 characters, a dangling reference, an unknown block, a taken address and a missing permission do.
 
 ### Replaying a file of many entries

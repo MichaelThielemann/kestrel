@@ -12,7 +12,7 @@ import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import type { ModuleWarningInput } from "@michaelthielemann/kestrel/defineModule";
 import type { Logger } from "@michaelthielemann/kestrel/logger";
 import { checkAddressParts, correctAddresses, marksAddresses } from "./addresses.ts";
-import { withoutBounds } from "./bounds.ts";
+import { isChoice, typesOfChoice, withoutBounds } from "./bounds.ts";
 import { addDecimalsKeyword } from "./decimals.ts";
 import { compileWithGaps, type CompiledWithGaps } from "./gaps.ts";
 import { compilePattern, matchesPattern, PatternError, schemaPatterns, unfollowedRefs } from "./patterns.ts";
@@ -43,11 +43,13 @@ export interface UnknownProperty {
 
 export interface Inspection extends Validation {
   unknownProperties: UnknownProperty[];
+  /** Where a stored value stands that its choice does not offer, as JSON Pointers into the inspected value; missing when there is none. */
+  unoffered?: string[];
 }
 
 export interface Validator extends Validate, Completeness {
   inspect(target: string, value: unknown): Inspection;
-  /** The check of a value that is stored already, such as one the trash brings back: `inspect`, but a bound of the schema refuses nothing. Throws when the schema does not compile without its bounds. */
+  /** The check of a value that is stored already, such as one the trash brings back: `inspect`, but a bound of the schema and the options of a choice refuse nothing; `unoffered` names the values that are not offered. Throws when the schema does not compile without them. */
   storedInspector(target: string): (value: unknown) => Inspection;
   sanitize(target: string, value: unknown, onChange?: (path: ValuePath, cleaned: CleanedHtml) => void, keepsAddresses?: boolean): unknown;
   sanitizeHtml(html: string, keepsAddresses?: boolean): CleanedHtml;
@@ -128,6 +130,23 @@ function unknownPropertiesOf(errors: ErrorObject[] | null | undefined, root: unk
     found.set(`${path}|${property}`, { path, property });
   }
   return [...found.values()];
+}
+
+function valueAt(root: unknown, path: string): unknown {
+  let node = root;
+  for (const segment of path.split("/").slice(1)) node = isNode(node) ? node[unescapePointer(segment)] : undefined;
+  return node;
+}
+
+function unofferedOf(errors: ErrorObject[] | null | undefined, value: unknown): string[] {
+  const found = new Set<string>();
+  for (const e of errors ?? []) {
+    if (e.keyword !== "enum") continue;
+    const allowed = (e.params as { allowedValues?: unknown }).allowedValues;
+    const held = valueAt(value, e.instancePath);
+    if (isChoice(allowed) && typesOfChoice(allowed).includes(held === null ? "null" : typeof held)) found.add(e.instancePath);
+  }
+  return [...found];
 }
 
 function resolveLocal(root: Node, node: unknown): Node | undefined {
@@ -465,7 +484,11 @@ export async function createValidator(config: Config, root: string, logger: Logg
       compiledFor(target).unbounded();
       return (value) => {
         const judged = inspect(target, value);
-        return judged.ok ? judged : inspect(target, value, compiledFor(target).unbounded());
+        if (judged.ok) return judged;
+        const errors = compiledFor(target).fn.errors;
+        const stored = inspect(target, value, compiledFor(target).unbounded());
+        const unoffered = stored.ok ? unofferedOf(errors, value) : [];
+        return unoffered.length === 0 ? stored : { ...stored, unoffered };
       };
     },
     check(target, value) {

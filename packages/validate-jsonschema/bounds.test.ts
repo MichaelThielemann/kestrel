@@ -65,7 +65,12 @@ describe("a stored value under the bounds of its schema", () => {
     ["a missing member", { type: "object", required: ["a"] }, {}],
     ["an unknown property", { type: "object", properties: { a: { type: "string" } }, additionalProperties: false }, { b: 1 }],
     ["an unknown type of a union", block, { type: "gone" }],
-    ["a value that is not offered", { type: "string", enum: ["a"] }, "b"],
+    ["a value of another type than the offered ones", { type: "string", enum: ["a"] }, 5],
+    ["a value of another type than offered ones without a type", { enum: ["a"] }, 5],
+    ["a text for offered numbers", { enum: [1, 2] }, "1"],
+    ["a list for a single choice", { anyOf: [{ type: "string", enum: ["a"] }, { type: "null" }] }, ["a"]],
+    ["another type in a list of choices", { type: "array", items: { type: "string", enum: ["a"] } }, ["a", 5]],
+    ["a value that is not offered under not", { type: "string", not: { enum: ["admin"] } }, "admin"],
     ["a pattern", { type: "string", pattern: "^https:", maxLength: 2 }, "script:"],
     ["a pattern beside a rule", { type: "string", pattern: "^https:", "x-kestrel-rules": ["url"] }, "script:"],
     ["a member another one asks for", { type: "object", dependencies: { a: ["b"] } }, { a: 1 }],
@@ -81,6 +86,19 @@ describe("a stored value under the bounds of its schema", () => {
     const { input, stored } = await judged(schema, value);
     expect(input.ok).toBe(false);
     expect(stored.ok).toBe(false);
+  });
+
+  it.each<[string, Schema, unknown, string[]]>([
+    ["a single choice", { type: "string", enum: ["a"] }, "b", [""]],
+    ["a single choice that may be empty", { anyOf: [{ type: "string", enum: ["a"] }, { type: "null" }] }, "b", [""]],
+    ["a choice without a type", { enum: ["a", null] }, "b", [""]],
+    ["several choices", { anyOf: [{ type: "array", items: { type: "string", enum: ["a"] } }, { type: "null" }] }, ["b", "a", "c"], ["/0", "/2"]],
+    ["offered numbers", { type: "number", enum: [1, 2] }, 3, [""]],
+    ["choices in a block, its rows and a block inside it", { type: "array", items: { $ref: "#/$defs/node" }, $defs: { node: { oneOf: [{ type: "object", properties: { type: { const: "card" }, tone: { type: "string", enum: ["a"] }, rows: { type: "array", items: { type: "object", properties: { "a/b": { type: "string", enum: ["a"] } } } }, inner: { type: "array", items: { $ref: "#/$defs/node" } } }, required: ["type"] }] } } }, [{ type: "card", tone: "b", rows: [{ "a/b": "a" }, { "a/b": "b" }], inner: [{ type: "card", tone: "b" }] }], ["/0/tone", "/0/rows/1/a~1b", "/0/inner/0/tone"]],
+  ])("passes a value that is not offered in %s and names where it stands", async (_name, schema, value, unoffered) => {
+    const { input, stored } = await judged(schema, value);
+    expect(input.ok).toBe(false);
+    expect(stored).toEqual({ ok: true, problems: [], unknownProperties: [], unoffered });
   });
 
   it("names only what still refuses it", async () => {

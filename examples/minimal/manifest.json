@@ -17826,7 +17826,8 @@
         "effect": "read",
         "summary": "Compare a <arg> to import with the stored document of params.id, else with the one holding the same value in a unique field, and write the verdict to importCheck; writes nothing else",
         "reads": [
-          "params.id"
+          "params.id",
+          "unofferedRestore?"
         ],
         "writes": [
           "importCheck"
@@ -18966,7 +18967,8 @@
           "params.entry",
           "params.id",
           "body",
-          "payload"
+          "payload",
+          "unofferedRestore?"
         ],
         "errors": {
           "400": "missing entry",
@@ -19011,11 +19013,13 @@
         "reads": [
           "params.entry",
           "incompleteRestore?",
+          "unofferedRestore?",
           "result?"
         ],
         "writes": [
           "detachedTranslations",
-          "result._incomplete?"
+          "result._incomplete?",
+          "result._unoffered?"
         ],
         "extendsOutput": {
           "type": "object",
@@ -19023,6 +19027,47 @@
             "_incomplete": {
               "type": "object",
               "description": "the empty required fields the restored entry has, one entry of gaps per language; missing when it has none or did not stand live",
+              "properties": {
+                "locale": {
+                  "type": "string"
+                },
+                "gaps": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "locale": {
+                        "type": "string"
+                      },
+                      "paths": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        },
+                        "description": "JSON Pointers into the document, such as /title or /body/2/props/title"
+                      },
+                      "total": {
+                        "type": "number"
+                      }
+                    },
+                    "required": [
+                      "paths",
+                      "total"
+                    ]
+                  }
+                },
+                "total": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "gaps",
+                "total"
+              ]
+            },
+            "_unoffered": {
+              "type": "object",
+              "description": "where the restored entry holds a value its choice does not offer, in the form of _incomplete; the next save of the field refuses it; missing when there is none",
               "properties": {
                 "locale": {
                   "type": "string"

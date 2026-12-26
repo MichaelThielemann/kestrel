@@ -104,10 +104,14 @@ const GAPS_SCHEMA: JsonSchema = {
   type: "array",
   items: { type: "object", properties: { locale: { type: "string" }, paths: { type: "array", items: { type: "string" }, description: "JSON Pointers into the document, such as /title or /body/2/props/title" }, total: { type: "number" } }, required: ["paths", "total"] },
 };
-/** What `content.dropTrash` adds to the answer for an entry that came back with empty required fields. */
+const GAP_LIST_SCHEMA = { locale: { type: "string" }, gaps: GAPS_SCHEMA, total: { type: "number" } };
+/** What `content.dropTrash` adds to the answer for an entry that came back with empty required fields or with values its choices do not offer. */
 export const INCOMPLETE_OUTPUT: JsonSchema = {
   type: "object",
-  properties: { _incomplete: { type: "object", description: "the empty required fields the restored entry has, one entry of gaps per language; missing when it has none or did not stand live", properties: { locale: { type: "string" }, gaps: GAPS_SCHEMA, total: { type: "number" } }, required: ["gaps", "total"] } },
+  properties: {
+    _incomplete: { type: "object", description: "the empty required fields the restored entry has, one entry of gaps per language; missing when it has none or did not stand live", properties: GAP_LIST_SCHEMA, required: ["gaps", "total"] },
+    _unoffered: { type: "object", description: "where the restored entry holds a value its choice does not offer, in the form of _incomplete; the next save of the field refuses it; missing when there is none", properties: GAP_LIST_SCHEMA, required: ["gaps", "total"] },
+  },
   required: [],
 };
 
