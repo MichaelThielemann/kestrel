@@ -141,17 +141,18 @@ describe("what an entry of the trash cannot come back with", () => {
     expect(validator.omissions("notes.card", { type: "card", text: 1 })).toEqual([{ field: "card", reason: "value-mismatch" }]);
   });
 
-  it("are the block around a member that is refused with a value and without one, and the list around an item it cannot do without, whatever is left out beside it", async () => {
+  it("are the block around a member that is refused with a value and without one, and the list around an item it cannot do without or whose place has a meaning, whatever is left out beside it", async () => {
     const text = part("text", { text: { type: "string" } });
     const pair = { type: "array", prefixItems: [{ type: "string" }, { type: "number" }], minItems: 2 };
     const marked = { type: "array", items: { type: "object", properties: { size: { type: "number" } }, required: ["size"] }, contains: { type: "object", required: ["main"] } };
-    const box = part("box", { kids: { type: "array", items: { oneOf: [text] } }, pair, marked });
+    const box = part("box", { kids: { type: "array", items: { oneOf: [text] } }, pair, pairs: { type: "array", items: { anyOf: [pair, { type: "null" }] } }, marked });
     const validator = await createValidator({ schemas: { "notes.body": { type: "array", items: { oneOf: [text, box] } } }, maxDepth: 32, maxNodes: 500 }, "/", silentLogger);
     const good = { type: "text", text: "x" };
     const named = (...body: unknown[]) => validator.omissions("notes.body", body).map(({ path }) => path);
     expect(named(good, { text: "x" }, { type: null, text: "x" }, good)).toEqual(["/body/1", "/body/2"]);
     expect(named(good, { type: "box", kids: [good, { text: "x" }] })).toEqual(["/body/1/kids/1"]);
-    expect(named({ text: "x" }, good, { type: "box", pair: [5, 5] }, good)).toEqual(["/body/0", "/body/2/pair/0", "/body/2/pair/1"]);
+    expect(named({ text: "x" }, good, { type: "box", pair: [5, 5] }, good)).toEqual(["/body/0", "/body/2/pair"]);
+    expect(named(good, { type: "box", pair: [7, 13.4], pairs: [["x", 1], ["y", {}]] })).toEqual(["/body/1/pair", "/body/1/pairs/1"]);
     expect(named(5, good, { type: "box", marked: [{ size: "big", main: true }, { size: 1 }] }, { type: "box", kids: [{ text: "x" }, good], marked: [7, { size: 2, main: true }] })).toEqual(["/body/0", "/body/2/marked", "/body/3/kids/0", "/body/3/marked/0"]);
     expect(named(good, { type: "box", marked: [{ size: 1 }, { main: true, size: 2 }, 7] }, { text: "x" })).toEqual(["/body/1/marked/2", "/body/2"]);
     expect(named({ type: "box", marked: [{ main: true }] }, { type: "box", marked: [] }, 5)).toEqual(["/body/0/marked", "/body/2", "/body/1/marked"]);

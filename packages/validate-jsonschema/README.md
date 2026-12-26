@@ -186,7 +186,7 @@ and warns (`stored-addresses-corrected`) about a step that cleans what the trash
 In front of `content.requireRestorable`, `validate.findUnrestorable:<type>` looks for what these two steps would refuse of the
 entry, so that one question names all of it and `?omitFields=` brings the entry back without it: every text in HTML that cannot
 be cleaned, and every part of a value its schema refuses, such as a text where it has a number (`value-mismatch`), each by its
-place. A part that what stands around it needs, such as a required member of a block, is named with that. The field is named instead when its
+place. A part that what stands around it needs, such as a required member of a block, is named with that, and an item of a list with `prefixItems` with the list. The field is named instead when its
 schema refuses all of it, refuses it without these parts too, or refuses more than 100 of them. `?html=<field>,<field>` names the fields that hold a text in HTML as a whole, which are those a
 `validate.sanitizeHtml` behind it cleans; the boot fails for another list. It refuses nothing itself, and a value over `maxDepth`
 or `maxNodes` is not looked into, so `validate.check` still refuses it. Without the step such an entry is refused with the reason and stays

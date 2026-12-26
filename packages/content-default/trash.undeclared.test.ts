@@ -370,6 +370,16 @@ describe("an entry that does not say what its fields were", () => {
     expect(await restore(later, "translation")).toMatchObject({ status: 200 });
     expect(await whole(db, id)).toEqual(before);
   });
+
+  it("puts a translation of a field that became shared beside the schema", async () => {
+    const { db, content, id } = await stored();
+    await removed(content, id);
+    expectOk(await db.updateMany(TRASH_COLLECTION, {}, { forms: null }));
+    const later = await boot(db, { ...WITH, teaser: "text" }, { dropped: { notes: ["teaser"] } });
+    expect(await restore(later, "document")).toMatchObject({ status: 200, result: { teaser: "Anriss" } });
+    expect(await restore(later, "translation")).toMatchObject({ status: 200, result: { teaser: "Anriss" } });
+    expect(await whole(db, id)).toMatchObject({ teaser: "Anriss", teaser__en: "Teaser" });
+  });
 });
 
 describe("a removal of a language that stopped halfway", () => {

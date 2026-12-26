@@ -2,8 +2,8 @@ import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import type { UndeclaredPart } from "@michaelthielemann/kestrel-contracts/completeness";
 import { pointerTo } from "@michaelthielemann/kestrel-contracts/helpers/corrections";
 import { MarkupRefused } from "@michaelthielemann/kestrel-contracts/helpers/markup";
-import type { SchemaNode } from "@michaelthielemann/kestrel-contracts/helpers/json-schema";
-import { schemaWalk } from "@michaelthielemann/kestrel-contracts/helpers/schema-walk";
+import { isSchemaNode, type SchemaNode } from "@michaelthielemann/kestrel-contracts/helpers/json-schema";
+import { schemaWalk, type SchemaWalk } from "@michaelthielemann/kestrel-contracts/helpers/schema-walk";
 import { withoutOmissions, type RestoreOmission } from "@michaelthielemann/kestrel-contracts/helpers/trash-restore";
 import type { Inspection } from "./impl.ts";
 import { matchesPattern } from "./patterns.ts";
@@ -53,13 +53,33 @@ const outermost = (paths: Iterable<string>): string[] => {
   return [...all].filter((path) => !isInside(path, all));
 };
 
-function isItem(value: unknown, path: string): boolean {
-  const [, ...keys] = path.split("/").map(unescapePointer);
-  const around = keys.slice(0, -1).reduce<unknown>((at, key) => (typeof at === "object" && at !== null && Object.hasOwn(at, key) ? boundaryCast<Record<string, unknown>>(at, "json")[key] : undefined), value);
-  return Array.isArray(around);
+const parentOf = (path: string): string => path.slice(0, path.lastIndexOf("/")) || "/";
+const keysOf = (path: string): string[] => (path === "/" ? [] : path.split("/").slice(1).map(unescapePointer));
+const memberOf = (value: unknown, key: string): unknown => (typeof value === "object" && value !== null && Object.hasOwn(value, key) ? boundaryCast<Record<string, unknown>>(value, "json")[key] : undefined);
+const isItem = (value: unknown, path: string): boolean => Array.isArray(keysOf(parentOf(path)).reduce(memberOf, value));
+
+function judgesOf(walk: SchemaWalk, schemas: readonly unknown[], value: unknown): SchemaNode[] {
+  const type = memberOf(value, "type");
+  const judges = new Set<SchemaNode>();
+  const open = schemas.filter(isSchemaNode);
+  for (let node = open.pop(); node !== undefined; node = open.pop()) {
+    if (judges.has(node) || walk.fixedOf(node).some(({ name, values }) => name === "type" && type !== undefined && !values.includes(type))) continue;
+    judges.add(node);
+    open.push(...walk.chainOf(node), ...[node.allOf, node.anyOf, node.oneOf].flatMap((branches) => (Array.isArray(branches) ? branches.filter(isSchemaNode) : [])));
+  }
+  return [...judges];
 }
 
-const parentOf = (path: string): string => path.slice(0, path.lastIndexOf("/")) || "/";
+function hasOwnPlace(walk: SchemaWalk, schema: SchemaNode, value: unknown, item: string): boolean {
+  let part = value;
+  let judges = judgesOf(walk, [schema], part);
+  for (const key of keysOf(parentOf(item))) {
+    const inside = judges.flatMap((node) => (Array.isArray(part) ? [walk.entryOf(node, Number(key))] : walk.membersOf(node, key)));
+    part = memberOf(part, key);
+    judges = judgesOf(walk, inside, part);
+  }
+  return judges.some(({ prefixItems }) => Array.isArray(prefixItems) && prefixItems.length > 0);
+}
 
 function placeBefore(path: string, removed: readonly string[]): string {
   if (path === "/") return path;
@@ -77,8 +97,10 @@ function placeBefore(path: string, removed: readonly string[]): string {
 /**
  * What of `value`, which an entry of the trash holds in `field`, no restore can write: the texts in HTML that cleaning
  * refuses and the parts that `inspect`, the check of a value from the trash, refuses. A part that what stands around it
- * needs is named with that, and so is one that is refused with a value and without. The whole of `value` is named when that
- * is what is refused, when it does not pass without the parts either, and when these are more than {@link PART_LIMIT}.
+ * needs is named with that, and so is one that is refused with a value and without. An item of a list with `prefixItems` is
+ * named with the list, because the items behind it would come back at places that mean something else. The whole of `value`
+ * is named when that is what is refused, when it does not pass without the parts either, and when these are more than
+ * {@link PART_LIMIT}.
  */
 export function omissionsIn(field: string, schema: SchemaNode, value: unknown, inspect: (value: unknown) => Inspection): RestoreOmission[] {
   const texts: RestoreOmission[] = [];
@@ -91,14 +113,17 @@ export function omissionsIn(field: string, schema: SchemaNode, value: unknown, i
     const { [field]: left = null } = withoutOmissions({ [field]: value }, omitting(paths));
     return left === null ? [] : outermost(inspect(left).problems.map(({ path }) => path));
   };
-  let parts = refusedWithout([]);
-  if (parts.length === 0) return texts;
+  const refused = refusedWithout([]);
+  if (refused.length === 0) return texts;
+  const walk = schemaWalk(schema, matchesPattern);
+  const movable = (path: string): string => (isItem(value, path) && hasOwnPlace(walk, schema, value, path) ? movable(parentOf(path)) : path);
+  let parts = outermost(refused.map(movable));
   while (!parts.includes("/") && parts.length <= PART_LIMIT) {
     const items = parts.filter((path) => isItem(value, path));
     const needing = refusedWithout(parts).map((path) => {
       const place = placeBefore(path, items);
       const part = parts.find((named) => place === named || place.startsWith(`${named}/`));
-      return part === undefined ? place : parentOf(part);
+      return movable(part === undefined ? place : parentOf(part));
     });
     if (needing.length === 0) return omitting(parts);
     parts = outermost([...parts.map((path) => needing.find((around) => path.startsWith(`${around}/`)) ?? path), ...needing]);

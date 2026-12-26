@@ -164,7 +164,7 @@ export function placed({ model, ledger, accepts, undeclared, taken }: Places, en
       displaced.push({ field, column: field, reason: "no-field" });
       continue;
     }
-    const from = own !== null && form.localized ? localizedColumn(field, own) : field;
+    const from = own !== null && (kind === "translation" || form.localized) ? localizedColumn(field, own) : field;
     const column = columns.get(from);
     if (column === undefined || !isOwn(column)) {
       moved.push({ field, value, type: form.type, from });
