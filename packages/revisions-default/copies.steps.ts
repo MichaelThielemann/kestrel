@@ -4,7 +4,7 @@ import { correctSentTexts } from "@michaelthielemann/kestrel-contracts/helpers/c
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 import { contentFieldDefinition, keptEmptyTexts } from "@michaelthielemann/kestrel-contracts/helpers/content-schema";
 import { depthRefusal } from "@michaelthielemann/kestrel-contracts/helpers/json-depth";
-import { heldFields, isKept, refusedSentFields, withoutKept, withoutKeptCorrections } from "@michaelthielemann/kestrel-contracts/helpers/kept-fields";
+import { heldFields, isKept, refusedSentFields, withheldNotice, WITHHELD_NOTICE, withoutKept, withoutKeptCorrections } from "@michaelthielemann/kestrel-contracts/helpers/kept-fields";
 import { parseStepArgument } from "@michaelthielemann/kestrel-contracts/helpers/step-argument";
 import type { KeptFields } from "@michaelthielemann/kestrel-contracts/keptFields";
 import type { ContentDocument, ContentError } from "@michaelthielemann/kestrel-contracts/content";
@@ -52,7 +52,7 @@ export const COPY_SCHEMA: JsonSchema = {
   required: ["collection", "documentId", "locale", "snapshot", "bytes", "updatedAt", "baseUpdatedAt", "baseRevisionId", "mine"],
 };
 export const COPY_OR_NULL: JsonSchema = { ...COPY_SCHEMA, type: ["object", "null"] };
-export const READ_COPY: JsonSchema = { ...COPY_OR_NULL, properties: { ...COPY_PROPERTIES, base: { type: ["object", "null"] } } };
+export const READ_COPY: JsonSchema = { ...COPY_OR_NULL, properties: { ...COPY_PROPERTIES, base: { type: ["object", "null"] }, notice: WITHHELD_NOTICE } };
 export const FLAGGED: JsonSchema = { type: "object", properties: { _workingCopy: { type: "boolean" } }, required: [] };
 
 const APPLIED_FIELDS = { code: "applied-fields", message: "The working copy was applied whole, with the fields this account may not see as it holds them." } as const;
@@ -236,10 +236,12 @@ export function readCopyStep(revisions: Instance) {
     if (!ctx.params.id) return ctx.fail("VALIDATION", "missing id");
     const copy = await copies.read(collection, ctx.params.id, localeFrom(ctx.params.locale, ctx.payload.locale, revisions.defaultLocale), ctx.identity?.id ?? null);
     if (isErr(copy)) return ctx.fail(copy.error);
-    if (copy.value === null || String(ctx.query.base) !== "true") return ok({ ...ctx, result: copy.value });
+    if (copy.value === null) return ok({ ...ctx, result: null });
+    const shown = { ...shownCopy(ctx.keptFields, copy.value), ...withheldNotice(ctx.keptFields) };
+    if (String(ctx.query.base) !== "true") return ok({ ...ctx, result: shown });
     const base = await baseOf(revisions, collection, ctx.params.id, copy.value.baseRevisionId);
     if (isErr(base)) return ctx.fail(base.error);
-    return ok({ ...ctx, result: { ...copy.value, base: base.value } });
+    return ok({ ...ctx, result: { ...shown, base: base.value === null ? null : withoutKept(ctx.keptFields, base.value) } });
   });
 }
 

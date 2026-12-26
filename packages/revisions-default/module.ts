@@ -3,7 +3,7 @@ import "@michaelthielemann/kestrel-contracts/authn";
 import { CONTENT, type Content, type ContentError } from "@michaelthielemann/kestrel-contracts/content";
 import { PERSISTENCE } from "@michaelthielemann/kestrel-contracts/persistence2";
 import "@michaelthielemann/kestrel-contracts/verifiedUser";
-import { REVISIONS, type NewRevision, type RestoreReport, type RevisionAuthor } from "@michaelthielemann/kestrel-contracts/revisions";
+import { REVISIONS, type NewRevision, type RestoreReport, type RevisionAuthor, type RevisionSummary } from "@michaelthielemann/kestrel-contracts/revisions";
 import { first, stepFactory, type Context } from "@michaelthielemann/kestrel/context";
 import { defineModule, type JsonSchema } from "@michaelthielemann/kestrel/defineModule";
 import { logWarn, type Logger } from "@michaelthielemann/kestrel/logger";
@@ -17,7 +17,8 @@ import { JSON_DEPTH_LIMIT } from "@michaelthielemann/kestrel-contracts/helpers/j
 import { LENGTH_LIMITS } from "@michaelthielemann/kestrel-contracts/helpers/length-limits";
 import { ABSORB_QUERY, APPLIED, COPY_SCHEMA, EXPECTED_QUERY, FLAGGED, KEEP_QUERY, MARK, PAGE, READ_COPY, READ_QUERY, SAVE_QUERY, applyCopyStep, dropCopyStep, keepLiveStep, listCopiesStep, markCopiesStep, readCopyStep, reportCopyStep, saveCopyStep } from "./copies.steps.ts";
 import { workingCopyProblems } from "./copies.attach.ts";
-import { isKept, withoutKept } from "@michaelthielemann/kestrel-contracts/helpers/kept-fields";
+import type { KeptFields } from "@michaelthielemann/kestrel-contracts/keptFields";
+import { isKept, withheldNotice, WITHHELD_NOTICE, withoutKept } from "@michaelthielemann/kestrel-contracts/helpers/kept-fields";
 import "@michaelthielemann/kestrel-contracts/keptFields";
 import { parseStepArgument } from "@michaelthielemann/kestrel-contracts/helpers/step-argument";
 import { conditionsOfManifest, emptyTextConditions, type ConditionFields } from "@michaelthielemann/kestrel-contracts/helpers/empty-text-conditions";
@@ -59,15 +60,15 @@ const SUMMARY_PROPERTIES: Record<string, JsonSchema> = {
   skipped: { type: "boolean" },
 };
 const SUMMARY_SCHEMA: JsonSchema = { type: "object", properties: SUMMARY_PROPERTIES, required: Object.keys(SUMMARY_PROPERTIES) };
-const KEEPS_FIELDS = { code: "kept-fields", message: "The fields this account may not see were not restored; they keep the value they had before." };
+const KEEPS_FIELDS = { code: "kept-fields", message: "A restore leaves the fields this account may not see as they are." };
 
 const RESTORE_SCHEMA: JsonSchema = {
   type: "object",
   properties: { revisionId: { type: "string" }, dropped: { type: "array", items: { type: "string" } }, missing: { type: "array", items: { type: "string" } }, notice: { type: "object", description: "Fields the restore left as they are because the account may not change them, for whoever that holds, whether or not the version differs in them", properties: { code: { type: "string", enum: [KEEPS_FIELDS.code] }, message: { type: "string" } }, required: ["code", "message"] } },
   required: ["revisionId", "dropped", "missing"],
 };
-const REVISION_SCHEMA: JsonSchema = { type: "object", properties: { ...SUMMARY_PROPERTIES, snapshot: { type: ["object", "null"] }, restore: RESTORE_SCHEMA }, required: [...Object.keys(SUMMARY_PROPERTIES), "snapshot"] };
-const PAGE_SCHEMA: JsonSchema = { type: "object", properties: { items: { type: "array", items: SUMMARY_SCHEMA }, total: { type: "number" }, head: { type: ["string", "null"] } }, required: ["items", "total", "head"] };
+const REVISION_SCHEMA: JsonSchema = { type: "object", properties: { ...SUMMARY_PROPERTIES, snapshot: { type: ["object", "null"] }, restore: RESTORE_SCHEMA, notice: WITHHELD_NOTICE }, required: [...Object.keys(SUMMARY_PROPERTIES), "snapshot"] };
+const PAGE_SCHEMA: JsonSchema = { type: "object", properties: { items: { type: "array", items: SUMMARY_SCHEMA }, total: { type: "number" }, head: { type: ["string", "null"] }, notice: WITHHELD_NOTICE }, required: ["items", "total", "head"] };
 const REPORT_SCHEMA: JsonSchema = { type: "object", properties: { inspected: { type: "number" }, removed: { type: "number" } }, required: ["inspected", "removed"] };
 const LABEL_SCHEMA: JsonSchema = { type: "object", properties: { label: { type: ["string", "null"], maxLength: LENGTH_LIMITS.versionName } }, required: ["label"], additionalProperties: false };
 const LOCALE_QUERY: Record<string, JsonSchema> = { locale: { type: "string" } };
@@ -138,6 +139,16 @@ function inModel<S>(revisions: Instance, verb: string, build: (collection: strin
 function reportOf(content: Content | undefined, collection: string, revisionId: string, snapshot: Record<string, unknown>): RestoreReport | null {
   const fields = modelFieldsOf(content, collection);
   return fields === null ? null : restoreReportOf(revisionId, snapshot, fields);
+}
+
+function shownReport(kept: KeptFields | undefined, report: RestoreReport): RestoreReport & { notice?: typeof KEEPS_FIELDS } {
+  if (kept === undefined) return report;
+  const shown = (fields: readonly string[]): string[] => fields.filter((field) => !isKept(kept, field));
+  return { ...report, dropped: shown(report.dropped), missing: shown(report.missing), notice: KEEPS_FIELDS };
+}
+
+function shownSummary<T extends RevisionSummary>(kept: KeptFields | undefined, { statusField }: Pick<RevisionsConfig, "statusField">, summary: T): T {
+  return isKept(kept, statusField) ? { ...summary, status: null, live: false } : summary;
 }
 
 function recordStep(revisions: Instance, collection: string, anonymous: string | null) {
@@ -241,7 +252,7 @@ export default defineModule({
         ...(offset === undefined ? {} : { offset }),
       });
       if (isErr(page)) return ctx.fail(page.error);
-      return ok({ ...ctx, result: page.value });
+      return ok({ ...ctx, result: { ...page.value, items: page.value.items.map((item) => shownSummary(ctx.keptFields, revisions.config, item)), ...withheldNotice(ctx.keptFields) } });
     })),
 
     read: stepFactory(inModel(revisions, "read", (collection: string) => async (ctx: Context) => {
@@ -251,7 +262,9 @@ export default defineModule({
       if (!revision.value) return ctx.fail("NOT_FOUND", `revisions: no revision "${ctx.params.revisionId}" of ${collection}/${ctx.params.id}`);
       const snapshot = revision.value.snapshot;
       const report = snapshot === null ? null : reportOf(revisions.content, collection, revision.value.id, snapshot);
-      return ok({ ...ctx, result: report === null ? revision.value : { ...revision.value, restore: report } });
+      const { keptFields: kept } = ctx;
+      const shown = { ...shownSummary(kept, revisions.config, revision.value), snapshot: snapshot === null ? null : withoutKept(kept, snapshot), ...withheldNotice(kept) };
+      return ok({ ...ctx, result: report === null ? shown : { ...shown, restore: shownReport(kept, report) } });
     })),
 
     restore: stepFactory(inModel(revisions, "restore", (collection: string) => async (ctx: Context) => {
@@ -272,9 +285,7 @@ export default defineModule({
       const { restoreReport: report, revisionParent, keptFields: kept } = ctx;
       if (report === undefined && (kept === undefined || revisionParent === undefined)) return ok(ctx);
       const previous = isRecord(ctx.result) ? ctx.result : {};
-      const named = (fields: readonly string[] = []): string[] => fields.filter((field) => !isKept(kept, field));
-      const restore = kept === undefined ? report : { revisionId: report?.revisionId ?? revisionParent, dropped: named(report?.dropped), missing: named(report?.missing), notice: KEEPS_FIELDS };
-      return ok({ ...ctx, result: { ...previous, restore } });
+      return ok({ ...ctx, result: { ...previous, restore: shownReport(kept, report ?? { revisionId: revisionParent ?? "", dropped: [], missing: [] }) } });
     },
 
     label: stepFactory(inModel(revisions, "label", (collection: string) => async (sent: Context) => {
@@ -282,7 +293,7 @@ export default defineModule({
       if (!ctx.params.id || !ctx.params.revisionId) return ctx.fail("VALIDATION", "missing id or revisionId");
       const labelled = await revisions.label(collection, ctx.params.id, ctx.params.revisionId, labelOf(ctx));
       if (isErr(labelled)) return ctx.fail(labelled.error);
-      return ok({ ...ctx, result: withCorrections(ctx, labelled.value) });
+      return ok({ ...ctx, result: withCorrections(ctx, shownSummary(ctx.keptFields, revisions.config, labelled.value)) });
     })),
 
     reassignAuthor: async (ctx: Context) => {

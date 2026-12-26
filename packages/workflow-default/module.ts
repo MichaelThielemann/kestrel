@@ -21,6 +21,7 @@ import { isErr, ok, type Result } from "@michaelthielemann/kestrel/result";
 import { bootProblems, runsStep, unevenComments, wiredByHalves } from "./checks.ts";
 import { configSchema, expandWorkflows } from "./definitions.ts";
 import { applyInput, APPLY_QUERY, DUE_OUTPUT, ENTRY, EVENT_INPUT, SKIPPED, HISTORY_PAGE, LOCALE_QUERY, REASSIGN, SCHEDULE, SCHEDULE_INPUT, STATUS, guardArgument, historyQuery, plainArgument, transitionArgument, translationRefusalsArgument, type GuardArgument, type TransitionArgument } from "./describe.ts";
+import { shownHistory, shownStatus } from "./shown.ts";
 import { maskedPersistence } from "@michaelthielemann/kestrel-contracts/helpers/persistence.masked";
 import { parseStepArgument } from "@michaelthielemann/kestrel-contracts/helpers/step-argument";
 import { createWorkflowDefault, type Located, type WorkflowDefault } from "./impl.ts";
@@ -155,9 +156,11 @@ function guardStep(workflow: Instance, argument: GuardArgument): Step {
   };
 }
 
+const stateFieldOf = (workflow: WorkflowDefault, collection: string): string => workflow.workflows[collection]?.definition.field ?? "";
+
 function hiddenState(ctx: Context, workflow: WorkflowDefault, { collection, transition }: TransitionArgument, outcome: string): ReturnType<typeof keptFailure> | undefined {
-  const field = workflow.workflows[collection]?.definition.field;
-  return field !== undefined && isKept(ctx.keptFields, field) ? keptFailure("kept-field", `workflow/default: "${transition}" ${outcome}`, [field]) : undefined;
+  const field = stateFieldOf(workflow, collection);
+  return isKept(ctx.keptFields, field) ? keptFailure("kept-field", `workflow/default: "${transition}" ${outcome}`, [field]) : undefined;
 }
 
 function applyStep(workflow: WorkflowDefault, argument: TransitionArgument): Step {
@@ -236,7 +239,7 @@ export default defineModule({
         const status = await workflow.status(target, actorOf(ctx));
         if (isErr(status)) return ctx.fail(status.error);
         if (status.value === null) return ctx.fail("NOT_FOUND", `workflow/default: no ${collection} "${ctx.params.id}" in that locale`);
-        return ok({ ...ctx, result: status.value });
+        return ok({ ...ctx, result: shownStatus(ctx.keptFields, stateFieldOf(workflow, collection), status.value) });
       };
     }),
 
@@ -248,7 +251,7 @@ export default defineModule({
         const offset = countOf(ctx, "offset");
         const page = await workflow.history({ collection, documentId: ctx.params.id, locale: localeOf(ctx, workflow, false) }, { limit, ...(offset === undefined ? {} : { offset }) });
         if (isErr(page)) return ctx.fail(page.error);
-        return ok({ ...ctx, result: page.value });
+        return ok({ ...ctx, result: shownHistory(ctx.keptFields, stateFieldOf(workflow, collection), page.value) });
       };
     }),
 

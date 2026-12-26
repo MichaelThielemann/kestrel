@@ -49,6 +49,7 @@ const PIPELINES = [
   pipeline("update", "workflow.guard:pages", "content.update:pages"),
   pipeline("submit", "", "workflow.apply:pages?transition=submit", "submit"),
   pipeline("approve", "", "workflow.apply:pages?transition=approve", "approve"),
+  definePipeline({ name: "status", steps: ["authn.requireUser", "authz.requireRole", "authz.require:pages.approve", "authz.keepFields:pages", "workflow.status:pages"] }),
   definePipeline({ name: "applyCopy", steps: ["authn.requireUser", "authz.requireRole", "authz.require:pages.write", "authz.keepFields:pages", "authn.loadCopy", { atomic: ["workflow.guard:pages", "content.update:pages"] }, "authz.fields:pages?shape=item"] }),
   ...["schedule", "unschedule"].map((step) => definePipeline({ name: step, steps: ["authn.requireUser", "authz.requireRole", "authz.require:pages.submit", "authz.keepFields:pages", { atomic: [`workflow.${step}:pages?transition=submit`] }] })),
 ];
@@ -157,5 +158,9 @@ describe("workflow/default for a caller that sees an entry in part", () => {
     expect(refused).toMatchObject({ status: 400, details: { reason: "kept-invalid" } });
     expect(said(refused)).not.toContain("proof");
     expect((await run("approve", "owner")).details).toMatchObject({ reason: "blocked", code: "markup-too-deep", details: { path: "/proof/1/text" } });
+    const status = async (role: Role) => (await run("status", role)).result;
+    expect(await status("owner")).toMatchObject({ options: [{ transition: "approve", blocked: { code: "markup-too-deep", details: { path: "/proof/1/text" } } }] });
+    expect(await status("editor")).toMatchObject({ options: [{ transition: "approve", blocked: { code: "invalid" } }] });
+    expect(JSON.stringify(await status("editor"))).not.toContain("proof");
   });
 });

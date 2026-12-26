@@ -1,3 +1,4 @@
+import { WITHHELD_NOTICE } from "@michaelthielemann/kestrel-contracts/helpers/kept-fields";
 import { parseStepArgument } from "@michaelthielemann/kestrel-contracts/helpers/step-argument";
 import type { WorkflowTransition } from "@michaelthielemann/kestrel-contracts/workflow";
 import type { JsonSchema } from "@michaelthielemann/kestrel/defineModule";
@@ -92,8 +93,8 @@ const STATUS_PROPERTIES: Record<string, JsonSchema> = {
   options: { type: "array", items: { type: "object", properties: { transition: { type: "string" }, to: { type: "string" }, blocked: BLOCK }, required: ["transition", "to", "blocked"] } },
   schedules: { type: "array", items: SCHEDULE },
 };
-const STATUS: JsonSchema = { type: "object", properties: STATUS_PROPERTIES, required: Object.keys(STATUS_PROPERTIES) };
-const HISTORY_PAGE: JsonSchema = { type: "object", properties: { items: { type: "array", items: ENTRY }, total: { type: "number" } }, required: ["items", "total"] };
+const STATUS: JsonSchema = { type: "object", properties: { ...STATUS_PROPERTIES, notice: WITHHELD_NOTICE }, required: Object.keys(STATUS_PROPERTIES) };
+const HISTORY_PAGE: JsonSchema = { type: "object", properties: { items: { type: "array", items: ENTRY }, total: { type: "number" }, notice: WITHHELD_NOTICE }, required: ["items", "total"] };
 const REASSIGN: JsonSchema = { type: "object", properties: { from: { type: "string" }, to: { type: ["object", "null"] }, workflow: { type: "number" } }, required: ["from", "to", "workflow"] };
 
 /** The `query` of a step that takes only the locale. */

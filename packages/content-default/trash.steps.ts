@@ -8,7 +8,7 @@ import { isErr, ok } from "@michaelthielemann/kestrel/result";
 import type { ContentModel } from "@michaelthielemann/kestrel-contracts/content";
 import { GAP_LIMIT, incompleteCause, type Incomplete } from "@michaelthielemann/kestrel-contracts/helpers/completeness";
 import { pointerTo } from "@michaelthielemann/kestrel-contracts/helpers/corrections";
-import { isKept } from "@michaelthielemann/kestrel-contracts/helpers/kept-fields";
+import { isKept, withheldNotice, withoutKept } from "@michaelthielemann/kestrel-contracts/helpers/kept-fields";
 import type { KeptFields } from "@michaelthielemann/kestrel-contracts/keptFields";
 import { NOT_NAMED } from "./complete.step.ts";
 import { addressOf, createJudge, judged, restoredAs, statusOf, type JudgingInstance, type Status } from "./complete.judge.ts";
@@ -124,7 +124,8 @@ export function listTrashStep(content: Instance) {
     if (offset !== undefined && !(offset >= 0)) return ctx.fail("VALIDATION", "content/default: offset must be a non-negative integer");
     const page = await trash.list(type, { limit: limit ?? content.defaultLimit, ...(offset === undefined ? {} : { offset }) });
     if (isErr(page)) return ctx.fail(page.error);
-    return ok({ ...ctx, result: { ...page.value, recordsActor: trash.recordsActor } });
+    const items = page.value.items.map((item) => ({ ...item, fields: withoutKept(ctx.keptFields, item.fields) }));
+    return ok({ ...ctx, result: { ...page.value, items, recordsActor: trash.recordsActor, ...withheldNotice(ctx.keptFields) } });
   });
 }
 

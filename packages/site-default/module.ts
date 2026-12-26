@@ -24,11 +24,11 @@ import type { TranslationBlockers } from "./translationRemoval.ts";
 import { progressText } from "@michaelthielemann/kestrel-contracts/helpers/background-work";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 import { unreadableDepth } from "@michaelthielemann/kestrel-contracts/helpers/json-depth";
-import { isKept, refusedKept } from "@michaelthielemann/kestrel-contracts/helpers/kept-fields";
+import { isKept, refusedKept, WITHHELD_NOTICE } from "@michaelthielemann/kestrel-contracts/helpers/kept-fields";
 import "@michaelthielemann/kestrel-contracts/keptFields";
 import { checkLeftOutOrder, hiddenBlockFields, omitHiddenBlocksFromResult } from "./hidden-blocks.ts";
 import { SITE_INSTANCE_STATE } from "./instanceState.ts";
-import { hidesAddress, namedFor, shownConflicts, withoutAddress } from "./shown.ts";
+import { hidesAddress, namedFor, shownConflicts, shownPreview, shownTree, withoutAddress } from "./shown.ts";
 import type { SiteReason } from "./reasons.ts";
 export { SITE_REASONS, type SiteReason } from "./reasons.ts";
 export { SITE_INSTANCE_STATE } from "./instanceState.ts";
@@ -257,6 +257,7 @@ function describeSite(site: Instance) {
           conflict: { anyOf: [CONFLICT_SCHEMA, { type: "null" }] },
           shadows: { type: "array", items: { type: "object", properties: { type: { type: "string" }, id: { type: "string" }, label: { type: "string" }, path: { type: "string" } }, required: ["type", "id", "label", "path"] } },
           exposesParentSlug: { anyOf: [{ type: "object", properties: { type: { type: "string" }, id: { type: "string" }, label: { type: "string" } }, required: ["type", "id", "label"] }, { type: "null" }] },
+          notice: WITHHELD_NOTICE,
         },
         required: ["path", "reachable", "reason", "conflict", "shadows", "exposesParentSlug"],
       },
@@ -455,10 +456,11 @@ export default defineModule({
     readTree: stepFactory((type: string) => {
       const paths = routedPaths(site, "site.readTree", type);
       if (paths.route(type)?.parentField === null) throw new Error(`site/default: site.readTree:${type} needs routes.${type}.parentField`);
+      const route = paths.route(type);
       return async (ctx: Context) => {
         const tree = await paths.tree(type);
         if (isErr(tree)) return ctx.fail(tree.error);
-        return ok({ ...ctx, result: tree.value });
+        return ok({ ...ctx, result: route === undefined ? tree.value : shownTree(ctx.keptFields, route, tree.value) });
       };
     }),
     route: stepFactory((arg: string) => {
@@ -477,6 +479,7 @@ export default defineModule({
     }),
     previewPath: stepFactory((type: string) => {
       const paths = routedPaths(site, "site.previewPath", type);
+      const route = paths.route(type);
       return async (ctx: Context) => {
         const slug = first(ctx.payload.slug);
         if (typeof slug !== "string" || slug === "") return ctx.fail("VALIDATION", "site.previewPath: slug is missing");
@@ -485,7 +488,7 @@ export default defineModule({
         const parent: unknown = ctx.payload.parent;
         const preview = await paths.preview(type, { slug, ...(typeof id === "string" && id !== "" ? { id } : {}), ...(typeof locale === "string" && locale !== "" ? { locale } : {}), ...(parent === null || (typeof parent === "string" && parent !== "") ? { parent } : {}) });
         if (isErr(preview)) return ctx.fail(preview.error);
-        return ok({ ...ctx, result: preview.value });
+        return ok({ ...ctx, result: route === undefined ? preview.value : shownPreview(ctx.keptFields, type, route, preview.value) });
       };
     }),
     planImport: stepFactory((type: string) => {
