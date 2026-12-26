@@ -1,7 +1,7 @@
 import type { KestrelError } from "@michaelthielemann/kestrel/errors";
 import { isErr, ok, type Result } from "@michaelthielemann/kestrel/result";
 import { createPacer, type Pace } from "@michaelthielemann/kestrel-contracts/helpers/background-work";
-import type { Completeness } from "@michaelthielemann/kestrel-contracts/completeness";
+import type { Completeness, UndeclaredLoss } from "@michaelthielemann/kestrel-contracts/completeness";
 import type { Content, ContentDocument } from "@michaelthielemann/kestrel-contracts/content";
 import { isEmptyValue } from "@michaelthielemann/kestrel-contracts/helpers/completeness";
 import { contentFieldDefinition } from "@michaelthielemann/kestrel-contracts/helpers/content-schema";
@@ -9,6 +9,7 @@ import { causedOutsideEntry } from "@michaelthielemann/kestrel-contracts/helpers
 import { deepEqual } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 import { undeclaredLoss } from "@michaelthielemann/kestrel-contracts/helpers/undeclared-loss";
 import type { Persistence } from "@michaelthielemann/kestrel-contracts/persistence2";
+import { declaredData } from "./declaredData.ts";
 import { primaries, targetKey } from "./plan.ts";
 import { compactRows, incomingData, type CompactRow } from "./rows.ts";
 import { ENTRIES, type EntryCheck, type EntryRow, type JobRow } from "./store.ts";
@@ -29,12 +30,13 @@ export function comparedWith(content: Pick<Content, "model" | "validate">, colle
   return empty && differing.every((field) => localized.includes(field)) ? "new" : "changed";
 }
 
-function rejudged({ path, refs, incomplete }: EntryCheck, verdict: Verdict, existingId?: string): EntryCheck {
+function rejudged({ path, refs, incomplete, undeclaredInFile }: EntryCheck, verdict: Verdict, existingId?: string, inFile: UndeclaredLoss | null = undeclaredInFile ?? null): EntryCheck {
   const free = existingId !== undefined && path?.conflict?.id === existingId ? { ...path, conflict: null } : path;
   return {
     ...(existingId !== undefined && free !== undefined && free.conflict !== null ? { status: "conflict", existingId, reason: "path", ...(verdict.undeclared === undefined ? {} : { undeclared: verdict.undeclared }) } : verdict),
     ...(free === undefined ? {} : { path: free }),
     ...(refs === undefined ? {} : { refs }),
+    ...(inFile === null ? {} : { undeclaredInFile: inFile }),
     ...(incomplete === undefined || verdict.status === "unchanged" || verdict.matches !== undefined ? {} : { incomplete }),
   };
 }
@@ -66,11 +68,11 @@ export async function judgedRows(db: Persistence, { content, completeness }: { c
     const entry = await db.findOne<EntryRow>(ENTRIES, { id: row.id });
     if (isErr(entry)) return entry;
     if (entry.value === null) return ok(null);
-    const data = incomingData(job, entry.value);
+    const { data, inFile } = declaredData(completeness, collection, incomingData(job, entry.value), stored.value);
     const status = comparedWith(content, collection, locale, data, stored.value);
     const loss = status === "changed" ? undeclaredLoss(completeness, collection, stored.value, data) : null;
     const verdict: Verdict = status === "changed" ? { status, existingId, reason: "differs", ...(loss === null ? {} : { undeclared: loss }) } : status === "unchanged" ? { status, existingId } : { status };
-    return ok({ check: rejudged(check, verdict, existingId), storedAt });
+    return ok({ check: rejudged(check, verdict, existingId, inFile ?? null), storedAt });
   };
   const rows: CompactRow[] = [];
   for (const row of read.value) {

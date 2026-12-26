@@ -1,10 +1,13 @@
 import { describe, expect, it } from "vitest";
 import type { Content } from "@michaelthielemann/kestrel-contracts/content";
 import { storableTexts } from "@michaelthielemann/kestrel-contracts/helpers/corrections.texts";
+import type { ImportCheck } from "@michaelthielemann/kestrel-contracts/transferContext";
+import { createFakeCompleteness } from "@michaelthielemann/kestrel-contracts/testing/fakeCompleteness";
 import { createFakePersistence } from "@michaelthielemann/kestrel-contracts/testing/fakePersistence";
 import { expectErr, expectOk } from "@michaelthielemann/kestrel-contracts/testing/result";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import { ok } from "@michaelthielemann/kestrel/result";
+import { declaredEntry } from "./declaredData.ts";
 import { createRecorder } from "./record.ts";
 import { sinceCheck, staleEnd } from "./sinceCheck.ts";
 import { ENTRIES, ENTRIES_SCHEMA, JOBS, JOBS_SCHEMA, UNSCHEDULED, type EntryRow, type JobRow } from "./store.ts";
@@ -52,6 +55,61 @@ describe("the version of the stored document an entry is held to", () => {
   });
 });
 
+describe("what the site does not declare, as the check notes it with an entry", () => {
+  const completeness = createFakeCompleteness({ "pages.body": { entries: { kinds: { text: { known: ["type"] } } } } });
+  const body = [{ type: "text" }, { type: "gone" }];
+  const parts = { places: [{ path: "/body/1", kind: "type", name: "gone" }], total: 1, unhidden: 0 };
+  const noted = async (check: ImportCheck, document: Record<string, unknown> | null, data: Record<string, unknown> = { title: "x", body }) => {
+    const { db, row } = await stored({ runId: "run", pass: "check", claimedAt: 5, data });
+    const content = boundaryCast<Content>({ model: () => ({ types: { pages: { kind: "multi", fields: { title: "text", body: "json" } } } }), validate: (_type: string, given: unknown) => ({ ok: true, data: given }), get: async () => ok(document === null ? null : { id: "a", createdAt: 1, updatedAt: 5, ...document }) }, "host");
+    expectOk(await createRecorder({ db, content, completeness, now: () => 9 }).recordCheck("run", { check }));
+    return (await readRow(db, row.id))?.check;
+  };
+
+  it("are the parts of the file, unless the site holds the field with the same ones", async () => {
+    const same: ImportCheck = { status: "unchanged", existingId: "a" };
+    expect(await noted({ status: "new" }, null)).toEqual({ status: "new", refs: [], undeclaredInFile: parts });
+    expect(await noted(same, { title: "x", body: [{ type: "text" }] })).toEqual({ ...same, refs: [], undeclaredInFile: parts });
+    expect(await noted(same, { title: "x", body })).toEqual({ ...same, refs: [] });
+    expect(await noted({ status: "changed", existingId: "a", reason: "differs" }, { title: "y", body })).toEqual({ status: "changed", existingId: "a", reason: "differs", refs: [] });
+  });
+
+  it("are for a conflict also the parts of the document an overwrite replaces", async () => {
+    const taken: ImportCheck = { status: "conflict", existingId: "a", reason: "path" };
+    expect(await noted(taken, { title: "y", body }, { title: "x", body: [{ type: "text" }] })).toEqual({ ...taken, refs: [], undeclared: parts });
+    expect(await noted(taken, { title: "y", body })).toEqual({ ...taken, refs: [] });
+  });
+});
+
+describe("an entry whose document changes between the check and the write", () => {
+  const completeness = createFakeCompleteness({ "pages.body": { entries: { kinds: { text: { known: ["type"] } } } } });
+  const model = { model: () => ({ types: { pages: { kind: "multi", fields: { title: { type: "text", localized: true }, body: { type: "json", localized: true } } } } }), validate: (_type: string, given: unknown) => ({ ok: true, data: given }) };
+  const data = { title: "x", body: [{ type: "gone" }] };
+  const document = { id: "a", createdAt: 1, updatedAt: 7, title: "y", body: data.body };
+  const emptied = { ...document, updatedAt: 8, title: null, body: null };
+
+  it("is judged by one read, whose version the write is held to", async () => {
+    const { db, row } = await stored({ pass: "import", storedAt: 7, data });
+    const answers = [document, emptied];
+    const content = boundaryCast<Content>({ ...model, get: async () => ok(answers.shift() ?? null) }, "host");
+    const declared = expectOk(await declaredEntry({ content, completeness }, row, "update", data, "a"));
+    expect(declared).toEqual({ data: { title: "x" }, held: { body: data.body }, document });
+    expect(expectOk(await sinceCheck({ db, content }, row, "update", declared, data, {}))).toEqual({ query: { expectedUpdatedAt: 7 } });
+    expect(answers).toHaveLength(1);
+  });
+
+  it("is left alone when the language is empty by now and the check did not note the parts of the file", async () => {
+    const parts = { places: [{ path: "/body/0", kind: "type" as const, name: "gone" }], total: 1, unhidden: 0 };
+    const content = boundaryCast<Content>({ ...model, get: async () => ok(emptied) }, "host");
+    for (const [undeclaredInFile, since] of [[undefined, { ends: { state: "settled", outcome: "skipped", reason: "changed-since-check", failure: null } }], [parts, { query: { expectedUpdatedAt: 8 }, held: { storedAt: 8 } }]] as const) {
+      const { db, row } = await stored({ pass: "import", storedAt: 7, data, check: { status: "changed", ...(undeclaredInFile === undefined ? {} : { undeclaredInFile }) } });
+      const declared = expectOk(await declaredEntry({ content, completeness }, row, "update", data, "a"));
+      expect(declared.inFile).toEqual(parts);
+      expect(expectOk(await sinceCheck({ db, content }, row, "update", declared, data, {}))).toEqual(since);
+    }
+  });
+});
+
 describe("filling in the references of an entry without a noted version", () => {
   const fields = { title: "text", status: "text", next: { type: "ref", to: "pages" }, parent: { type: "ref", to: "pages" }, body: "json" };
   const refs = [{ target: "pages", id: "old-parent", field: "parent", via: "field" as const, required: false }, { target: "pages", id: "old-link", field: "body", via: "body" as const, required: false }];
@@ -65,16 +123,16 @@ describe("filling in the references of an entry without a noted version", () => 
     ["leaves the document alone when another field differs", { body: [] }, { ends: { state: "settled", reason: "version-not-noted", failure: null } }],
   ])("%s", async (_name, changed, since) => {
     const { db, row } = await stored({ pass: "relink", outcome: "deferred", defer: ["next"], notes, check: { status: "new", refs } });
-    const content = boundaryCast<Content>({ get: async () => ok({ ...written, ...changed }), model: () => ({ types: { pages: { kind: "multi", fields } } }), validate: (_type: string, given: Record<string, unknown>) => ({ ok: true, data: given }) }, "host");
-    expect(expectOk(await sinceCheck({ db, content }, row, "update", "a", data, ids))).toEqual(since);
+    const content = boundaryCast<Content>({ model: () => ({ types: { pages: { kind: "multi", fields } } }), validate: (_type: string, given: Record<string, unknown>) => ({ ok: true, data: given }) }, "host");
+    expect(expectOk(await sinceCheck({ db, content }, row, "update", { document: { ...written, ...changed } }, data, ids))).toEqual(since);
   });
 
   it("writes them too when the import took characters out of a text inside a field", async () => {
     const corrected = { reason: "corrected", document: "a", locale: "de", field: "body", value: "x\u0000", written: "x", path: "/body/0/text", changes: ["control-characters"], removed: ["U+0000"] };
     const { db, row } = await stored({ pass: "relink", outcome: "deferred", defer: ["next"], notes: [...notes, corrected], check: { status: "new", refs } });
-    const content = boundaryCast<Content>({ get: async () => ok(written), model: () => ({ types: { pages: { kind: "multi", fields } } }), validate: (_type: string, given: Record<string, unknown>) => ({ ok: true, data: storableTexts(given) }) }, "host");
+    const content = boundaryCast<Content>({ model: () => ({ types: { pages: { kind: "multi", fields } } }), validate: (_type: string, given: Record<string, unknown>) => ({ ok: true, data: storableTexts(given) }) }, "host");
     const sent = { ...data, body: [{ link: "old-link", text: "x\u0000" }] };
-    expect(expectOk(await sinceCheck({ db, content }, row, "update", "a", sent, ids))).toEqual({ query: { expectedUpdatedAt: 8 }, held: { storedAt: 8 } });
+    expect(expectOk(await sinceCheck({ db, content }, row, "update", { document: written }, sent, ids))).toEqual({ query: { expectedUpdatedAt: 8 }, held: { storedAt: 8 } });
   });
 });
 

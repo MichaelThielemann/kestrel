@@ -36,7 +36,7 @@ export interface ReportEntry {
   failure: EntryFailure | null;
   /** What the steps of the entry's runs did not take from the file, e.g. a workflow state they did not keep. */
   notes: ReportNote[];
-  problems: Pick<EntryCheck, "matches" | "missing" | "broken" | "cycle" | "defer" | "path" | "hiddenBlocks" | "undeclared" | "incomplete">;
+  problems: Pick<EntryCheck, "matches" | "missing" | "broken" | "cycle" | "defer" | "path" | "hiddenBlocks" | "undeclared" | "undeclaredInFile" | "incomplete">;
   /** After the check pass of an import: what an import with `conflictMode` `overwrite` does with the entry; `null` before it and for an export. */
   overwrite: OverwritePlan | null;
 }
@@ -105,7 +105,6 @@ export function createControl(config: TransferConfig, deps: { db: Persistence; n
 
     /** Confirms a checked job of `userId` and starts its import, or ends the job as `failed` when a file its staging wrote is gone; `stop` refuses while the check found a conflict or an invalid entry. */
     async confirm(jobId: string, userId: string, conflictMode: ConflictMode, includeBroken: boolean, removeHiddenBlocks = false, removeUndeclared = false): Promise<Result<JobRow, KestrelError>> {
-      if (removeUndeclared && conflictMode !== "overwrite") return err(failure("VALIDATION", `transfer/default: removeUndeclared takes effect only with conflictMode overwrite; ${conflictMode} never writes over a stored document`, { details: { reason: "remove-undeclared" } }));
       if (removeHiddenBlocks && conflictMode !== "overwrite") return err(failure("VALIDATION", `transfer/default: removeHiddenBlocks takes effect only with conflictMode overwrite; ${conflictMode} never writes over a stored document`, { details: { reason: "remove-hidden-blocks" } }));
       const job = await db.findOne<JobRow>(JOBS, { id: jobId });
       if (isErr(job)) return job;
@@ -190,6 +189,7 @@ export function createControl(config: TransferConfig, deps: { db: Persistence; n
         if (check?.path) problems.path = check.path;
         if (check?.hiddenBlocks) problems.hiddenBlocks = check.hiddenBlocks;
         if (check?.undeclared) problems.undeclared = check.undeclared;
+        if (check?.undeclaredInFile) problems.undeclaredInFile = check.undeclaredInFile;
         if (check?.incomplete) problems.incomplete = check.incomplete;
         return { entry: row.n, area: row.area, collection: row.collection, locale: row.locale, sourceId: row.sourceId, targetId: row.targetId ?? check?.existingId ?? null, label: labelOf(row), check: check?.status ?? null, outcome: row.outcome, reason: row.reason ?? check?.reason ?? null, passes: row.passes, attempts: row.attempts, failure: row.failure ?? check?.failure ?? null, notes: row.notes ?? [], problems, overwrite: row.overwrite ?? null };
       });

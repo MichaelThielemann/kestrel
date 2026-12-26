@@ -2,9 +2,9 @@ import type { RunEndEvent } from "@michaelthielemann/kestrel";
 import type { KestrelError } from "@michaelthielemann/kestrel/errors";
 import { isErr, ok, type Result } from "@michaelthielemann/kestrel/result";
 import type { Content } from "@michaelthielemann/kestrel-contracts/content";
-import { causedOutsideEntry } from "@michaelthielemann/kestrel-contracts/helpers/entry-failure";
-import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
+import { deepEqual, isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 import type { Persistence } from "@michaelthielemann/kestrel-contracts/persistence2";
+import type { DeclaredEntry } from "./declaredData.ts";
 import type { RouteKind } from "./derive.ts";
 import { comparedWith } from "./rejudge.ts";
 import { ENTRIES, JOBS, NOTHING_STORED, type EntryRow, type JobRow } from "./store.ts";
@@ -47,31 +47,30 @@ export interface Since {
 }
 
 /**
- * Looks, right before the entry `row` is written to the stored document `target`, whether anybody but the job itself
- * changed that document since the check. When nobody did, the run may write. Otherwise, or when no version was noted, the
- * entry is judged again: a language that is still empty is written, one that holds the same values by now is `unchanged`,
- * and every other one keeps what is stored, for one of the reasons in {@link LEFT_ALONE}. A single, whose save replaces all
- * fields, is not written then. An entry that only waits for its references is written when no version was noted and the
- * document otherwise holds what the import wrote, with the new `ids` of its references. A check run, an entry that creates
- * its document and one outside the content get nothing.
+ * Looks, right before the entry `row` is written to the stored document that `entry` was compared with, whether anybody
+ * but the job itself changed that document since the check. When nobody did, the run may write. Otherwise, or when no
+ * version was noted, the entry is judged again by its fields in `data`: a language that is still empty is written, unless
+ * the import would now leave out parts that the check did not note, one that holds the same values by now is
+ * `unchanged`, and every other one keeps what is stored, for one of the reasons in {@link LEFT_ALONE}. A single, whose
+ * save replaces all fields, is not written then. An entry that only waits for its references is written when no version
+ * was noted and the document otherwise holds what the import wrote, with the new `ids` of its references. A check run, an
+ * entry that creates its document and one outside the content get nothing.
  */
-export async function sinceCheck({ db, content }: { db: Persistence; content?: Content }, row: EntryRow, kind: RouteKind, target: string | null, data: Record<string, unknown>, ids: Readonly<Record<string, string>>): Promise<Result<Since, KestrelError>> {
-  if (content === undefined || row.pass === "check" || row.area !== "content" || row.collection === null || kind === "create") return ok({});
+export async function sinceCheck({ db, content }: { db: Persistence; content?: Content }, row: EntryRow, kind: RouteKind, { document, inFile }: Pick<DeclaredEntry, "document" | "inFile">, data: Record<string, unknown>, ids: Readonly<Record<string, string>>): Promise<Result<Since, KestrelError>> {
+  if (content === undefined || row.pass === "check" || row.area !== "content" || row.collection === null || kind === "create" || document === undefined) return ok({});
   const single = kind === "set";
-  const found = await content.get(row.collection, single ? undefined : (target ?? undefined), row.locale === null ? {} : { locale: row.locale });
-  if (isErr(found)) return causedOutsideEntry(found.error) ? found : ok({});
   const fresh = await db.findOne<EntryRow>(ENTRIES, { id: row.id });
   if (isErr(fresh)) return fresh;
   const storedAt = fresh.value?.storedAt ?? null;
-  const document = found.value;
-  if (document === null) return ok(single ? { query: { expectedUpdatedAt: NOTHING_STORED } } : {});
+  const isNoted = deepEqual(inFile ?? null, row.check?.undeclaredInFile ?? null);
+  const ends = leftAlone(row, storedAt !== null);
+  if (document === null) return ok(!single ? {} : isNoted ? { query: { expectedUpdatedAt: NOTHING_STORED } } : { ends });
   if (storedAt !== null && document.updatedAt <= storedAt) return ok({ query: { expectedUpdatedAt: storedAt } });
   const accepted: Since = { query: { expectedUpdatedAt: document.updatedAt }, held: { storedAt: document.updatedAt } };
-  const ends = leftAlone(row, storedAt !== null);
   if (row.pass === "relink") return ok(storedAt === null && comparedWith(content, row.collection, row.locale, writtenBefore(row, data, ids), document) === "unchanged" ? accepted : { ends });
   const status = comparedWith(content, row.collection, row.locale, data, document);
   if (status === "unchanged") return ok({ ends: { state: "settled", outcome: "unchanged", reason: null, failure: null } });
-  return ok(status === "changed" || single ? { ends } : accepted);
+  return ok(status === "changed" || single || !isNoted ? { ends } : accepted);
 }
 
 /**

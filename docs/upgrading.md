@@ -1114,8 +1114,10 @@ things follow:
 - A client that saves entries has to show this refusal and send the request again with the number once somebody agreed. A script
   that writes such a field needs the parameter too, or it is refused at the first entry that holds such a part. When `unhidden` is above 0, say
   that this many hidden blocks become visible to visitors.
-- A client that confirms imports sends `removeUndeclared: true` when somebody agreed to delete such parts for the whole import;
-  `kestrel transfer import` takes `--remove-undeclared`. Without it the import skips these entries.
+- A client that confirms imports sends `removeUndeclared: true` when somebody agreed to lose such parts for the whole import;
+  `kestrel transfer import` takes `--remove-undeclared`. Without it the import skips an entry whose stored document would lose
+  parts, and one that holds parts in the file, which 6.x refused as invalid. A file exported before the update holds what the
+  site stored then, so this concerns files of 6.x as well.
 - To keep the parts, declare them in the schema again before anybody saves, then run `kestrel upgrade data --db <copy>` on a
   new copy. Nothing cleans HTML in a part nobody declares, not even a restore, since nothing says that it is HTML. Visitors do
   not get it as long as the part is undeclared; from the moment it is declared again they do, as it is stored.

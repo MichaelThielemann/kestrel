@@ -32,7 +32,6 @@ export const TRANSFER_REQUEST_REASONS = {
   "none-failed": "the job has no failed entry and no unlinked reference to try again",
   "omit-hidden-blocks": "no chosen collection has block fields that omitHiddenBlocks could apply to",
   "remove-hidden-blocks": "removeHiddenBlocks was asked for with a conflictMode that never writes over a stored document",
-  "remove-undeclared": "removeUndeclared was asked for with a conflictMode that never writes over a stored document",
   unknown: UNKNOWN,
 } as const;
 
@@ -75,6 +74,7 @@ export const TRANSFER_ENTRY_REASONS = {
   "broken-reference": "a link or media id in the entry points at nothing, and includeBroken is off",
   "hidden-blocks": "the stored document has hidden blocks the file lacks, and removeHiddenBlocks is off",
   "undeclared-content": "the stored document has parts the site no longer declares, which the write would delete, and removeUndeclared is off",
+  "undeclared-in-file": "the entry has parts in the file that the site does not declare, and removeUndeclared, which imports it without them, is off",
   incomplete: "a required field of live content is empty: the entry is left out or, with a note, written offline",
   "parent-not-imported": "the document or media item the entry belongs to is not stored",
   "own-account": "the entry is the account that runs the import, which an import never changes",

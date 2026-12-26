@@ -150,7 +150,8 @@ export function pointerTo(...keys: ReadonlyArray<string | number>): string {
 
 const unescaped = (key: string): string => key.replaceAll("~1", "/").replaceAll("~0", "~");
 
-function keysOf(pointer: string): string[] {
+/** The keys a JSON Pointer names on its way, as {@link pointerTo} takes them; a place in a list as text. */
+export function keysOf(pointer: string): string[] {
   return pointer.split("/").slice(1).map(unescaped);
 }
 

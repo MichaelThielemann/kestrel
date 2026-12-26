@@ -76,21 +76,31 @@ const INCOMPLETE_SUMMARY: JsonSchema = {
   properties: { total: INCOMPLETE_CHOICES, areas: { type: "object", additionalProperties: INCOMPLETE_CHOICES } },
   required: ["total", "areas"],
 };
+const UNDECLARED_COUNTS = {
+  parts: { type: "integer", description: "the parts in all of them; one in a field without languages counts for each language of the entry the file holds" },
+  unhidden: { type: "integer", description: "hidden blocks, or blocks inside one, that become visible to visitors, because the parts hold the mark that hides them or the block they are in; counted like the parts" },
+};
+const UNDECLARED_IN_FILE: JsonSchema = {
+  type: "object",
+  properties: { entries: { type: "integer", description: "entries of the file that hold such parts and would be written, one entry per language" }, ...UNDECLARED_COUNTS },
+  required: ["entries", "parts", "unhidden"],
+};
 const UNDECLARED_SUMMARY: JsonSchema = {
   type: ["object", "null"],
-  description: "After the check pass of an import: what an import with conflictMode overwrite deletes of stored documents because the site no longer declares it. Without removeUndeclared it leaves these entries as they are, and overwrite and incomplete of the job count without them; the same two in here count with removeUndeclared. null before the check, for an export and when nothing is deleted. The entry's problems.undeclared names the places",
+  description: "After the check pass of an import: what an import with removeUndeclared loses because the site does not declare it. entries, parts and unhidden count what conflictMode overwrite deletes of stored documents, inFile what the import leaves out of the entries of the file, for skip (stop counts like it) and overwrite. Without removeUndeclared it leaves all these entries as they are, and overwrite, broken and incomplete of the job count without them; the same three in here count with removeUndeclared. null before the check, for an export and when nothing is lost. The entry's problems.undeclared and problems.undeclaredInFile name the places",
   properties: {
     entries: { type: "integer", description: "entries whose stored document holds such parts, one entry per language" },
-    parts: { type: "integer", description: "the parts in all of them; one in a field without languages counts for each language of the document the file holds" },
-    unhidden: { type: "integer", description: "hidden blocks, or blocks inside one, that become visible to visitors, because the parts hold the mark that hides them or the block they are in; counted like the parts" },
+    ...UNDECLARED_COUNTS,
+    inFile: { type: "object", properties: { skip: UNDECLARED_IN_FILE, overwrite: UNDECLARED_IN_FILE }, required: ["skip", "overwrite"] },
     overwrite: { ...OVERWRITE_SUMMARY, type: "object" },
+    broken: { ...BROKEN_SUMMARY, type: "object" },
     incomplete: { ...INCOMPLETE_SUMMARY, type: "object" },
   },
-  required: ["entries", "parts", "unhidden", "overwrite", "incomplete"],
+  required: ["entries", "parts", "unhidden", "inFile", "overwrite", "broken", "incomplete"],
 };
 const UNDECLARED_LOSS: JsonSchema = {
   type: "object",
-  description: "What writing the entry over the stored document deletes there because the site no longer declares it. places: the first of the parts, by JSON Pointer from the entry, kind type (a block of a type that is gone), member, or value (a whole field that is too large to be looked into, with the cause)",
+  description: "Under undeclared what writing the entry over the stored document deletes there because the site no longer declares it, under undeclaredInFile what the entry holds in the file and the site does not declare, except in a field the stored document holds with the same value. places: the first of the parts, by JSON Pointer from the entry, kind type (a block of a type that is gone), member, or value (a whole stored field that is too large to be looked into, with the cause)",
   properties: {
     places: { type: "array", items: { type: "object", properties: { path: { type: "string" }, kind: { type: "string", enum: ["type", "member", "value"] }, name: { type: "string" }, cause: { type: "string" } }, required: ["path", "kind", "name"] } },
     total: { type: "integer" },
@@ -221,7 +231,7 @@ export const REPORT: JsonSchema = {
           attempts: { type: "integer" },
           failure: { type: ["object", "null"], properties: { code: { type: "string" }, reason: { type: "string" }, step: { type: "string" }, message: { type: "string" }, fields: { description: "What the failing step names per field; for an entry an export failed at, a list of field, message and, for a value that is too long, limit" } }, required: ["code"] },
           notes: { type: "array", items: { type: "object", properties: { reason: { type: "string" }, document: { type: "string" }, locale: { type: "string" }, field: { type: "string" }, value: { type: "string" }, written: { type: "string" }, path: { type: "string" }, changes: { type: "array", items: { type: "string" } }, removed: { type: "array", items: { type: "string" } }, markup: MARKUP, total: { type: "integer" }, counts: { type: "object", additionalProperties: { type: "integer" } } }, required: ["reason", "document"], description: "`path`, `changes`, `removed` and `markup` stand in a note with the reason `corrected`, `total` and `counts` in one with the reason `corrected-more`" } },
-          problems: { type: "object", properties: { matches: { type: "array", items: { type: "string" }, description: "The ids of the stored documents an entry matches when its unique values lead to different ones: it is a conflict in every language, and nothing is written" }, missing: MISSING, broken: MISSING, cycle: { type: "array", items: { type: "string" } }, defer: { type: "array", items: { type: "string" } }, path: { type: "object" }, hiddenBlocks: HIDDEN_BLOCKS, undeclared: UNDECLARED_LOSS, incomplete: INCOMPLETE }, required: [] },
+          problems: { type: "object", properties: { matches: { type: "array", items: { type: "string" }, description: "The ids of the stored documents an entry matches when its unique values lead to different ones: it is a conflict in every language, and nothing is written" }, missing: MISSING, broken: MISSING, cycle: { type: "array", items: { type: "string" } }, defer: { type: "array", items: { type: "string" } }, path: { type: "object" }, hiddenBlocks: HIDDEN_BLOCKS, undeclared: UNDECLARED_LOSS, undeclaredInFile: UNDECLARED_LOSS, incomplete: INCOMPLETE }, required: [] },
           overwrite: OVERWRITE_PLAN,
         },
         required: ["entry", "area", "collection", "locale", "sourceId", "targetId", "label", "check", "outcome", "reason", "passes", "attempts", "failure", "notes", "problems", "overwrite"],

@@ -1,3 +1,4 @@
+import type { UndeclaredLoss } from "@michaelthielemann/kestrel-contracts/completeness";
 import type { FoundRef } from "@michaelthielemann/kestrel-contracts/transferContext";
 import type { TransferRoute } from "./derive.ts";
 import type { Area, ConflictMode, EntryCheck, MissingRef, Outcome, Summary } from "./store.ts";
@@ -234,7 +235,10 @@ export interface PlanChoices {
   includeBroken: boolean;
   /** Whether an overwrite may remove the hidden blocks of a stored document that the file lacks; without it such an entry is skipped (`hidden-blocks`). */
   removeHiddenBlocks?: boolean;
-  /** Whether an overwrite may delete what a stored document holds and the site no longer declares; without it such an entry is skipped (`undeclared-content`). */
+  /**
+   * Whether the import may leave out what an entry of the file holds and the site does not declare, and whether an overwrite may
+   * delete such parts of a stored document; without it these entries are skipped (`undeclared-in-file`, `undeclared-content`).
+   */
   removeUndeclared?: boolean;
 }
 
@@ -254,7 +258,7 @@ export interface OverwritePlan {
   action: "replace" | "write" | "unchanged" | "skip";
   /** Why it is skipped, as the report of the import names it; `null` for every other action. */
   reason: string | null;
-  /** The options without which the import skips the entry instead (`broken-reference`, `hidden-blocks`, `undeclared-content`, or `parent-not-imported` for a translation); empty when it acts on it either way. */
+  /** The options without which the import skips the entry instead (`broken-reference`, `hidden-blocks`, `undeclared-content`, `undeclared-in-file`, or `parent-not-imported` for a translation); empty when it acts on it either way. */
   requires: OverwriteOption[];
 }
 
@@ -319,16 +323,30 @@ function addCounts<K extends string>(found: Record<K, number>, total: Record<K, 
   for (const counts of [total, ofArea()]) for (const name in found) counts[name] += found[name];
 }
 
-/** What an import with `conflictMode` `overwrite` deletes of stored documents because the site no longer declares it. */
-export interface UndeclaredSummary {
-  /** Entries whose stored document holds such parts; without `removeUndeclared` they are skipped with reason `undeclared-content`. */
+/** Parts that entries hold and the site does not declare. */
+export interface UndeclaredCounts {
   entries: number;
   /** The parts in all of them. */
   parts: number;
   /** Blocks that visitors see afterwards, because the mark that hides them is among the parts. */
   unhidden: number;
+}
+
+/**
+ * What an import with `removeUndeclared` loses because the site does not declare it: `entries`, `parts` and `unhidden` count
+ * what `conflictMode` `overwrite` deletes of stored documents, which are skipped with reason `undeclared-content` without
+ * the option.
+ */
+export interface UndeclaredSummary extends UndeclaredCounts {
+  /**
+   * What the import leaves out of entries of the file, per `conflictMode`; `stop` counts like `skip`. Without
+   * `removeUndeclared` these entries are skipped with reason `undeclared-in-file`.
+   */
+  inFile: { skip: UndeclaredCounts; overwrite: UndeclaredCounts };
   /** The {@link OverwriteSummary} with `removeUndeclared`. */
   overwrite: OverwriteSummary;
+  /** The {@link BrokenSummary} with `removeUndeclared`. */
+  broken: BrokenSummary;
   /** The {@link IncompleteSummary} with `removeUndeclared`. */
   incomplete: IncompleteSummary;
 }
@@ -347,6 +365,15 @@ function replaces(decisions: Decisions, n: number): boolean {
 function leftFor(reason: string, decisions: Decisions, n: number): number {
   const decision = decisions.get(n);
   return decision?.run === false && decision.reason === reason ? 1 : 0;
+}
+
+const noParts = (): UndeclaredCounts => ({ entries: 0, parts: 0, unhidden: 0 });
+
+function addLoss(counts: UndeclaredCounts, loss: UndeclaredLoss | undefined): void {
+  if (loss === undefined) return;
+  counts.entries += 1;
+  counts.parts += loss.total;
+  counts.unhidden += loss.unhidden;
 }
 
 function* countParts(rows: readonly PlanRow[], plans: PerChoice, kept: PerChoice): Generator<void, { summary: OverwriteSummary; broken: BrokenSummary; incomplete: IncompleteSummary }, void> {
@@ -405,14 +432,20 @@ export function* planOverwriteParts(rows: readonly PlanRow[], routes: readonly T
       both: yield* under({ conflictMode, includeBroken: true, removeHiddenBlocks: true, removeUndeclared }),
     };
   }
-  const without = yield* under({ conflictMode: "skip", includeBroken: false });
-  const including = yield* under({ conflictMode: "skip", includeBroken: true });
-  const kept = { neither: without, includeBroken: including, removeHiddenBlocks: without, both: including };
+  function* keeping(removeUndeclared: boolean): Generator<void, PerChoice, void> {
+    const without = yield* under({ conflictMode: "skip", includeBroken: false, removeUndeclared });
+    const including = yield* under({ conflictMode: "skip", includeBroken: true, removeUndeclared });
+    return { neither: without, includeBroken: including, removeHiddenBlocks: without, both: including };
+  }
+  const kept = yield* keeping(false);
   const plans = yield* overwriting(false);
   const counted = yield* countParts(rows, plans, kept);
-  const removing = rows.some((row) => row.check?.undeclared !== undefined) ? yield* overwriting(true) : plans;
+  const isInFile = rows.some((row) => row.check?.undeclaredInFile !== undefined);
+  const removing = isInFile || rows.some((row) => row.check?.undeclared !== undefined) ? yield* overwriting(true) : plans;
+  const keptRemoving = isInFile ? yield* keeping(true) : kept;
   const entries = new Map<number, OverwritePlan>();
-  const lost = { entries: 0, parts: 0, unhidden: 0 };
+  const lost = noParts();
+  const inFile = { skip: noParts(), overwrite: noParts() };
   for (const [index, row] of rows.entries()) {
     if (index % PART === 0) yield;
     const decision = removing.both.get(row.n);
@@ -422,15 +455,13 @@ export function* planOverwriteParts(rows: readonly PlanRow[], routes: readonly T
     if (decision.run && !runs(removing.includeBroken, row.n)) requires.push("removeHiddenBlocks");
     if (decision.run && !runs(plans.both, row.n)) requires.push("removeUndeclared");
     entries.set(row.n, decision.run ? { action: decision.replaces === true ? "replace" : "write", reason: null, requires } : { action: decision.outcome === "unchanged" ? "unchanged" : "skip", reason: decision.reason ?? null, requires });
-    const loss = row.check?.undeclared;
-    if (loss === undefined || !replaces(removing.both, row.n)) continue;
-    lost.entries += 1;
-    lost.parts += loss.total;
-    lost.unhidden += loss.unhidden;
+    if (replaces(removing.both, row.n)) addLoss(lost, row.check?.undeclared);
+    if (runs(removing.both, row.n)) addLoss(inFile.overwrite, row.check?.undeclaredInFile);
+    if (runs(keptRemoving.both, row.n)) addLoss(inFile.skip, row.check?.undeclaredInFile);
   }
-  if (lost.entries === 0) return { entries, ...counted, undeclared: null };
-  const { summary: overwrite, incomplete } = yield* countParts(rows, removing, kept);
-  return { entries, ...counted, undeclared: { ...lost, overwrite, incomplete } };
+  if ([lost, inFile.skip, inFile.overwrite].every((counts) => counts.entries === 0)) return { entries, ...counted, undeclared: null };
+  const { summary: overwrite, broken, incomplete } = yield* countParts(rows, removing, keptRemoving);
+  return { entries, ...counted, undeclared: { ...lost, inFile, overwrite, broken, incomplete } };
 }
 
 /**
@@ -438,8 +469,8 @@ export function* planOverwriteParts(rows: readonly PlanRow[], routes: readonly T
  * and in which wave, and which it settles at once. Media and users come first, a medium's texts and framing and a
  * user's flag after them, documents by the depth of their `ref` fields to other documents of the file, and every
  * translation after the entry that creates its document. An entry that would put a gap into live content never runs. The
- * reasons `incomplete`, `broken-reference`, `hidden-blocks` and `undeclared-content`, in this order, stand only at an entry that would run
- * without the gap and with every option on; any other keeps the reason that leaves it out either way.
+ * reasons `incomplete`, `broken-reference`, `hidden-blocks`, `undeclared-content` and `undeclared-in-file`, in this order, stand
+ * only at an entry that would run without the gap and with every option on; any other keeps the reason that leaves it out either way.
  */
 export function* planImportParts(rows: readonly PlanRow[], routes: readonly TransferRoute[], choices: PlanChoices): Generator<void, { decisions: Map<number, Decision>; added: AddedRow[] }, void> {
   const decisions = new Map<number, Decision>();
@@ -467,6 +498,7 @@ export function* planImportParts(rows: readonly PlanRow[], routes: readonly Tran
     if ((row.check?.broken ?? []).length > 0 && !choices.includeBroken) return skip("broken-reference");
     if (decision.replaces === true && (row.check?.hiddenBlocks ?? []).length > 0 && choices.removeHiddenBlocks !== true) return skip("hidden-blocks");
     if (decision.replaces === true && row.check?.undeclared !== undefined && choices.removeUndeclared !== true) return skip("undeclared-content");
+    if (row.check?.undeclaredInFile !== undefined && choices.removeUndeclared !== true) return skip("undeclared-in-file");
     return decision;
   };
   const isSingle = (collection: string | null): boolean => collection !== null && routeFor(routes, "set", collection) !== null;

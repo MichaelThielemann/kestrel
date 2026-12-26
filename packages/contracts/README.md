@@ -355,7 +355,7 @@ a refused one starts again, and what an entry's change writes besides, such as a
 change a document, and the pipelines that lack a module's companion step for it),
 `helpers/identifiers` (`correctName`, `correctRedirectAddress`, `correctFolder`, `CORRECTION_CHANGES` — a user or role name, a
 redirect address and a folder name in the form they are stored in, with what was changed),
-`helpers/corrections` (`noteCorrections`, `withCorrections`, `pointerTo`, `NOTES_CORRECTIONS`, `CORRECTED_OUTPUT`,
+`helpers/corrections` (`noteCorrections`, `withCorrections`, `pointerTo`, `keysOf`, `NOTES_CORRECTIONS`, `CORRECTED_OUTPUT`,
 `correctedOutput`, `withoutCorrections`, `WRITTEN_LIMIT`, `CORRECTIONS_LIMIT`, `firstInBody`, `unmergedCorrections` — how a write says in `_corrected` which
 values it corrected, and the pipelines that do not say it), `helpers/kept-fields` (`isKept`, `refusedSentFields`,
 `heldFields`, `withoutKept`, `keptFailure`, `refusedKept`, `withoutKeptCorrections`, `partedGaps`, `KEPT_REASONS` — how a step that

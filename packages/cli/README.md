@@ -166,9 +166,11 @@ kestrel help [<command>] | kestrel --help | kestrel --version
   document has hidden blocks as it is and says how many; `--remove-hidden-blocks` (only with `--conflict overwrite`)
   replaces them too, and the question before the import names how many lose hidden blocks. An overwrite also leaves an
   entry as it is when it would delete parts of the stored document that the site no longer declares, such as a block of a
-  removed type, and lists each of these entries with the places of the parts; `--remove-undeclared` (only with
-  `--conflict overwrite`) replaces them too. The question then lists them and says how many hidden blocks become visible
-  to visitors because the mark that hides them, or the block they are in, is among these parts. The server's
+  removed type, and lists each of these entries with the places of the parts; `--remove-undeclared`
+  replaces them too. The question then lists them and says how many hidden blocks become visible
+  to visitors because the mark that hides them, or the block they are in, is among these parts. With every `--conflict`, an
+  entry that holds such parts in the file is left out and listed the same way; `--remove-undeclared` imports it without them,
+  and the command lists these entries and the hidden blocks that become visible before the import starts. The server's
   `transfer.advance` moves the jobs on; the command only reads their progress, every `--poll` milliseconds
   (default 1000), and prints it to standard error. The summary counts the
   created and updated entries as imported, names how many ended otherwise (unchanged, skipped, written without all of their

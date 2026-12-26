@@ -215,6 +215,8 @@ export interface EntryCheck {
   hiddenBlocks?: Array<{ field: string; count: number | null }>;
   /** What writing the entry over the stored document deletes there because the site no longer declares it. */
   undeclared?: UndeclaredLoss;
+  /** What the entry holds in the file and the site does not declare; every other member is judged without it. */
+  undeclaredInFile?: UndeclaredLoss;
   /** The empty required places the entry would bring into live content, and what the import does with the entry instead. */
   incomplete?: ImportGaps;
 }

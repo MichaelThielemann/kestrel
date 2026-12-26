@@ -94,21 +94,62 @@ const numberOf = (value: unknown): number => (typeof value === "number" ? value 
 interface Undeclared {
   lines: string[];
   unhidden: number;
+  replacing: number;
 }
 
-function undeclaredEntries(report: readonly unknown[], choice: ImportChoice): Undeclared {
-  const found: Undeclared = { lines: [], unhidden: 0 };
+const partsIn = (line: Record<string, unknown>, holder: "undeclared" | "undeclaredInFile"): unknown => (isRecord(line.problems) ? line.problems[holder] : undefined);
+const replacesStored = (line: Record<string, unknown>): boolean => isRecord(line.overwrite) && line.overwrite.action === "replace";
+const losesStored = (line: Record<string, unknown>): boolean => replacesStored(line) && isRecord(partsIn(line, "undeclared"));
+
+function undeclaredEntries(report: readonly unknown[], choice: ImportChoice, holder: "undeclared" | "undeclaredInFile"): Undeclared {
+  const found: Undeclared = { lines: [], unhidden: 0, replacing: 0 };
   for (const line of report.filter(isRecord)) {
-    const loss = isRecord(line.problems) ? line.problems.undeclared : undefined;
-    if (!isRecord(loss) || !isRecord(line.overwrite) || line.overwrite.action !== "replace" || !isWritten(line, { ...choice, removeUndeclared: true })) continue;
+    const loss = partsIn(line, holder);
+    if (!isRecord(loss) || (holder === "undeclared" && !losesStored(line)) || !isWritten(line, { ...choice, removeUndeclared: true })) continue;
     const places = Array.isArray(loss.places) ? loss.places.filter(isRecord) : [];
     const told = places.slice(0, PLACES_TOLD).map((place) => `${String(place.path)}${place.kind === "type" ? ` (block ${String(place.name)})` : place.kind === "value" ? " (all of it)" : ""}`);
     const more = numberOf(loss.total) - told.length;
     const unhidden = numberOf(loss.unhidden);
     found.lines.push(`  ${entryName(line)}: ${told.join(", ")}${more > 0 ? ` and ${more} more` : ""}${unhidden === 0 ? "" : `; ${counted(unhidden, "hidden block becomes visible to visitors", "hidden blocks become visible to visitors")}`}`);
     found.unhidden += unhidden;
+    if (replacesStored(line)) found.replacing += 1;
   }
   return found;
+}
+
+interface LeftUndeclared {
+  kept: Undeclared;
+  inFile: Undeclared;
+  onlyBroken: number;
+  notices: { kept: string[]; inFile: string[] };
+}
+
+function leftUndeclared(report: readonly unknown[], choice: ImportChoice): LeftUndeclared {
+  const lines = choice.removeUndeclared ? [] : report.filter(isRecord);
+  const fromFile = lines.filter((line) => !losesStored(line));
+  const under = (options: Partial<ImportChoice>): { kept: Undeclared; inFile: Undeclared } => ({ kept: undeclaredEntries(lines, { ...choice, ...options }, "undeclared"), inFile: undeclaredEntries(fromFile, { ...choice, ...options }, "undeclaredInFile") });
+  const now = under({});
+  const { kept, inFile } = under({ removeHiddenBlocks: true });
+  const all = under({ removeHiddenBlocks: true, includeBroken: true });
+  const alsoOf = (found: Undeclared, already: Undeclared): string => onlyWith(found.lines.length - already.lines.length, found.lines.length, "--remove-hidden-blocks");
+  const [keptAlso, fileAlso] = [alsoOf(kept, now.kept), alsoOf(inFile, now.inFile)];
+  const told = (found: Undeclared, one: string, many: string): string[] => (found.lines.length === 0 ? [] : [counted(found.lines.length, one, many), ...found.lines]);
+  return {
+    kept,
+    inFile,
+    onlyBroken: all.kept.lines.length + all.inFile.lines.length - kept.lines.length - inFile.lines.length,
+    notices: {
+      kept: told(kept, `entry is left as it is because replacing it deletes parts of its stored document that the site no longer declares; --remove-undeclared replaces it as well${keptAlso}:`, `entries are left as they are because replacing them deletes parts of their stored documents that the site no longer declares; --remove-undeclared replaces them as well${keptAlso}:`),
+      inFile: told(inFile, `entry is left out because it holds parts in the file that the site does not declare; --remove-undeclared imports it without them${fileAlso}:`, `entries are left out because they hold parts in the file that the site does not declare; --remove-undeclared imports them without these parts${fileAlso}:`),
+    },
+  };
+}
+
+function cutFromFile(report: readonly unknown[], choice: ImportChoice): string[] {
+  const { lines, unhidden } = choice.removeUndeclared ? undeclaredEntries(report, choice, "undeclaredInFile") : { lines: [], unhidden: 0 };
+  if (lines.length === 0) return [];
+  const shown = unhidden === 0 ? [] : [counted(unhidden, "block that is hidden in the file becomes visible to visitors, because the mark that hides it is among these parts.", "blocks that are hidden in the file become visible to visitors, because the marks that hide them are among these parts.")];
+  return [counted(lines.length, "entry is imported without parts that it holds in the file and the site does not declare:", "entries are imported without parts that they hold in the file and the site does not declare:"), ...lines, ...shown];
 }
 
 function totalOf(counts: unknown): Record<string, unknown> {
@@ -174,18 +215,18 @@ export async function runImport(client: TransferClient, file: string, choice: Im
   await client.call("transfer.stage", { params: { id } });
   await client.call("transfer.check", { params: { id }, json: { mode: choice.mode, ...(choice.omitHiddenBlocks ? { omitHiddenBlocks: true } : {}) } });
   const found = await waitFor(client, id, ["checked"], reporter);
-  const deletes = choice.conflictMode === "overwrite" && isRecord(found.undeclared) ? found.undeclared : undefined;
-  const checked = deletes !== undefined && choice.removeUndeclared ? { ...found, overwrite: deletes.overwrite, incomplete: deletes.incomplete } : found;
-  const report = deletes === undefined ? [] : await readReport(client, id);
-  const undeclared = undeclaredEntries(report, choice);
-  const kept = choice.removeUndeclared ? { lines: [], unhidden: 0 } : undeclaredEntries(report, { ...choice, removeHiddenBlocks: true });
+  const without = isRecord(found.undeclared) ? found.undeclared : undefined;
+  const checked = without !== undefined && choice.removeUndeclared ? { ...found, overwrite: without.overwrite, broken: without.broken, incomplete: without.incomplete } : found;
+  const report = without === undefined ? [] : await readReport(client, id);
+  const undeclared = undeclaredEntries(report, choice, "undeclared");
+  const { kept, inFile, onlyBroken, notices: leaving } = leftUndeclared(report, choice);
   const out = reporter.progress;
   writeLines(out, ["check:", ...overview(checked.summary)]);
   const { replaced, hidden } = overwriteCounts(checked, choice);
   const incomplete = incompleteCounts(checked, choice);
   const broken = brokenCounts(checked, choice);
   const refused = choice.conflictMode === "stop" && checked.stopBlocked === true;
-  const left = count(checked.summary, ["changed", "conflict"]) - replaced - (choice.removeHiddenBlocks ? 0 : hidden) - incomplete.stored - broken.stored - kept.lines.length;
+  const left = count(checked.summary, ["changed", "conflict"]) - replaced - (choice.removeHiddenBlocks ? 0 : hidden) - incomplete.stored - broken.stored - kept.lines.length - inFile.replacing;
   const notices = ["The import is not undone automatically. Cancelling keeps what was imported so far."];
   if (choice.mode === "migration") {
     notices.push("Creation, change and upload dates are set to the time of the import. Version history and the audit log are not transferred.");
@@ -194,16 +235,14 @@ export async function runImport(client: TransferClient, file: string, choice: Im
   if (left > 0 && choice.conflictMode !== "stop") notices.push(counted(left, "changed or conflicting entry is left as it is.", "changed or conflicting entries are left as they are."));
   const lacking = choice.omitHiddenBlocks ? "the import leaves out the hidden blocks" : "the file lacks the hidden blocks";
   if (hidden > 0 && !choice.removeHiddenBlocks) notices.push(counted(hidden, `entry is left as it is because ${lacking} its stored document has; --remove-hidden-blocks replaces it as well.`, `entries are left as they are because ${lacking} their stored documents have; --remove-hidden-blocks replaces them as well.`));
-  if (kept.lines.length > 0) {
-    const also = onlyWith(kept.lines.length - undeclared.lines.length, kept.lines.length, "--remove-hidden-blocks");
-    notices.push(counted(kept.lines.length, `entry is left as it is because replacing it deletes parts of its stored document that the site no longer declares; --remove-undeclared replaces it as well${also}:`, `entries are left as they are because replacing them deletes parts of their stored documents that the site no longer declares; --remove-undeclared replaces them as well${also}:`), ...kept.lines);
-  }
+  notices.push(...leaving.kept);
   if (!refused) {
-    const undeclaredToo = choice.includeBroken || choice.removeUndeclared ? 0 : undeclaredEntries(report, { ...choice, includeBroken: true, removeHiddenBlocks: true }).lines.length - kept.lines.length;
-    const also = `${onlyWith(broken.hidden, broken.skipped, "--remove-hidden-blocks")}${onlyWith(undeclaredToo, broken.skipped, "--remove-undeclared")}`;
+    notices.push(...leaving.inFile);
+    const also = `${onlyWith(broken.hidden, broken.skipped, "--remove-hidden-blocks")}${onlyWith(onlyBroken, broken.skipped, "--remove-undeclared")}`;
     if (broken.skipped > 0) notices.push(counted(broken.skipped, `entry is left out because a link or media id in it points at nothing; --include-broken imports it${also}.`, `entries are left out because a link or media id in them points at nothing; --include-broken imports them${also}.`));
     if (incomplete.skipped > 0) notices.push(counted(incomplete.skipped, "entry is left out because it would put an empty required field into live content.", "entries are left out because they would put an empty required field into live content."));
     if (incomplete.offline > 0) notices.push(`${counted(incomplete.offline, "entry is", "entries are")} imported offline because of an empty required field.`);
+    notices.push(...cutFromFile(report, choice));
   }
   writeLines(out, notices);
   if (choice.includeBroken && !refused) {

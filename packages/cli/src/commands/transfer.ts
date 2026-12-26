@@ -166,7 +166,6 @@ async function importCommand(args: StrictArgs, file: string | undefined, reporte
     partBytes: positiveInt(args, "part-bytes", DEFAULT_PART_BYTES),
   };
   if (choice.removeHiddenBlocks && choice.conflictMode !== "overwrite") throw new UsageError("--remove-hidden-blocks takes effect only with --conflict overwrite");
-  if (choice.removeUndeclared && choice.conflictMode !== "overwrite") throw new UsageError("--remove-undeclared takes effect only with --conflict overwrite");
   const path = resolve(file);
   if (!existsSync(path)) throw new UsageError(`${file} does not exist`);
   const result = await signedIn(args, "import", IMPORT_STEPS, (client) => runImport(client, path, choice, confirmer(args), reporter));

@@ -315,6 +315,41 @@ describe("planOverwrite", () => {
     agreesWithPlanImport(rows, ROUTES);
   });
 
+  it("skips an entry with parts in the file the site does not declare in every mode, and counts per mode what it is imported without", () => {
+    const inFile = (total: number, unhidden = 0) => ({ undeclaredInFile: { places: [], total, unhidden } });
+    const rows: PlanRow[] = [
+      page(0, 1, [], inFile(2, 1)),
+      page(1, 1, [], { broken }, "en"),
+      page(2, 2, [], { status: "changed", existingId: id(2), ...inFile(3) }),
+      page(3, 3, [], { status: "changed", existingId: id(3), ...inFile(4), undeclared: { places: [], total: 1, unhidden: 0 } }),
+      page(4, 4),
+    ];
+    const { entries, summary, broken: dead, undeclared } = planOverwrite(rows, ROUTES);
+    expect([0, 1, 2, 3, 4].map((n) => entries.get(n))).toEqual([
+      { action: "write", reason: null, requires: ["removeUndeclared"] },
+      { action: "write", reason: null, requires: ["includeBroken", "removeUndeclared"] },
+      { action: "replace", reason: null, requires: ["removeUndeclared"] },
+      { action: "replace", reason: null, requires: ["removeUndeclared"] },
+      { action: "write", reason: null, requires: [] },
+    ]);
+    expect([summary.total.both, dead.total.skipped]).toEqual([0, 0]);
+    expect(undeclared).toMatchObject({
+      entries: 1,
+      parts: 1,
+      inFile: { skip: { entries: 1, parts: 2, unhidden: 1 }, overwrite: { entries: 3, parts: 9, unhidden: 1 } },
+      overwrite: { total: { neither: 2, both: 2 } },
+      broken: { total: { skipped: 1, skippedOverwrite: 1 } },
+    });
+    const reasons = (conflictMode: ConflictMode, removeUndeclared: boolean) => [...planImport(rows, ROUTES, { conflictMode, includeBroken: true, removeUndeclared }).decisions.values()].map((decision) => (decision.run ? "written" : decision.reason));
+    for (const mode of ["skip", "stop"] as const) {
+      expect(reasons(mode, false)).toEqual(["undeclared-in-file", "parent-not-imported", "changed", "changed", "written"]);
+      expect(reasons(mode, true)).toEqual(["written", "written", "changed", "changed", "written"]);
+    }
+    expect(reasons("overwrite", false)).toEqual(["undeclared-in-file", "parent-not-imported", "undeclared-in-file", "undeclared-content", "written"]);
+    expect(reasons("overwrite", true)).toEqual(["written", "written", "written", "written", "written"]);
+    agreesWithPlanImport(rows, ROUTES);
+  });
+
   it("says nothing of undeclared parts where none are deleted", () => {
     expect(planOverwrite([page(0, 1, [], { status: "changed", existingId: id(1) }), page(1, 2, [], { status: "unchanged", existingId: id(2) })], ROUTES).undeclared).toBeNull();
   });

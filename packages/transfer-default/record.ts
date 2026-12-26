@@ -3,33 +3,52 @@ import { err, isErr, ok, type Result } from "@michaelthielemann/kestrel/result";
 import type { Content } from "@michaelthielemann/kestrel-contracts/content";
 import { causedOutsideEntry } from "@michaelthielemann/kestrel-contracts/helpers/entry-failure";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
-import type { UndeclaredLoss } from "@michaelthielemann/kestrel-contracts/completeness";
+import { undeclaredLoss } from "@michaelthielemann/kestrel-contracts/helpers/undeclared-loss";
+import type { Completeness, UndeclaredLoss } from "@michaelthielemann/kestrel-contracts/completeness";
 import type { ImportGaps } from "@michaelthielemann/kestrel-contracts/importGaps";
 import type { Persistence } from "@michaelthielemann/kestrel-contracts/persistence2";
 import type { FoundRef, ImportCheck } from "@michaelthielemann/kestrel-contracts/transferContext";
+import { declaredData } from "./declaredData.ts";
 import { comparedWith } from "./rejudge.ts";
 import { incomingData, uniqueMatches } from "./rows.ts";
 import { ENTRIES, JOBS, NOTHING_STORED, type EntryCheck, type EntryRow, type JobRow } from "./store.ts";
 
+interface Judged {
+  storedAt: number | null;
+  check: EntryCheck;
+  inFile?: UndeclaredLoss | undefined;
+  loss?: UndeclaredLoss | null;
+}
+
 /** What the steps of a check or an import run write on the entry the run holds. */
-export function createRecorder({ db, content, now }: { db: Persistence; content?: Content; now: () => number }) {
-  const judgedAgainst = async (row: EntryRow, check: ImportCheck): Promise<Result<{ storedAt: number | null; check: EntryCheck }, KestrelError>> => {
+export function createRecorder({ db, content, completeness, now }: { db: Persistence; content?: Content; completeness?: Completeness; now: () => number }) {
+  const givenBy = async (row: EntryRow): Promise<Result<Record<string, unknown>, KestrelError>> => {
+    if (row.area !== "content") return ok(row.data);
+    const job = await db.findOne<JobRow>(JOBS, { id: row.jobId });
+    return isErr(job) ? job : ok(job.value === null ? row.data : incomingData(job.value, row));
+  };
+
+  const judged = async (row: EntryRow, check: ImportCheck): Promise<Result<Judged, KestrelError>> => {
     const { status, existingId, reason, path } = check;
-    if (content === undefined || row.area !== "content" || row.collection === null) return ok({ storedAt: null, check });
+    const { collection, locale } = row;
+    const given = await givenBy(row);
+    if (isErr(given)) return given;
+    if (content === undefined || row.area !== "content" || collection === null) return ok({ storedAt: null, check });
+    const { inFile } = declaredData(completeness, collection, given.value);
     if (existingId === undefined) {
       const matches = status === "conflict" ? await uniqueMatches(content, row) : ok([]);
-      return isErr(matches) ? matches : ok({ storedAt: NOTHING_STORED, check: { ...check, ...(matches.value.length > 1 ? { matches: matches.value } : {}) } });
+      return isErr(matches) ? matches : ok({ storedAt: NOTHING_STORED, check: { ...check, ...(matches.value.length > 1 ? { matches: matches.value } : {}) }, inFile });
     }
     const single = row.sourceId === null;
-    const stored = await content.get(row.collection, single ? undefined : existingId, row.locale === null ? {} : { locale: row.locale });
-    if (isErr(stored)) return causedOutsideEntry(stored.error) ? stored : ok({ storedAt: null, check });
-    if (stored.value === null) return ok({ storedAt: NOTHING_STORED, check });
+    const stored = await content.get(collection, single ? undefined : existingId, locale === null ? {} : { locale });
+    if (isErr(stored)) return causedOutsideEntry(stored.error) ? stored : ok({ storedAt: null, check, inFile });
+    if (stored.value === null) return ok({ storedAt: NOTHING_STORED, check, inFile });
     const storedAt = stored.value.updatedAt <= (row.claimedAt ?? 0) ? stored.value.updatedAt : NOTHING_STORED;
-    if (single || status !== "changed" || reason !== "differs") return ok({ storedAt, check });
-    const job = await db.findOne<JobRow>(JOBS, { id: row.jobId });
-    if (isErr(job)) return job;
-    const empty = job.value !== null && comparedWith(content, row.collection, row.locale, incomingData(job.value, row), stored.value) === "new";
-    return ok({ storedAt, check: empty ? { status: "new", existingId, ...(path === undefined ? {} : { path }) } : check });
+    const written = declaredData(completeness, collection, given.value, stored.value);
+    const found: Pick<Judged, "storedAt" | "inFile"> = { storedAt, inFile: written.inFile };
+    if (status === "conflict") return ok({ ...found, check, loss: undeclaredLoss(completeness, collection, stored.value, written.data) });
+    const isEmpty = status === "changed" && reason === "differs" && !single && comparedWith(content, collection, locale, written.data, stored.value) === "new";
+    return ok({ ...found, check: isEmpty ? { status: "new", existingId, ...(path === undefined ? {} : { path }) } : check });
   };
 
   return {
@@ -37,16 +56,24 @@ export function createRecorder({ db, content, now }: { db: Persistence; content?
      * Writes the verdict of the check steps on the entry the run `runId` holds. A conflict that names no document gets the
      * ids of all that match. Any other verdict is noted with the version of the stored document, {@link NOTHING_STORED} when
      * there is none or it changed while the run went on, and a `changed` one is `new` where the document holds nothing in
-     * the entry's language and no field all languages share would change.
+     * the entry's language and no field all languages share would change. Where the file holds parts the site does not
+     * declare, the verdict is that of the entry without them, and they are noted unless the site holds the same ones.
      */
     async recordCheck(runId: string, found: { check?: ImportCheck | undefined; refs?: FoundRef[] | undefined; loss?: UndeclaredLoss | undefined; gaps?: ImportGaps | undefined }): Promise<Result<void, KestrelError>> {
       const given: ImportCheck = found.check ?? { status: "new" };
       const row = await db.findOne<EntryRow>(ENTRIES, { runId, state: "running", pass: "check" });
       if (isErr(row)) return row;
-      const judged = row.value === null ? ok({ storedAt: null, check: given }) : await judgedAgainst(row.value, given);
-      if (isErr(judged)) return judged;
-      const { storedAt, check } = judged.value;
-      const verdict: EntryCheck = { ...check, refs: found.refs ?? [], ...(found.loss === undefined || check.status === "new" ? {} : { undeclared: found.loss }), ...(found.gaps === undefined || "matches" in check ? {} : { incomplete: found.gaps }) };
+      const judgement = row.value === null ? ok<Judged>({ storedAt: null, check: given }) : await judged(row.value, given);
+      if (isErr(judgement)) return judgement;
+      const { storedAt, check, inFile, loss = found.loss } = judgement.value;
+      const isWritten = check.status !== "unchanged";
+      const verdict: EntryCheck = {
+        ...check,
+        refs: found.refs ?? [],
+        ...(loss === undefined || loss === null || check.status === "new" || !isWritten ? {} : { undeclared: loss }),
+        ...(inFile === undefined ? {} : { undeclaredInFile: inFile }),
+        ...(found.gaps === undefined || "matches" in check || (inFile !== undefined && !isWritten) ? {} : { incomplete: found.gaps }),
+      };
       const updated = await db.updateMany<EntryRow>(ENTRIES, { runId, state: "running", pass: "check" }, { check: verdict, storedAt, updatedAt: now() });
       if (isErr(updated)) return updated;
       return updated.value === 1 ? ok(undefined) : err(failure("CONFLICT", "transfer/default: the run holds no entry of a check pass"));

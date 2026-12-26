@@ -93,6 +93,19 @@ describe("judgedRows", () => {
     expect(expectOk(unique.judged)[1]?.check).toEqual({ status: "conflict", existingId: "stored", reason: "unique" });
   });
 
+  it("compares without what the site does not declare and names it, and leaves a field alone that the site holds with the same parts", async () => {
+    const completeness = createFakeCompleteness({ "pages.body": { entries: { kinds: { text: { known: ["type"] } } } } });
+    const undeclaredInFile = { places: [{ path: "/body/1", kind: "type" as const, name: "gone" }], total: 1, unhidden: 0 };
+    const second: EntryCheck = { status: "new", undeclaredInFile };
+    const judgedWith = async (stored: Record<string, unknown>, title = "Old") => expectOk((await judge(FIRST, second, reading({ ...OLD, ...stored }), { title, body: [SHOWN, { type: "gone" }] }, job(), completeness)).judged)[1]?.check;
+    expect(await judgedWith({ body: [SHOWN, { type: "gone" }] })).toEqual({ status: "unchanged", existingId: "stored" });
+    expect(await judgedWith({ body: [SHOWN] })).toEqual({ status: "unchanged", existingId: "stored", undeclaredInFile });
+    expect(await judgedWith({ body: [SHOWN] }, "New")).toEqual({ ...FIRST, undeclaredInFile });
+    expect(await judgedWith({ body: [SHOWN, { type: "gone" }] }, "New")).toEqual(FIRST);
+    expect(await judgedWith({ body: [{ type: "gone" }] }, "New")).toEqual({ ...FIRST, undeclared: { ...undeclaredInFile, places: [{ path: "/body/0", kind: "type", name: "gone" }] }, undeclaredInFile });
+    expect(await judgedWith({ title: null, body: null })).toEqual({ status: "new", undeclaredInFile });
+  });
+
   it("compares without the hidden blocks the import leaves out", async () => {
     const data = { title: "Old", body: [HIDDEN, SHOWN] };
     const stored = { ...OLD, body: [HIDDEN, SHOWN] };

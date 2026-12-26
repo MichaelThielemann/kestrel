@@ -17,6 +17,7 @@ import events from "@michaelthielemann/kestrel-events-inmemory";
 import persistence from "@michaelthielemann/kestrel-persistence-sqlite";
 import revisions from "@michaelthielemann/kestrel-revisions-default";
 import transfer, { deriveTransferPipelines, moduleOfSteps, type TransferRoute } from "@michaelthielemann/kestrel-transfer-default";
+import validate from "@michaelthielemann/kestrel-validate-jsonschema";
 import workflow from "@michaelthielemann/kestrel-workflow-default";
 import { tempDir } from "../../test-fixtures/tempDir.ts";
 
@@ -26,7 +27,7 @@ const text = (more: Record<string, unknown> = {}) => ({ type: "text", localized:
 const STATUS = { type: "enum", options: ["draft", "published"] };
 const NOTED = { title: text({ required: true }), remark: text(), sku: { type: "text" } };
 const TYPES = {
-  posts: { kind: "multi", fields: NOTED },
+  posts: { kind: "multi", fields: { ...NOTED, body: "json" } },
   guides: { kind: "multi", fields: NOTED },
   pages: { kind: "multi", fields: { title: text({ required: true }), proof: text({ required: true }), status: STATUS } },
   tasks: { kind: "multi", fields: { title: text({ required: true }), proof: { type: "text", required: true }, topic: { type: "enum", options: ["one"] }, status: STATUS } },
@@ -41,9 +42,10 @@ const may = (type: string, verb = "write") => [...SIGNED, `authz.require:${type}
 const cut = (type: string) => `authz.fields:${type}?shape=item`;
 const pipeline = (name: string, steps: PipelineDefinition["steps"]) => definePipeline({ name, steps });
 
+const CHECK = "validate.check:posts.body";
 const SAVE = [
-  pipeline("createPost", [...may("posts"), { atomic: ["content.create:posts", "revisions.record:posts"] }, cut("posts")]),
-  pipeline("updatePost", [...may("posts"), { atomic: ["content.update:posts", "revisions.record:posts"] }, cut("posts")]),
+  pipeline("createPost", [...may("posts"), CHECK, { atomic: ["content.create:posts", "revisions.record:posts"] }, cut("posts")]),
+  pipeline("updatePost", [...may("posts"), CHECK, { atomic: ["content.update:posts", "revisions.record:posts"] }, cut("posts")]),
   pipeline("restorePost", [...may("posts"), "content.loadTrash:posts?kind=document", { atomic: ["content.createWithId:posts?origin=trash", "content.dropTrash:posts"] }, cut("posts")]),
   pipeline("restoreTask", [...may("tasks"), "content.loadTrash:tasks?kind=document", { atomic: ["content.complete:tasks?status=published&initial=draft&origin=trash", "content.createWithId:tasks?origin=trash", "content.dropTrash:tasks"] }, cut("tasks")]),
   pipeline("setSettings", [...may("settings"), { atomic: ["content.set:settings", "revisions.record:settings"] }, cut("settings")]),
@@ -75,6 +77,7 @@ const PIPELINES = [
   pipeline("trashPost", [...SIGNED, "authz.require:posts.write", { atomic: ["content.trash:posts", "content.remove:posts"] }]),
   pipeline("trashTranslation", [...may("posts"), { atomic: ["content.trashTranslation:posts", "content.removeTranslation:posts"] }, cut("posts")]),
   pipeline("restoreTranslation", [...may("posts"), "content.loadTrash:posts?kind=translation", { atomic: [TRANSLATE_BACK, "content.dropTrash:posts"] }, cut("posts")]),
+  pipeline("storePost", [...may("posts", "import"), "persistence.updateOne:posts", cut("posts")]),
   pipeline("createTask", [...may("tasks"), "content.create:tasks", cut("tasks")]),
   pipeline("storeTask", [...may("tasks", "import"), "persistence.updateOne:tasks", cut("tasks")]),
   pipeline("trashTask", [...SIGNED, "authz.require:tasks.write", { atomic: ["content.trash:tasks", "content.remove:tasks"] }]),
@@ -137,7 +140,7 @@ async function tick(): Promise<void> {
 
 beforeAll(async () => {
   const bulkPipelines = deriveBulkPipelines(SAVE, BULK);
-  const transferPipelines = deriveTransferPipelines(SAVE, TRANSFER, { moduleOf: moduleOfSteps([{ name: "authz/roles", steps: ["authz.requireRole", "authz.require", "authz.keepFields", "authz.fields"] }]) });
+  const transferPipelines = deriveTransferPipelines(SAVE, TRANSFER, { moduleOf: moduleOfSteps([{ name: "authz/roles", steps: ["authz.requireRole", "authz.require", "authz.keepFields", "authz.fields"] }, { name: "validate/jsonschema", steps: ["validate.check"] }]) });
   const modules: Array<[string, ModuleDefinition, Row]> = [
     ["store", persistence, { file: join(dir, "site.db") }],
     ["blobs", blobstore, { root: join(dir, "blobs") }],
@@ -146,6 +149,7 @@ beforeAll(async () => {
     ["content", content, { types: TYPES, locales: ["de", "en"], defaultLocale: "de", trashRetentionDays: 30 }],
     ["revisions", revisions, { workingCopies: ["guides"] }],
     ["workflow", workflow, { collections: { pages: "default" } }],
+    ["validate", validate, { schemas: { "posts.body": { type: "array", items: { oneOf: [{ type: "object", properties: { type: { const: "prose" }, text: { type: "string" } }, required: ["type"], additionalProperties: false }] } } } }],
     ["authz", authz, { roles: { admin: ["*"], editor: ["posts.write", "guides.write", "pages.write", "pages.publish", "tasks.write", "settings.write"] }, fields: { editor: GRANTS } }],
     ["authn", authn, { bootstrap: { username: "owner", passwordHash: hashPassword(PASSWORD), roles: ["admin"] } }],
     ["bulk", bulk, { routes: BULK }],
@@ -301,38 +305,56 @@ describe("a write by an account that sees an entry in part", () => {
     expect(JSON.stringify(await restored("editor"))).not.toMatch(/proof|topic|gone/);
   });
 
-  it("keeps them in an import, whose check says the same", async () => {
-    const id = await post();
-    const other = await post();
-    const entries = [{ id, locales: { de: { title: "Aus der Datei" } } }, { id: other, locales: { de: { title: "Mit Notiz", remark: "x" } } }, { id: randomUUID(), locales: { de: { title: "Neu aus der Datei" } } }];
+  async function importing(who: Who, posts: Row[], settings: Row[], choice: Row) {
     const file = new TextEncoder().encode(
       JSON.stringify({
-        manifest: { format: "kestrel-transfer", formatVersion: 1, kestrelVersion: "6.1.0", createdAt: "2026-12-01T10:00:00.000Z", areas: { content: { posts: { kind: "multi", locales: ["de"], fields: { title: "text", remark: "text" }, count: 3 }, settings: { kind: "single", locales: ["de"], fields: { name: "text" }, count: 1 } }, users: { count: 0 } } },
-        content: { posts: entries, settings: [{ locales: { de: { name: "Aus der Datei" } } }] },
+        manifest: { format: "kestrel-transfer", formatVersion: 1, kestrelVersion: "6.1.0", createdAt: "2026-12-01T10:00:00.000Z", areas: { content: { posts: { kind: "multi", locales: ["de"], fields: { title: "text", remark: "text", body: "json" }, count: posts.length }, ...(settings.length === 0 ? {} : { settings: { kind: "single", locales: ["de"], fields: { name: "text" }, count: 1 } }) }, users: { count: 0 } } },
+        content: { posts, ...(settings.length === 0 ? {} : { settings }) },
         media: [],
         users: [],
       }),
     );
-    const { id: upload } = await done("editor", "transfer.createUpload", { body: { size: file.length, sha256: createHash("sha256").update(file).digest("hex") } });
+    const { id: upload } = await done(who, "transfer.createUpload", { body: { size: file.length, sha256: createHash("sha256").update(file).digest("hex") } });
     const params = { id: String(upload) };
-    await run("editor", "transfer.uploadPart", { params, body: { part: "0" }, files: [{ field: "file", filename: "site.json", contentType: "application/json", data: file }] });
-    await run("editor", "transfer.stage", { params });
-    await run("editor", "transfer.check", { params, body: { mode: "migration" } });
+    await run(who, "transfer.uploadPart", { params, body: { part: "0" }, files: [{ field: "file", filename: "site.json", contentType: "application/json", data: file }] });
+    await run(who, "transfer.stage", { params });
+    await run(who, "transfer.check", { params, body: { mode: "migration" } });
     const phase = async () => {
       await tick();
-      return boundaryCast<Row>((await run("editor", "transfer.job", { params })).result, "json").phase;
+      return boundaryCast<Row>((await run(who, "transfer.job", { params })).result, "json").phase;
     };
-    const report = async () => boundaryCast<{ items: Array<{ outcome: string | null; failure?: { reason?: string } }> }>((await run("editor", "transfer.report", { params })).result, "json").items;
+    const report = async () => boundaryCast<{ items: Array<{ outcome: string | null; problems: unknown; failure?: { reason?: string } }> }>((await run(who, "transfer.report", { params })).result, "json").items;
     await expect.poll(phase).toBe("checked");
     const checked = await report();
-    await run("editor", "transfer.confirm", { params, body: { conflictMode: "overwrite" } });
+    await run(who, "transfer.confirm", { params, body: choice });
     await expect.poll(phase).toBe("finished");
-    const imported = await report();
+    return { checked, imported: await report() };
+  }
+
+  it("keeps them in an import, whose check says the same", async () => {
+    const id = await post();
+    const other = await post();
+    const entries = [{ id, locales: { de: { title: "Aus der Datei" } } }, { id: other, locales: { de: { title: "Mit Notiz", remark: "x" } } }, { id: randomUUID(), locales: { de: { title: "Neu aus der Datei" } } }];
+    const { checked, imported } = await importing("editor", entries, [{ locales: { de: { name: "Aus der Datei" } } }], { conflictMode: "overwrite" });
     expect(checked.map(({ failure }) => failure?.reason)).toEqual([undefined, "kept-field", undefined, undefined]);
     expect(imported.map(({ outcome, failure }) => [outcome, failure?.reason])).toEqual([["updated", undefined], ["skipped", "kept-field"], ["created", undefined], ["updated", undefined]]);
     expect(await stored("posts", id)).toMatchObject({ title: "Aus der Datei", ...HIDDEN });
     expect(await stored("posts", other)).toMatchObject({ title: "Titel", ...HIDDEN });
     expect(await stored("settings")).toMatchObject({ name: "Aus der Datei", ...HIDDEN });
+  });
+
+  it("keeps in an import what such a field holds that the site does not declare, and does not say whether the file holds the same", async () => {
+    const body = [{ type: "gone", text: "GONE" }];
+    const ids = [await post(), await post(), await post()];
+    for (const id of ids) await done("owner", "storePost", { params: { id }, body: { body } });
+    const texts = [{ title: "Neu" }, { title: "Neu", body }, { title: "Neu", body: [...body, { type: "prose" }] }];
+    const posts = texts.map((de, n) => ({ id: ids[n], locales: { de } }));
+    const { checked, imported } = await importing("editor", posts, [], { conflictMode: "overwrite", removeUndeclared: true });
+    expect(checked.map(({ problems, failure }) => [problems, failure?.reason])).toEqual([[{}, undefined], [{}, "kept-field"], [{}, "kept-field"]]);
+    expect(imported.map(({ outcome, failure }) => [outcome, failure?.reason])).toEqual([["updated", undefined], ["skipped", "kept-field"], ["skipped", "kept-field"]]);
+    for (const [n, title] of ["Neu", "Titel", "Titel"].entries()) expect(await stored("posts", ids[n])).toMatchObject({ title, body, ...HIDDEN });
+    const whole = await importing("owner", posts, [], { conflictMode: "overwrite" });
+    expect(whole.imported.map(({ outcome }) => outcome)).toEqual(["unchanged", "updated", "skipped"]);
   });
 
   it("runs a transition, and learns no name when one of them keeps the entry offline", async () => {

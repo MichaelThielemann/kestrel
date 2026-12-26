@@ -23,6 +23,7 @@ import { createAdvancing } from "./advancing.ts";
 import { whileHeld } from "./hold.ts";
 import { holdSharedOffline, INCOMPLETE, refusedGaps } from "./incomplete.ts";
 import { completeChecksParts, outsideRefs, planImportParts, planOverwriteParts, summarize, targetKey, type Decision, type OverwritePlan } from "./plan.ts";
+import { declaredEntry } from "./declaredData.ts";
 import { createRecorder } from "./record.ts";
 import { judgedRows } from "./rejudge.ts";
 import { chunks, compactRows, incomingData, requestOf, storedIdOf, storedKeys, type LoadedEntry } from "./rows.ts";
@@ -534,10 +535,14 @@ export function createScheduler(config: TransferConfig, deps: SchedulerDeps, inf
       const entries = await entriesOf(row);
       if (isErr(entries)) return entries;
       const target = targetOf(job.value, row, entries.value[0] ?? null, event.pass);
-      const incoming = incomingData(job.value, row);
+      const given = incomingData(job.value, row);
+      const declared = await declaredEntry(deps, row, route.kind, given, target);
+      if (isErr(declared)) return declared;
+      const { held } = declared.value;
+      const incoming = event.pass === "check" || job.value.removeUndeclared === true ? declared.value.data : Object.fromEntries(Object.entries(given).filter(([field]) => !Object.hasOwn(held, field)));
       const ids = event.pass !== "check" && CONTENT_KINDS.includes(route.kind) ? await remapOf(job.value, row.check?.refs ?? []) : ok({});
       if (isErr(ids)) return ids;
-      const since = await sinceCheck(deps, row, route.kind, target, incoming, ids.value);
+      const since = await sinceCheck(deps, row, route.kind, declared.value, { ...incoming, ...held }, ids.value);
       if (isErr(since)) return since;
       const claimed = await runs.claim(row, event, runId, { claimedAt: now(), claims: row.claims + (event.pass === "import" ? 1 : 0), targetId: target, ...since.value.held });
       if (isErr(claimed)) return claimed;
@@ -551,11 +556,12 @@ export function createScheduler(config: TransferConfig, deps: SchedulerDeps, inf
       const request = await requestOf(blobs, route, { ...row, data: incoming }, target);
       if (isErr(request)) return request;
       request.value.query = { ...request.value.query, ...since.value.query };
+      if (row.area === "content") request.value.body = { ...given, ...request.value.body };
       const defer = event.pass === "import" && row.defer !== null && row.defer.length > 0 ? { defer: row.defer } : {};
       const report = (line: TransferReportLine) => {
         reported.set(runId, [...(reported.get(runId) ?? []), line]);
       };
-      return ok({ actor: { userId: job.value.userId }, transferJob: { mode: job.value.mode ?? "import", report }, ...(job.value.removeUndeclared === true ? { removeUndeclared: true } : {}), ...request.value, remap: { ids: ids.value, ...defer }, ...(row.area === "content" ? { importedDocument: documentOf(row, entries.value) } : {}) });
+      return ok({ actor: { userId: job.value.userId }, transferJob: { mode: job.value.mode ?? "import", report }, ...(job.value.removeUndeclared === true && job.value.conflictMode === "overwrite" ? { removeUndeclared: true } : {}), ...request.value, remap: { ids: ids.value, ...defer }, ...(row.area === "content" ? { importedDocument: documentOf(row, entries.value) } : {}) });
     },
   };
 }

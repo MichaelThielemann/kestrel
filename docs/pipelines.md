@@ -384,7 +384,7 @@ afterwards because their mark `hidden` is among the parts. The same request with
 | a working copy | `revisions.saveCopy` asks nothing, since the entry stays as it is; the pipeline that applies the copy is refused and takes `dropUndeclared` |
 | an older version | the pipeline with `revisions.restore` is refused and takes `dropUndeclared` |
 | a translation out of the trash | `content.update:<type>?origin=trash` is refused when the language has been written again since, and takes `dropUndeclared`; the entry stays in the trash until then |
-| an import | the check names the entries, their parts and the numbers before anything is written; the import skips them (`undeclared-content`) unless `transfer.confirm` says `removeUndeclared` for the whole run |
+| an import | the check names the entries, their parts and the numbers before anything is written; the import skips them (`undeclared-content`) unless `transfer.confirm` says `removeUndeclared` for the whole run. The same goes for an entry that holds such parts in the file (`undeclared-in-file`), which is then stored without them. A field with the same value in the file and in the stored entry is not written |
 | a bulk action | never deletes such parts: an action that does not write the field, such as publishing, runs and leaves a working copy where it is; one that does is refused per entry like a save, and the job lists the entry with the reason and the fix and ends. `bulk.start` refuses `dropUndeclared`, whose number stands for one entry |
 
 Sending the parts back does not keep them: `validate.check` refuses a value with a part the schema does not declare. Only a

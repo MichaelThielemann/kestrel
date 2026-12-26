@@ -1118,8 +1118,12 @@ section and later are checked against the rule reference.
 - `transfer-default`, `cli`: an import with `conflictMode` `overwrite` skips an entry whose stored document would lose such
   parts, with the reason `undeclared-content`. The check names the entries and places in `problems.undeclared` and their numbers in
   `undeclared` of the job; `transfer.confirm` with `removeUndeclared: true` and `kestrel transfer import --remove-undeclared`
-  replace them for the whole run. The derived import of a document runs `content.update:<type>?origin=import`, and its
-  check hands `importLoss` to `transfer.recordCheck`; a list of import pipelines written by hand has to match, or the boot stops.
+  replace them for the whole run. An entry that holds such parts in the file, which 6.1.0 refused as invalid, is skipped in every
+  mode with the reason `undeclared-in-file` and imported without them with the same option; `problems.undeclaredInFile` names the
+  places and `undeclared.inFile` of the job counts them. A field that holds such parts with the same value in both is not written,
+  so nobody is asked about it, and with the option a stored entry keeps a field of which nothing is left in the file. The derived
+  import of a document runs `content.update:<type>?origin=import`, and its check hands `importLoss` to `transfer.recordCheck`; a
+  list of import pipelines written by hand has to match, or the boot stops.
   Upgrade rule: none, by hand
 
 ### Added
@@ -1143,6 +1147,7 @@ section and later are checked against the rule reference.
   they were stored and judge everything else. `content.dropTrash` and `revisions.reportRestore` name them in `_undeclared` of
   the answer, and `bulk.job` lists the entries in `undeclared`. A step without the origin behind `revisions.restore` is a boot
   warning (`undeclared-in-version`), and so is a `validate.check` without it behind `content.loadTrash` (`trash-entry-refused`).
+- `contracts`: `keysOf` of `helpers/corrections` splits a JSON Pointer into its keys, as `pointerTo` takes them.
 - `contracts`: `declaredRest` of `helpers/schema-walk` answers a value without its undeclared parts together with the place each
   part of the rest has in it; `helpers/declared` has `undeclaredRestored`, which makes the `_undeclared` of an answer.
 - `contracts`: `helpers/declared` has `declaredCut`, which cuts a document down to what the site declares, and
