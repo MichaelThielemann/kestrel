@@ -127,6 +127,19 @@ export function runsStep(manifest: Pick<SchedulePipelines, "pipelines">, name: s
 }
 
 /**
+ * Every pipeline a request starts that hands the history of an account to another one without `authn.requireAbsentUser`
+ * in front, shaped for `kestrel.warn`: while the account exists, its owner can run a transition that a rule keeps from
+ * the person who ran an earlier one.
+ */
+export function reassignsExisting({ pipelines, triggers }: SchedulePipelines): ModuleWarningInput[] {
+  return pipelines.flatMap(({ name: pipeline, steps }) => {
+    const at = steps.findIndex(({ name }) => name === "workflow.reassignActor");
+    if (at === -1 || steps.slice(0, at).some(({ name }) => name === "authn.requireAbsentUser") || !triggers.http.some((route) => route.pipeline === pipeline)) return [];
+    return [{ check: "reassigns-existing-account", pipeline, message: `pipeline "${pipeline}" runs workflow.reassignActor on a request without authn.requireAbsentUser before it, so a caller can replace an account that still exists in the history, its own included, and then run a transition the workflow keeps from the person who ran an earlier one`, hint: "run authn.requireAbsentUser before workflow.reassignActor" }];
+  });
+}
+
+/**
  * Every schedule step whose other half is missing, shaped for `kestrel.warn`: one that raises an event no trigger
  * listens to, or that no triggered pipeline takes for a collection a pipeline plans for, and `workflow.loadMissed`
  * without a pipeline that raises what it waits for. A triggered pipeline without the step that takes the event for one

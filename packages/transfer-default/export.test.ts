@@ -200,7 +200,7 @@ async function run(kestrel: Kestrel, pipeline: string, input: Record<string, unk
 }
 
 async function user(kestrel: Kestrel, username: string, roles: string[]): Promise<string> {
-  return String((await run(kestrel, "seedUser", { body: { username, password: "a long enough password", roles } })).id);
+  return String((await run(kestrel, "seedUser", { trigger: { kind: "event", name: "seed" }, body: { username, password: "a long enough password", roles } })).id);
 }
 
 async function until(kestrel: Kestrel, headers: Record<string, string>, id: string, phases: string[]): Promise<Record<string, unknown>> {
@@ -293,6 +293,7 @@ describe("transfer/default export", () => {
     const archive = unzipSync(file);
     expect(Object.keys(archive).filter((name) => name.startsWith("files/"))).toEqual(["files/0"]);
     expect(lines(archive, "media.jsonl").map((entry) => entry.id)).toEqual([site.image]);
+    for (const entry of lines(archive, "users.jsonl")) expect(Object.keys(entry).sort()).toEqual(["active", "id", "roles", "username"]);
     expect(lines(archive, "content/pages.jsonl").find((entry) => entry.id === site.pages.home)).toEqual({ id: site.pages.home, locales: { de: { title: "Start", parent: null, related: site.pages.team }, en: { title: "Home", parent: null, related: site.pages.team } } });
 
     const target = await boot();

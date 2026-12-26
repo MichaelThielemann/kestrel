@@ -10,6 +10,7 @@
     "composite": true
   },
   "files": [
+    "src/accounts.contract.test.ts",
     "src/atomic.contract.test.ts",
     "src/authn.contract.test.ts",
     "src/authn.steps.contract.test.ts",
@@ -27,6 +28,7 @@
     "src/persistence2.contract.test.ts",
     "src/renderer2.contract.test.ts",
     "src/revisions.contract.test.ts",
+    "src/rights.contract.test.ts",
     "src/site.contract.test.ts",
     "src/validate.contract.test.ts",
     "src/workflow.contract.test.ts"

@@ -148,7 +148,7 @@ async function boot(delivery: Delivery = "direct", save: PipelineDefinition[] = 
         { use: "./blobstore.ts", config: {} },
         { use: "@michaelthielemann/kestrel-content-default", config: { locales: ["de", "en"], defaultLocale: "de", types: { pages: PAGES, settings: SETTINGS } } },
         { use: "@michaelthielemann/kestrel-references-default", config: { targets: { pages: { content: "pages" } } } },
-        { use: "@michaelthielemann/kestrel-authz-roles", config: { roles: { admin: ["pages.*", "users.*"], editor: ["pages.*"], clerk: ["pages.*"] }, fields: { clerk: { settings: ["title", "claim", "owner"] } } } },
+        { use: "@michaelthielemann/kestrel-authz-roles", config: { roles: { owner: ["*"], admin: ["pages.*", "users.*"], editor: ["pages.*"], clerk: ["pages.*"] }, fields: { clerk: { settings: ["title", "claim", "owner"] } } } },
         { use: "@michaelthielemann/kestrel-authn-multi", config: {} },
         { use: "./signIn.ts", config: {} },
         { use: "@michaelthielemann/kestrel-events-inmemory", config: {} },
@@ -199,7 +199,7 @@ function transferFile(users: unknown[]): Uint8Array {
 }
 
 async function seedAdmin(kestrel: Kestrel): Promise<string> {
-  const seeded = await kestrel.run("seedUser", { trigger: http, body: { username: "admin", password: "a long enough password", roles: ["admin"] } });
+  const seeded = await kestrel.run("seedUser", { trigger: { kind: "event", name: "seed" }, body: { username: "admin", password: "a long enough password", roles: ["admin"] } });
   expect(seeded.status).toBe(200);
   return String(record(seeded.result).id);
 }
@@ -370,7 +370,7 @@ describe("transfer/default import of a file that leaves fields out", () => {
     const admin = await seedAdmin(kestrel);
     const hidden = "0171 555";
     await run(kestrel, admin, fileOf({ de: { ...full.de, phone: hidden } }), "migration", "overwrite", true);
-    const seeded = await kestrel.run("seedUser", { trigger: http, body: { username: "clerk", password: "a long enough password", roles: ["clerk"] } });
+    const seeded = await kestrel.run("seedUser", { trigger: { kind: "event", name: "seed" }, body: { username: "clerk", password: "a long enough password", roles: ["clerk"] } });
 
     const done = await run(kestrel, String(record(seeded.result).id), fileOf({ de: { title: "Clerk" } }), "migration", "overwrite", true);
 
@@ -392,6 +392,14 @@ describe("transfer/default import", () => {
     expect(await page(kestrel, B)).toMatchObject({ id: B, parent: A });
     expect(await page(kestrel, C)).toMatchObject({ parent: B, related: A });
     expect(entries.find((entry) => entry.area === "users")).toMatchObject({ outcome: "created", targetId: CLARA, label: "clara" });
+  });
+
+  it("creates no account with a role that has rights the user of the job does not have", async () => {
+    const kestrel = await boot();
+    const admin = await seedAdmin(kestrel);
+    const { entries } = await run(kestrel, admin, transferFile([{ id: CLARA, username: "clara", roles: ["editor", "owner"], active: true }]), "migration");
+    expect(entries.find((entry) => entry.area === "users")).toMatchObject({ check: "invalid", outcome: "skipped", failure: { step: "authn.planImport", code: "FORBIDDEN", reason: "role-beyond-rights" } });
+    expect(expectOk(await kestrel.contracts.get(PERSISTENCE).findOne("authn_users", { id: CLARA }))).toBeNull();
   });
 
   it("gives every page a new id in an import and rewrites the references to them", async () => {

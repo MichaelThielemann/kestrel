@@ -148,7 +148,7 @@ async function server(options: { mfa?: boolean; blockFields?: string[]; jobSteps
   const port = (await kestrel.start()).http?.port ?? 0;
   const timer = setInterval(() => void kestrel.run("advanceTransfers", { trigger: { kind: "cron", name: "test" } }), 10);
   running.push({ kestrel, timer });
-  const seeded = await kestrel.run("seedUser", { trigger: { kind: "http", name: "test" }, payload: { username: "ada", password: PASSWORD, roles: ["admin"] } });
+  const seeded = await kestrel.run("seedUser", { trigger: { kind: "event", name: "seed" }, payload: { username: "ada", password: PASSWORD, roles: ["admin"] } });
   expect(seeded.status).toBe(200);
   return { kestrel, url: `http://127.0.0.1:${port}`, description: await describeApi(kestrel) };
 }
@@ -256,7 +256,7 @@ describe("kestrel transfer", () => {
       const db = source.kestrel.contracts.get(PERSISTENCE);
       const ids: string[] = [];
       for (let n = 0; n < 21; n++) {
-        const added = await source.kestrel.run("seedUser", { trigger: { kind: "http", name: "test" }, payload: { username: `bob-${n}`, password: PASSWORD } });
+        const added = await source.kestrel.run("seedUser", { trigger: { kind: "event", name: "seed" }, payload: { username: `bob-${n}`, password: PASSWORD } });
         const { id } = boundaryCast<{ id: string }>(added.result, "json");
         expectOk(await db.updateOne("authn_users", id, { username: "b".repeat(201 + n) }));
         ids.push(id);

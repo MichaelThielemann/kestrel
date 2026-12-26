@@ -220,7 +220,7 @@ class Job {
   }
 
   static async checked(kestrel: Kestrel, file: File, mode = "migration"): Promise<Job> {
-    const seeded = await kestrel.run("seedUser", { trigger: http, body: { username: `pat-${mode}-${String(Math.random()).slice(2)}`, password: "a long enough password", roles: ["publisher"] } });
+    const seeded = await kestrel.run("seedUser", { trigger: { kind: "event", name: "seed" }, body: { username: `pat-${mode}-${String(Math.random()).slice(2)}`, password: "a long enough password", roles: ["publisher"] } });
     const as = { "x-user-id": String(record(seeded.result).id) };
     const data = transferFile(file);
     const created = await kestrel.run("createUpload", { trigger: http, headers: as, body: { size: data.length, sha256: createHash("sha256").update(data).digest("hex") } });

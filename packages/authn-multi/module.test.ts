@@ -51,7 +51,7 @@ describe("authn/multi setup", () => {
     const warnings: string[] = [];
     const deps: Deps = {
       ...makeDeps(db),
-      find: <T>(contract: Contract<T>): T | undefined => boundaryCast<T | undefined>(contract.name === AUTHZ.name ? authz : db, "host"),
+      find: <T>(contract: Contract<T>): T | undefined => boundaryCast<T | undefined>(contract.name === AUTHZ.name ? authz : undefined, "host"),
       logger: { ...silentLogger, warn: (message) => void warnings.push(message) },
     };
     const config = configSchema.parse({ minPasswordLength: 8 });
@@ -66,7 +66,8 @@ describe("authn/multi setup", () => {
     expect(configSchema.safeParse({ recovery: { username: "owner", passwordHash } }).success).toBe(true);
     expect(configSchema.safeParse({ recovery: { username: "owner", passwordHash: "plain text" } }).success).toBe(false);
     expect(configSchema.safeParse({ recovery: { username: "", passwordHash } }).success).toBe(false);
-    expect(configSchema.safeParse({ recovery: { username: "owner", passwordHash, roles: ["admin"] } }).success).toBe(false);
+    expect(configSchema.safeParse({ recovery: { username: "owner", passwordHash, role: "admin" } }).success).toBe(false);
+    expect(configSchema.safeParse({ recovery: { username: "owner", passwordHash, roles: ["admin"] } }).success).toBe(true);
     expect(configSchema.shape.recovery.unwrap().shape.passwordHash.description).toBe("secret");
 
     const db = createFakePersistence();

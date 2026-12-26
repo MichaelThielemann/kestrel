@@ -11,7 +11,7 @@ const CUT_AT_THE_END = [
   ...of("content", "get list"),
   ...of("persistence", "findOne findMany"),
   ...of("media", "get list listTrash update upload uploadWithId replace"),
-  ...of("authn", "getUser listUsers createUser updateUser"),
+  ...of("authn", "getUser listUsers createUser createUserWithRoles updateUser"),
   "images.setFraming",
   "revisions.listCopies",
   "site.resolve",

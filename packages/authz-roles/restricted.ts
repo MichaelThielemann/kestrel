@@ -24,7 +24,7 @@ export const own = <T>(record: Readonly<Record<string, T>> | undefined, key: str
 const kindsOf = (kind: string, names: readonly string[]): Array<[string, string]> => names.map((name) => [name, kind]);
 const ITEM_ANSWERS: Readonly<Record<string, string>> = Object.fromEntries([
   ...kindsOf("media", ["media.get", "media.list", "media.listTrash", "media.update", "media.upload", "media.uploadWithId", "media.replace", "images.setFraming"]),
-  ...kindsOf("users", ["authn.getUser", "authn.listUsers", "authn.createUser", "authn.updateUser"]),
+  ...kindsOf("users", ["authn.getUser", "authn.listUsers", "authn.createUser", "authn.createUserWithRoles", "authn.updateUser"]),
 ]);
 
 /** What `step` answers whole when that is no entry of a content type: `media` or `users`. */

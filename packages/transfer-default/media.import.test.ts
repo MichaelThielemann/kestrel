@@ -204,7 +204,7 @@ async function reportOf(kestrel: Kestrel, as: Record<string, string>, id: string
 }
 
 async function stageFile(kestrel: Kestrel, locales?: Record<string, Record<string, string>>, filename?: string): Promise<{ as: Record<string, string>; id: string }> {
-  const seeded = await kestrel.run("seedUser", { trigger: http, body: { username: "admin", password: "a long enough password", roles: ["admin"] } });
+  const seeded = await kestrel.run("seedUser", { trigger: { kind: "event", name: "seed" }, body: { username: "admin", password: "a long enough password", roles: ["admin"] } });
   const as = { "x-user-id": String(record(seeded.result).id) };
   const file = transferFile(locales, filename);
   const created = await kestrel.run("createUpload", { trigger: http, headers: as, body: { size: file.length, sha256: sha(file) } });

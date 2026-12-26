@@ -404,15 +404,15 @@ Every route below that changes a user or its password (create, update, set passw
 
 | Method | Path | Body | Response |
 |---|---|---|---|
-| GET | `/users` | – | `[{ id, username, roles, active, createdAt }]` |
-| GET | `/roles` | – | `{ roles }`, the configured role names in config order – gated by `users.manage` like the rest of user management, not by every authenticated caller |
+| GET | `/users` | – | `[{ id, username, roles, active, createdAt, _changeable }]`; `_changeable` says whether the caller may change the account (see below) |
+| GET | `/roles` | – | `{ roles, grantableRoles }`, the configured role names in config order and those of them the caller may give to an account – gated by `users.manage` like the rest of user management, not by every authenticated caller |
 | POST | `/users` | `{ username, password, roles? }` | user, with [`_corrected`](#corrected-values) when its name or a role was corrected; 409 (`CONFLICT`) on a duplicate, 400 (`VALIDATION`) on a password that's too short |
 | GET | `/users/:id` | – | user |
-| PATCH | `/users/:id` | `{ username?, roles? }` | user, with [`_corrected`](#corrected-values) as above; 400 (`VALIDATION`) without either field, 409 (`CONFLICT`) on a duplicate name, 409 (`LAST_ADMIN`) when the last admin would lose the permission; a role change ends that user's sessions |
+| PATCH | `/users/:id` | `{ username?, roles? }` | user, with [`_corrected`](#corrected-values) as above; 400 (`VALIDATION`) without either field, 409 (`CONFLICT`) on a duplicate name, 409 (`LAST_ADMIN`) when the last admin would lose the permission, 409 (`LAST_GRANTOR`) when nobody could give a role any more; a role change ends that user's sessions |
 | PUT | `/users/:id/password` | `{ password }` | `{ ok: true }`; ends that user's sessions |
-| POST | `/users/:id/deactivate` | – | `{ ok: true }`; ends that user's sessions; 400 for self, 409 (`LAST_ADMIN`) for the last admin |
+| POST | `/users/:id/deactivate` | – | `{ ok: true }`; ends that user's sessions; 400 for self, 409 (`LAST_ADMIN`) for the last admin, 409 (`LAST_GRANTOR`) for the last account that can give a role |
 | POST | `/users/:id/activate` | – | `{ ok: true }` |
-| DELETE | `/users/:id` | `{ reassignTo? }` | deletes the user and their sessions (`{ ok: true, username, reassignTo: { id, name } \| null }`, `username` being the deleted user's login name); 400 for self or an unusable target, 404 for an unknown target, 409 (`LAST_ADMIN`) for the last admin |
+| DELETE | `/users/:id` | `{ reassignTo? }` | deletes the user and their sessions (`{ ok: true, username, reassignTo: { id, name } \| null }`, `username` being the deleted user's login name); 400 for self or an unusable target, 404 for an unknown target, 409 (`LAST_ADMIN`) for the last admin, 409 (`LAST_GRANTOR`) for the last account that can give a role |
 | POST | `/admin/users/:id/revisions/reassign` | `{ reassignTo: string \| { id } \| null }` | re-runs the author reassignment for a deleted user: `{ from, to, revisions }`; 400 (`VALIDATION`) when `:id` is not a user id (a UUID); 409 (`CONFLICT`) when `:id` still names a user, active or not; a successful run is recorded as the audit entry `user.revisionsReassignRetried`; `reassignTo` names the target's id only — it is looked up and must be an existing, active user (400/404 otherwise); a name is never sent or trusted, the response and the stored author always carry the target's current username |
 | POST | `/admin/users/:id/workflow/reassign` | `{ reassignTo: string \| { id } \| null }` | re-runs the workflow actor reassignment for a deleted user: `{ from, to, workflow }`, `workflow` counting the history and schedule rows changed; the same checks as the revisions route (400 for an `:id` that is no user id, 409 while `:id` still names a user, `reassignTo` must name an existing, active user); without a `reassignTo` the rows are anonymised |
 | POST | `/admin/users/:id/audit/anonymize` | – | re-runs the audit anonymisation for a deleted user by id: `{ entries }` (the login name in logged sign-in attempts goes only with the `user.deleted` event); 400 (`VALIDATION`) when `:id` is not a user id (a UUID); 409 (`CONFLICT`) when `:id` still names a user, active or not; a successful run is recorded as the audit entry `user.auditAnonymizeRetried` |
@@ -425,8 +425,15 @@ Every route below that changes a user or its password (create, update, set passw
 The username is the identity — a user has no e-mail field. Roles are free strings; which ones
 exist is the authz configuration's business (`authz.roles` in `kestrel.config.ts`). `LAST_ADMIN`
 (409) protects the last active user who still holds `users.manage` (`authn.adminPermission`):
-they can neither be deactivated, nor deleted, nor stripped of the role that grants it. Password
+they can neither be deactivated, nor deleted, nor stripped of the role that grants it. `LAST_GRANTOR`
+(409) does the same for the last active user who can give one of the configured roles, which `details.roles` names. Password
 hashes never appear in responses.
+
+Nobody changes an account that has a right they lack: every route above that changes a user, its password, its
+sessions or its second factor answers 403 (`FORBIDDEN`) with `details.reason` `account-beyond-rights`, and a role that grants
+more than the caller has is refused with `role-beyond-rights` and `details.roles`, for the caller's own account too. The
+refusal does not name the right. `_changeable` and `grantableRoles` tell a client beforehand what will be accepted.
+See "Accounts with more rights" in the `authn-multi` README.
 
 Deleting removes the user row and their sessions and then, through the `user.deleted` event, takes
 care of what they authored — see [Personal data](#personal-data). `reassignTo` is the id of the

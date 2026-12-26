@@ -118,12 +118,18 @@ user with a stored factor as an object by user id: `confirmed`, `pending` (a set
 issued an enrollment code, and no code has confirmed the factor yet) or `none` (a row a
 `recovery` emptied); a user missing from it has `none`.
 
+`mfa.reset` and `mfa.forget` refuse an account that has a right the caller lacks: 403 `FORBIDDEN` with `details.reason`
+`account-beyond-rights`, through the optional `accounts@1` that `authn-multi` provides (see "Accounts with more rights" in its README).
+The event `user.deleted` runs without a caller and is not refused. With an `authn@1` module that does not provide
+`accounts@1` nothing is compared, and `kestrel check` reports `rights-not-compared`.
+
 Config: `issuer` (the name an app shows, default `Kestrel`), `secretKey` (required, secret),
 `previousSecretKeys` (default `[]`, secret), `enforce`
 (`"all"` default, `"none"`, or `{ permissions: [...] }` for the accounts holding one of them),
 `recoveryCodes` (default 10), `maxFailures` (default 10), `lockSeconds` (default 900),
 `knownDeviceMaxFailures` (default five times `maxFailures`), `knownDeviceLockSeconds` (default 86400),
-`requireEnrollmentCode` (default `false`), `recovery { username, passwordHash }` (optional, see "Locked out").
+`requireEnrollmentCode` (default `false`), `recovery { username, passwordHash, roles? }` (optional, see "Locked out"; `roles` is accepted, so that both modules take
+the same value, and ignored).
 
 Throttle the login and the setup pipeline per address and per account (`ratelimit-memory`); a wrong code
 costs a correct password first. Not included: WebAuthn, new recovery codes on request, setting a factor up
@@ -131,7 +137,7 @@ from a running session.
 
 <!-- kestrel-docs:start -->
 ## Generated from the manifest
-`@michaelthielemann/kestrel-mfa-totp` – module `mfa/totp`: provides no contract; requires `persistence@2`, `authn@1`; optional `authz@1`, `events@1`.
+`@michaelthielemann/kestrel-mfa-totp` – module `mfa/totp`: provides no contract; requires `persistence@2`, `authn@1`; optional `accounts@1`, `authz@1`, `events@1`.
 
 | Config | Type | Required | Default |
 |---|---|---|---|
@@ -148,13 +154,14 @@ from a running session.
 | `recovery` | object | no | – |
 | `recovery.username` | string | no | – |
 | `recovery.passwordHash` | string | no | *(secret)* |
+| `recovery.roles` | array | no | – |
 
 | Step | Summary | Reads | Writes | Input | Output | Errors | Portable | Atomic-safe |
 |---|---|---|---|---|---|---|---|---|
 | `mfa.check` | After authn.login: check the second factor with payload.code (a time-based or a recovery code). A refusal ends the session the login opened; a code that confirms a new factor adds result.recoveryCodes, shown once. From a known device, wrong codes neither count towards nor wait for the factor's lock; they count towards a lock of the known devices' path, knownDeviceMaxFailures in a row for knownDeviceLockSeconds. A device counts as known only once its knownDevice.id passed a check of this factor; a reset forgets these devices | `identity`, `token`, `knownDevice?` | `result?` | { code?: string, … } | { recoveryCodes?: string[], … } | 401 the code is wrong or used (`UNAUTHENTICATED`), a code is needed (`SECOND_FACTOR_REQUIRED`), or the account must set up a second factor first (`SECOND_FACTOR_SETUP_REQUIRED`); 429 too many wrong codes in a row; the factor, or for a known device the known devices' path, is locked for a while (`RATE_LIMITED`) | – | no |
 | `mfa.startSetup` | Check the password through authn@1 and start setting up a second factor: answers the new secret and its otpauth URI to the caller it identified; the next login with a code for it confirms it | `identity?` | `identity`, `result` | { username?: string, email?: string, password: string, enrollmentCode?: string } | { secret: string, uri: string, … } | 401 invalid credentials; 403 the account needs the enrollment code a reset issued (`ENROLLMENT_CODE_REQUIRED`, `details.enrollmentCodeGiven` false when the body carried none); 409 the account already has a second factor | – | no |
-| `mfa.reset` | Remove another user's second factor and answer the one-time enrollment code its owner needs to set up a new one; run it after a step that ends that user's sessions | `identity?`, `params.id` | `result` | – | { ok: boolean, enrollmentCode: string, … } | 400 the caller's own account | – | no |
-| `mfa.forget` | Remove the second factor of the user in params.id or the event payload's id, e.g. on user.deleted | `params.id?`, `payload.id?` | – | { id?: string \| null, … } | – | 400 no user id | – | no |
+| `mfa.reset` | Remove another user's second factor and answer the one-time enrollment code its owner needs to set up a new one; run it after a step that ends that user's sessions. A caller needs every right of the user | `identity?`, `params.id` | `result` | – | { ok: boolean, enrollmentCode: string, … } | 400 the caller's own account; 403 the user has rights the caller does not have (`details.reason` `account-beyond-rights`) | – | no |
+| `mfa.forget` | Remove the second factor of the user in params.id or the event payload's id, e.g. on user.deleted. A caller needs every right of the user | `params.id?`, `payload.id?`, `identity?` | – | { id?: string \| null, … } | – | 400 no user id; 403 the user has rights the caller does not have (`details.reason` `account-beyond-rights`) | – | no |
 | `mfa.listEnrolled` | The ids of the users with a confirmed second factor | – | `result` | – | string[] | – | – | no |
 | `mfa.listFactorStates` | The second-factor state of every user with a stored factor, by user id: confirmed, pending (set up or reset, not confirmed yet) or none; a user missing from it has none. The step checks no permission itself: a pipeline puts authz.require:users.manage in front of it | – | `result` | – | object | – | – | no |
 

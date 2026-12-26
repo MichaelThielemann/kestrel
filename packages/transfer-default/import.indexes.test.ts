@@ -178,7 +178,7 @@ describe("transfer/default query plans of an import", () => {
     const probe = probePlans();
     try {
       const kestrel = await boot();
-      const seeded = await kestrel.run("seedUser", { trigger: http, body: { username: "admin", password: "a long enough password", roles: ["admin"] } });
+      const seeded = await kestrel.run("seedUser", { trigger: { kind: "event", name: "seed" }, body: { username: "admin", password: "a long enough password", roles: ["admin"] } });
       const admin = String(record(seeded.result).id);
       const users = [{ id: CLARA, username: "clara", roles: ["editor"], active: true }];
       await run(kestrel, admin, transferFile(users), "import");

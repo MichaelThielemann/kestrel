@@ -94,6 +94,7 @@ prefix).
 | `authn.verifyUser` | beside |
 | `authn.requireAbsentUser` | beside |
 | `authn.createUser` | beside |
+| `authn.createUserWithRoles` | beside |
 | `authn.identifyActor` | beside |
 | `authn.checkRecipient` | beside |
 | `authn.importUser` | beside |

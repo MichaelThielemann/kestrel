@@ -77,11 +77,13 @@ describe("authz/roles module steps via runPipeline", () => {
     expect(res).toMatchObject({ status: 500, code: "INTERNAL" });
   });
 
-  it("listRoles answers the configured role names, in config order", async () => {
+  it("listRoles answers the configured role names, in config order, and which of them the caller may give to an account", async () => {
     const instance = await module.setup(configSchema.parse({ roles: { chef: ["pages.*"], autor: ["media.read"] } }), deps);
     const res = await runPipeline(definePipeline({ name: "listRoles", steps: ["authz.listRoles"] }), {}, { modules: [{ module, instance }] });
     expect(res.status).toBe(200);
-    expect(res.result).toEqual({ roles: ["chef", "autor"] });
+    expect(res.result).toEqual({ roles: ["chef", "autor"], grantableRoles: [] });
+    const signedIn = await runPipeline(definePipeline({ name: "listRoles", steps: ["identity.set", "authz.listRoles"] }), {}, { modules: [{ module, instance }], steps: { "identity.set": withIdentity({ id: "a", claims: { roles: ["autor"] } }) }, writes: setsIdentity });
+    expect(signedIn.result).toEqual({ roles: ["chef", "autor"], grantableRoles: ["autor"] });
   });
 
   it("is a wiring error after a step replaced ctx.result with a non-object", async () => {

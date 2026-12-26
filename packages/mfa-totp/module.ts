@@ -1,9 +1,11 @@
 import { z } from "zod";
 import { NOT_AUTHENTICATED } from "@michaelthielemann/kestrel-contracts/helpers/session";
+import { ACCOUNTS, type Accounts } from "@michaelthielemann/kestrel-contracts/accounts";
 import { AUTHN, type Authn } from "@michaelthielemann/kestrel-contracts/authn";
 import { AUTHZ } from "@michaelthielemann/kestrel-contracts/authz";
 import "@michaelthielemann/kestrel-contracts/knownDevice";
 import { EVENTS } from "@michaelthielemann/kestrel-contracts/events";
+import { refusedAccountChange } from "@michaelthielemann/kestrel-contracts/helpers/account-rights";
 import { announceRecoveries } from "@michaelthielemann/kestrel-contracts/helpers/events.recovery";
 import { customFailure, err, failure, type KestrelError, type Result } from "@michaelthielemann/kestrel-contracts/errors";
 import { correctName } from "@michaelthielemann/kestrel-contracts/helpers/identifiers";
@@ -33,7 +35,7 @@ export const configSchema = z
     knownDeviceLockSeconds: z.number().int().positive().default(86_400).describe("How long the lock of the known devices' path lasts"),
     requireEnrollmentCode: z.boolean().default(false).describe("Whether an account that never had a factor also needs an enrollment code, issued by a reset, to set one up"),
     recovery: z
-      .object({ username: z.string().min(1), passwordHash: z.string().regex(/^scrypt2?\$/).describe("secret") })
+      .object({ username: z.string().min(1), passwordHash: z.string().regex(/^scrypt2?\$/).describe("secret"), roles: z.array(z.string().min(1)).optional() })
       .strict()
       .optional()
       .describe("Emergency access after a lockout: at the next start, removes the second factor of the account named username, once per value; give it the same value as the recovery of the authn module and remove it once the account has signed in"),
@@ -43,7 +45,7 @@ export const configSchema = z
 /** The status of every refusal that concerns the second factor rather than the password. */
 export const SECOND_FACTOR_STATUS = 401;
 
-type Instance = MfaTotp & { authn: Authn; logger: Logger; recoveryFor: string | null; announce?: () => () => Promise<void>; settle?: (() => Promise<void>) | undefined; settling?: Promise<void> | undefined };
+type Instance = MfaTotp & { authn: Authn; accounts: Accounts | undefined; compared: boolean; logger: Logger; recoveryFor: string | null; announce?: () => () => Promise<void>; settle?: (() => Promise<void>) | undefined; settling?: Promise<void> | undefined };
 
 const RECOVERY_EVENT = "user.secondFactorReset";
 
@@ -95,13 +97,15 @@ async function accountIds(authn: Authn): Promise<Result<ReadonlySet<string>, Kes
   return ok(new Set(listed.value.flatMap((user) => (isRecord(user) && typeof user.id === "string" ? [user.id] : []))));
 }
 
+const BEYOND_ACCOUNT = "the user has rights the caller does not have (`details.reason` `account-beyond-rights`)";
+
 const CREDENTIALS_INPUT = { type: "object", properties: { username: { type: "string", maxLength: SIGN_IN_NAME_MAX_LENGTH }, email: { type: "string", maxLength: SIGN_IN_NAME_MAX_LENGTH }, password: { type: "string" }, enrollmentCode: { type: "string", maxLength: LENGTH_LIMITS.oneTimeCode } }, required: ["password"], additionalProperties: false } as const;
 
 export default defineModule({
   name: "mfa/totp",
   provides: [],
   requires: [PERSISTENCE, AUTHN],
-  optional: [AUTHZ, EVENTS],
+  optional: [ACCOUNTS, AUTHZ, EVENTS],
   emits: [RECOVERY_EVENT],
   configSchema,
 
@@ -110,7 +114,8 @@ export default defineModule({
     const authn = deps.get(AUTHN);
     const mfa = await createMfaTotp(config, db, Date.now, deps.find(AUTHZ));
     if (config.recovery) await recoverFactor(db, config.recovery, accountFinder(authn), deps.logger);
-    const instance: Instance = { ...mfa, authn, logger: deps.logger, recoveryFor: config.recovery === undefined ? null : correctName(config.recovery.username).value };
+    const accounts = deps.find(ACCOUNTS);
+    const instance: Instance = { ...mfa, authn, accounts, compared: accounts !== undefined || !listsUsers(authn), logger: deps.logger, recoveryFor: config.recovery === undefined ? null : correctName(config.recovery.username).value };
     const events = deps.find(EVENTS);
     const listening = events !== undefined && deps.eventTriggers.some((entry) => entry.event === RECOVERY_EVENT);
     instance.announce = () => announceRecoveries({ db, events: listening ? events : undefined, accounts: () => accountIds(authn), collection: RECOVERIES, event: RECOVERY_EVENT, module: "mfa/totp", logger: deps.logger });
@@ -128,6 +133,13 @@ export default defineModule({
       const warning = { check: "recovery-set", message: `mfa/totp: recovery is set for account "${mfa.recoveryFor}", so until the account has signed in, anyone who knows its password can set up its second factor`, hint: "remove recovery from the configuration once the account has signed in" };
       if (kestrel.warn) kestrel.warn(warning);
       else logWarn(mfa.logger, warning.message, { check: warning.check, hint: warning.hint });
+    }
+    if (!mfa.compared) {
+      kestrel.warn?.({
+        check: "rights-not-compared",
+        message: "mfa/totp: the module that provides authn@1 has several accounts but does not provide accounts@1, so mfa.reset and mfa.forget remove the second factor of any account for every caller a pipeline lets through",
+        hint: "use an authn module that provides accounts@1 as well, such as authn/multi, or give the permission in front of these steps only to accounts that may do everything",
+      });
     }
     const problems = loginsWithoutCheck(kestrel.describe()).map((pipeline) => `mfa/totp: pipeline "${pipeline}" runs authn.login without mfa.check right after it – a sign-in through it would open a session with the password alone; put mfa.check directly after authn.login`);
     if (problems.length > 0) throw new Error(problems.join("\n"));
@@ -170,6 +182,8 @@ export default defineModule({
       const id = ctx.params.id;
       if (id === undefined) throw new Error("mfa.reset: no params.id (boot's dataflow check already proved this route always provides it)");
       if (ctx.identity?.id === id) return ctx.fail("VALIDATION", "you cannot reset your own second factor; sign in with a recovery code instead");
+      const beyond = await refusedAccountChange(ctx, mfa.accounts, id, "mfa/totp");
+      if (beyond !== undefined) return ctx.fail(beyond);
       const reset = await mfa.reset(id);
       if (isErr(reset)) return ctx.fail(reset.error);
       return ok({ ...ctx, result: { ok: true, enrollmentCode: reset.value.enrollmentCode } });
@@ -177,6 +191,8 @@ export default defineModule({
     forget: async (ctx: Context) => {
       const id = ctx.params.id ?? (typeof ctx.payload.id === "string" ? ctx.payload.id : undefined);
       if (id === undefined) return ctx.fail("VALIDATION", "mfa.forget: no user id in params.id or the event payload");
+      const beyond = await refusedAccountChange(ctx, mfa.accounts, id, "mfa/totp");
+      if (beyond !== undefined) return ctx.fail(beyond);
       const forgotten = await mfa.forget(id);
       if (isErr(forgotten)) return ctx.fail(forgotten.error);
       return ok(ctx);
@@ -214,19 +230,19 @@ export default defineModule({
     },
     reset: {
       effect: "write",
-      summary: "Remove another user's second factor and answer the one-time enrollment code its owner needs to set up a new one; run it after a step that ends that user's sessions",
+      summary: "Remove another user's second factor and answer the one-time enrollment code its owner needs to set up a new one; run it after a step that ends that user's sessions. A caller needs every right of the user",
       reads: ["identity?", "params.id"],
       writes: ["result"],
       output: { type: "object", properties: { ok: { type: "boolean" }, enrollmentCode: { type: "string" } }, required: ["ok", "enrollmentCode"] },
-      errors: { 400: "the caller's own account" },
+      errors: { 400: "the caller's own account", 403: BEYOND_ACCOUNT },
     },
     forget: {
       effect: "write",
-      summary: "Remove the second factor of the user in params.id or the event payload's id, e.g. on user.deleted",
-      reads: ["params.id?", "payload.id?"],
+      summary: "Remove the second factor of the user in params.id or the event payload's id, e.g. on user.deleted. A caller needs every right of the user",
+      reads: ["params.id?", "payload.id?", "identity?"],
       writes: [],
       input: { type: "object", properties: { id: { type: ["string", "null"] } }, additionalProperties: true },
-      errors: { 400: "no user id" },
+      errors: { 400: "no user id", 403: BEYOND_ACCOUNT },
     },
     listEnrolled: {
       effect: "read",

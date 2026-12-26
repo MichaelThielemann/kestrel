@@ -57,6 +57,15 @@ describe("deriveTransferPipelines", () => {
     expect(steps("importUser")).toEqual(["transfer.loadEntry:importUser", "authn.identifyActor", "authz.require:users.manage", "authz.validateRoles:roles", "authn.importUser", "events.emit:user.created"]);
   });
 
+  it("compares the roles of an entry with the rights of its user also where the save pipeline fixes them", () => {
+    const signUp = definePipeline({ name: "createUser", steps: ["authn.createUserWithRoles:member"] });
+    const derived = deriveTransferPipelines([signUp], [{ pipeline: "importUser", save: "createUser", kind: "user" }], { moduleOf }).pipelines.map(({ steps: run }) => run);
+    expect(derived).toEqual([
+      ["transfer.loadEntry:importUser", "authn.importUser"],
+      ["transfer.loadEntry:importUser", "authn.planImport", "transfer.recordCheck:importCheck"],
+    ]);
+  });
+
   it("checks with the steps known to write nothing, the owning module's plan steps and transfer.recordCheck, and names the steps it leaves out", () => {
     const derived = deriveTransferPipelines(SAVE, ROUTES, { moduleOf });
     expect(steps("checkCreatePage")).toEqual(["transfer.loadEntry:importCreatePage", "authn.identifyActor", "references.remap:pages", "authz.requireRole", "authz.require:pages.write", "validate.check:pages.body", "content.planImport:pages?origin=new", "site.planImport:pages", "transfer.recordCheck:importCheck,foundRefs,importLoss"]);

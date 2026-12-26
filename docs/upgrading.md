@@ -1647,6 +1647,29 @@ that requires a signed-in caller or a permission `anonymous` lacks. A gate after
 pipeline that only reads passes. Gate it, or name it in `publicWrites` when it is meant to be reachable without
 signing in (a login, the second-factor setup). `pipelines/public-write` lists every such pipeline.
 
+### Accounts with more rights
+
+This concerns projects with `authn-multi` in which a role without all rights may run a pipeline that changes accounts.
+
+In 6.x the permission of such a pipeline, `users.manage` in most projects, was full access: its holder could set an
+administrator's password or give itself any role. The steps now compare the rights of the caller with those of the account
+and of the role. They answer 403 with `details.reason` `account-beyond-rights` or `role-beyond-rights` when the caller lacks
+a permission or a field.
+
+- `kestrel upgrade check` names the roles this concerns, each with the roles whose accounts it can no longer change (`authn/account-rights`).
+- A role that is to look after accounts needs everything the roles of these accounts grant, beside the permission of the pipelines.
+  With `users.manage` alone it looks after accounts without further rights.
+- `updateUser`, `deactivateUser` and `deleteUser` answer 409 `LAST_GRANTOR` when afterwards no active account could give one of
+  the roles any more. Keep an account with all rights, in practice one with `*`, and better two.
+- A client offers what `_changeable` of an account and `grantableRoles` of `authz.listRoles` allow. Behind `authz.fields:users` the grants
+  have to name `_changeable`.
+- A sign-up without an identity takes `authn.createUserWithRoles:<role>` in place of `authn.createUser` when the accounts are to get a role.
+- An `authz@1` module of your own provides `rights@1` as well. Until it does, only accounts with `adminPermission` change others and
+  give roles, and `kestrel check` reports `rights-not-compared`.
+
+If you are locked out after the update, because no active account has all the rights of a role, set `recovery` with `roles`; see "Locked out" in the
+`authn-multi` README.
+
 ### A field grant holds for writing too
 
 This concerns projects whose `authz-roles` config names a content type under `fields` for a role that writes it.
@@ -2024,6 +2047,7 @@ old entry's `defaults`, because they belong to the module being removed.
 | [`validate/schema-mark`](#validate-schema-mark) | load | manual (error) | `format: "html"`, `x-kestrel-filled` or `x-kestrel-filled-unless` in a `validate-jsonschema` schema, or `x-kestrel-ref` or `x-kestrel-accept` in a `references-default` one, at a place 7.0 refuses to start with |
 | [`validate/raw-html`](#validate-raw-html) | boot | manual (error / warning) | a pipeline that stores a field with `format: "html"` in its `validate-jsonschema` schema without `validate.sanitize` and `validate.check` for it (error), or whose steps leave open whether they do (warning) |
 | [`authn/password-hash`](#authn-password-hash) | load | manual | a three-part `scrypt$` hash in authn-single's `passwordHash` or authn-multi's `bootstrap.passwordHash` that checks no password or has further parts |
+| [`authn/account-rights`](#authn-account-rights) | boot | manual (info) | with authn-multi and authz-roles, a role that may run a pipeline which changes accounts and lacks a right or a field of another configured role, whose accounts it can no longer change |
 | [`authn/hash-format`](#authn-hash-format) | load | none (info) | authn-multi without `hashFormat`, which writes `scrypt2` from 7.0.0 on |
 | [`runtime/bus-subscriber-queue`](#runtime-bus-subscriber-queue) | source | none (info) | a local `events.on` subscriber under `events-queue` |
 | [`data/queue-unfanned`](#cutover), [`data/queue-dead-unassigned`](#cutover) | data | none (warning / info) | stored queue rows the `data` command finds |
@@ -2194,6 +2218,15 @@ and authn-multi with such a `bootstrap.passwordHash` while there is no user yet;
 a new hash with `hashPassword()`. A hash with further parts was read from its first three parts before 7.0.0; an
 account whose stored hash has them signs in no more and gets a new password from another admin through
 `authn.setPassword`. [`data/password-hash`](#data-password-hash) lists such accounts before the update.
+
+#### authn-account-rights
+From 7.0.0 on nobody changes an account that has a right they lack, and nobody gives a role with such a right (see
+[Accounts with more rights](#accounts-with-more-rights)). The rule compares the configured roles: for each one that may
+run a pipeline with `authn.createUser`, `authn.importUser`, `authn.updateUser`, `authn.deleteUser`, `authn.setPassword`,
+`authn.activateUser`, `authn.deactivateUser`, `authn.endSessions`, `mfa.reset` or `mfa.forget`, it names the roles that
+grant a permission or a field the role does not have. It is a note: nothing refuses to boot. Give the role what it
+lacks if its holders are to look after those accounts. Otherwise make sure that somebody who has all these rights can
+sign in, since only such an account gives those roles from now on.
 
 #### authn-hash-format
 From 7.0.0 on `hashPassword` writes `scrypt2$<N>$<r>$<p>$<salt>$<hash>` by default, and authn-multi's `hashFormat`

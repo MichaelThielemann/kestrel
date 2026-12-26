@@ -11,6 +11,7 @@ const sources = readdirSync(dir)
   .join("\n");
 
 const NOT_IN_DETAILS: readonly string[] = ["differs"];
+const BY_HELPER: Readonly<Record<string, string>> = { "too-long": "tooLong(", "account-beyond-rights": "refusedAccountChange(", "role-beyond-rights": "roleBeyondRights(" };
 
 function written(): string[] {
   return [...sources.matchAll(/\breason:(?! *\{)([^,}\n]*)/g)].flatMap((match) => [...(match[1] ?? "").matchAll(/"([^"]*)"/g)].map((literal) => literal[1] ?? ""));
@@ -22,7 +23,7 @@ describe("authn/multi: details.reason", () => {
   });
 
   it("uses every listed reason", () => {
-    expect(Object.keys(AUTHN_REASONS).filter((reason) => reason !== "unknown" && !sources.includes(`"${reason}"`) && !(reason === "too-long" && sources.includes("tooLong(")))).toEqual([]);
+    expect(Object.keys(AUTHN_REASONS).filter((reason) => reason !== "unknown" && !sources.includes(`"${reason}"`) && !sources.includes(BY_HELPER[reason] ?? `"${reason}"`))).toEqual([]);
   });
 
   it("says for every reason what happened", () => {

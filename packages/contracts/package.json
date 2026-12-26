@@ -11,6 +11,7 @@
   "exports": {
     "./*.test": null,
     "./internal/*": null,
+    "./accounts.contract.test": "./src/accounts.contract.test.ts",
     "./atomic.contract.test": "./src/atomic.contract.test.ts",
     "./authn.contract.test": "./src/authn.contract.test.ts",
     "./authn.steps.contract.test": "./src/authn.steps.contract.test.ts",
@@ -28,6 +29,7 @@
     "./persistence2.contract.test": "./src/persistence2.contract.test.ts",
     "./renderer2.contract.test": "./src/renderer2.contract.test.ts",
     "./revisions.contract.test": "./src/revisions.contract.test.ts",
+    "./rights.contract.test": "./src/rights.contract.test.ts",
     "./site.contract.test": "./src/site.contract.test.ts",
     "./validate.contract.test": "./src/validate.contract.test.ts",
     "./workflow.contract.test": "./src/workflow.contract.test.ts",
@@ -37,6 +39,10 @@
     "exports": {
       "./*.test": null,
       "./internal/*": null,
+      "./accounts.contract.test": {
+        "types": "./dist/accounts.contract.test.d.ts",
+        "default": "./dist/accounts.contract.test.js"
+      },
       "./atomic.contract.test": {
         "types": "./dist/atomic.contract.test.d.ts",
         "default": "./dist/atomic.contract.test.js"
@@ -104,6 +110,10 @@
       "./revisions.contract.test": {
         "types": "./dist/revisions.contract.test.d.ts",
         "default": "./dist/revisions.contract.test.js"
+      },
+      "./rights.contract.test": {
+        "types": "./dist/rights.contract.test.d.ts",
+        "default": "./dist/rights.contract.test.js"
       },
       "./site.contract.test": {
         "types": "./dist/site.contract.test.d.ts",

@@ -198,7 +198,7 @@ interface Checked {
 const check = (kestrel: Kestrel, post: Texts, mode: string, role?: string): Promise<Checked> => checkFile(kestrel, withLink(post), mode, role);
 
 async function checkFile(kestrel: Kestrel, collections: Collections, mode = "migration", role = "writer"): Promise<Checked> {
-  const seeded = await kestrel.run("seedUser", { trigger: http, body: { username: `pat-${String(Math.random()).slice(2)}`, password: "a long enough password", roles: [role] } });
+  const seeded = await kestrel.run("seedUser", { trigger: { kind: "event", name: "seed" }, body: { username: `pat-${String(Math.random()).slice(2)}`, password: "a long enough password", roles: [role] } });
   const headers = { "x-user-id": String(record(seeded.result).id) };
   const data = transferFile(collections);
   const created = await kestrel.run("createUpload", { trigger: http, headers, body: { size: data.length, sha256: createHash("sha256").update(data).digest("hex") } });

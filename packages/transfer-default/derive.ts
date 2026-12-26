@@ -102,6 +102,8 @@ const RECORDED_WRITES = new Set(["content.createWithId", "content.update", "cont
 const RECORD_WRITE = "transfer.recordWrite";
 const GUARDED_WRITES = new Set(["content.update", "content.set", "content.removeTranslation"]);
 
+const CREATES_USER: ReadonlySet<string> = new Set(["authn.createUser", "authn.createUserWithRoles"]);
+
 function withoutPrecondition(spec: string): string {
   const query = spec.indexOf("?");
   if (query < 0) return spec;
@@ -120,7 +122,7 @@ function substitute(spec: string, forExport = false): string | null {
   if (name === "media.upload") return `media.uploadWithId${spec.slice(name.length)}`;
   if (name === "media.update") return `media.importTexts${spec.slice(name.length)}`;
   if (name === "images.setFraming") return `images.importFraming${spec.slice(name.length)}`;
-  if (name === "authn.createUser") return `authn.importUser${spec.slice(name.length)}`;
+  if (CREATES_USER.has(name)) return "authn.importUser";
   if (name === "authz.fields" && forExport) return `authz.keepFields${spec.slice(name.length).split("?")[0] ?? ""}`;
   if (name === "workflow.guard" || name === "revisions.keepLive") return withOriginImport(spec);
   if (name === "content.complete") return withOriginImport(withoutOrigin(spec));
@@ -148,7 +150,7 @@ function planSteps(save: readonly PipelineEntry[]): string[] {
     }
     if (name === "content.complete" && arg !== undefined) judged.push(planComplete(spec, runs("workflow.guard", arg)));
     if (name === "media.upload") plans.push("media.planImport");
-    if (name === "authn.createUser") plans.push("authn.planImport");
+    if (CREATES_USER.has(name)) plans.push("authn.planImport");
   }
   const routed = steps.find((spec) => stepNameOf(spec) === "site.indexPath");
   const routedArg = routed === undefined ? undefined : stepTargetOf(routed);

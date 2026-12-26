@@ -93,7 +93,7 @@ async function boot(): Promise<Target> {
   });
   booted.push(kestrel);
   await kestrel.start();
-  const seeded = await kestrel.run("seedUser", { trigger: http, body: { username: "admin", password: "a long enough password", roles: ["admin"] } });
+  const seeded = await kestrel.run("seedUser", { trigger: { kind: "event", name: "seed" }, body: { username: "admin", password: "a long enough password", roles: ["admin"] } });
   const headers = { "x-user-id": String(record(seeded.result).id) };
   const call = async (pipeline: string, input: Record<string, unknown> = {}): Promise<unknown> => {
     const done = await kestrel.run(pipeline, { trigger: http, headers, ...input });

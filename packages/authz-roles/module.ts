@@ -4,6 +4,7 @@ import "@michaelthielemann/kestrel-contracts/authn";
 import "@michaelthielemann/kestrel-contracts/searchedFields";
 import "@michaelthielemann/kestrel-contracts/keptFields";
 import { AUTHZ } from "@michaelthielemann/kestrel-contracts/authz";
+import { RIGHTS } from "@michaelthielemann/kestrel-contracts/rights";
 import { stepFactory, type Context } from "@michaelthielemann/kestrel/context";
 import { defineModule } from "@michaelthielemann/kestrel/defineModule";
 import { isErr, ok } from "@michaelthielemann/kestrel/result";
@@ -63,7 +64,7 @@ function resultBase(ctx: Context, step: string): Record<string, unknown> {
 
 export default defineModule({
   name: "authz/roles",
-  provides: [AUTHZ],
+  provides: [AUTHZ, RIGHTS],
   requires: [],
   configSchema,
 
@@ -95,7 +96,7 @@ export default defineModule({
 
     listRoles: async (ctx: Context) => {
       const base = resultBase(ctx, "listRoles");
-      return ok({ ...ctx, result: { ...base, roles: authz.listRoles() } });
+      return ok({ ...ctx, result: { ...base, roles: authz.listRoles(), grantableRoles: authz.grantableRoles(ctx.identity) } });
     },
 
     fields: stepFactory((arg: string) => {
@@ -164,10 +165,10 @@ export default defineModule({
     },
     listRoles: {
       effect: "none",
-      summary: "The configured role names, in config order",
-      reads: [],
-      writes: ["result.roles"],
-      extendsOutput: { type: "object", properties: { roles: { type: "array", items: { type: "string" } } }, required: ["roles"] },
+      summary: "The configured role names, in config order, and in grantableRoles those whose rights the caller has all of, so that it may give them to an account",
+      reads: ["identity?"],
+      writes: ["result.roles", "result.grantableRoles"],
+      extendsOutput: { type: "object", properties: { roles: { type: "array", items: { type: "string" } }, grantableRoles: { type: "array", items: { type: "string" } } }, required: ["roles", "grantableRoles"] },
     },
     fields: (arg: string) => {
       const target = parseFieldsArgument(arg);

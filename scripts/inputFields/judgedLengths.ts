@@ -7,13 +7,15 @@ import type { InputRegister } from "./register.ts";
 
 /** The steps that declare a limit and cannot be run here, each with what covers it instead. */
 export const NOT_RUN: Readonly<Record<string, string>> = {
+  "authn/multi authn.createUserWithRoles:<arg>": "the example fixes no roles; examples/minimal/accountGrantors.test.ts sends a longer name",
   "bulk/default bulk.start:<arg>": "no example configures the module; packages/bulk-default/media.test.ts starts a move to a longer folder",
 };
 
+const ADMIN = { id: "declared-lengths-admin", claims: { roles: ["admin"] } };
 const FILE = { field: "file", filename: "a.pdf", contentType: "application/pdf", data: new TextEncoder().encode("%PDF-1.7") };
 
 function send(kestrel: Kestrel, spec: string, body: unknown, id = ""): Promise<StepResult> {
-  return kestrel.steps.resolve(spec).fn(createContext({ trigger: { kind: "http", name: "declared lengths" }, body: boundaryCast<Record<string, unknown>>(body, "host"), params: { id, path: "folder" }, files: [FILE] }));
+  return kestrel.steps.resolve(spec).fn({ ...createContext({ trigger: { kind: "http", name: "declared lengths" }, body: boundaryCast<Record<string, unknown>>(body, "host"), params: { id, path: "folder" }, files: [FILE] }), identity: ADMIN });
 }
 
 async function storedBy(kestrel: Kestrel, spec: string, body: Record<string, unknown>): Promise<string> {

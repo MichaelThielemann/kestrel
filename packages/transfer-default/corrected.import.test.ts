@@ -173,7 +173,7 @@ async function checked(booted: Kestrel, userId: string, file: Uint8Array) {
 }
 
 async function seededUser(booted: Kestrel): Promise<string> {
-  return String(record((await booted.run("seedUser", { trigger: http, body: { username: "admin", password: "a long enough password", roles: ["admin"] } })).result).id);
+  return String(record((await booted.run("seedUser", { trigger: { kind: "event", name: "seed" }, body: { username: "admin", password: "a long enough password", roles: ["admin"] } })).result).id);
 }
 
 describe("transfer/default importing names and addresses that are stored in another form", () => {

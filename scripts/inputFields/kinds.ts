@@ -87,6 +87,7 @@ export const FIELD_KINDS: Readonly<Record<string, Paths>> = {
   "authn/multi authn.changePassword": { "$.currentPassword": "password", "$.newPassword": "password" },
   "authn/multi authn.confirmPassword": { "$.password": "password" },
   "authn/multi authn.createUser": { ...ACCOUNT, "$.password": "password" },
+  "authn/multi authn.createUserWithRoles:<arg>": { "$.username": "account name", "$.password": "password" },
   "authn/multi authn.deleteUser": { "$.reassignTo": "reference" },
   "authn/multi authn.importUser": ACCOUNT,
   "authn/multi authn.login": { ...CREDENTIALS, "$.code": "one-time code" },

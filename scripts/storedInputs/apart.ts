@@ -10,6 +10,7 @@ export const NOT_TYPED: Readonly<Partial<Record<Kind, string>>> = {
 };
 
 const COMPARED = "the value is compared with a stored one, or counted, and is not stored";
+const LIKE_CREATE = "the values are stored as `authn.createUser` stores them, by the same function";
 const PLANNED = "the step judges what an import would store and stores nothing";
 const NOT_LOADED = "a module the example does not load";
 const FILE = "the form of a transfer file, whose values reach the store through the import steps here";
@@ -21,6 +22,7 @@ const MOVED = "the addresses of a moved page, which an event carries";
 export const APART: Readonly<Record<string, string>> = {
   "authn/multi authn.changePassword $.currentPassword": COMPARED,
   "authn/multi authn.confirmPassword": COMPARED,
+  "authn/multi authn.createUserWithRoles:<arg>": LIKE_CREATE,
   "authn/multi authn.login": COMPARED,
   "ratelimit/memory ratelimit.check:login": COMPARED,
   "ratelimit/memory ratelimit.check:passwordCheck": COMPARED,

@@ -156,7 +156,7 @@ function transferFile(): Uint8Array {
 }
 
 async function seed(kestrel: Kestrel): Promise<string> {
-  const seeded = await kestrel.run("seedUser", { trigger: http, body: { username: "pat", password: "a long enough password", roles: ["admin"] } });
+  const seeded = await kestrel.run("seedUser", { trigger: { kind: "event", name: "seed" }, body: { username: "pat", password: "a long enough password", roles: ["admin"] } });
   expect(seeded.status).toBe(200);
   return String(record(seeded.result).id);
 }

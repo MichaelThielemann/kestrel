@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { Manifest } from "@michaelthielemann/kestrel";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import type { StepDescription } from "@michaelthielemann/kestrel/defineModule";
-import { bootProblems, unevenComments, wiredByHalves } from "./checks.ts";
+import { bootProblems, reassignsExisting, unevenComments, wiredByHalves } from "./checks.ts";
 import type { ExpandedWorkflow } from "./definitions.ts";
 
 const WORKFLOWS = boundaryCast<Record<string, ExpandedWorkflow>>({ pages: { definition: { transitions: {} } } }, "host");
@@ -217,5 +217,16 @@ describe("workflow/default transitions that disagree on a comment", () => {
       expect(bootProblems(running(...specs), COMMENTS, true)).toEqual([]);
       expect(unevenComments(running(...specs), COMMENTS)).toEqual([]);
     }
+  });
+});
+
+describe("workflow/default pipelines that replace an account in the history", () => {
+  const retry = (...steps: string[]): Manifest =>
+    boundaryCast<Manifest>({ triggers: { http: [{ method: "POST", path: "/retry", pipeline: "retry" }], events: [{ event: "user.deleted", pipeline: "onDeleted" }] }, pipelines: [["retry", steps], ["onDeleted", ["authn.verifyUser:reassignTo", "workflow.reassignActor"]]].map(([name, specs]) => ({ name, steps: [...(specs ?? [])].map((spec) => ({ spec, name: spec.split(":")[0] })) })) }, "host");
+
+  it("are named when a request starts them while the account may still exist", () => {
+    expect(reassignsExisting(retry("authn.requireUser", "authn.verifyUser:reassignTo", "workflow.reassignActor"))).toMatchObject([{ check: "reassigns-existing-account", pipeline: "retry", hint: "run authn.requireAbsentUser before workflow.reassignActor" }]);
+    expect(reassignsExisting(retry("authn.requireUser", "authn.requireAbsentUser", "authn.verifyUser:reassignTo", "workflow.reassignActor"))).toEqual([]);
+    expect(reassignsExisting(retry("authn.requireUser"))).toEqual([]);
   });
 });

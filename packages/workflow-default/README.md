@@ -280,7 +280,9 @@ When the status field is not localized, every locale of a document shares one st
 and records it under the default locale.
 
 **Personal data.** History and schedules hold account ids and names. `workflow.reassignActor` on
-`user.deleted` replaces them by the verified target account or the anonymous actor; comments stay. The event
+`user.deleted` replaces them by the verified target account or the anonymous actor; comments stay. A route that runs
+it again for a deleted account needs `authn.requireAbsentUser` before it; without it a caller could take the place of an account
+that still exists and pass a rule that wants two persons, so `kestrel check` reports `reassigns-existing-account`. The event
 `workflow.missed`, the result of `workflow.emitMissed` and the log name no account.
 
 <!-- kestrel-docs:start -->

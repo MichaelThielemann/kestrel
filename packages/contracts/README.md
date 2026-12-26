@@ -1,5 +1,5 @@
 # @michaelthielemann/kestrel-contracts
-The standard contracts: `persistence@2`, `authn@1`, `authz@1`, `blobstore@1`, `events@1`, `content@1`,
+The standard contracts: `persistence@2`, `authn@1`, `accounts@1`, `authz@1`, `rights@1`, `blobstore@1`, `events@1`, `content@1`,
 `site@1`, `renderer@2`, `validate@1`, `completeness@1`, `revisions@1`, `migrations@1`, `insights@2`, `media@1`,
 `media-view@1`, `images@1`, `workflow@1`.
 Each contract is one file plus one `*.contract.test.ts` suite every implementation must pass,
@@ -105,6 +105,10 @@ session steps every authn module registers the same way (`identifyUser`, `requir
 `helpers/session-headers` holds the names of the request headers those steps read (`BACKGROUND_HEADER`,
 `ACCOUNT_HEADER`), `OTHER_ACCOUNT_REASON` and `accountHeaderValue`; the file has no imports, so a browser client takes
 them from there, and `helpers/session` re-exports them.
+`helpers/account-rights` refuses a change of an account whose rights the caller does not have: a step that changes something of an account
+calls `refusedAccountChange(ctx, accounts, id, module)` with the `accounts@1` provider before it writes and fails with what it
+answers. `accountBeyondRights` and `roleBeyondRights` are the refusals, `AccountRightsReason` their `details.reason`, and
+`actsForCaller` tells a run for a caller from the site's own work.
 `helpers/password` holds the scrypt password hashes the authn modules share: `hashPassword` and
 `hashPasswordAsync` write `scrypt2$<N>$<r>$<p>$<salt>$<hash>` or, with `{ format: "scrypt" }`, the three-part
 `scrypt$<salt>$<hash>`; `checkPasswordHash` reads either without throwing and says why a hash checks no password,

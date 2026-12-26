@@ -1,5 +1,5 @@
 # authz/roles
-`authz@1` with roles from config: `roles: { admin: ["*"], editor: ["pages.*"] }`. The identity's
+`authz@1` and `rights@1` with roles from config: `roles: { admin: ["*"], editor: ["pages.*"] }`. The identity's
 roles come from `identity.claims[roleClaim]` (default `roles`, string or string[]), set by the
 authn module. Permissions are dotted names; `x.*` grants everything below `x`.
 `anonymous: ["pages.read"]` lists what a request without identity may do, and every signed-in
@@ -14,12 +14,30 @@ boot warns with `role-name-corrected`; an account that holds the name as written
 become one, a name nothing is left of and a name of more than 200 characters stay as they are written: no account can be
 given such a role, and the boot warns with `role-name-unusable`. `authz.validateRoles` compares the corrected names and lists an unknown one as it was sent.
 
-**`users.manage` is full access.** `authn-multi` treats it as the admin permission, and a holder of it
-can give any configured role, `*` roles included, to any account, its own too, set the password of any
-other account, admins included, deactivate or delete accounts down to the last admin, and, with
-`mfa-totp`, reset the second factor of any account.
-A role that grants `users.manage`, also through `users.*`, is therefore an admin role, whatever else
-it lists; a role meant only to maintain accounts must not hold it.
+**A role that manages users.** The permission that guards the user pipelines (`users.manage` in `examples/minimal`)
+opens them; which accounts its holder may change depends on what the role grants besides. This module provides
+`rights@1`, and `authn-multi` and `mfa-totp` ask it before they change an account: nobody changes an account that has
+a permission or sees a field they do not, and nobody gives a role, to their own account included, that grants more
+than they have. A wildcard counts as it is written, so `pages.*` is covered by `pages.*` and `*`, not by a list of
+the permissions below it. A field grant of the caller counts for every resource a pipeline of the other account cuts
+or keeps fields of. The rights of `anonymous` everybody has, and a role the config does not declare grants nothing.
+
+To build a role that looks after accounts, give it the permission of the user pipelines and everything the roles of
+those accounts grant:
+
+```ts
+roles: {
+  admin: ["*"],
+  editor: ["pages.*", "media.*"],
+  editorManager: ["users.manage", "pages.*", "media.*"], // looks after editors and other editorManagers
+  accountClerk: ["users.manage"], // looks after accounts without further rights only
+},
+```
+
+`authz.listRoles` names the roles the caller may give in `result.grantableRoles`. Somebody has to be able to give
+every declared role: keep an account with all of them, in practice one with `*`. The rule compares the rights at the
+time of the change. Whoever sets a password knows it, so an account whose password was set by somebody else and
+which gets more rights later should change its password first.
 
 **Accounts without a role.** A signed-in account none of whose roles the config defines may sign out
 and read its own identity, and is otherwise served like an anonymous visitor: on a public pipeline
@@ -70,7 +88,8 @@ one, `unknown` when it has none (another step may still refuse the call). Withou
 without a copy of the role table.
 The answer names every booted pipeline and shows what an anonymous caller may run, so the step
 belongs behind `authn.requireUser`; do not put it in a route an anonymous caller can reach.
-Step: `authz.listRoles` – writes `result.roles`, the configured role names in config order. It does
+Step: `authz.listRoles` – writes `result.roles`, the configured role names in config order, and
+`result.grantableRoles`, those of them the caller may give to an account (see "A role that manages users"). It does
 not check a permission itself; gate it with `authz.require:<perm>` ahead of it (`examples/minimal`
 requires `users.manage`) so that only a caller who may manage users learns the role table.
 A role name a caller was never meant to have (`constructor`, `toString`, `valueOf`,
@@ -229,7 +248,7 @@ Not included: ownership/resource checks (the `resource` argument is ignored), ro
 
 <!-- kestrel-docs:start -->
 ## Generated from the manifest
-`@michaelthielemann/kestrel-authz-roles` – module `authz/roles`: provides `authz@1`.
+`@michaelthielemann/kestrel-authz-roles` – module `authz/roles`: provides `authz@1`, `rights@1`.
 
 | Config | Type | Required | Default |
 |---|---|---|---|
@@ -248,7 +267,7 @@ Not included: ownership/resource checks (the `resource` argument is ignored), ro
 | `authz.require:<arg>` | Requires permission <arg> | `identity?` | – | – | – | 401 not authenticated; 403 missing permission <arg> | – | no |
 | `authz.requireRole` | Requires a signed-in caller holding at least one configured role; an account without one may only run the pipelines rolelessPipelines names | `identity?` | – | – | – | 401 not authenticated; 403 this account has no role | – | no |
 | `authz.describePipelineAccess` | Per booted pipeline, whether the caller passes its authz.require steps | `identity?` | `result.pipelineAccess` | – | { pipelineAccess: object, … } | – | – | no |
-| `authz.listRoles` | The configured role names, in config order | – | `result.roles` | – | { roles: string[], … } | – | – | no |
+| `authz.listRoles` | The configured role names, in config order, and in grantableRoles those whose rights the caller has all of, so that it may give them to an account | `identity?` | `result.roles`, `result.grantableRoles` | – | { roles: string[], grantableRoles: string[], … } | – | – | no |
 | `authz.fields:<arg>` | Keep only the <arg> fields the caller may see: anonymousFields.<arg> without an identity or a configured role; otherwise everything when one of its roles has no field grant for <arg>, else the union of its roles' grants and the anonymous one | `identity?`, `result?` | `result?` | – | – | 403 no field grant on <arg> for a caller without an identity or a configured role | – | no |
 | `authz.keepFields:<arg>` | Name the fields of <arg> the caller may change, those authz.fields:<arg> lets it read whole, so that the write behind this step leaves every other field as it is and refuses a request that sends one; a caller kept to no grant may change every field | `identity?` | `keptFields?` | – | – | 403 no field grant on <arg> for a caller without an identity or a configured role | – | no |
 | `authz.validateRoles:<arg>` | Validate the role names at payload.<arg> against the configured roles, each in the form an account stores it in, so white space at its edges and control characters do not count; an absent value passes. authz.validateRoles:roles reads payload.roles, the shape authn.createUser and authn.updateUser accept | `payload.<arg>` | – | object | – | 400 the value is not an array of known role names | – | no |

@@ -19,6 +19,7 @@ import { stepEffectRule } from "./ruleStepEffect.ts";
 import { persistenceV2Rule } from "./rulePersistenceV2.ts";
 import { insightsV2Rule } from "./ruleInsightsV2.ts";
 import { rendererV2Rule } from "./ruleRendererV2.ts";
+import { accountRightsRule } from "./ruleAccountRights.ts";
 import { publicWriteRule } from "./rulePublicWrite.ts";
 import { identityReadOrderRule } from "./ruleIdentityReadOrder.ts";
 import { tempDir } from "../../../test-fixtures/tempDir.ts";
@@ -354,6 +355,37 @@ describe("pipelines/public-write", () => {
       warnings: [],
     };
   }
+
+  describe("authn/account-rights", () => {
+    const users = { use: "@michaelthielemann/kestrel-authn-multi", config: {} };
+    const roles = { owner: ["*"], support: ["users.manage", "pages.*"], halfSighted: ["pages.read"], editor: ["pages.*", "media.write"], reader: ["pages.read"], keyholder: ["users.passwords"] };
+    const may = (permission: string) => step(`authz.require:${permission}`, { effect: "read" });
+    const manifest = manifestOf([
+      ["updateUser", "PATCH /users/:id", [gate, may("users.manage"), step("authn.updateUser", { effect: "write" })]],
+      ["setPassword", "PUT /users/:id/password", [gate, may("users.passwords"), step("authn.setPassword", { effect: "write" })]],
+      ["listUsers", "GET /users", [gate, may("pages.read"), step("authn.listUsers", { effect: "read" })]],
+      ["getPage", "GET /pages/:id", [gate, may("pages.read"), step("content.get:pages", { effect: "read" }), step("authz.fields:pages?shape=item", { effect: "none" })]],
+    ]);
+
+    it("names each role that changes accounts, with the roles whose accounts it can no longer change", async () => {
+      const p = await project({ configModules: [authz({ roles, anonymous: [], fields: { support: { pages: ["title"] }, halfSighted: { pages: ["title"] } } }), users] });
+      const findings = await accountRightsRule.check(contextFor(p, { check: { errors: [], warnings: [], notChecked: [], manifest } }));
+      expect(findings.map((f) => [f.id, f.severity, f.tier, f.fix.kind, f.where.path])).toEqual([
+        ["authn/account-rights:support", "info", "boot", "manual", "roles.support"],
+        ["authn/account-rights:keyholder", "info", "boot", "manual", "roles.keyholder"],
+      ]);
+      expect(findings[0]?.message).toContain('"support" may run "updateUser", but does not have every right of the roles "owner", "editor", "reader", "keyholder"');
+      expect(findings[0]?.docs).toBe(upgradingDocs("authn-account-rights"));
+    });
+
+    it("finds nothing when every role that changes accounts has every right, or without authn-multi", async () => {
+      const check = { errors: [], warnings: [], notChecked: [], manifest };
+      const all = await project({ configModules: [authz({ roles: { owner: ["*"], editor: ["pages.*"] } }), users] });
+      expect(await accountRightsRule.check(contextFor(all, { check }))).toEqual([]);
+      const single = await project({ configModules: [authz({ roles })] });
+      expect(await accountRightsRule.check(contextFor(single, { check }))).toEqual([]);
+    });
+  });
 
   const checked = (manifest: Manifest, errors: BootProblem[] = [], warnings: BootWarning[] = []): BootCheck => ({ errors, warnings, notChecked: [], manifest });
   const rows = (findings: readonly Finding[]) => findings.map((f) => [f.id, f.severity, f.tier, f.fix.kind]);

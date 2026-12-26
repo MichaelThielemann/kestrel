@@ -100,9 +100,30 @@ section and later are checked against the rule reference.
   out. With one of these releases, end every pipeline that reads such an entry with `authz.fields:<resource>`, and give the
   permission for versions, the page tree, path previews, workflow states and exports only to roles that see every field. See
   `docs/upgrading.md` § A field grant holds for reading in every pipeline.
+- `authn-multi`, `mfa-totp`: an account that may manage users could take over any other one. In 5.0.0 to 6.1.0
+  `authn.setPassword` and `authn.deactivateUser`, since they exist also `authn.updateUser` and `authn.deleteUser`, and since 6.0.0
+  `authn.endSessions` and `mfa.reset` changed every account whatever its rights. `authn.createUser`, `authn.updateUser` and in 6.1.0
+  `authn.importUser` gave any role, `*` roles included, `authn.updateUser` to the caller's own account too. Whoever may run such a pipeline without being an administrator could set an administrator's password, sign in with
+  it and end with all rights. The READMEs said that `users.manage` is full access; a pipeline guarded by another permission had the
+  same effect and nothing said so. Projects that give the permission of a user pipeline to a role without all rights are concerned.
+  These steps now refuse an account or a role with a right the caller lacks. With one of these releases, give the permissions of
+  the user pipelines only to roles with `*`. See `docs/upgrading.md` § Accounts with more rights.
 
 ### Breaking
 
+- `authn-multi`, `mfa-totp`, `authz-roles`: **nobody changes an account that has a right they lack, and nobody gives a role that grants more than
+  they have.** Setting a password, renaming, changing roles, activating, deactivating, deleting, ending the sessions and resetting the second factor of such an account
+  answer 403 with `details.reason` `account-beyond-rights`; creating an account with such a role, giving it, also to the
+  caller's own account, and importing one answer 403 with `role-beyond-rights` and `details.roles`. A caller's own name, password, sessions and second factor stay theirs to
+  change. A sign-up without an identity that lets the request name roles gives only what `anonymous` may do: use
+  `authn.createUserWithRoles`. With an `authz@1` module that does not provide the new `rights@1`, only accounts with `adminPermission`
+  change others and give roles. A role that is to look after accounts needs the rights of these accounts. See
+  `docs/upgrading.md` § Accounts with more rights.
+  Upgrade rule: `authn/account-rights`
+- `authn-multi`: deactivating, deleting or taking roles from the last active account that can give a declared role answers 409
+  `LAST_GRANTOR` with `details.roles`, beside `LAST_ADMIN`. Give another account the rights of these roles first. See `docs/upgrading.md`
+  § Accounts with more rights.
+  Upgrade rule: none, by hand
 - `validate-jsonschema`: `validate.sanitize` and `validate.sanitizeHtml` refuse a text with more than 512 elements inside each other
   with 400 and `details.reason` `markup-too-deep`, and so does `validate.check` where a rule reads the text. Elements that cleaning
   takes out count as well. With more than 1,000 `<iframe>` elements and pieces of text directly in them in one field the reason is `frames-too-complex`,
@@ -1141,6 +1162,18 @@ section and later are checked against the rule reference.
 
 ### Added
 
+- `contracts`, `authz-roles`, `authn-multi`: the contracts `rights@1` (`covers`, `listRoles`), which compares what two identities may do, and `accounts@1`
+  (`mayChange`), which says whether a caller may change an account. `authz-roles` provides the first beside `authz@1`, `authn-multi` the second beside `authn@1`. A module that changes
+  accounts asks through `refusedAccountChange` of `kestrel-contracts/helpers/account-rights`.
+- `authn-multi`, `authz-roles`: `authn.listUsers` and `authn.getUser` answer `_changeable` per account, and `authz.listRoles` answers
+  `grantableRoles`, so that a client offers only what the server takes from the caller.
+- `authn-multi`: `authn.createUserWithRoles:<role>[,<role>]` creates an account whose roles the pipeline fixes, for a sign-up without an identity.
+  `roles` in the request is refused with `details.reason` `roles-fixed`.
+- `authn-multi`: `recovery.roles` gives the named account these roles at the next start, once, for the case that no active
+  account has the rights to give a role any more. It is logged and raised as `user.rolesSet`.
+- `authn-multi`, `mfa-totp`, `workflow-default`: `kestrel check` reports a role no active account can give (`role-not-grantable`), an authz or authn module
+  whose rights cannot be compared (`rights-not-compared`), a sign-up without an identity that gives a role with `adminPermission`
+  (`open-admin-sign-up`), and a route that runs `workflow.reassignActor` without `authn.requireAbsentUser` before it (`reassigns-existing-account`).
 - `core`, `cli`, `insights`: a module can report a condition from `attach()` that is worth knowing and no fault: `warn({ …, note: true })`.
   It stands in `kestrel.warnings` and the manifest with `note: true`, and the log carries it as information. `kestrel check`
   prints it as `note`, has it in `--json` under `notes` instead of `warnings`, and does not fail on it with `--fail-on warning`.

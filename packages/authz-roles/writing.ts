@@ -6,6 +6,7 @@ import { answeringStep, answersEntry, answersSomeone, contentModulesOf, cutResou
 const NAMES_NO_FIELD: ReadonlySet<string> = new Set(["references.remap"]);
 const ITEM_WRITES: Readonly<Record<string, string>> = {
   "authn.createUser": "users",
+  "authn.createUserWithRoles": "users",
   "authn.importUser": "users",
   "authn.updateUser": "users",
   "images.importFraming": "media",

@@ -6,11 +6,13 @@
     "blobstore@1",
     "persistence@2",
     "authz@1",
+    "rights@1",
     "media@1",
     "media-view@1",
     "events@1",
     "images@1",
     "authn@1",
+    "accounts@1",
     "validate@1",
     "completeness@1",
     "content@1",
@@ -1298,13 +1300,15 @@
       "use": "@michaelthielemann/kestrel-authn-multi",
       "version": "6.1.0",
       "provides": [
-        "authn@1"
+        "authn@1",
+        "accounts@1"
       ],
       "requires": [
         "persistence@2"
       ],
       "optional": [
         "authz@1",
+        "rights@1",
         "events@1"
       ],
       "config": {
@@ -1391,6 +1395,13 @@
                   "type": "string",
                   "pattern": "^scrypt2?\\$",
                   "writeOnly": true
+                },
+                "roles": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1
+                  }
                 }
               },
               "required": [
@@ -1398,7 +1409,7 @@
                 "passwordHash"
               ],
               "additionalProperties": false,
-              "description": "Emergency access after a lockout: at the next start, sets passwordHash on the existing account named username and ends its sessions, once per value; remove it once the account has signed in"
+              "description": "Emergency access after a lockout: at the next start, sets passwordHash, and roles when given, on the existing account named username and ends its sessions, once per value; remove it once the account has signed in"
             },
             "storageMigrations": {
               "type": "string",
@@ -1569,6 +1580,16 @@
             "redacted": true
           },
           {
+            "path": "recovery.roles",
+            "type": "array",
+            "required": false,
+            "secret": false,
+            "set": false,
+            "status": "missing",
+            "value": null,
+            "redacted": false
+          },
+          {
             "path": "storageMigrations",
             "type": "enum",
             "required": false,
@@ -1591,6 +1612,7 @@
         "authn.verifyUser",
         "authn.requireAbsentUser",
         "authn.createUser",
+        "authn.createUserWithRoles",
         "authn.identifyActor",
         "authn.checkRecipient",
         "authn.importUser",
@@ -1614,7 +1636,8 @@
       "eventHook": false,
       "atomicScope": false,
       "emits": [
-        "user.passwordSet"
+        "user.passwordSet",
+        "user.rolesSet"
       ]
     },
     {
@@ -1622,7 +1645,8 @@
       "use": "@michaelthielemann/kestrel-authz-roles",
       "version": "6.1.0",
       "provides": [
-        "authz@1"
+        "authz@1",
+        "rights@1"
       ],
       "requires": [],
       "optional": [],
@@ -6961,10 +6985,13 @@
       "factory": false,
       "description": {
         "effect": "none",
-        "summary": "The configured role names, in config order",
-        "reads": [],
+        "summary": "The configured role names, in config order, and in grantableRoles those whose rights the caller has all of, so that it may give them to an account",
+        "reads": [
+          "identity?"
+        ],
         "writes": [
-          "result.roles"
+          "result.roles",
+          "result.grantableRoles"
         ],
         "extendsOutput": {
           "type": "object",
@@ -6974,10 +7001,17 @@
               "items": {
                 "type": "string"
               }
+            },
+            "grantableRoles": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
             }
           },
           "required": [
-            "roles"
+            "roles",
+            "grantableRoles"
           ]
         }
       }
@@ -16275,8 +16309,10 @@
       "factory": false,
       "description": {
         "effect": "write",
-        "summary": "Create a user",
-        "reads": [],
+        "summary": "Create a user; its roles may grant only rights the caller has",
+        "reads": [
+          "identity?"
+        ],
         "writes": [
           "result",
           "corrections?"
@@ -16436,6 +16472,170 @@
         },
         "errors": {
           "400": "invalid input, a field its caller must not change (`details.reason` `kept-field`), or a name of more than 200 characters or a role of more than 200 (`details.reason` `too-long`)",
+          "403": "a role grants rights the caller does not have (`details.reason` `role-beyond-rights`, `details.roles` names each)",
+          "409": "another user holds the username, trimmed, in NFC and ignoring letter case (`details.field` `username`)"
+        }
+      }
+    },
+    {
+      "name": "authn.createUserWithRoles",
+      "module": "authn/multi",
+      "factory": true,
+      "description": {
+        "effect": "write",
+        "summary": "Create a user with the roles <arg>, which the pipeline declares, so they are not compared with the rights of the caller, such as one who signs up; a request that names roles is refused",
+        "reads": [],
+        "writes": [
+          "result",
+          "corrections?"
+        ],
+        "input": {
+          "type": "object",
+          "properties": {
+            "username": {
+              "type": "string",
+              "x-kestrel-max-length": 200
+            },
+            "password": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "username",
+            "password"
+          ]
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "username": {
+              "type": "string"
+            },
+            "roles": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "active": {
+              "type": "boolean"
+            },
+            "createdAt": {
+              "type": "number"
+            },
+            "_corrected": {
+              "type": "object",
+              "description": "the values stored in another form than they were sent; absent when there are none",
+              "properties": {
+                "corrections": {
+                  "type": "array",
+                  "maxItems": 50,
+                  "description": "the first 50 of them, in the order of the body",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "path": {
+                        "type": "string",
+                        "description": "JSON Pointer into the sent body; `/files/<n>` for the uploaded file at place n, from 0, and `/files/<n>/filename` for its name"
+                      },
+                      "written": {
+                        "type": "string",
+                        "maxLength": 1024,
+                        "description": "the stored value; absent when it is longer than 1024 characters and when markup was taken out of it"
+                      },
+                      "changes": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "enum": [
+                            "edge-white-space",
+                            "control-characters",
+                            "unicode-form",
+                            "address-form",
+                            "shortened",
+                            "disallowed-markup"
+                          ]
+                        }
+                      },
+                      "removed": {
+                        "type": "array",
+                        "maxItems": 16,
+                        "items": {
+                          "type": "string"
+                        },
+                        "description": "the control characters that were removed, such as U+0007, each once"
+                      },
+                      "markup": {
+                        "type": "object",
+                        "description": "what cleaning took out of HTML or SVG, by name; there when `changes` holds `disallowed-markup`",
+                        "properties": {
+                          "removed": {
+                            "type": "array",
+                            "maxItems": 16,
+                            "description": "the first 16 names, in the order they stand",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "element": {
+                                  "type": "string",
+                                  "maxLength": 64
+                                },
+                                "attribute": {
+                                  "type": "string",
+                                  "maxLength": 64,
+                                  "description": "absent when the element itself was taken out"
+                                },
+                                "count": {
+                                  "type": "integer"
+                                }
+                              },
+                              "required": [
+                                "element",
+                                "count"
+                              ]
+                            }
+                          },
+                          "total": {
+                            "type": "integer",
+                            "description": "how many elements and attributes were taken out, also those the list leaves out"
+                          }
+                        },
+                        "required": [
+                          "removed",
+                          "total"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "path",
+                      "changes"
+                    ]
+                  }
+                },
+                "total": {
+                  "type": "integer",
+                  "description": "how many there are, also those the list leaves out"
+                }
+              },
+              "required": [
+                "corrections",
+                "total"
+              ]
+            }
+          },
+          "required": [
+            "id",
+            "username",
+            "roles",
+            "active",
+            "createdAt"
+          ]
+        },
+        "errors": {
+          "400": "invalid input, a field its caller must not change (`details.reason` `kept-field`), a name of more than 200 characters, or roles in the request (`details.reason` `roles-fixed`)",
           "409": "another user holds the username, trimmed, in NFC and ignoring letter case (`details.field` `username`)"
         }
       }
@@ -16500,9 +16700,10 @@
       "factory": false,
       "description": {
         "effect": "write",
-        "summary": "Create the user of an imported entry under params.id, deactivated and with a password nobody knows; an administrator sets a password and activates it. Only a lower-case UUID is accepted as id",
+        "summary": "Create the user of an imported entry under params.id, deactivated and with a password nobody knows; an administrator sets a password and activates it. Only a lower-case UUID is accepted as id, and only roles that grant rights the caller has",
         "reads": [
-          "params.id"
+          "params.id",
+          "identity?"
         ],
         "writes": [
           "result",
@@ -16662,6 +16863,7 @@
         },
         "errors": {
           "400": "the id is not a lower-case UUID, the name or a role is empty, a field its caller must not change (`details.reason` `kept-field`), or a name of more than 200 characters or a role of more than 200 (`details.reason` `too-long`)",
+          "403": "a role grants rights the caller does not have (`details.reason` `role-beyond-rights`, `details.roles` names each)",
           "409": "the id is taken (`details.reason` `exists`) or another user has the name, trimmed, in NFC and ignoring letter case (`username`)"
         }
       }
@@ -16674,7 +16876,8 @@
         "effect": "read",
         "summary": "Compare an imported user with the stored user of params.id, else with the one whose name matches trimmed, in NFC and ignoring letter case, and write the verdict to importCheck; writes nothing else",
         "reads": [
-          "params.id"
+          "params.id",
+          "identity?"
         ],
         "writes": [
           "importCheck"
@@ -16703,7 +16906,8 @@
           "additionalProperties": false
         },
         "errors": {
-          "400": "the id is not a lower-case UUID, the name or a role is empty, or a field its caller must not change (`details.reason` `kept-field`)"
+          "400": "the id is not a lower-case UUID, the name or a role is empty, or a field its caller must not change (`details.reason` `kept-field`)",
+          "403": "a role grants rights the caller does not have (`details.reason` `role-beyond-rights`, `details.roles` names each)"
         }
       }
     },
@@ -16713,8 +16917,10 @@
       "factory": false,
       "description": {
         "effect": "read",
-        "summary": "List users",
-        "reads": [],
+        "summary": "List users, each with whether the caller may change it (`_changeable`)",
+        "reads": [
+          "identity?"
+        ],
         "writes": [
           "result"
         ],
@@ -16740,6 +16946,9 @@
               },
               "createdAt": {
                 "type": "number"
+              },
+              "_changeable": {
+                "type": "boolean"
               }
             },
             "required": [
@@ -16747,7 +16956,8 @@
               "username",
               "roles",
               "active",
-              "createdAt"
+              "createdAt",
+              "_changeable"
             ]
           }
         }
@@ -16759,9 +16969,10 @@
       "factory": false,
       "description": {
         "effect": "read",
-        "summary": "One user",
+        "summary": "One user, with whether the caller may change it (`_changeable`)",
         "reads": [
-          "params.id"
+          "params.id",
+          "identity?"
         ],
         "writes": [
           "result"
@@ -16786,6 +16997,9 @@
             },
             "createdAt": {
               "type": "number"
+            },
+            "_changeable": {
+              "type": "boolean"
             }
           },
           "required": [
@@ -16793,7 +17007,8 @@
             "username",
             "roles",
             "active",
-            "createdAt"
+            "createdAt",
+            "_changeable"
           ]
         },
         "errors": {
@@ -16807,9 +17022,10 @@
       "factory": false,
       "description": {
         "effect": "write",
-        "summary": "Rename a user or set their roles (a role change ends their sessions)",
+        "summary": "Rename a user or set their roles (a role change ends their sessions); a caller needs every right of the user and of the roles it adds",
         "reads": [
-          "params.id"
+          "params.id",
+          "identity?"
         ],
         "writes": [
           "result",
@@ -16963,8 +17179,9 @@
         },
         "errors": {
           "400": "neither username nor roles given, an empty one, a field its caller must not change (`details.reason` `kept-field`), or a name of more than 200 characters or a role of more than 200 (`details.reason` `too-long`)",
+          "403": "the user has rights the caller does not have (`details.reason` `account-beyond-rights`), or a role grants rights the caller does not have (`details.reason` `role-beyond-rights`, `details.roles` names each)",
           "404": "user not found",
-          "409": "another user holds the username, trimmed, in NFC and ignoring letter case (`CONFLICT`, `details.field` `username`), or the last active admin would lose the admin permission (`LAST_ADMIN`)"
+          "409": "another user holds the username, trimmed, in NFC and ignoring letter case (`CONFLICT`, `details.field` `username`), the last active admin would lose the admin permission (`LAST_ADMIN`), or afterwards no active user could give some role to an account (`LAST_GRANTOR`, `details.roles`)"
         },
         "atomicSafe": true
       }
@@ -16975,7 +17192,7 @@
       "factory": false,
       "description": {
         "effect": "write",
-        "summary": "Delete a user and their sessions for good; `reassignTo` names the active user their authored history moves to, without it the history is anonymised",
+        "summary": "Delete a user and their sessions for good; `reassignTo` names the active user their authored history moves to, without it the history is anonymised. A caller needs every right of the user",
         "reads": [
           "identity",
           "params.id",
@@ -17032,8 +17249,9 @@
         },
         "errors": {
           "400": "cannot delete yourself, or a `reassignTo` that is the deleted user, inactive or not a user id",
+          "403": "the user has rights the caller does not have (`details.reason` `account-beyond-rights`)",
           "404": "user not found, or `reassignTo` names no user",
-          "409": "the last active admin cannot be deleted (`LAST_ADMIN`)"
+          "409": "the last active admin cannot be deleted (`LAST_ADMIN`), or afterwards no active user could give some role to an account (`LAST_GRANTOR`, `details.roles`)"
         },
         "atomicSafe": true
       }
@@ -17044,7 +17262,7 @@
       "factory": false,
       "description": {
         "effect": "write",
-        "summary": "Set another user's password (ends their sessions); one's own password changes only through changePassword",
+        "summary": "Set another user's password (ends their sessions); one's own password changes only through changePassword. A caller needs every right of the user",
         "reads": [
           "identity?",
           "params.id"
@@ -17077,6 +17295,7 @@
         },
         "errors": {
           "400": "password missing or too short, or the caller's own account",
+          "403": "the user has rights the caller does not have (`details.reason` `account-beyond-rights`)",
           "404": "user not found"
         }
       }
@@ -17134,7 +17353,7 @@
       "factory": false,
       "description": {
         "effect": "write",
-        "summary": "Deactivate a user (ends their sessions)",
+        "summary": "Deactivate a user (ends their sessions); a caller needs every right of the user",
         "reads": [
           "identity?",
           "params.id"
@@ -17155,8 +17374,9 @@
         },
         "errors": {
           "400": "cannot deactivate yourself",
+          "403": "the user has rights the caller does not have (`details.reason` `account-beyond-rights`)",
           "404": "user not found",
-          "409": "the last active admin cannot be deactivated (`LAST_ADMIN`)"
+          "409": "the last active admin cannot be deactivated (`LAST_ADMIN`), or afterwards no active user could give some role to an account (`LAST_GRANTOR`, `details.roles`)"
         },
         "atomicSafe": true
       }
@@ -17167,9 +17387,10 @@
       "factory": false,
       "description": {
         "effect": "write",
-        "summary": "Activate a user",
+        "summary": "Activate a user; a caller needs every right of the user",
         "reads": [
-          "params.id"
+          "params.id",
+          "identity?"
         ],
         "writes": [
           "result"
@@ -17186,6 +17407,7 @@
           ]
         },
         "errors": {
+          "403": "the user has rights the caller does not have (`details.reason` `account-beyond-rights`)",
           "404": "user not found"
         }
       }
@@ -17220,7 +17442,7 @@
       "factory": false,
       "description": {
         "effect": "write",
-        "summary": "End every session of the user in params.id, e.g. after its second factor was reset; the caller's own id is refused",
+        "summary": "End every session of the user in params.id, e.g. after its second factor was reset; the caller's own id is refused, and a caller needs every right of the user",
         "reads": [
           "identity?",
           "params.id"
@@ -17240,7 +17462,8 @@
           ]
         },
         "errors": {
-          "400": "the caller's own id"
+          "400": "the caller's own id",
+          "403": "the user has rights the caller does not have (`details.reason` `account-beyond-rights`)"
         }
       }
     },
@@ -28630,9 +28853,10 @@
           "module": "authn/multi",
           "description": {
             "effect": "write",
-            "summary": "Activate a user",
+            "summary": "Activate a user; a caller needs every right of the user",
             "reads": [
-              "params.id"
+              "params.id",
+              "identity?"
             ],
             "writes": [
               "result"
@@ -28649,6 +28873,7 @@
               ]
             },
             "errors": {
+              "403": "the user has rights the caller does not have (`details.reason` `account-beyond-rights`)",
               "404": "user not found"
             }
           }
@@ -31158,8 +31383,10 @@
           "module": "authn/multi",
           "description": {
             "effect": "write",
-            "summary": "Create a user",
-            "reads": [],
+            "summary": "Create a user; its roles may grant only rights the caller has",
+            "reads": [
+              "identity?"
+            ],
             "writes": [
               "result",
               "corrections?"
@@ -31319,6 +31546,7 @@
             },
             "errors": {
               "400": "invalid input, a field its caller must not change (`details.reason` `kept-field`), or a name of more than 200 characters or a role of more than 200 (`details.reason` `too-long`)",
+              "403": "a role grants rights the caller does not have (`details.reason` `role-beyond-rights`, `details.roles` names each)",
               "409": "another user holds the username, trimmed, in NFC and ignoring letter case (`details.field` `username`)"
             }
           }
@@ -31504,7 +31732,7 @@
           "module": "authn/multi",
           "description": {
             "effect": "write",
-            "summary": "Deactivate a user (ends their sessions)",
+            "summary": "Deactivate a user (ends their sessions); a caller needs every right of the user",
             "reads": [
               "identity?",
               "params.id"
@@ -31525,8 +31753,9 @@
             },
             "errors": {
               "400": "cannot deactivate yourself",
+              "403": "the user has rights the caller does not have (`details.reason` `account-beyond-rights`)",
               "404": "user not found",
-              "409": "the last active admin cannot be deactivated (`LAST_ADMIN`)"
+              "409": "the last active admin cannot be deactivated (`LAST_ADMIN`), or afterwards no active user could give some role to an account (`LAST_GRANTOR`, `details.roles`)"
             },
             "atomicSafe": true
           },
@@ -33471,7 +33700,7 @@
           "module": "authn/multi",
           "description": {
             "effect": "write",
-            "summary": "Delete a user and their sessions for good; `reassignTo` names the active user their authored history moves to, without it the history is anonymised",
+            "summary": "Delete a user and their sessions for good; `reassignTo` names the active user their authored history moves to, without it the history is anonymised. A caller needs every right of the user",
             "reads": [
               "identity",
               "params.id",
@@ -33528,8 +33757,9 @@
             },
             "errors": {
               "400": "cannot delete yourself, or a `reassignTo` that is the deleted user, inactive or not a user id",
+              "403": "the user has rights the caller does not have (`details.reason` `account-beyond-rights`)",
               "404": "user not found, or `reassignTo` names no user",
-              "409": "the last active admin cannot be deleted (`LAST_ADMIN`)"
+              "409": "the last active admin cannot be deleted (`LAST_ADMIN`), or afterwards no active user could give some role to an account (`LAST_GRANTOR`, `details.roles`)"
             },
             "atomicSafe": true
           },
@@ -36272,9 +36502,10 @@
           "module": "authn/multi",
           "description": {
             "effect": "read",
-            "summary": "One user",
+            "summary": "One user, with whether the caller may change it (`_changeable`)",
             "reads": [
-              "params.id"
+              "params.id",
+              "identity?"
             ],
             "writes": [
               "result"
@@ -36299,6 +36530,9 @@
                 },
                 "createdAt": {
                   "type": "number"
+                },
+                "_changeable": {
+                  "type": "boolean"
                 }
               },
               "required": [
@@ -36306,7 +36540,8 @@
                 "username",
                 "roles",
                 "active",
-                "createdAt"
+                "createdAt",
+                "_changeable"
               ]
             },
             "errors": {
@@ -41264,10 +41499,13 @@
           "module": "authz/roles",
           "description": {
             "effect": "none",
-            "summary": "The configured role names, in config order",
-            "reads": [],
+            "summary": "The configured role names, in config order, and in grantableRoles those whose rights the caller has all of, so that it may give them to an account",
+            "reads": [
+              "identity?"
+            ],
             "writes": [
-              "result.roles"
+              "result.roles",
+              "result.grantableRoles"
             ],
             "extendsOutput": {
               "type": "object",
@@ -41277,10 +41515,17 @@
                   "items": {
                     "type": "string"
                   }
+                },
+                "grantableRoles": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
                 }
               },
               "required": [
-                "roles"
+                "roles",
+                "grantableRoles"
               ]
             }
           }
@@ -41351,8 +41596,10 @@
           "module": "authn/multi",
           "description": {
             "effect": "read",
-            "summary": "List users",
-            "reads": [],
+            "summary": "List users, each with whether the caller may change it (`_changeable`)",
+            "reads": [
+              "identity?"
+            ],
             "writes": [
               "result"
             ],
@@ -41378,6 +41625,9 @@
                   },
                   "createdAt": {
                     "type": "number"
+                  },
+                  "_changeable": {
+                    "type": "boolean"
                   }
                 },
                 "required": [
@@ -41385,7 +41635,8 @@
                   "username",
                   "roles",
                   "active",
-                  "createdAt"
+                  "createdAt",
+                  "_changeable"
                 ]
               }
             }
@@ -54997,7 +55248,7 @@
           "module": "authn/multi",
           "description": {
             "effect": "write",
-            "summary": "Set another user's password (ends their sessions); one's own password changes only through changePassword",
+            "summary": "Set another user's password (ends their sessions); one's own password changes only through changePassword. A caller needs every right of the user",
             "reads": [
               "identity?",
               "params.id"
@@ -55030,6 +55281,7 @@
             },
             "errors": {
               "400": "password missing or too short, or the caller's own account",
+              "403": "the user has rights the caller does not have (`details.reason` `account-beyond-rights`)",
               "404": "user not found"
             }
           }
@@ -60325,9 +60577,10 @@
           "module": "authn/multi",
           "description": {
             "effect": "write",
-            "summary": "Rename a user or set their roles (a role change ends their sessions)",
+            "summary": "Rename a user or set their roles (a role change ends their sessions); a caller needs every right of the user and of the roles it adds",
             "reads": [
-              "params.id"
+              "params.id",
+              "identity?"
             ],
             "writes": [
               "result",
@@ -60481,8 +60734,9 @@
             },
             "errors": {
               "400": "neither username nor roles given, an empty one, a field its caller must not change (`details.reason` `kept-field`), or a name of more than 200 characters or a role of more than 200 (`details.reason` `too-long`)",
+              "403": "the user has rights the caller does not have (`details.reason` `account-beyond-rights`), or a role grants rights the caller does not have (`details.reason` `role-beyond-rights`, `details.roles` names each)",
               "404": "user not found",
-              "409": "another user holds the username, trimmed, in NFC and ignoring letter case (`CONFLICT`, `details.field` `username`), or the last active admin would lose the admin permission (`LAST_ADMIN`)"
+              "409": "another user holds the username, trimmed, in NFC and ignoring letter case (`CONFLICT`, `details.field` `username`), the last active admin would lose the admin permission (`LAST_ADMIN`), or afterwards no active user could give some role to an account (`LAST_GRANTOR`, `details.roles`)"
             },
             "atomicSafe": true
           },

@@ -25646,7 +25646,7 @@
     "/roles": {
       "get": {
         "operationId": "listRoles",
-        "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account → Requires a signed-in caller holding at least one configured role; an account without one may only run the pipelines rolelessPipelines names → Requires permission users.manage → The configured role names, in config order",
+        "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account → Requires a signed-in caller holding at least one configured role; an account without one may only run the pipelines rolelessPipelines names → Requires permission users.manage → The configured role names, in config order, and in grantableRoles those whose rights the caller has all of, so that it may give them to an account",
         "tags": [
           "roles"
         ],
@@ -25671,10 +25671,17 @@
                       "items": {
                         "type": "string"
                       }
+                    },
+                    "grantableRoles": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
                     }
                   },
                   "required": [
-                    "roles"
+                    "roles",
+                    "grantableRoles"
                   ]
                 }
               }
@@ -26434,7 +26441,7 @@
     "/users": {
       "get": {
         "operationId": "listUsers",
-        "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account → Requires a signed-in caller holding at least one configured role; an account without one may only run the pipelines rolelessPipelines names → Requires permission users.manage → List users",
+        "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account → Requires a signed-in caller holding at least one configured role; an account without one may only run the pipelines rolelessPipelines names → Requires permission users.manage → List users, each with whether the caller may change it (`_changeable`)",
         "tags": [
           "users"
         ],
@@ -26473,6 +26480,9 @@
                       },
                       "createdAt": {
                         "type": "number"
+                      },
+                      "_changeable": {
+                        "type": "boolean"
                       }
                     },
                     "required": [
@@ -26480,7 +26490,8 @@
                       "username",
                       "roles",
                       "active",
-                      "createdAt"
+                      "createdAt",
+                      "_changeable"
                     ]
                   }
                 }
@@ -26554,7 +26565,7 @@
       },
       "post": {
         "operationId": "createUser",
-        "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account → Requires a signed-in caller holding at least one configured role; an account without one may only run the pipelines rolelessPipelines names → Requires permission users.manage → Require that the session's password was checked within the last 300 seconds, at login or through authn.confirmPassword; otherwise 403 REAUTH_REQUIRED → Validate the role names at payload.roles against the configured roles, each in the form an account stores it in, so white space at its edges and control characters do not count; an absent value passes. authz.validateRoles:roles reads payload.roles, the shape authn.createUser and authn.updateUser accept → Create a user → Emit event \"user.created\" to every subscribed handler pipeline and wait for them → Report how the events this run raised were delivered (adds `_events` to the result)",
+        "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account → Requires a signed-in caller holding at least one configured role; an account without one may only run the pipelines rolelessPipelines names → Requires permission users.manage → Require that the session's password was checked within the last 300 seconds, at login or through authn.confirmPassword; otherwise 403 REAUTH_REQUIRED → Validate the role names at payload.roles against the configured roles, each in the form an account stores it in, so white space at its edges and control characters do not count; an absent value passes. authz.validateRoles:roles reads payload.roles, the shape authn.createUser and authn.updateUser accept → Create a user; its roles may grant only rights the caller has → Emit event \"user.created\" to every subscribed handler pipeline and wait for them → Report how the events this run raised were delivered (adds `_events` to the result)",
         "tags": [
           "users"
         ],
@@ -26790,7 +26801,7 @@
             }
           },
           "403": {
-            "description": "a state-changing request authenticated by the session cookie is not from the same origin; this account has no role; missing permission users.manage; the last password check is older than the window (`REAUTH_REQUIRED`)",
+            "description": "a state-changing request authenticated by the session cookie is not from the same origin; this account has no role; missing permission users.manage; the last password check is older than the window (`REAUTH_REQUIRED`); a role grants rights the caller does not have (`details.reason` `role-beyond-rights`, `details.roles` names each)",
             "content": {
               "application/json": {
                 "schema": {
@@ -26879,7 +26890,7 @@
     "/users/{id}": {
       "delete": {
         "operationId": "deleteUser",
-        "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account → Requires a signed-in caller holding at least one configured role; an account without one may only run the pipelines rolelessPipelines names → Requires permission users.manage → Require that the session's password was checked within the last 300 seconds, at login or through authn.confirmPassword; otherwise 403 REAUTH_REQUIRED → Delete a user and their sessions for good; `reassignTo` names the active user their authored history moves to, without it the history is anonymised → Emit event \"user.deleted?with=result\" to every subscribed handler pipeline and wait for them → Report how the events this run raised were delivered (adds `_events` to the result)",
+        "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account → Requires a signed-in caller holding at least one configured role; an account without one may only run the pipelines rolelessPipelines names → Requires permission users.manage → Require that the session's password was checked within the last 300 seconds, at login or through authn.confirmPassword; otherwise 403 REAUTH_REQUIRED → Delete a user and their sessions for good; `reassignTo` names the active user their authored history moves to, without it the history is anonymised. A caller needs every right of the user → Emit event \"user.deleted?with=result\" to every subscribed handler pipeline and wait for them → Report how the events this run raised were delivered (adds `_events` to the result)",
         "tags": [
           "users"
         ],
@@ -27028,7 +27039,7 @@
             }
           },
           "403": {
-            "description": "a state-changing request authenticated by the session cookie is not from the same origin; this account has no role; missing permission users.manage; the last password check is older than the window (`REAUTH_REQUIRED`)",
+            "description": "a state-changing request authenticated by the session cookie is not from the same origin; this account has no role; missing permission users.manage; the last password check is older than the window (`REAUTH_REQUIRED`); the user has rights the caller does not have (`details.reason` `account-beyond-rights`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -27048,7 +27059,7 @@
             }
           },
           "409": {
-            "description": "the session belongs to another account than the one the request names; the last active admin cannot be deleted (`LAST_ADMIN`)",
+            "description": "the session belongs to another account than the one the request names; the last active admin cannot be deleted (`LAST_ADMIN`), or afterwards no active user could give some role to an account (`LAST_GRANTOR`, `details.roles`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -27113,7 +27124,7 @@
       },
       "get": {
         "operationId": "getUser",
-        "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account → Requires a signed-in caller holding at least one configured role; an account without one may only run the pipelines rolelessPipelines names → Requires permission users.manage → One user",
+        "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account → Requires a signed-in caller holding at least one configured role; an account without one may only run the pipelines rolelessPipelines names → Requires permission users.manage → One user, with whether the caller may change it (`_changeable`)",
         "tags": [
           "users"
         ],
@@ -27159,6 +27170,9 @@
                     },
                     "createdAt": {
                       "type": "number"
+                    },
+                    "_changeable": {
+                      "type": "boolean"
                     }
                   },
                   "required": [
@@ -27166,7 +27180,8 @@
                     "username",
                     "roles",
                     "active",
-                    "createdAt"
+                    "createdAt",
+                    "_changeable"
                   ]
                 }
               }
@@ -27249,7 +27264,7 @@
       },
       "patch": {
         "operationId": "updateUser",
-        "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account → Requires a signed-in caller holding at least one configured role; an account without one may only run the pipelines rolelessPipelines names → Requires permission users.manage → Require that the session's password was checked within the last 300 seconds, at login or through authn.confirmPassword; otherwise 403 REAUTH_REQUIRED → Validate the role names at payload.roles against the configured roles, each in the form an account stores it in, so white space at its edges and control characters do not count; an absent value passes. authz.validateRoles:roles reads payload.roles, the shape authn.createUser and authn.updateUser accept → Rename a user or set their roles (a role change ends their sessions) → Emit event \"user.updated\" to every subscribed handler pipeline and wait for them → Report how the events this run raised were delivered (adds `_events` to the result)",
+        "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account → Requires a signed-in caller holding at least one configured role; an account without one may only run the pipelines rolelessPipelines names → Requires permission users.manage → Require that the session's password was checked within the last 300 seconds, at login or through authn.confirmPassword; otherwise 403 REAUTH_REQUIRED → Validate the role names at payload.roles against the configured roles, each in the form an account stores it in, so white space at its edges and control characters do not count; an absent value passes. authz.validateRoles:roles reads payload.roles, the shape authn.createUser and authn.updateUser accept → Rename a user or set their roles (a role change ends their sessions); a caller needs every right of the user and of the roles it adds → Emit event \"user.updated\" to every subscribed handler pipeline and wait for them → Report how the events this run raised were delivered (adds `_events` to the result)",
         "tags": [
           "users"
         ],
@@ -27494,7 +27509,7 @@
             }
           },
           "403": {
-            "description": "a state-changing request authenticated by the session cookie is not from the same origin; this account has no role; missing permission users.manage; the last password check is older than the window (`REAUTH_REQUIRED`)",
+            "description": "a state-changing request authenticated by the session cookie is not from the same origin; this account has no role; missing permission users.manage; the last password check is older than the window (`REAUTH_REQUIRED`); the user has rights the caller does not have (`details.reason` `account-beyond-rights`), or a role grants rights the caller does not have (`details.reason` `role-beyond-rights`, `details.roles` names each)",
             "content": {
               "application/json": {
                 "schema": {
@@ -27514,7 +27529,7 @@
             }
           },
           "409": {
-            "description": "the session belongs to another account than the one the request names; another user holds the username, trimmed, in NFC and ignoring letter case (`CONFLICT`, `details.field` `username`), or the last active admin would lose the admin permission (`LAST_ADMIN`)",
+            "description": "the session belongs to another account than the one the request names; another user holds the username, trimmed, in NFC and ignoring letter case (`CONFLICT`, `details.field` `username`), the last active admin would lose the admin permission (`LAST_ADMIN`), or afterwards no active user could give some role to an account (`LAST_GRANTOR`, `details.roles`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -27586,7 +27601,7 @@
     "/users/{id}/activate": {
       "post": {
         "operationId": "activateUser",
-        "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account → Requires a signed-in caller holding at least one configured role; an account without one may only run the pipelines rolelessPipelines names → Requires permission users.manage → Require that the session's password was checked within the last 300 seconds, at login or through authn.confirmPassword; otherwise 403 REAUTH_REQUIRED → Activate a user",
+        "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account → Requires a signed-in caller holding at least one configured role; an account without one may only run the pipelines rolelessPipelines names → Requires permission users.manage → Require that the session's password was checked within the last 300 seconds, at login or through authn.confirmPassword; otherwise 403 REAUTH_REQUIRED → Activate a user; a caller needs every right of the user",
         "tags": [
           "users"
         ],
@@ -27648,7 +27663,7 @@
             }
           },
           "403": {
-            "description": "a state-changing request authenticated by the session cookie is not from the same origin; this account has no role; missing permission users.manage; the last password check is older than the window (`REAUTH_REQUIRED`)",
+            "description": "a state-changing request authenticated by the session cookie is not from the same origin; this account has no role; missing permission users.manage; the last password check is older than the window (`REAUTH_REQUIRED`); the user has rights the caller does not have (`details.reason` `account-beyond-rights`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -27716,7 +27731,7 @@
     "/users/{id}/deactivate": {
       "post": {
         "operationId": "deactivateUser",
-        "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account → Requires a signed-in caller holding at least one configured role; an account without one may only run the pipelines rolelessPipelines names → Requires permission users.manage → Require that the session's password was checked within the last 300 seconds, at login or through authn.confirmPassword; otherwise 403 REAUTH_REQUIRED → Deactivate a user (ends their sessions) → Emit event \"user.deactivated\" to every subscribed handler pipeline and wait for them → Report how the events this run raised were delivered (adds `_events` to the result)",
+        "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account → Requires a signed-in caller holding at least one configured role; an account without one may only run the pipelines rolelessPipelines names → Requires permission users.manage → Require that the session's password was checked within the last 300 seconds, at login or through authn.confirmPassword; otherwise 403 REAUTH_REQUIRED → Deactivate a user (ends their sessions); a caller needs every right of the user → Emit event \"user.deactivated\" to every subscribed handler pipeline and wait for them → Report how the events this run raised were delivered (adds `_events` to the result)",
         "tags": [
           "users"
         ],
@@ -27842,7 +27857,7 @@
             }
           },
           "403": {
-            "description": "a state-changing request authenticated by the session cookie is not from the same origin; this account has no role; missing permission users.manage; the last password check is older than the window (`REAUTH_REQUIRED`)",
+            "description": "a state-changing request authenticated by the session cookie is not from the same origin; this account has no role; missing permission users.manage; the last password check is older than the window (`REAUTH_REQUIRED`); the user has rights the caller does not have (`details.reason` `account-beyond-rights`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -27862,7 +27877,7 @@
             }
           },
           "409": {
-            "description": "the session belongs to another account than the one the request names; the last active admin cannot be deactivated (`LAST_ADMIN`)",
+            "description": "the session belongs to another account than the one the request names; the last active admin cannot be deactivated (`LAST_ADMIN`), or afterwards no active user could give some role to an account (`LAST_GRANTOR`, `details.roles`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -27910,7 +27925,7 @@
     "/users/{id}/password": {
       "put": {
         "operationId": "setPassword",
-        "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account → Requires a signed-in caller holding at least one configured role; an account without one may only run the pipelines rolelessPipelines names → Requires permission users.manage → Require that the session's password was checked within the last 300 seconds, at login or through authn.confirmPassword; otherwise 403 REAUTH_REQUIRED → Set another user's password (ends their sessions); one's own password changes only through changePassword",
+        "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account → Requires a signed-in caller holding at least one configured role; an account without one may only run the pipelines rolelessPipelines names → Requires permission users.manage → Require that the session's password was checked within the last 300 seconds, at login or through authn.confirmPassword; otherwise 403 REAUTH_REQUIRED → Set another user's password (ends their sessions); one's own password changes only through changePassword. A caller needs every right of the user",
         "tags": [
           "users"
         ],
@@ -27972,7 +27987,7 @@
             }
           },
           "403": {
-            "description": "a state-changing request authenticated by the session cookie is not from the same origin; this account has no role; missing permission users.manage; the last password check is older than the window (`REAUTH_REQUIRED`)",
+            "description": "a state-changing request authenticated by the session cookie is not from the same origin; this account has no role; missing permission users.manage; the last password check is older than the window (`REAUTH_REQUIRED`); the user has rights the caller does not have (`details.reason` `account-beyond-rights`)",
             "content": {
               "application/json": {
                 "schema": {

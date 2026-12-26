@@ -216,7 +216,7 @@ export const KNOWN_LIMITS: readonly KnownLimits[] = [
   {
     kind: "account name",
     limits: { 320: ["authn/multi authn.login", "authn/single authn.login", "mfa/totp mfa.startSetup", "ratelimit/memory ratelimit.check:login", "ratelimit/memory ratelimit.check:passwordCheck", "ratelimit/memory ratelimit.rememberDevice:<arg>"].flatMap((step) => at(step, "$.username")) },
-    others: { limit: "200", fields: 5 },
+    others: { limit: "200", fields: 6 },
     reason: "The 320 of a sign-in bounds the request and is no rule for names, so that an account stored under a longer name still signs in. Every way that gives an account its name declares 200.",
   },
   {

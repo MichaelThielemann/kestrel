@@ -1,5 +1,5 @@
 # authn/multi
-`authn@1` with users and sessions in `persistence@2` (`authn_users`, `authn_sessions`) – sessions
+`authn@1` and `accounts@1` with users and sessions in `persistence@2` (`authn_users`, `authn_sessions`) – sessions
 survive restarts. Passwords are scrypt hashes; a session row is keyed by the SHA-256 digest of its
 token, never the token itself, so a copy of the database (a replica, a backup) holds no token that
 signs anyone in. It does hold the password hashes: keep those copies as private as the database.
@@ -7,7 +7,7 @@ signs anyone in. It does hold the password hashes: keep those copies as private 
 locked out. Identity claims: `{ username, roles }`.
 Config: `identifier` (`username` | `email` – the credential field), `minPasswordLength`,
 `sessionTtlSeconds`, `idleTimeoutSeconds`, `secureCookie`, `adminPermission`,
-`bootstrap { username, passwordHash, roles }`, `recovery { username, passwordHash }` (see "Locked out").
+`bootstrap { username, passwordHash, roles }`, `recovery { username, passwordHash, roles? }` (see "Locked out").
 
 The username is the identity – there is no e-mail field on a user. Roles are plain strings: the
 module never learns which ones a site defines, because `authz@1` maps roles to permissions and
@@ -16,6 +16,34 @@ answers questions about one identity only. What it can ask is whether a user sti
 dependency before every change that could remove the last one: deactivating, deleting or taking
 the permission away from the last active holder is `LAST_ADMIN` (409). Without an authz module
 nobody is known to be an admin and the guard stays silent.
+
+**Accounts with more rights.** Nobody changes an account that has a right they lack. `createUser`, `updateUser`,
+`deleteUser`, `setPassword`, `deactivateUser`, `activateUser`, `endSessions` and `importUser` compare the rights of the
+caller with those of the account through `rights@1` (`authz-roles` provides it) and refuse with 403 `FORBIDDEN` and
+`details.reason` `account-beyond-rights`; `mfa-totp` does the same for `mfa.reset` and `mfa.forget` through `accounts@1`, which
+this module provides. The refusal does not say which right it is. A role that grants more than the caller has is
+refused with `role-beyond-rights`, for the caller's own account too, and `details.roles` names the role; roles the
+account already has are no gift and pass. A caller's own name, password, sessions and second factor stay theirs to change.
+
+- A request without an identity counts with the rights `anonymous` has. Runs of the site itself (a cron, an event
+  without a user) and `kestrel user` on the server are not compared. `importUser` and `planImport` always are; an import job
+  counts with the rights of the user who started it.
+- `listUsers` and `getUser` answer `_changeable` per account: whether the caller may change it. Offer only what it
+  allows. `authz.listRoles` answers `grantableRoles`.
+- `authn.createUserWithRoles:<role>[,<role>]` creates an account whose roles the pipeline fixes, such as a sign-up without
+  an identity. The site has decided, so the caller's rights do not count; `roles` in the request is refused with
+  `roles-fixed`, and an undeclared role stops the start. `kestrel check` reports `open-admin-sign-up` when a pipeline
+  without sign-in creates an account with `adminPermission` that way.
+- With an `authz@1` module that does not provide `rights@1`, only an account with `adminPermission` changes other
+  accounts and gives roles, and every such account can take over every other one. `kestrel check` reports that as
+  `rights-not-compared`. Without any authz module every caller of these steps changes every account: put a guard of
+  your own in front of them.
+
+**The last account that can give a role.** Only an account with all rights of a role gives it. Deactivating, deleting
+or taking roles from the last active account that could give a declared role is `LAST_GRANTOR` (409), with the
+roles in `details.roles`: give another account those rights first. `kestrel check` reports a declared role no active
+account can give as `role-not-grantable`, for example after a role with a new permission was added to the config; `recovery` with
+`roles` is the way out (see "Locked out").
 
 **One admin account.** With `authz@1` present, boot logs one warning (level `warn`) while exactly one active
 account holds `adminPermission`: if that account loses its password or its second factor, user management,
@@ -76,14 +104,21 @@ the database by hand:
    letters outside NFC are corrected as in a write, and so is a control character unless an account has it in its name.
 3. Restart the server. At start, this module sets the hash on that account and ends all its sessions; `mfa-totp`
    removes the account's second factor and its lock, so the account sets up a new factor at its next sign-in,
-   without an enrollment code. The roles and the active flag stay as they are, and no account is created: a name
-   that no account has changes nothing and logs a warning. A deactivated account stays deactivated, with a warning.
+   without an enrollment code. The active flag stays as it is, and so do the roles unless `recovery.roles` sets others.
+   No account is created: a name that no account has changes nothing and logs a warning. A deactivated account stays
+   deactivated, with a warning.
 4. Sign in with the new password and set up the new second factor.
 5. Remove `recovery` from the config and restart.
 
+Add `roles` when no active account has the rights to give a declared role any more, because a role in the config got
+a permission nobody has, or the account that had it is gone: `recovery: { username, passwordHash, roles: ["admin"] }`
+gives the named account exactly these roles in place of its own. A role the config does not declare changes nothing,
+the password included, and the start logs the declared ones. `mfa-totp` accepts the same value and ignores `roles`.
+
 Each value applies once. The module keeps a digest of the name and hash it applied in its own collection
 `authn_recoveries` (`mfa-totp` in `mfa_recoveries`), never the hash itself, so a restart with the same value ends no
-session again and leaves a password or a second factor set since alone; only another `passwordHash` applies again.
+session again and leaves a password, roles or a second factor set since alone; only another `passwordHash`, or in this
+module other `roles`, applies again.
 While `recovery` is set, every start reports the boot warning `recovery-set` of this module (and of `mfa-totp`): it
 is logged, listed in `kestrel.warnings`, in the warnings of `checkBoot()` and of the manifest, and so shows wherever a
 host lists boot warnings and in `kestrel check`. The start that applies the value logs a warning that names the
@@ -95,11 +130,12 @@ stopped and its database file is at hand, and `kestrel user reset-mfa <name>` re
 same terms; use `recovery` where the server cannot be stopped, for example on Cloud Foundry, where the file lives
 on the container's disk.
 
-**The record of a recovery.** The module raises `user.passwordSet` through `events@1`, and `mfa-totp` raises
+**The record of a recovery.** The module raises `user.passwordSet` through `events@1`, with `recovery.roles` also
+`user.rolesSet`, and `mfa-totp` raises
 `user.secondFactorReset`: the names `kestrel user` records. The data is `{ eventId, event, at,
 identity: { id: "recovery" }, params: {}, id: <account id>, ip: null }`, `at` being the time of the recovery, with no
 password, hash or account name. Neither module writes an entry itself: the project's event triggers decide, for
-example a pipeline `audit.record` on both names (`events@1` and a delivery module, `events/direct` or
+example a pipeline `audit.record` on these names (`events@1` and a delivery module, `events/direct` or
 `events/queue`, are needed). Without them the event stays pending in the recovery's row, also after `recovery` is
 removed from the config, and is sent at the first start that has a trigger for it. It is sent at the end of boot and
 marked as sent once `emit` resolved; a failed `emit` is logged and tried again at the next start. A process that
@@ -239,21 +275,22 @@ username is `CONFLICT` (409), the last admin guard is `LAST_ADMIN` (409).
 | `authn.loadIdentity` | `identity` | `result` | `UNAUTHENTICATED` |
 | `authn.logout` | `token` | `responseHeaders`, `result` | `UNAUTHENTICATED`, `TRANSIENT` |
 | `authn.loadSession` | `token` | `result` | `UNAUTHENTICATED`, `TRANSIENT` |
-| `authn.createUser` | – | `result` | `VALIDATION`, `CONFLICT`, `TRANSIENT` |
+| `authn.createUser` | – | `result` | `VALIDATION`, `FORBIDDEN` (a role beyond the caller's rights), `CONFLICT`, `TRANSIENT` |
+| `authn.createUserWithRoles:<role>[,<role>]` | – | `result` | `VALIDATION` (`details.reason` `roles-fixed` for `roles` in the payload), `CONFLICT`, `TRANSIENT` |
 | `authn.identifyActor` | `actor` | `identity` | `UNAUTHENTICATED`, `FORBIDDEN` (not an event run), `TRANSIENT` |
 | `authn.checkRecipient:<path>?permission=<permission>` | `payload` | `result?` | `VALIDATION`, `FORBIDDEN` (not an event run), `TRANSIENT` |
-| `authn.importUser` | `params.id` | `result` | `VALIDATION`, `CONFLICT` (`details.reason` `exists` or `username`), `TRANSIENT` |
+| `authn.importUser` | `params.id` | `result` | `VALIDATION`, `FORBIDDEN` (a role beyond the caller's rights), `CONFLICT` (`details.reason` `exists` or `username`), `TRANSIENT` |
 | `authn.planImport` | `params.id` | `importCheck` | `VALIDATION`, `TRANSIENT` |
 | `authn.listUsers` | – | `result` | `TRANSIENT` |
 | `authn.getUser` | `params.id` | `result` | `NOT_FOUND`, `TRANSIENT` |
-| `authn.updateUser` | `params.id` | `result` | `VALIDATION`, `CONFLICT`, `NOT_FOUND`, `LAST_ADMIN`, `TRANSIENT` |
-| `authn.deleteUser` | `identity`, `params.id`, `payload.reassignTo` | `result` | `VALIDATION` (self, bad target), `NOT_FOUND`, `LAST_ADMIN`, `TRANSIENT` |
-| `authn.setPassword` | `params.id` | `result` | `VALIDATION`, `NOT_FOUND`, `TRANSIENT` |
+| `authn.updateUser` | `params.id` | `result` | `VALIDATION`, `FORBIDDEN` (beyond the caller's rights), `CONFLICT`, `NOT_FOUND`, `LAST_ADMIN`, `LAST_GRANTOR`, `TRANSIENT` |
+| `authn.deleteUser` | `identity`, `params.id`, `payload.reassignTo` | `result` | `VALIDATION` (self, bad target), `FORBIDDEN` (beyond the caller's rights), `NOT_FOUND`, `LAST_ADMIN`, `LAST_GRANTOR`, `TRANSIENT` |
+| `authn.setPassword` | `params.id` | `result` | `VALIDATION`, `FORBIDDEN` (beyond the caller's rights), `NOT_FOUND`, `TRANSIENT` |
 | `authn.changePassword` | `identity` | `result` | `VALIDATION`, `UNAUTHENTICATED`, `TRANSIENT` |
-| `authn.deactivateUser` | `params.id` | `result` | `VALIDATION` (self), `NOT_FOUND`, `LAST_ADMIN`, `TRANSIENT` |
-| `authn.activateUser` | `params.id` | `result` | `NOT_FOUND`, `TRANSIENT` |
+| `authn.deactivateUser` | `params.id` | `result` | `VALIDATION` (self), `FORBIDDEN` (beyond the caller's rights), `NOT_FOUND`, `LAST_ADMIN`, `LAST_GRANTOR`, `TRANSIENT` |
+| `authn.activateUser` | `params.id` | `result` | `FORBIDDEN` (beyond the caller's rights), `NOT_FOUND`, `TRANSIENT` |
 | `authn.cleanupSessions` | – | `result` | `TRANSIENT` |
-| `authn.endSessions` | `identity`, `params.id` | `result` | `VALIDATION` (self), `TRANSIENT` |
+| `authn.endSessions` | `identity`, `params.id` | `result` | `VALIDATION` (self), `FORBIDDEN` (beyond the caller's rights), `TRANSIENT` |
 | `authn.requireRecentAuth:<seconds>` | `token` | – | `UNAUTHENTICATED`, `REAUTH_REQUIRED`, `TRANSIENT` |
 | `authn.confirmPassword` | `token` | `result` | `VALIDATION`, `UNAUTHENTICATED`, `TRANSIENT` |
 
@@ -320,7 +357,7 @@ concerns), an e-mail field.
 
 <!-- kestrel-docs:start -->
 ## Generated from the manifest
-`@michaelthielemann/kestrel-authn-multi` – module `authn/multi`: provides `authn@1`; requires `persistence@2`; optional `authz@1`, `events@1`.
+`@michaelthielemann/kestrel-authn-multi` – module `authn/multi`: provides `authn@1`, `accounts@1`; requires `persistence@2`; optional `authz@1`, `rights@1`, `events@1`.
 
 | Config | Type | Required | Default |
 |---|---|---|---|
@@ -338,6 +375,7 @@ concerns), an e-mail field.
 | `recovery` | object | no | – |
 | `recovery.username` | string | no | – |
 | `recovery.passwordHash` | string | no | *(secret)* |
+| `recovery.roles` | array | no | – |
 | `storageMigrations` | enum | no | `"check"` |
 
 | Step | Summary | Reads | Writes | Input | Output | Errors | Portable | Atomic-safe |
@@ -350,21 +388,22 @@ concerns), an e-mail field.
 | `authn.loadSession` | The caller's session times: seconds until its fixed end, the idle limit, and seconds until the idle limit ends it (both null without idleTimeoutSeconds); the step itself moves no clock | `token` | `result` | – | { remainingSeconds: number, idleTimeoutSeconds: number \| null, idleRemainingSeconds: number \| null, … } | 401 not authenticated | beside | no |
 | `authn.verifyUser:<arg>` | Verify the user reference at payload.<arg>: it must be a user id, { id }, or null. Writes its canonical { id, name } to verifiedUser, or null when there was none to verify. authn.verifyUser:reassignTo reads payload.reassignTo; authn.verifyUser:result.reassignTo reads payload.result.reassignTo, the shape an event hands over | `payload.<arg>` | `verifiedUser` | { <arg>?: string \| object \| null, … } | – | 400 the value is neither a user id, { id } nor null, or the user is not active; 404 user not found | beside | yes |
 | `authn.requireAbsentUser` | Require that params.id is the id of no user, active or not; the guard of the routes that clean up after a deleted user. An id that is not a UUID, the form of every user id, is refused | `params.id` | – | – | – | 400 params.id is not a user id; 409 the user still exists | beside | yes |
-| `authn.createUser` | Create a user | – | `result`, `corrections?` | { username: string, password: string, roles?: string[] } | { id: string, username: string, roles: string[], active: boolean, createdAt: number, _corrected?: object, … } | 400 invalid input, a field its caller must not change (`details.reason` `kept-field`), or a name of more than 200 characters or a role of more than 200 (`details.reason` `too-long`); 409 another user holds the username, trimmed, in NFC and ignoring letter case (`details.field` `username`) | beside | no |
+| `authn.createUser` | Create a user; its roles may grant only rights the caller has | `identity?` | `result`, `corrections?` | { username: string, password: string, roles?: string[] } | { id: string, username: string, roles: string[], active: boolean, createdAt: number, _corrected?: object, … } | 400 invalid input, a field its caller must not change (`details.reason` `kept-field`), or a name of more than 200 characters or a role of more than 200 (`details.reason` `too-long`); 403 a role grants rights the caller does not have (`details.reason` `role-beyond-rights`, `details.roles` names each); 409 another user holds the username, trimmed, in NFC and ignoring letter case (`details.field` `username`) | beside | no |
+| `authn.createUserWithRoles:<arg>` | Create a user with the roles <arg>, which the pipeline declares, so they are not compared with the rights of the caller, such as one who signs up; a request that names roles is refused | – | `result`, `corrections?` | { username: string, password: string, … } | { id: string, username: string, roles: string[], active: boolean, createdAt: number, _corrected?: object, … } | 400 invalid input, a field its caller must not change (`details.reason` `kept-field`), a name of more than 200 characters, or roles in the request (`details.reason` `roles-fixed`); 409 another user holds the username, trimmed, in NFC and ignoring letter case (`details.field` `username`) | beside | no |
 | `authn.identifyActor` | Identify the user an event run acts for (actor.userId) with the account's current claims; refuses any trigger but an event, and an unknown or deactivated account | `actor` | `identity` | – | – | 401 the run names no acting user, or the account does not exist or is deactivated; 403 the run's trigger is not an event | beside | no |
 | `authn.checkRecipient:<arg>` | End an event run without an error unless the account at payload.<arg> exists, is active and holds the permission; the result names the reason and no account. A failure to read either fails the run | `payload` | `result?` | – | – (ends: { skipped: "no-account" \| "no-permission", … }) | 400 the event names no account at that path; 403 the run's trigger is not an event | beside | yes |
-| `authn.importUser` | Create the user of an imported entry under params.id, deactivated and with a password nobody knows; an administrator sets a password and activates it. Only a lower-case UUID is accepted as id | `params.id` | `result`, `corrections?` | { username: string, roles?: string[], active?: boolean } | { id: string, username: string, roles: string[], active: boolean, createdAt: number, _corrected?: object, … } | 400 the id is not a lower-case UUID, the name or a role is empty, a field its caller must not change (`details.reason` `kept-field`), or a name of more than 200 characters or a role of more than 200 (`details.reason` `too-long`); 409 the id is taken (`details.reason` `exists`) or another user has the name, trimmed, in NFC and ignoring letter case (`username`) | beside | no |
-| `authn.planImport` | Compare an imported user with the stored user of params.id, else with the one whose name matches trimmed, in NFC and ignoring letter case, and write the verdict to importCheck; writes nothing else | `params.id` | `importCheck` | { username: string, roles?: string[], active?: boolean } | – | 400 the id is not a lower-case UUID, the name or a role is empty, or a field its caller must not change (`details.reason` `kept-field`) | beside | no |
-| `authn.listUsers` | List users | – | `result` | – | object[] | – | beside | no |
-| `authn.getUser` | One user | `params.id` | `result` | – | { id: string, username: string, roles: string[], active: boolean, createdAt: number, … } | 404 user not found | beside | no |
-| `authn.updateUser` | Rename a user or set their roles (a role change ends their sessions) | `params.id` | `result`, `corrections?` | { username?: string, roles?: string[] } | { id: string, username: string, roles: string[], active: boolean, createdAt: number, _corrected?: object, … } | 400 neither username nor roles given, an empty one, a field its caller must not change (`details.reason` `kept-field`), or a name of more than 200 characters or a role of more than 200 (`details.reason` `too-long`); 404 user not found; 409 another user holds the username, trimmed, in NFC and ignoring letter case (`CONFLICT`, `details.field` `username`), or the last active admin would lose the admin permission (`LAST_ADMIN`) | beside | yes |
-| `authn.deleteUser` | Delete a user and their sessions for good; `reassignTo` names the active user their authored history moves to, without it the history is anonymised | `identity`, `params.id`, `payload.reassignTo` | `result` | { reassignTo?: string \| null } | { ok: boolean, username: string, reassignTo: object \| null, … } | 400 cannot delete yourself, or a `reassignTo` that is the deleted user, inactive or not a user id; 404 user not found, or `reassignTo` names no user; 409 the last active admin cannot be deleted (`LAST_ADMIN`) | beside | yes |
-| `authn.setPassword` | Set another user's password (ends their sessions); one's own password changes only through changePassword | `identity?`, `params.id` | `result` | { password: string } | { ok: boolean, … } | 400 password missing or too short, or the caller's own account; 404 user not found | beside | no |
+| `authn.importUser` | Create the user of an imported entry under params.id, deactivated and with a password nobody knows; an administrator sets a password and activates it. Only a lower-case UUID is accepted as id, and only roles that grant rights the caller has | `params.id`, `identity?` | `result`, `corrections?` | { username: string, roles?: string[], active?: boolean } | { id: string, username: string, roles: string[], active: boolean, createdAt: number, _corrected?: object, … } | 400 the id is not a lower-case UUID, the name or a role is empty, a field its caller must not change (`details.reason` `kept-field`), or a name of more than 200 characters or a role of more than 200 (`details.reason` `too-long`); 403 a role grants rights the caller does not have (`details.reason` `role-beyond-rights`, `details.roles` names each); 409 the id is taken (`details.reason` `exists`) or another user has the name, trimmed, in NFC and ignoring letter case (`username`) | beside | no |
+| `authn.planImport` | Compare an imported user with the stored user of params.id, else with the one whose name matches trimmed, in NFC and ignoring letter case, and write the verdict to importCheck; writes nothing else | `params.id`, `identity?` | `importCheck` | { username: string, roles?: string[], active?: boolean } | – | 400 the id is not a lower-case UUID, the name or a role is empty, or a field its caller must not change (`details.reason` `kept-field`); 403 a role grants rights the caller does not have (`details.reason` `role-beyond-rights`, `details.roles` names each) | beside | no |
+| `authn.listUsers` | List users, each with whether the caller may change it (`_changeable`) | `identity?` | `result` | – | object[] | – | beside | no |
+| `authn.getUser` | One user, with whether the caller may change it (`_changeable`) | `params.id`, `identity?` | `result` | – | { id: string, username: string, roles: string[], active: boolean, createdAt: number, _changeable: boolean, … } | 404 user not found | beside | no |
+| `authn.updateUser` | Rename a user or set their roles (a role change ends their sessions); a caller needs every right of the user and of the roles it adds | `params.id`, `identity?` | `result`, `corrections?` | { username?: string, roles?: string[] } | { id: string, username: string, roles: string[], active: boolean, createdAt: number, _corrected?: object, … } | 400 neither username nor roles given, an empty one, a field its caller must not change (`details.reason` `kept-field`), or a name of more than 200 characters or a role of more than 200 (`details.reason` `too-long`); 403 the user has rights the caller does not have (`details.reason` `account-beyond-rights`), or a role grants rights the caller does not have (`details.reason` `role-beyond-rights`, `details.roles` names each); 404 user not found; 409 another user holds the username, trimmed, in NFC and ignoring letter case (`CONFLICT`, `details.field` `username`), the last active admin would lose the admin permission (`LAST_ADMIN`), or afterwards no active user could give some role to an account (`LAST_GRANTOR`, `details.roles`) | beside | yes |
+| `authn.deleteUser` | Delete a user and their sessions for good; `reassignTo` names the active user their authored history moves to, without it the history is anonymised. A caller needs every right of the user | `identity`, `params.id`, `payload.reassignTo` | `result` | { reassignTo?: string \| null } | { ok: boolean, username: string, reassignTo: object \| null, … } | 400 cannot delete yourself, or a `reassignTo` that is the deleted user, inactive or not a user id; 403 the user has rights the caller does not have (`details.reason` `account-beyond-rights`); 404 user not found, or `reassignTo` names no user; 409 the last active admin cannot be deleted (`LAST_ADMIN`), or afterwards no active user could give some role to an account (`LAST_GRANTOR`, `details.roles`) | beside | yes |
+| `authn.setPassword` | Set another user's password (ends their sessions); one's own password changes only through changePassword. A caller needs every right of the user | `identity?`, `params.id` | `result` | { password: string } | { ok: boolean, … } | 400 password missing or too short, or the caller's own account; 403 the user has rights the caller does not have (`details.reason` `account-beyond-rights`); 404 user not found | beside | no |
 | `authn.changePassword` | Change own password | `identity`, `token?` | `result` | { currentPassword: string, newPassword: string } | { ok: boolean, … } | 400 wrong current password (`details.field` `current`), missing fields, or new one too short; 401 not authenticated | beside | no |
-| `authn.deactivateUser` | Deactivate a user (ends their sessions) | `identity?`, `params.id` | `result` | – | { ok: boolean, … } | 400 cannot deactivate yourself; 404 user not found; 409 the last active admin cannot be deactivated (`LAST_ADMIN`) | beside | yes |
-| `authn.activateUser` | Activate a user | `params.id` | `result` | – | { ok: boolean, … } | 404 user not found | beside | no |
+| `authn.deactivateUser` | Deactivate a user (ends their sessions); a caller needs every right of the user | `identity?`, `params.id` | `result` | – | { ok: boolean, … } | 400 cannot deactivate yourself; 403 the user has rights the caller does not have (`details.reason` `account-beyond-rights`); 404 user not found; 409 the last active admin cannot be deactivated (`LAST_ADMIN`), or afterwards no active user could give some role to an account (`LAST_GRANTOR`, `details.roles`) | beside | yes |
+| `authn.activateUser` | Activate a user; a caller needs every right of the user | `params.id`, `identity?` | `result` | – | { ok: boolean, … } | 403 the user has rights the caller does not have (`details.reason` `account-beyond-rights`); 404 user not found | beside | no |
 | `authn.cleanupSessions` | Remove expired sessions | – | `result` | – | { removed: number, … } | – | beside | no |
-| `authn.endSessions` | End every session of the user in params.id, e.g. after its second factor was reset; the caller's own id is refused | `identity?`, `params.id` | `result` | – | { ok: boolean, … } | 400 the caller's own id | beside | no |
+| `authn.endSessions` | End every session of the user in params.id, e.g. after its second factor was reset; the caller's own id is refused, and a caller needs every right of the user | `identity?`, `params.id` | `result` | – | { ok: boolean, … } | 400 the caller's own id; 403 the user has rights the caller does not have (`details.reason` `account-beyond-rights`) | beside | no |
 | `authn.listSessions` | The caller's own live sessions, newest first: when each began, when it last made a request (null without idleTimeoutSeconds) and which one is the caller's; the id is an opaque handle for authn.endSession, never a token | `identity`, `token` | `result` | – | object[] | 401 not authenticated | beside | no |
 | `authn.endSession` | End one of the caller's own sessions, named by params.id; another user's session answers 404 like an unknown one. Ending the caller's current session also removes the session cookie | `identity`, `token`, `params.id` | `responseHeaders?`, `result` | – | { ok: boolean, current: boolean, … } | 401 not authenticated; 404 the caller has no such session | beside | no |
 | `authn.endOtherSessions` | End every session of the caller but the current one, and answer how many it ended | `identity`, `token` | `result` | – | { ok: boolean, ended: number, … } | 401 not authenticated | beside | no |

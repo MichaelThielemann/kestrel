@@ -190,7 +190,7 @@ interface Site {
 }
 
 async function seed(kestrel: Kestrel): Promise<Site> {
-  const admin = { "x-user-id": String((await call(kestrel, "seedUser", { body: { username: "admin", password: "a long enough password", roles: ["admin"] } })).id) };
+  const admin = { "x-user-id": String((await call(kestrel, "seedUser", { trigger: { kind: "event", name: "seed" }, body: { username: "admin", password: "a long enough password", roles: ["admin"] } })).id) };
   const home = String((await call(kestrel, "seedPage", { body: { title: "Start", slug: "start", body: BODY }, payload: { locale: "de" } })).id);
   await call(kestrel, "seedPageUpdate", { params: { id: home }, body: { title: "Home", body: BODY_EN }, payload: { locale: "en" } });
   const about = String((await call(kestrel, "seedPage", { body: { title: "Über uns", body: [text("plain")] }, payload: { locale: "de" } })).id);
@@ -279,7 +279,7 @@ describe("transfer/default: hidden blocks in an export", () => {
       const { file, archive } = await exportFile(source, admin, { content: ["pages"], ...options });
       expect(lines(archive, "content/pages.jsonl").find((entry) => entry.id === id)?.locales).toMatchObject({ de: { body } });
       const target = await boot();
-      const owner = { "x-user-id": String((await call(target, "seedUser", { body: { username: "owner", password: "a long enough password", roles: ["admin"] } })).id) };
+      const owner = { "x-user-id": String((await call(target, "seedUser", { trigger: { kind: "event", name: "seed" }, body: { username: "owner", password: "a long enough password", roles: ["admin"] } })).id) };
       const { report } = await importFile(target, owner, file, {});
       expect(report.filter((entry) => entry.outcome !== "created" && entry.outcome !== "updated")).toEqual([]);
       expect(await stored(target, "pages", id, "de")).toMatchObject({ body });
@@ -306,7 +306,7 @@ describe("transfer/default: hidden blocks in an export", () => {
     expect(collectionsOf(job.manifest)).toMatchObject({ pages: { hiddenBlocksOmitted: ["body"] }, settings: { hiddenBlocksOmitted: ["footer"] } });
 
     const target = await boot();
-    const owner = { "x-user-id": String((await call(target, "seedUser", { body: { username: "owner", password: "a long enough password", roles: ["admin"] } })).id) };
+    const owner = { "x-user-id": String((await call(target, "seedUser", { trigger: { kind: "event", name: "seed" }, body: { username: "owner", password: "a long enough password", roles: ["admin"] } })).id) };
     const { checked, report } = await importFile(target, owner, file, {});
     expect(checked.hiddenBlocks).toEqual({ pages: 0, settings: 0 });
     expect(report.filter((entry) => entry.outcome !== "created" && entry.outcome !== "updated")).toEqual([]);
@@ -390,7 +390,7 @@ describe("transfer/default: importing a file that lacks hidden blocks", () => {
     const marked = (await exportFile(source, site.admin, { content: ["pages", "settings"], omitHiddenBlocks: true })).file;
     const full = (await exportFile(source, site.admin, { content: ["pages", "settings"] })).file;
     const target = await boot();
-    const owner = { "x-user-id": String((await call(target, "seedUser", { body: { username: "owner", password: "a long enough password", roles: ["admin"] } })).id) };
+    const owner = { "x-user-id": String((await call(target, "seedUser", { trigger: { kind: "event", name: "seed" }, body: { username: "owner", password: "a long enough password", roles: ["admin"] } })).id) };
     await importFile(target, owner, full, {});
     await call(target, "seedPageUpdate", { params: { id: site.about }, body: { title: "Wir" }, payload: { locale: "de" } });
     return { target, site: { ...site, admin: owner }, marked, full };
@@ -469,7 +469,7 @@ describe("transfer/default: an import that drops the hidden blocks of a complete
     const site = await seed(source);
     const full = (await exportFile(source, site.admin, { content: ["pages", "settings"] })).file;
     const target = await boot();
-    const owner = { "x-user-id": String((await call(target, "seedUser", { body: { username: "owner", password: "a long enough password", roles: ["admin"] } })).id) };
+    const owner = { "x-user-id": String((await call(target, "seedUser", { trigger: { kind: "event", name: "seed" }, body: { username: "owner", password: "a long enough password", roles: ["admin"] } })).id) };
     await importFile(target, owner, full, {});
     await call(target, "seedPageUpdate", { params: { id: site.about }, body: { title: "Wir" }, payload: { locale: "de" } });
     return { target, site: { ...site, admin: owner }, full };
@@ -481,7 +481,7 @@ describe("transfer/default: an import that drops the hidden blocks of a complete
     const { file, archive } = await exportFile(source, site.admin, { content: ["pages", "settings"] });
     for (const declared of Object.values(collectionsOf(manifestOf(archive)))) expect(declared).not.toHaveProperty("hiddenBlocksOmitted");
     const target = await boot();
-    const owner = { "x-user-id": String((await call(target, "seedUser", { body: { username: "owner", password: "a long enough password", roles: ["admin"] } })).id) };
+    const owner = { "x-user-id": String((await call(target, "seedUser", { trigger: { kind: "event", name: "seed" }, body: { username: "owner", password: "a long enough password", roles: ["admin"] } })).id) };
     const { checked, report } = await importFile(target, owner, file, {}, "migration", OMIT);
     expect(checked).toMatchObject({ omitHiddenBlocks: true, omittableBlockFields: { pages: ["body"], settings: ["footer"] }, hiddenBlocks: { pages: 0, settings: 0 } });
     expect(report.filter((entry) => entry.outcome !== "created" && entry.outcome !== "updated")).toEqual([]);
@@ -496,7 +496,7 @@ describe("transfer/default: an import that drops the hidden blocks of a complete
     const site = await seed(source);
     const { file } = await exportFile(source, site.admin, { content: ["pages"] });
     const target = await boot();
-    const owner = { "x-user-id": String((await call(target, "seedUser", { body: { username: "owner", password: "a long enough password", roles: ["admin"] } })).id) };
+    const owner = { "x-user-id": String((await call(target, "seedUser", { trigger: { kind: "event", name: "seed" }, body: { username: "owner", password: "a long enough password", roles: ["admin"] } })).id) };
     const { checked } = await importFile(target, owner, file, {}, "migration", { omitHiddenBlocks: false });
     expect(checked).toMatchObject({ omitHiddenBlocks: false, hiddenBlocks: null });
     expect(await stored(target, "pages", site.home, "de")).toMatchObject({ body: BODY });
@@ -530,7 +530,7 @@ describe("transfer/default: an import that drops the hidden blocks of a complete
     const site = await seed(source);
     const { file } = await exportFile(source, site.admin, { content: ["pages", "settings"] });
     const target = await boot(PLAIN);
-    const owner = { "x-user-id": String((await call(target, "seedUser", { body: { username: "owner", password: "a long enough password", roles: ["admin"] } })).id) };
+    const owner = { "x-user-id": String((await call(target, "seedUser", { trigger: { kind: "event", name: "seed" }, body: { username: "owner", password: "a long enough password", roles: ["admin"] } })).id) };
     const id = await stageFile(target, owner, file);
     expect((await call(target, "t.job", { headers: owner, params: { id } })).omittableBlockFields).toEqual({});
     const refused = await target.run("t.check", { trigger: http, headers: owner, params: { id }, body: { mode: "migration", omitHiddenBlocks: true } });
@@ -548,7 +548,7 @@ describe("transfer/default: an import that drops the hidden blocks of a complete
       const full = (await exportFile(source, site.admin, { content: ["pages", "settings"] })).file;
       const file = join(dir, "site.sqlite");
       const before = await boot([EXPORTS[0], PLAIN[1]].filter((route): route is ExportRoute => route !== undefined), file);
-      const owner = { "x-user-id": String((await call(before, "seedUser", { body: { username: "owner", password: "a long enough password", roles: ["admin"] } })).id) };
+      const owner = { "x-user-id": String((await call(before, "seedUser", { trigger: { kind: "event", name: "seed" }, body: { username: "owner", password: "a long enough password", roles: ["admin"] } })).id) };
       await importFile(before, owner, full, {});
       await call(before, "seedPageUpdate", { params: { id: site.home }, body: { title: "Anfang" }, payload: { locale: "de" } });
       await call(before, "seedSettings", { body: { name: "Andere" }, payload: { locale: "de" } });
@@ -589,7 +589,7 @@ describe("transfer/default: an import that drops the hidden blocks of a complete
     ];
     const file = new TextEncoder().encode(JSON.stringify({ manifest, content: { notes: entries } }));
     const target = await boot([...EXPORTS, { pipeline: "exportNotes", read: "listAllNotes", area: "content", collection: "notes", blockFields: ["body"] }]);
-    const owner = { "x-user-id": String((await call(target, "seedUser", { body: { username: "owner", password: "a long enough password", roles: ["admin"] } })).id) };
+    const owner = { "x-user-id": String((await call(target, "seedUser", { trigger: { kind: "event", name: "seed" }, body: { username: "owner", password: "a long enough password", roles: ["admin"] } })).id) };
     const { report } = await importFile(target, owner, file, {}, "migration", OMIT);
     expect(report.some((entry) => entry.passes.includes("relink"))).toBe(true);
     for (const [id, other] of [[first, second], [second, first]] as const) expect(await stored(target, "notes", id, "de")).toMatchObject({ body: VISIBLE, related: other });

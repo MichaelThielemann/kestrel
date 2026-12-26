@@ -1,8 +1,10 @@
 import type { Identity } from "@michaelthielemann/kestrel-contracts/authn";
 import type { Authz, AuthzError } from "@michaelthielemann/kestrel-contracts/authz";
+import type { Rights } from "@michaelthielemann/kestrel-contracts/rights";
 import type { AttachContext, Detach, Manifest, PipelineManifest } from "@michaelthielemann/kestrel";
 import { ok, type Result } from "@michaelthielemann/kestrel/result";
 import { resolveOutputSchema } from "@michaelthielemann/kestrel/schema";
+import { coversFields, coversPermissions, fieldReach, type FieldReach } from "./covers.ts";
 import { anonymousCan, matches, requiredPermissions } from "./permissions.ts";
 import { namedRoles } from "./roleNames.ts";
 import { restrictedReads } from "./reading.ts";
@@ -439,7 +441,7 @@ export function missingPermissionWarnings(config: Config, manifest: Pick<Manifes
   return warnings;
 }
 
-export interface AuthzRoles extends Authz {
+export interface AuthzRoles extends Authz, Rights {
   canAnonymous(permission: string): boolean;
   /** Whether the identity holds at least one role the config defines. */
   hasRole(identity: Identity): boolean;
@@ -451,16 +453,19 @@ export interface AuthzRoles extends Authz {
   attach(kestrel: AttachContext): Detach;
   /** Per booted pipeline: `granted` when the caller passes every `authz.require` step, `denied` when it fails one, `unknown` when the pipeline has none. Without an identity the `anonymous` grants decide, as in `authz.require`; a signed-in caller holds its roles' grants and the `anonymous` ones. */
   describePipelineAccess(identity: Identity | undefined): Record<string, PipelineVerdict>;
+  /** The configured roles `identity` covers as {@link Rights.covers} says, so that it may give them to an account; in config order. */
+  grantableRoles(identity: Identity | undefined): string[];
   /** The configured role names, corrected as {@link namedRoles} says, in config order. */
   listRoles(): string[];
 }
 
-/** `can` grants a permission to a signed-in caller whose roles grant it, and to every signed-in caller when `anonymous` grants it: what an anonymous caller may do, a signed-in one may do too. The role names of `given` count in the form {@link namedRoles} gives them. */
-export function createAuthzRoles(given: Config): AuthzRoles {
+/** `can` grants a permission to a signed-in caller whose roles grant it, and to every signed-in caller when `anonymous` grants it: what an anonymous caller may do, a signed-in one may do too. The role names of `given` count in the form {@link namedRoles} gives them. `covers` counts the fields of the answers the pipelines of `manifest` cut, or of those `attach` gives; before either is known, of every answer a grant names. */
+export function createAuthzRoles(given: Config, manifest?: Pick<Manifest, "pipelines">): AuthzRoles {
   const { config, aliases, warnings } = namedRoles(given);
   const roles = new Map(Object.entries(config.roles));
   const trees = new Map<string, FieldTree>();
   let gates: ReadonlyMap<string, readonly string[]> | undefined;
+  let reach: FieldReach | undefined = manifest === undefined ? undefined : fieldReach(manifest);
 
   const named = (identity: Identity): Identity =>
     aliases.size === 0 ? identity : { ...identity, claims: { ...identity.claims, [config.roleClaim]: rolesOf(identity, config.roleClaim).map((role) => aliases.get(role) ?? role) } };
@@ -469,9 +474,39 @@ export function createAuthzRoles(given: Config): AuthzRoles {
     return anonymousCan(config, permission) || rolesOf(named(identity), config.roleClaim).some((role) => (roles.get(role) ?? []).some((granted) => matches(granted, permission)));
   }
 
+  const grantedTo = (identity: Identity | undefined): string[] => [...config.anonymous, ...(identity === undefined ? [] : rolesOf(named(identity), config.roleClaim).flatMap((role) => roles.get(role) ?? []))];
+
+  function fieldsFor(identity: Identity | undefined, resource: string): "all" | FieldTree | undefined {
+    const paths = fieldSet(config, identity === undefined ? undefined : named(identity), resource);
+    if (paths === "all" || paths === undefined) return paths;
+    const key = JSON.stringify([...paths].sort());
+    let tree = trees.get(key);
+    if (tree === undefined) {
+      tree = fieldTree(paths);
+      trees.set(key, tree);
+    }
+    return tree;
+  }
+
+  function narrowedResources(granted: readonly string[]): string[] {
+    if (reach === undefined) return [...new Set([config.anonymousFields ?? {}, ...Object.values(config.fields ?? {})].flatMap((grants) => Object.keys(grants)))];
+    return [...reach].flatMap(([resource, ways]) => (ways.some((required) => coversPermissions(granted, required)) ? [resource] : []));
+  }
+
+  function coversAll(identity: Identity | undefined, other: Identity): boolean {
+    const wanted = grantedTo(other);
+    return coversPermissions(grantedTo(identity), wanted) && narrowedResources(wanted).every((resource) => coversFields(fieldsFor(identity, resource), fieldsFor(other, resource)));
+  }
+
   return {
     async can(identity, permission): Promise<Result<boolean, AuthzError>> {
       return ok(holds(identity, permission));
+    },
+    async covers(identity, other): Promise<Result<boolean, AuthzError>> {
+      return ok(coversAll(identity, other));
+    },
+    grantableRoles(identity) {
+      return [...roles.keys()].filter((role) => coversAll(identity, { id: "", claims: { [config.roleClaim]: [role] } }));
     },
     canAnonymous(permission) {
       return anonymousCan(config, permission);
@@ -479,30 +514,22 @@ export function createAuthzRoles(given: Config): AuthzRoles {
     hasRole(identity) {
       return rolesOf(named(identity), config.roleClaim).some((role) => roles.has(role));
     },
-    fieldsFor(identity, resource) {
-      const paths = fieldSet(config, identity === undefined ? undefined : named(identity), resource);
-      if (paths === "all" || paths === undefined) return paths;
-      const key = JSON.stringify([...paths].sort());
-      let tree = trees.get(key);
-      if (tree === undefined) {
-        tree = fieldTree(paths);
-        trees.set(key, tree);
-      }
-      return tree;
-    },
+    fieldsFor,
     answersOf(resource) {
       return answersOf(config, resource);
     },
     attach(kestrel) {
-      const manifest = kestrel.describe();
-      const restricted = [restrictedWrites(config, manifest), restrictedReads(config, manifest)];
-      for (const warning of [...warnings, ...missingPermissionWarnings(config, manifest), ...unknownPipelineWarnings(config, manifest), ...restricted.flatMap((found) => found.warnings)]) kestrel.warn?.(warning);
-      assertAnonymousAccess(config, manifest);
-      const problems = [...publicWriteProblems(config, manifest), ...publicWriteRateLimitProblems(config, manifest), ...roleGateProblems(config, manifest), ...fieldGrantProblems(config, manifest), ...restricted.flatMap((found) => found.problems)];
+      const booted = kestrel.describe();
+      const restricted = [restrictedWrites(config, booted), restrictedReads(config, booted)];
+      for (const warning of [...warnings, ...missingPermissionWarnings(config, booted), ...unknownPipelineWarnings(config, booted), ...restricted.flatMap((found) => found.warnings)]) kestrel.warn?.(warning);
+      assertAnonymousAccess(config, booted);
+      const problems = [...publicWriteProblems(config, booted), ...publicWriteRateLimitProblems(config, booted), ...roleGateProblems(config, booted), ...fieldGrantProblems(config, booted), ...restricted.flatMap((found) => found.problems)];
       if (problems.length > 0) throw new Error(problems.join("\n"));
-      gates = new Map(manifest.pipelines.map((p): [string, readonly string[]] => [p.name, requiredPermissions(p)]));
+      gates = new Map(booted.pipelines.map((p): [string, readonly string[]] => [p.name, requiredPermissions(p)]));
+      reach = fieldReach(booted);
       return () => {
         gates = undefined;
+        reach = manifest === undefined ? undefined : fieldReach(manifest);
       };
     },
     describePipelineAccess(identity): Record<string, PipelineVerdict> {

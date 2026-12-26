@@ -37,6 +37,8 @@ export interface RecoveryAnnouncement {
   collection: string;
   /** The event to raise for each open row. */
   event: string;
+  /** The event of one open row, by its id, or `undefined` to leave the row open; `event` for every row when unset. */
+  eventOf?: (id: string) => string | undefined;
   /** The module name that log lines start with. */
   module: string;
   logger: Logger;
@@ -44,7 +46,7 @@ export interface RecoveryAnnouncement {
 
 const SETTLE_WAIT_MS = 1000;
 
-async function sendOpenRows({ db, events, accounts, collection, event, module, logger }: RecoveryAnnouncement): Promise<void> {
+async function sendOpenRows({ db, events, accounts, collection, event, eventOf = () => event, module, logger }: RecoveryAnnouncement): Promise<void> {
   const later = "the next start tries again";
   const open = await db.findMany<RecoveryEventRow>(collection, { announced: false }, { sort: { appliedAt: "asc" } });
   if (isErr(open)) {
@@ -64,15 +66,16 @@ async function sendOpenRows({ db, events, accounts, collection, event, module, l
       if (isErr(dropped)) logWarn(logger, `${module}: could not clear the recovery of a deleted account; ${later}`, errorData(dropped.error));
       continue;
     }
-    if (events === undefined) continue;
+    const raised = eventOf(row.id);
+    if (events === undefined || raised === undefined) continue;
     try {
-      await events.emit(event, { eventId: row.eventId, event, at: row.appliedAt, identity: { id: "recovery" }, params: {}, id: row.userId, ip: null });
+      await events.emit(raised, { eventId: row.eventId, event: raised, at: row.appliedAt, identity: { id: "recovery" }, params: {}, id: row.userId, ip: null });
     } catch (error) {
-      logWarn(logger, `${module}: the ${event} event of a recovery could not be sent; ${later}`, { userId: row.userId, ...errorData(error) });
+      logWarn(logger, `${module}: the ${raised} event of a recovery could not be sent; ${later}`, { userId: row.userId, ...errorData(error) });
       continue;
     }
     const marked = await db.updateOne<RecoveryEventRow>(collection, row.id, { announced: true, userId: null });
-    if (isErr(marked)) logWarn(logger, `${module}: sent the ${event} event of a recovery but could not record that; ${later}`, { userId: row.userId, ...errorData(marked.error) });
+    if (isErr(marked)) logWarn(logger, `${module}: sent the ${raised} event of a recovery but could not record that; ${later}`, { userId: row.userId, ...errorData(marked.error) });
   }
 }
 

@@ -404,7 +404,7 @@ Rendering a control means checking the pipeline it calls, not hardcoding role na
 patterns client-side.
 
 The instance's configured role names are a separate, narrower fact: `authz.listRoles` writes
-`result.roles` (config order). The role table itself is gated like any other admin data — put
+`result.roles` (config order) and `result.grantableRoles`, those of them the caller may give to an account. The role table itself is gated like any other admin data — put
 `authz.listRoles` behind whatever permission a deployment already uses for user management
 (`examples/minimal` uses `authz.require:users.manage`), not behind bare `authn.requireUser`.
 

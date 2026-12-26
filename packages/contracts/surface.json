@@ -1,6 +1,14 @@
 {
   "typescript": "5.9.3",
   "entries": {
+    "accounts.contract.test.ts": {
+      "hash": "d7c3575fd73b6e24bab6180373c5880b780512e13fac443042416ec817c73390",
+      "addedIn": "Unreleased"
+    },
+    "accounts.ts": {
+      "hash": "fcd2c193bb616e98f565fa151cc080eb8b77cf981b764391c1e36eaaa6bb9a87",
+      "addedIn": "Unreleased"
+    },
     "atomic.contract.test.ts": {
       "hash": "596c1b8e2e97751cc96bd2521b765aaf40203503aa3516948234ad1758cff70a",
       "addedIn": "6.0.1"
@@ -191,6 +199,14 @@
     "revisions.ts": {
       "hash": "1f99d56125fb53ed82e2aab95dd8113a2c9e2e0281b1eea17fddc353d804e99d",
       "addedIn": "6.0.1"
+    },
+    "rights.contract.test.ts": {
+      "hash": "f39978faaf6fcb4f907bf7ece0859e3edbad059af9ef60da084d7f1917e7ce81",
+      "addedIn": "Unreleased"
+    },
+    "rights.ts": {
+      "hash": "930c6fb3065a71e4347a4af26b08616702a5f0ca17de252c5a9273b158cb1158",
+      "addedIn": "Unreleased"
     },
     "searchedFields.ts": {
       "hash": "e7fb7d49003e16af0b3ea5205bed530c7f3617e032e4edf1891281dced89fc39",
