@@ -95,9 +95,12 @@ The mark in a schema cleans nothing by itself, the step does, and only where a v
 where the schema has a text passes the cleaning as it was sent, and only `validate.check` refuses it. The boot therefore
 refuses a pipeline that stores a field with `format: "html"` in its schema unless both run before the step that writes:
 
-- `validate.sanitize:<type>.<field>` or, for a field that is one text, `validate.sanitizeHtml:<field>`;
-- `validate.check:<type>.<field>`, in front of the cleaning or behind it, best both. A field that is one text needs none when the
-  step that writes takes a string only, as `content-default` does for every field type but `json`.
+- `validate.sanitize:<type>.<field>` or, where the schema or the step that writes takes a text only, `validate.sanitizeHtml:<field>`;
+- `validate.check:<type>.<field>`, in front of the cleaning or behind it, best both. None is needed when the step that writes
+  takes a text only, as `content-default` does for every field type but `json`, and refuses the rest itself: `validate.sanitizeHtml`
+  cleans every text, and so does `validate.sanitize` when the schema marks the text itself. So a `richtext` field that a form
+  shows as an object or a text, `anyOf: [{ type: "object", … }, { type: "string", format: "html" }]`, needs one of the two and no
+  check. A working copy stores the field as it was sent, an object included: `revisions.saveCopy` needs `validate.sanitize` and the check.
 
 The message names the collection, the field, the pipeline, the steps to add and their place:
 

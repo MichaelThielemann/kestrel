@@ -178,6 +178,22 @@ describe("a pipeline that stores a field marked as HTML without validate.sanitiz
     await kestrel.stop();
   });
 
+  it("starts for a rich text cleaned as a whole whose schema allows an object as well, and stores a clean text and no object", async () => {
+    const schema = { anyOf: [{ type: "object", properties: { text: html } }, html] };
+    for (const cleaning of ["validate.sanitizeHtml:body", "validate.sanitize:notes.body"]) {
+      const steps = { createNote: [cleaning, "content.create:notes"], importNote: [cleaning, "content.createWithId:notes"], updateNote: [cleaning, { atomic: ["content.update:notes"] }] };
+      expect(await findings({ steps, schema, body: "richtext" })).toEqual([]);
+      const kestrel = await bootWith({ steps, schema, body: "richtext" });
+      const trigger = { kind: "http" as const, name: "test" };
+      const id = "0a0a0a0a-0000-4000-8000-00000000000a";
+      expect((await kestrel.run("importNote", { trigger, params: { id }, body: { body: EVIL } })).result).toMatchObject({ body: CLEAN });
+      for (const sent of [{ text: EVIL }, [EVIL]]) for (const pipeline of ["createNote", "importNote", "updateNote"]) expect((await kestrel.run(pipeline, { trigger, params: { id }, body: { body: sent } })).status, pipeline).toBe(400);
+      expect(await storedBody(kestrel, EVIL)).toBe(CLEAN);
+      await kestrel.stop();
+      expect(await refusal({ steps: { createNote: ["validate.sanitizeHtml:body", "content.create:notes"] }, schema })).toContain('pipeline "createNote" runs content.create:notes');
+    }
+  });
+
   it("does not count validate.sanitizeHtml for HTML inside a value", async () => {
     expect(await refusal({ steps: { createNote: ["validate.check:notes.body", "validate.sanitizeHtml:body", "content.create:notes"] }, schema: { type: "object", properties: { text: html } } })).toContain('pipeline "createNote" runs content.create:notes');
   });
@@ -212,6 +228,9 @@ describe("a pipeline whose declarations do not say whether the field is cleaned"
     expect(found.map(({ check, pipeline }) => [check, pipeline])).toEqual([["html-not-cleaned", "saveNote"]]);
     expect(found[0]?.message).toContain("revisions.saveCopy:notes");
     expect(found[0]?.message).toContain("preview");
+    const schema = { anyOf: [{ type: "object", properties: { text: html } }, html] };
+    const whole = await findings({ steps: { saveNote: ["validate.sanitizeHtml:body", "revisions.saveCopy:notes"] }, schema, body: "richtext" });
+    expect(whole.map(({ check, pipeline }) => [check, pipeline])).toEqual([["html-not-cleaned", "saveNote"]]);
   });
 });
 

@@ -4,12 +4,14 @@ import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 import { stepTargetOf } from "@michaelthielemann/kestrel-contracts/helpers/jobs.pipelines";
 import { isSchemaNode, type SchemaNode } from "@michaelthielemann/kestrel-contracts/helpers/json-schema";
 import { HTML_MARK } from "@michaelthielemann/kestrel-contracts/helpers/schema-marks";
-import { schemaWalk } from "@michaelthielemann/kestrel-contracts/helpers/schema-walk";
+import { schemaWalk, type SchemaWalk } from "@michaelthielemann/kestrel-contracts/helpers/schema-walk";
 import { matchesPattern } from "./patterns.ts";
 
 const MODULE = "validate/jsonschema";
 const KESTREL_PACKAGE = "@michaelthielemann/kestrel-";
 const CHECK = "validate.check";
+const CLEAN = "validate.sanitize";
+const CLEAN_TEXT = "validate.sanitizeHtml";
 const LOAD_TRASH = "content.loadTrash";
 const PAYLOAD = "the payload";
 
@@ -19,8 +21,10 @@ export interface HtmlField {
   target: string;
   type: string;
   field: string;
-  /** Whether the value itself is the HTML text, so that `validate.sanitizeHtml:<field>` cleans it as well. */
+  /** Whether the schema takes nothing but a text. */
   text: boolean;
+  /** Whether `validate.sanitize` cleans the value whenever it is a text; false when the mark stands only inside an object or a list. */
+  cleansText: boolean;
 }
 
 /** The part of a manifest {@link uncleanedWrites} reads. */
@@ -50,12 +54,22 @@ function isText({ type, anyOf }: SchemaNode): boolean {
   return type === "string" || (Array.isArray(type) && type.includes("string") && type.every((one) => one === "string" || one === "null"));
 }
 
+function cleansText(walk: SchemaWalk): boolean {
+  let isMarked = false;
+  walk.mapStrings("", (text, judges) => {
+    isMarked = judges.some((judge) => judge.some(HTML_MARK.marks));
+    return text;
+  });
+  return isMarked;
+}
+
 /** The fields among `schemas`, keyed by `<type>.<field>`, whose schema marks HTML anywhere. */
 export function htmlFields(schemas: Iterable<readonly [target: string, schema: SchemaNode]>): HtmlField[] {
   return [...schemas].flatMap(([target, schema]) => {
-    if (!schemaWalk(schema, matchesPattern).nodes().some(({ node }) => HTML_MARK.marks(node))) return [];
+    const walk = schemaWalk(schema, matchesPattern);
+    if (!walk.nodes().some(({ node }) => HTML_MARK.marks(node))) return [];
     const dot = target.indexOf(".");
-    return [{ target, type: target.slice(0, dot), field: target.slice(dot + 1), text: isText(schema) }];
+    return [{ target, type: target.slice(0, dot), field: target.slice(dot + 1), text: isText(schema), cleansText: cleansText(walk) }];
   });
 }
 
@@ -66,10 +80,18 @@ export function fieldText({ type, field }: Pick<HtmlField, "type" | "field">): s
 
 const declares = (step: PipelineStepManifest, ...paths: string[]): boolean => step.description.writes.some((write) => paths.includes(write));
 
-function cleans(step: PipelineStepManifest, { target, field, text }: HtmlField): boolean {
-  const [name, arg] = [step.name, stepTargetOf(step.spec)];
-  return (name === "validate.sanitize" && arg === target) || (text && name === "validate.sanitizeHtml" && arg === field);
+function takesText({ description }: PipelineStepManifest, { field }: HtmlField): boolean {
+  const properties = description.input?.properties;
+  const declared: unknown = isRecord(properties) && Object.hasOwn(properties, field) ? properties[field] : undefined;
+  return isSchemaNode(declared) && isText(declared);
 }
+
+function cleans(step: PipelineStepManifest, write: PipelineStepManifest, html: HtmlField): boolean {
+  const arg = stepTargetOf(step.spec);
+  return (step.name === CLEAN && arg === html.target) || (step.name === CLEAN_TEXT && arg === html.field && (html.text || takesText(write, html)));
+}
+
+const cleansWhatIsTaken = (step: PipelineStepManifest, write: PipelineStepManifest, html: HtmlField): boolean => takesText(write, html) && cleans(step, write, html) && (step.name === CLEAN_TEXT || html.cleansText);
 
 const checks = (step: PipelineStepManifest, { target }: HtmlField): boolean => step.name === CHECK && stepTargetOf(step.spec) === target;
 
@@ -92,12 +114,6 @@ function accepts(step: PipelineStepManifest, { type, field }: HtmlField, content
   const properties = input?.properties;
   if (typeof properties === "object" && properties !== null && Object.hasOwn(properties, field)) return content ? "yes" : "open";
   return input?.additionalProperties === false ? "no" : "open";
-}
-
-function declaresText(write: PipelineStepManifest, { field, text }: HtmlField): boolean {
-  const properties = write.description.input?.properties;
-  const declared: unknown = isRecord(properties) && Object.hasOwn(properties, field) ? properties[field] : undefined;
-  return text && isSchemaNode(declared) && isText(declared);
 }
 
 function carriesNoEntry({ name }: PipelineManifest, ahead: readonly PipelineStepManifest[], html: HtmlField, kestrel: ReadonlySet<string>, { modules, triggers }: WritingManifest): boolean {
@@ -138,6 +154,8 @@ function checkSpec({ ahead, html }: Judged): string {
   return `${CHECK}:${html.target}${isRestore ? "?origin=trash" : ""}`;
 }
 
+const cleaningSpec = ({ write, html }: Judged): string => (takesText(write, html) && !html.cleansText ? `${CLEAN_TEXT}:${html.field}` : `${CLEAN}:${html.target}`);
+
 function ownWriterOf({ ahead, html, kestrel }: Judged): { step: PipelineStepManifest; written: string } | undefined {
   return ahead.flatMap((step) => {
     const written = rewrittenBy(step, html, kestrel);
@@ -147,8 +165,8 @@ function ownWriterOf({ ahead, html, kestrel }: Judged): { step: PipelineStepMani
 
 function cleaningAdvice(judged: Judged, checked: PipelineStepManifest | undefined, entry: PipelineStepManifest | undefined): Pick<Verdict, "hint" | "inGroup"> {
   const { write, html } = judged;
-  const [check, clean, behind] = [checkSpec(judged), `validate.sanitize:${html.target}`, checked ?? entry];
-  const steps = checked !== undefined ? [clean, check] : declaresText(write, html) ? [clean] : [check, clean, check];
+  const [check, clean, behind] = [checkSpec(judged), cleaningSpec(judged), checked ?? entry];
+  const steps = checked !== undefined ? [clean, check] : takesText(write, html) ? [clean] : [check, clean, check];
   return { hint: `add ${listed(steps)} ${placeFor(behind, write)}`, inGroup: behind?.atomic !== undefined && behind.atomic === write.atomic };
 }
 
@@ -167,7 +185,7 @@ function uncheckedWrite(judged: Judged, cleaning: PipelineStepManifest, tooEarly
 
 function uncleanWrite(judged: Judged, advice: Pick<Verdict, "hint" | "inGroup">): Verdict {
   const { pipeline, write, html, isOpen } = judged;
-  const clean = `validate.sanitize:${html.target}`;
+  const clean = cleaningSpec(judged);
   const stores = `pipeline "${pipeline.name}" runs ${write.spec}, which stores ${fieldText(html)}, without ${clean} before it`;
   const own = ownWriterOf(judged);
   if (own !== undefined) {
@@ -197,23 +215,24 @@ function judge(judged: Judged): Verdict | null {
   const { pipeline, ahead, write, html, kestrel } = judged;
   const broughtAt = lastOf(ahead, (step) => rewrittenBy(step, html, kestrel) !== undefined);
   const checkedAt = lastOf(ahead, (step) => checks(step, html));
-  const cleanedAt = lastOf(ahead, (step) => cleans(step, html));
+  const cleanedAt = lastOf(ahead, (step) => cleans(step, write, html));
   const [entry, check, cleaning] = [ahead[broughtAt], ahead[checkedAt], ahead[cleanedAt]];
   const again = entry === undefined ? "" : `${entry.spec} writes ${rewrittenBy(entry, html, kestrel)} again`;
   const isChecked = checkedAt > broughtAt;
   const advice = cleaningAdvice(judged, isChecked ? check : undefined, entry);
   if (cleaning === undefined) return uncleanWrite(judged, advice);
   if (cleanedAt < broughtAt) return { ...advice, certain: false, message: `pipeline "${pipeline.name}" cleans ${fieldText(html)} with ${cleaning.spec}, but ${again} behind it, so ${write.spec} may store HTML that was not cleaned` };
-  if (isChecked || declaresText(write, html)) return null;
+  if (isChecked || ahead.slice(broughtAt + 1).some((step) => cleansWhatIsTaken(step, write, html))) return null;
   return uncheckedWrite(judged, cleaning, check === undefined ? undefined : `runs ${check.spec} too early, since ${again} behind it`);
 }
 
 /**
  * Every step that stores one of `fields` in a pipeline that does not check and clean it before, judged from what the steps
- * declare. A field is clean when `validate.sanitize:<type>.<field>` or, for a field that is one text,
- * `validate.sanitizeHtml:<field>` stands before the write, and `validate.check:<type>.<field>` before or behind it: the
- * cleaning leaves a value of another shape than the schema has as it is, and only the check refuses it. No check is needed
- * for a field that is one text when the write declares it as a string in its `input`.
+ * declare. A field is clean when `validate.sanitize:<type>.<field>` or, where the schema or the `input` of the write takes a
+ * text only, `validate.sanitizeHtml:<field>` stands before the write, and `validate.check:<type>.<field>` before or behind
+ * it: the cleaning leaves a value of another shape than the schema has as it is, and only the check refuses it. No check is
+ * needed when the write declares the field as a text in its `input` and the cleaning reaches every text: always with
+ * `validate.sanitizeHtml`, and with `validate.sanitize` where {@link HtmlField.cleansText} holds.
  *
  * It is certain when a step of a `content@1` provider names the field in its `input` and one of the two is missing. It is
  * not certain when another step before it declares that it writes the field or a part of it, when a step behind them writes

@@ -45,11 +45,11 @@ describe("htmlFields", () => {
       ["notes.title", { type: "string" }],
     ];
     expect(htmlFields(schemas)).toEqual([
-      { target: "notes.body", type: "notes", field: "body", text: false },
-      { target: "notes.teaser", type: "notes", field: "teaser", text: true },
-      { target: "notes.either", type: "notes", field: "either", text: false },
-      { target: "notes.nullable", type: "notes", field: "nullable", text: true },
-      { target: "notes.union", type: "notes", field: "union", text: false },
+      { target: "notes.body", type: "notes", field: "body", text: false, cleansText: false },
+      { target: "notes.teaser", type: "notes", field: "teaser", text: true, cleansText: true },
+      { target: "notes.either", type: "notes", field: "either", text: false, cleansText: true },
+      { target: "notes.nullable", type: "notes", field: "nullable", text: true, cleansText: true },
+      { target: "notes.union", type: "notes", field: "union", text: false, cleansText: true },
     ]);
   });
 });
@@ -86,6 +86,30 @@ describe("uncleanedWrites", () => {
     }
     const inside = store({ type: "object", properties: { body: { type: "string" } }, additionalProperties: false });
     expect(certainty(found([clean, inside]))).toEqual([["content.create:notes", true]]);
+  });
+
+  it("goes by what the write takes: a text cleaned as a whole is clean whatever else the schema allows, a value stored as it comes is not", () => {
+    const block = { type: "object", properties: { text: html } };
+    const either = htmlFields([["notes.body", { anyOf: [block, { type: ["string", "null"], format: "html" }] }]]);
+    const plain = htmlFields([["notes.body", { anyOf: [block, { type: "string" }] }]]);
+    const whole = step("validate.sanitizeHtml:body", "validate/jsonschema", { writes: ["payload.body?"], input: anything });
+    const of = (list: typeof fields, body: Record<string, unknown>, ...steps: PipelineStepManifest[]) => uncleanedWrites(list, { modules, pipelines: [{ name: "write", steps: [...steps, store({ type: "object", properties: { body }, additionalProperties: false })] }], triggers: { http: [], events: [], crons: [] } });
+    const text = { type: ["string", "null"] };
+    for (const list of [either, plain]) {
+      expect(of(list, text, whole)).toEqual([]);
+      expect(of(list, text, whole, clean)).toEqual([]);
+      expect(of(list, text, check, whole)).toEqual([]);
+      expect(certainty(of(list, text, check))).toEqual([["content.create:notes", true]]);
+      expect(certainty(of(list, text, whole, load))).toEqual([["content.create:notes", false]]);
+      for (const steps of [[whole], [check, whole], [check, whole, check]]) expect(certainty(of(list, {}, ...steps))).toEqual([["content.create:notes", true]]);
+      expect(certainty(of(list, { type: ["string", "object"] }, whole))).toEqual([["content.create:notes", true]]);
+    }
+    expect(of(either, text, clean)).toEqual([]);
+    expect(certainty(of(plain, text, clean))).toEqual([["content.create:notes", true]]);
+    const advice = (list: typeof fields, body: Record<string, unknown>) => of(list, body)[0]?.hint.split(", or, ")[0];
+    expect(advice(either, text)).toBe("add validate.sanitize:notes.body in front of content.create:notes");
+    expect(advice(plain, text)).toBe("add validate.sanitizeHtml:body in front of content.create:notes");
+    expect(advice(plain, {})).toBe("add validate.check:notes.body, validate.sanitize:notes.body and validate.check:notes.body in front of content.create:notes");
   });
 
   it("does not take a validate.check that corrects the field for one that cleans it, nor for one that writes HTML behind the cleaning", () => {
