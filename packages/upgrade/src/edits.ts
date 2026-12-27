@@ -13,6 +13,7 @@ import {
   stringValue,
   walk,
   type AstNode,
+  loadedSpecifier,
 } from "./ast.ts";
 
 function isArray(node: AstNode | undefined): node is AstNode {
@@ -1121,15 +1122,10 @@ export function unsplittableMovedImportSpans(
     const sourceNode = node.source;
     if (isAstNode(sourceNode) && stringValue(sourceNode) === from) spans.push(span(node));
   }
-  for (const node of findAll(root, "CallExpression")) {
-    const callee = node.callee;
-    const isDynamicImport = isAstNode(callee) && callee.type === "Import";
-    const isRequire = isAstNode(callee) && callee.type === "Identifier" && callee.name === "require";
-    if (!isDynamicImport && !isRequire) continue;
-    const args: unknown[] = Array.isArray(node.arguments) ? node.arguments : [];
-    const arg = args[0];
-    if (isAstNode(arg) && stringValue(arg) === from) spans.push(span(node));
-  }
+  walk(root, (node) => {
+    const specifier = loadedSpecifier(node);
+    if (isAstNode(specifier) && stringValue(specifier) === from) spans.push(span(node));
+  });
   return spans;
 }
 

@@ -62,7 +62,7 @@ const OVER_LIMIT: Readonly<Record<string, number>> = {
   "packages/transfer-default/plan.ts": 772,
   "packages/upgrade/src/cli-run.ts": 1385,
   "packages/upgrade/src/data.ts": 705,
-  "packages/upgrade/src/edits.ts": 1176,
+  "packages/upgrade/src/edits.ts": 1172,
   "packages/validate-jsonschema/impl.ts": 709,
   "packages/workflow-default/impl.ts": 814,
   "packages/workflow-default/module.ts": 680,

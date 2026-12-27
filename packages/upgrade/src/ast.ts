@@ -111,6 +111,15 @@ export function literalStringSpans(source: string, value: string): Array<{ start
   return spans;
 }
 
+/** The specifier a dynamic `import(…)` or a `require(…)` call loads; `undefined` for any other node. */
+export function loadedSpecifier(node: AstNode): unknown {
+  if (node.type === "ImportExpression") return node.source;
+  if (node.type !== "CallExpression") return undefined;
+  const callee = node.callee;
+  if (!isAstNode(callee) || callee.type !== "Identifier" || callee.name !== "require") return undefined;
+  return Array.isArray(node.arguments) ? node.arguments[0] : undefined;
+}
+
 function moduleSpecifierSpan(node: AstNode, packageName: string): { start: number; end: number } | undefined {
   const span = (specifier: unknown): { start: number; end: number } | undefined => {
     if (!isAstNode(specifier) || specifier.start === null || specifier.end === null) return undefined;
@@ -122,14 +131,7 @@ function moduleSpecifierSpan(node: AstNode, packageName: string): { start: numbe
     node.type === "ExportAllDeclaration"
   )
     return span(node.source);
-  if (node.type === "CallExpression") {
-    const callee = node.callee;
-    const args: unknown[] = Array.isArray(node.arguments) ? node.arguments : [];
-    const isDynamicImport = isAstNode(callee) && callee.type === "Import";
-    const isRequire = isAstNode(callee) && callee.type === "Identifier" && callee.name === "require";
-    if (isDynamicImport || isRequire) return span(args[0]);
-  }
-  return undefined;
+  return span(loadedSpecifier(node));
 }
 
 /**

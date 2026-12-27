@@ -2453,6 +2453,8 @@ section and later are checked against the rule reference.
 
 ### Changed
 
+- `kestrel-upgrade` parses with `@babel/parser` 8, which runs on Node 22.18 or newer in the 22 line and on Node
+  24.11 or newer.
 - `examples/minimal`: the JSON Schemas mark the `path` of a navigation entry and the `url`, `email`, `tel` and `hash` of a
   hero's link with `x-kestrel-address`, so `PUT /settings` and the writes of a page store them without control characters
   and without white space at their edges and name that in `_corrected`. A navigation entry whose `path` is white space
