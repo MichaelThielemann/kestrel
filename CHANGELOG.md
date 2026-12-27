@@ -148,6 +148,11 @@ section and later are checked against the rule reference.
 
 ### Breaking
 
+- `kestrel-upgrade` parses with `@babel/parser` 8. `kestrel-upgrade` and `kestrel-cli` run on Node 22.18 or newer in the
+  22 line and on Node 24.11 or newer (`^22.18.0 || >=24.11.0`), no longer on Node 23 or 24.0 to 24.10. In an upgrade
+  rule of your own that reads the tree of `parseTs`, `walk` or `findAll`, a dynamic `import()` is an
+  `ImportExpression` with the specifier in `source`, no longer a `CallExpression` whose callee is `Import`.
+  Upgrade rule: none, by hand
 - `references-default`: the refusal of `references.guard` and `guardAll` and the answers of `referrers` and `referrersMany` name only the
   documents the caller may read. `total` is the number of all of them and `hidden` of those left out; `details.reason` of the refusal is `referenced`.
   See `docs/upgrading.md` § Deleting what is used.
@@ -2453,8 +2458,6 @@ section and later are checked against the rule reference.
 
 ### Changed
 
-- `kestrel-upgrade` parses with `@babel/parser` 8, which runs on Node 22.18 or newer in the 22 line and on Node
-  24.11 or newer.
 - `examples/minimal`: the JSON Schemas mark the `path` of a navigation entry and the `url`, `email`, `tel` and `hash` of a
   hero's link with `x-kestrel-address`, so `PUT /settings` and the writes of a page store them without control characters
   and without white space at their edges and name that in `_corrected`. A navigation entry whose `path` is white space

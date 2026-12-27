@@ -3,7 +3,7 @@
 From an empty folder to a running instance with a login, a content type and one step you wrote
 yourself. Everything here is a consumer project: Kestrel is installed from npm, nothing is cloned.
 
-Requires Node 22.18 or newer (`node:sqlite`, and unflagged type stripping) and pnpm. Config,
+Requires Node 22.18 or newer in the 22 line, or 24.11 or newer (`node:sqlite`, and unflagged type stripping) and pnpm. Config,
 pipeline and module files are TypeScript and are loaded by Node's built-in type stripping —
 there is no build step.
 

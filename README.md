@@ -93,7 +93,7 @@ tarballs through its package manager's `overrides`.
 
 ## Develop this repository
 
-Requires Node 22.18 or newer (`node:sqlite`, and unflagged type stripping for loading `.ts`
+Requires Node 22.18 or newer in the 22 line, or 24.11 or newer (`node:sqlite`, and unflagged type stripping for loading `.ts`
 config/pipeline files) and pnpm 11 (`corepack enable`).
 
 ```

@@ -3476,4 +3476,5 @@ writes edits with, so it never needs a second copy of this engine's own edit mac
   `propertyKeyName`, `propertyKeyNode`, `isAstNode`, `isArrayExpression`, `arrayElements`, `span`,
   `stringValue`, and the `AstNode` type — the AST reading primitives `locateSteps` and
   `locateModelFields` are written with; a babel AST node read generically (`type`, `start`, `end`),
-  never depending on a more specific shape.
+  never depending on a more specific shape. The tree is the one of `@babel/parser` 8: a dynamic `import()` is an
+  `ImportExpression` with the specifier in `source`, not a `CallExpression` with a callee `Import`.
