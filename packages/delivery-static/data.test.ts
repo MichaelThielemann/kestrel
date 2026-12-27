@@ -460,7 +460,7 @@ describe("what a data file holds", () => {
     expect(await h.everywhere()).not.toContain(draft);
   });
 
-  it("resolves the links in rich text as a page does, and breaks one to a draft or to a type without pages", async () => {
+  it("resolves the links in rich text as a page does, and leaves only the text of one to a draft or to a type without pages", async () => {
     const h = await harness({ config: { types: { pages: {} } }, collections: { team: { ...team, fields: ["name", "bio"] } } });
     const live = await h.page("pages", { slug: "kontakt" });
     const draft = await h.page("pages", { slug: "geheim", status: "draft" });
@@ -468,7 +468,7 @@ describe("what a data file holds", () => {
     const link = (type: string, id: string): string => `<a href="kestrel:${type}:${id}">x</a>`;
     await h.member({ name: "Anna", bio: `<p>${link("pages", live)}${link("pages", draft)}${link("blog", undelivered)}</p>` });
     expectOk(await h.delivery.exportData());
-    expect(h.items("team")[0]?.bio).toBe(`<p><a href="/kontakt">x</a><a href="#" data-kestrel-broken="pages:${draft}">x</a><a href="#" data-kestrel-broken="blog:${undelivered}">x</a></p>`);
+    expect(h.items("team")[0]?.bio).toBe(`<p><a href="/kontakt">x</a>xx</p>`);
     expect(await h.everywhere()).not.toContain("geheim");
   });
 
@@ -481,7 +481,7 @@ describe("what a data file holds", () => {
     const draft = await h.page("pages", { slug: "geheime-seite", status: "draft" });
     await h.member({ name: "Anna", bio: `<a href="kestrel:events:${shown}">1</a><a href="kestrel:pages:${page}">2</a><a href="kestrel:events:${hidden}">3</a><a href="kestrel:pages:${draft}">4</a>` });
     expectOk(await h.delivery.exportData());
-    expect(h.items("team")[0]?.bio).toBe(`<a href="/fest">1</a><a href="/seite">2</a><a href="#" data-kestrel-broken="events:${hidden}">3</a><a href="#" data-kestrel-broken="pages:${draft}">4</a>`);
+    expect(h.items("team")[0]?.bio).toBe(`<a href="/fest">1</a><a href="/seite">2</a>34`);
   });
 
   it("fills an empty field from the default language only with fallback and only while the entry is public there, and names it in _lang", async () => {

@@ -5,6 +5,7 @@ import { collectInternalRefs } from "@michaelthielemann/kestrel-contracts/helper
 import type { Filter } from "@michaelthielemann/kestrel-contracts/query";
 import type { Site, SiteRules } from "@michaelthielemann/kestrel-contracts/site";
 import { observeReads, unobserved, type ObservedRead } from "@michaelthielemann/kestrel/reads";
+import { withoutBrokenLinks } from "./broken-links.ts";
 import { DATA_FORMAT_VERSION, type DataItem, type DataMedia, type DataValue } from "./data-format.ts";
 import type { ReadMedia } from "./datamedia.ts";
 import { cutJson, plainCopy, type CollectionPlan, type DataSource, type FieldPlan } from "./dataplan.ts";
@@ -232,7 +233,10 @@ export function createDataItems(deps: DataItemsDeps): ReadItems {
           return typeof html === "string" ? html.replaceAll(MASKED, "kestrel:") : null;
         });
       }
-      for (const [index, link] of chunk.entries()) link.set(texts[index] ?? null);
+      for (const [index, link] of chunk.entries()) {
+        const html = texts[index] ?? null;
+        link.set(html === null ? null : withoutBrokenLinks(html));
+      }
       await nextTurn();
     }
     return ok(reads);

@@ -1822,6 +1822,7 @@ section and later are checked against the rule reference.
   another process on the same database wrote late, with an older configuration or from older entries, also when it was
   closed in the middle of the write. The new step `delivery.readData`
   answers `GET /_data/:collection/:file` from the stored documents, and `delivery.readStaleStatus` gains `exports.data`.
+  A link in rich text to something that is not published stands there as its text alone, without the id.
   `@michaelthielemann/kestrel-delivery-static/data-format` exports the types of the files, and `publishedDataFields` of
   its `./impl` names the published paths per collection in the notation of `anonymousFields`, for a composition that
   grants field rights: the module compares nothing with them.

@@ -678,7 +678,7 @@ required localized fields the locale lacks. Its id is always written; status, ti
 |---|---|
 | text, slug, enum, number, boolean | the stored value, `null` when empty |
 | date | milliseconds |
-| rich text | the stored HTML with its internal links resolved by `site@1`; a link to something that is not published, or to a type this module does not deliver, is broken as on a page (`href="#" data-kestrel-broken="…"`) |
+| rich text | the stored HTML with its internal links resolved by `site@1`; a link to something that is not published, or to a type this module does not deliver, is replaced by its content, so the public file names no id of it |
 | json | the members named as in a field grant, `openingHours[].day` or `address.city`, and `tags[]` for a list of plain values. A member that holds an object or a list where a plain value is named is left out, with one warning in the log. **`{ whole: "openingHours" }` publishes everything in the field, also members that are added to it later.** An internal reference inside json stays as it is stored |
 | a reference to a listed collection | `{ id }` and the fields named as `department.name`, one level deep; `null` unless that entry is in the file of its own collection in this locale |
 | a reference to a page | the same with `_path`; a page type need not be listed for `{ id, _path }` alone |
