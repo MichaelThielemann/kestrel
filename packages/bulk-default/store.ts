@@ -178,6 +178,8 @@ export interface EntryRow extends EntryState {
   undeclared?: EntryUndeclared | null;
   /** The choices that came back as another one, since the site no longer offers what the entry held; `null` while none did. */
   replaced?: ReplacedChoice[] | null;
+  /** What the request agreed to for this entry alone, as the query its run gets; `null` when nothing. */
+  consent?: Record<string, string> | null;
 }
 
 /** The schema of {@link ENTRIES} this release reads and writes: no title and no time. */
@@ -202,6 +204,7 @@ export const ENTRIES_SCHEMA: Schema = {
   unoffered: "json",
   undeclared: "json",
   replaced: "json",
+  consent: "json",
 };
 
 /** The secondary indexes of {@link ENTRIES}. */

@@ -2,6 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { failure, type KestrelError } from "@michaelthielemann/kestrel/errors";
 import { err, isErr, ok, type Result } from "@michaelthielemann/kestrel/result";
 import { DROP_UNDECLARED } from "@michaelthielemann/kestrel-contracts/helpers/declared";
+import { BREAK_ADDRESSES, BREAK_REFERENCES } from "@michaelthielemann/kestrel-contracts/helpers/deleteRefusals";
 import { moveJob } from "@michaelthielemann/kestrel-contracts/helpers/jobs.steps";
 import { isLongerThan, LENGTH_LIMITS, tooLongSentence } from "@michaelthielemann/kestrel-contracts/helpers/length-limits";
 import { OMIT_FIELDS, type ReplacedChoice } from "@michaelthielemann/kestrel-contracts/helpers/trash-restore";
@@ -19,6 +20,10 @@ export interface SelectedEntry {
   updatedAt?: number;
   /** For an entry of the trash that is a translation somebody took out of a stored document: the id of that document. */
   translationOf?: string;
+  /** How many documents may be left with a broken reference by the delete of this entry, as the query of the single action names it. */
+  breakReferences?: number;
+  /** How many documents may lose their address with the delete of this entry. */
+  breakAddresses?: number;
 }
 
 /** A request to run an action on many entries. */
@@ -153,6 +158,11 @@ export const LOCAL_START: Omit<BulkStop, "code"> & { code: BulkRequestReason } =
   fix: "start the server without the local start; the job goes on with its next bulk.advance",
 };
 
+function consentOf({ breakReferences, breakAddresses }: SelectedEntry): Record<string, string> | null {
+  const named = Object.entries({ [BREAK_REFERENCES]: breakReferences, [BREAK_ADDRESSES]: breakAddresses }).flatMap(([name, count]) => (count === undefined ? [] : [[name, String(count)] as const]));
+  return named.length === 0 ? null : Object.fromEntries(named);
+}
+
 const REMOVING = { phase: "removing" as const, startKey: null, slot: null };
 
 const refuse = (code: "VALIDATION" | "CONFLICT", reason: BulkRequestReason, message: string, hint: string, details: Record<string, unknown> = {}): Result<never, KestrelError> => err(failure(code, `bulk/default: ${message}`, { details: { reason, ...details }, hint }));
@@ -215,7 +225,7 @@ export function createControl(config: BulkConfig, { db, now, lifecycle, facts, n
 
   const complete = async (job: JobRow, selected: readonly SelectedEntry[]): Promise<Result<BulkJob, KestrelError>> => {
     if (job.phase !== "starting") return viewOf(job);
-    const rows = selected.map((entry, index): EntryRow => ({ id: `${job.id}:${index}`, jobId: job.id, position: index, targetId: entry.id, version: entry.updatedAt ?? null, state: "pending", generation: 0, attempts: 0, runId: null, started: false, written: false, deferredAt: null, retryable: false, failure: null, documentId: entry.translationOf ?? null, follow: entry.translationOf === undefined ? null : translationOnly(entry.id), corrected: null }));
+    const rows = selected.map((entry, index): EntryRow => ({ id: `${job.id}:${index}`, jobId: job.id, position: index, targetId: entry.id, version: entry.updatedAt ?? null, state: "pending", generation: 0, attempts: 0, runId: null, started: false, written: false, deferredAt: null, retryable: false, failure: null, documentId: entry.translationOf ?? null, follow: entry.translationOf === undefined ? null : translationOnly(entry.id), corrected: null, consent: consentOf(entry) }));
     const stored = await db.createMany<EntryRow>(ENTRIES, rows);
     if (isErr(stored) && stored.error.code !== "CONFLICT") return stored;
     const moved = await moveJob(db, JOBS, job, { phase: "running", updatedAt: now() });
@@ -342,8 +352,10 @@ export function createControl(config: BulkConfig, { db, now, lifecycle, facts, n
       const query = request.query ?? {};
       if (Object.hasOwn(query, DROP_UNDECLARED)) return refuse("VALIDATION", "undeclared-consent", `the query names ${DROP_UNDECLARED}, the number of parts one entry may lose, for every entry of the job`, "leave dropUndeclared out; the job lists each entry that would lose such parts as failed, and a save of that entry can agree to it");
       if (Object.hasOwn(query, OMIT_FIELDS)) return refuse("VALIDATION", "omit-consent", `the query names ${OMIT_FIELDS}, the parts one entry of the trash may come back without, for every entry of the job`, "leave omitFields out; the job lists each entry that holds such parts as failed, and restoring that entry on its own can agree to it");
+      const consent = [BREAK_REFERENCES, BREAK_ADDRESSES].find((name) => Object.hasOwn(query, name));
+      if (consent !== undefined) return refuse("VALIDATION", "reference-consent", `the query names ${consent}, a number of documents that stands for one entry, for every entry of the job`, "name the number beside the id of each entry in selection.entries", { parameter: consent });
       const { kind, entries = [], job = null } = request.selection;
-      const digest = createHash("sha256").update(JSON.stringify([pipeline, action, kind, job, entries.map(({ id, updatedAt = null, translationOf = null }) => [id, updatedAt, translationOf]), body, query])).digest("hex");
+      const digest = createHash("sha256").update(JSON.stringify([pipeline, action, kind, job, entries.map((entry) => [entry.id, entry.updatedAt ?? null, entry.translationOf ?? null, consentOf(entry)]), body, query])).digest("hex");
       const startKey = `${userId}:${request.requestKey}`;
       let known = await db.findOne<JobRow>(JOBS, { startKey });
       if (isErr(known)) return known;

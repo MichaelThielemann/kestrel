@@ -15,6 +15,7 @@ export const BULK_REQUEST_REASONS = {
   "body-fixed": "the body names a field the action sets itself with another value; `field` and `value` name what it sets",
   "undeclared-consent": "the query names `dropUndeclared`, which agrees for one entry to the parts it loses",
   "omit-consent": "the query names `omitFields`, which agrees for one entry of the trash to the parts it comes back without",
+  "reference-consent": "the query names `breakReferences` or `breakAddresses`, which agrees for one entry to what its delete breaks; `parameter` names it",
   "request-key-used": "the user started another job with the same `requestKey`",
   "too-many-jobs": "the user has as many jobs under way as the site allows at once; `max` says how many",
   ended: "the job has ended, so there is nothing to cancel; `state` names how",

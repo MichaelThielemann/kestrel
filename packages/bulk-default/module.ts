@@ -7,6 +7,7 @@ import { EVENTS } from "@michaelthielemann/kestrel-contracts/events";
 import { correctedOutput, NOTES_CORRECTIONS, unmergedCorrections, withCorrections } from "@michaelthielemann/kestrel-contracts/helpers/corrections";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 import { correctFolder } from "@michaelthielemann/kestrel-contracts/helpers/identifiers";
+import { BREAK_ADDRESSES, BREAK_REFERENCES } from "@michaelthielemann/kestrel-contracts/helpers/deleteRefusals";
 import { isLongerThan, LENGTH_LIMITS, tooLongSentence } from "@michaelthielemann/kestrel-contracts/helpers/length-limits";
 import { parseStepArgument } from "@michaelthielemann/kestrel-contracts/helpers/step-argument";
 import { MEDIA } from "@michaelthielemann/kestrel-contracts/media";
@@ -112,7 +113,8 @@ function unwired({ pipelines, triggers }: Manifest, { routes, retentionDays }: B
 }
 
 const isText = (value: unknown): value is string => typeof value === "string";
-const isEntry = (value: unknown): value is SelectedEntry => isRecord(value) && isText(value.id) && (value.updatedAt === undefined || typeof value.updatedAt === "number") && (value.translationOf === undefined || isText(value.translationOf));
+const isCount = (value: unknown): boolean => value === undefined || (typeof value === "number" && Number.isInteger(value) && value >= 0);
+const isEntry = (value: unknown): value is SelectedEntry => isRecord(value) && isText(value.id) && (value.updatedAt === undefined || typeof value.updatedAt === "number") && (value.translationOf === undefined || isText(value.translationOf)) && isCount(value[BREAK_REFERENCES]) && isCount(value[BREAK_ADDRESSES]);
 const isTexts = (value: unknown): value is Record<string, string> => isRecord(value) && Object.values(value).every(isText);
 
 function startRequest({ requestKey, selection, body, query }: Record<string, unknown>): BulkStart | null {
@@ -287,7 +289,7 @@ export default defineModule({
       const left = answer.updatedAt;
       const recorded = await bulk.runs.recordRestore(ctx.runId, {
         documentId: ctx.params.id,
-        translations: ctx.detachedTranslations ?? [],
+        translations: (ctx.detachedTranslations ?? []).map(({ id, locale }) => ({ id, locale })),
         ...(compared === undefined ? {} : { found: Number(compared) }),
         ...(typeof left === "number" ? { left } : {}),
         corrected: ctx.corrections,
@@ -315,7 +317,7 @@ export default defineModule({
         input: moves ? MOVE_REQUEST : START_REQUEST,
         output: correctedOutput(JOB),
         errors: {
-          400: "a malformed body, or a selection of a kind the action does not know (`details.reason` `selection-kind`), one that names a job and entries (`selection-mixed`), of a job the caller does not have (`job-gone`) or that deleted no documents of the collection (`job-not-reversible`), without an entry (`no-entries`), with more than maxEntries (`too-many-entries`), with an entry twice (`duplicate-entry`) or without the version the action compares (`version-missing`), with a translation for an action that restores none (`translation-not-taken`), a move without a folder (`folder-missing`) or to one whose name is too long (`too-long`), a comment the transition does not take (`comment-not-taken`), a body that names a field the action sets with another value (`body-fixed`), or `dropUndeclared` (`undeclared-consent`) or `omitFields` (`omit-consent`) in the query of the entries",
+          400: "a malformed body, or a selection of a kind the action does not know (`details.reason` `selection-kind`), one that names a job and entries (`selection-mixed`), of a job the caller does not have (`job-gone`) or that deleted no documents of the collection (`job-not-reversible`), without an entry (`no-entries`), with more than maxEntries (`too-many-entries`), with an entry twice (`duplicate-entry`) or without the version the action compares (`version-missing`), with a translation for an action that restores none (`translation-not-taken`), a move without a folder (`folder-missing`) or to one whose name is too long (`too-long`), a comment the transition does not take (`comment-not-taken`), a body that names a field the action sets with another value (`body-fixed`), or `dropUndeclared` (`undeclared-consent`) or `omitFields` (`omit-consent`, `reference-consent`) in the query of the entries",
           409: "the caller has maxOpenJobs jobs under way (`details.reason` `too-many-jobs`), named a job to take back that is still under way (`under-way`), used the requestKey for another job (`request-key-used`), or the job was removed while it was being stored, as when the account is deleted (`removed-meanwhile`)",
         },
       };

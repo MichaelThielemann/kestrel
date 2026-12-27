@@ -1,3 +1,4 @@
+import { BREAK_ADDRESSES, BREAK_REFERENCES, consentSchema } from "@michaelthielemann/kestrel-contracts/helpers/deleteRefusals";
 import type { JsonSchema } from "@michaelthielemann/kestrel/defineModule";
 import { GAP_LIMIT } from "@michaelthielemann/kestrel-contracts/helpers/completeness";
 import { CORRECTED_OUTPUT, PATH_LIMIT } from "@michaelthielemann/kestrel-contracts/helpers/corrections";
@@ -152,7 +153,7 @@ const startRequest = (fields: Record<string, JsonSchema>): JsonSchema => ({
       properties: {
         kind: { type: "string", description: "entries, or for a restore from the trash job; an open list" },
         job: { type: "string", description: "With kind job: the caller's ended job whose deleted documents are restored, exactly those and none that was in the trash before; not together with entries" },
-        entries: { type: "array", items: { type: "object", properties: { id: { type: "string", minLength: 1 }, updatedAt: { type: "integer", minimum: 0, description: "The version the entry was read in; for a restore, with a document id in id, the version the document was deleted in, and with translationOf the version of that document, which is compared before the translation is written onto it" }, translationOf: { type: "string", minLength: 1, description: "For an entry of the trash that is a translation taken out of a stored document: the id of that document" } }, required: ["id"], additionalProperties: false } },
+        entries: { type: "array", items: { type: "object", properties: { id: { type: "string", minLength: 1 }, updatedAt: { type: "integer", minimum: 0, description: "The version the entry was read in; for a restore, with a document id in id, the version the document was deleted in, and with translationOf the version of that document, which is compared before the translation is written onto it" }, translationOf: { type: "string", minLength: 1, description: "For an entry of the trash that is a translation taken out of a stored document: the id of that document" }, [BREAK_REFERENCES]: consentSchema("may be left with a broken reference by the delete of this entry"), [BREAK_ADDRESSES]: consentSchema("may lose their address with the delete of this entry") }, required: ["id"], additionalProperties: false } },
       },
       required: ["kind"],
       additionalProperties: true,

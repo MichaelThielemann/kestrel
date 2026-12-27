@@ -324,7 +324,7 @@ export function createRuns(config: BulkConfig, { db, events, logger, now, conten
       const version = await versionToCompare(row, job.value);
       if (isErr(version)) return version;
       const { body, userId } = job.value;
-      const query = { ...job.value.query, ...(version.value === null ? {} : { expectedUpdatedAt: String(version.value) }) };
+      const query = { ...job.value.query, ...row.consent, ...(version.value === null ? {} : { expectedUpdatedAt: String(version.value) }) };
       return ok({ actor: { userId }, params: { id: row.targetId }, query, body, payload: { ...query, ...body } });
     },
 

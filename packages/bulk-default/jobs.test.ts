@@ -118,9 +118,22 @@ describe.each(["direct", "queue"] as const)("a bulk job with events-%s", (delive
     const { id } = await site.start("startDeletePages", "owner", [target]);
     const job = await site.until("owner", id, "finished");
     expect(single).toMatchObject({ status: 409, step: "references.guard:pages" });
-    expect(job.failures.items).toEqual([{ id: target.id, code: single.code, message: single.error, step: single.step, details: single.details, retryable: false }]);
+    expect(job.failures.items).toEqual([{ id: target.id, code: single.code, message: single.error, step: single.step, details: single.details, retryable: false, fix: "select the entry anew, so that the delete is asked for with the present number, or delete it on its own" }]);
     expect(job.failures.items[0]).not.toHaveProperty("written");
     expect((await site.entryRows(id))[0]?.attempts).toBe(1);
+  });
+
+  it("deletes a used entry with the consent the request names for it, and leaves one that more documents use by then", async () => {
+    const site = await bootSite({ delivery });
+    const [used, busier] = await site.addPages(["Used", "Busier"]);
+    if (used === undefined || busier === undefined) throw new Error("two pages");
+    await site.addPages(["Refers"], { parent: used.id });
+    await site.addPages(["Refers", "Refers too"], { parent: busier.id });
+    const { id } = await site.start("startDeletePages", "owner", [{ ...used, breakReferences: 1 }, { ...busier, breakReferences: 1 }]);
+    const job = await site.until("owner", id, "finished");
+    expect(job).toMatchObject({ done: 1, failed: 1, failures: { items: [{ id: busier.id, details: { reason: "referenced", total: 2 } }] } });
+    expect(await site.page(used.id)).toBeNull();
+    expect(await site.page(busier.id)).not.toBeNull();
   });
 
   it("shows a failure that was stored without its step", async () => {

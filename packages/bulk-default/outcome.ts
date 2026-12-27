@@ -1,5 +1,6 @@
 import type { RunEndEvent } from "@michaelthielemann/kestrel";
 import { failure, type KestrelError } from "@michaelthielemann/kestrel/errors";
+import { ADDRESSES_LOST, REFERENCED } from "@michaelthielemann/kestrel-contracts/helpers/deleteRefusals";
 import { UNDECLARED } from "@michaelthielemann/kestrel-contracts/helpers/declared";
 import { isRecord } from "@michaelthielemann/kestrel-contracts/helpers/guards";
 import { LANGUAGE_REMOVED, languageRemovedFix, OMISSION_REASONS } from "@michaelthielemann/kestrel-contracts/helpers/trash-restore";
@@ -34,10 +35,13 @@ const SAVE_ALONE = "open the entry and save it there, where dropUndeclared agree
 
 const RESTORE_ALONE = "restore the entry on its own, where omitFields agrees to leave out what cannot come back";
 
+const AGREE_ANEW = "select the entry anew, so that the delete is asked for with the present number, or delete it on its own";
+
 function fixOf({ status, step, details }: RunEndEvent): string | undefined {
   if (step === EXPECT_UNTRANSLATED && status === 409) return KEEP_OR_REPLACE;
   if (status !== 409) return undefined;
   if (details?.reason === UNDECLARED) return SAVE_ALONE;
+  if (details?.reason === REFERENCED || details?.reason === ADDRESSES_LOST) return AGREE_ANEW;
   if (details?.reason === LANGUAGE_REMOVED && typeof details.locale === "string") return languageRemovedFix(details.locale);
   if (typeof details?.reason !== "string" || !Object.hasOwn(OMISSION_REASONS, details.reason) || !Array.isArray(details.omit)) return undefined;
   return details.reason === "no-field" ? `${RESTORE_ALONE}, or declare the field again to keep its value` : RESTORE_ALONE;
@@ -93,6 +97,7 @@ export function missesOwn(event: RunEndEvent, { collection }: Pick<JobRow, "coll
 /** The ids of the documents of the job's own collection that a refused delete is still referred to from; `null` when it was refused for another reason or by anything else too. */
 export function referringIds(event: RunEndEvent, job: Pick<JobRow, "collection">, row: Pick<EntryRow, "targetId">): string[] | null {
   const referrers = event.status === 409 && Array.isArray(event.details?.referrers) ? event.details.referrers : [];
+  if (typeof event.details?.hidden === "number" && event.details.hidden > 0) return null;
   const ids = new Set<string>();
   for (const referrer of referrers) {
     if (!isRecord(referrer) || referrer.type !== job.collection || typeof referrer.id !== "string") return null;

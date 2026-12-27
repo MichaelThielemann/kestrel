@@ -164,6 +164,8 @@ describe("starting a bulk job", () => {
     it.each([
       ["dropUndeclared", "1", "undeclared-consent"],
       ["omitFields", "teaser", "omit-consent"],
+      ["breakReferences", "1", "reference-consent"],
+      ["breakAddresses", "1", "reference-consent"],
     ])("takes no %s for all entries, since each one holds other parts", async (name, value, reason) => {
       const site = await bootSite({ starts });
       const [page] = await site.addPages(["One"]);

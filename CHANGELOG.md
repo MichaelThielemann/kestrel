@@ -1274,6 +1274,8 @@ section and later are checked against the rule reference.
   lose their address. The delete withdraws their addresses in its transaction. They stay editable, `site.readTree`,
   `site.attachPaths` and `site.previewPath` name the page that is missing, and the return of the page or another parent gives them an address again.
   `site.refusals` answers the number in `losingAddress`.
+- `bulk-default`: `selection.entries[]` of `bulk.start` takes `breakReferences` and `breakAddresses`, the consent the single delete takes as a query
+  parameter, for each entry. In `query` they are refused with `reference-consent`.
 - `content-default`: restoring a deleted document names the translations that are still in the trash, with their entry and when they go, in `_translationsInTrash`.
 - `authz-roles`: the boot and `kestrel check` report (`restricted-write`) a role that may write entries, or sees a text of files it
   may write, and whose field grant leaves out the `updatedAt` its pipelines ask back as `expectedUpdatedAt`. Each such write

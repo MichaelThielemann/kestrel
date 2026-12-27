@@ -151,7 +151,7 @@ export interface Site {
   /** The media with these ids and their versions as a list shows them. */
   listed(ids: readonly string[]): Promise<Array<{ id: string; updatedAt: number }>>;
   /** Starts a job on `entries` as `user`. */
-  start(pipeline: string, user: string, entries: ReadonlyArray<{ id: string; updatedAt?: number; translationOf?: string }>, more?: { body?: Record<string, unknown>; query?: Record<string, string>; requestKey?: string }): Promise<BulkJob>;
+  start(pipeline: string, user: string, entries: ReadonlyArray<{ id: string; updatedAt?: number; translationOf?: string; breakReferences?: number }>, more?: { body?: Record<string, unknown>; query?: Record<string, string>; requestKey?: string }): Promise<BulkJob>;
   job(user: string, id: string): Promise<BulkJobDetail>;
   /** Runs the cron pipeline once. */
   advance(): Promise<RunResult>;
