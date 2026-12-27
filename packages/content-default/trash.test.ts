@@ -18,6 +18,7 @@ import { createContentDefault, type ContentDefault } from "./impl.ts";
 import { anonymizeTrashActorStep } from "./trash.steps.ts";
 import module, { configSchema } from "./module.ts";
 import { TRASH_COLLECTION } from "./trash.ts";
+import { provesObjectBinding } from "../../scripts/objectBinding.globalSetup.ts";
 
 const MODEL = {
   locales: ["de", "en", "fr"],
@@ -531,6 +532,8 @@ describe("selecting and purging", () => {
       expect(refused).toMatchObject({ status: 404, error: `the trash of notes has no entry "${entry}"` });
     }
     expect(await instance.trash?.count("plain")).toMatchObject({ value: 1 });
+    provesObjectBinding("content/default", "requireRestorable");
+    provesObjectBinding("content/default", "dropTrash");
   });
 
   it("empties the trash of one type and leaves another type's entries", async () => {
