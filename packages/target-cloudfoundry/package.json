@@ -38,7 +38,7 @@
     "@michaelthielemann/kestrel-contracts": "workspace:*",
     "@michaelthielemann/kestrel-ops": "workspace:*",
     "@michaelthielemann/kestrel-replication-sqlite": "workspace:*",
-    "vitest": "^4.1.12"
+    "vitest": "^5.1.2"
   },
   "repository": {
     "type": "git",

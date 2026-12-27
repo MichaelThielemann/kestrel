@@ -44,7 +44,7 @@
     "@michaelthielemann/kestrel-contracts": "workspace:*",
     "@michaelthielemann/kestrel-persistence-sqlite": "workspace:*",
     "@michaelthielemann/kestrel-validate-jsonschema": "workspace:*",
-    "vitest": "^4.1.12"
+    "vitest": "^5.1.2"
   },
   "repository": {
     "type": "git",

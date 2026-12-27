@@ -42,7 +42,7 @@
   "devDependencies": {
     "@michaelthielemann/kestrel": "workspace:*",
     "@michaelthielemann/kestrel-contracts": "workspace:*",
-    "vitest": "^4.1.12"
+    "vitest": "^5.1.2"
   },
   "repository": {
     "type": "git",

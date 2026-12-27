@@ -61,7 +61,7 @@
     "@michaelthielemann/kestrel-site-default": "workspace:*",
     "@michaelthielemann/kestrel-validate-jsonschema": "workspace:*",
     "@michaelthielemann/kestrel-workflow-default": "workspace:*",
-    "vitest": "^4.1.12"
+    "vitest": "^5.1.2"
   },
   "repository": {
     "type": "git",

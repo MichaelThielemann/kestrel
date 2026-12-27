@@ -60,7 +60,7 @@
     "@michaelthielemann/kestrel-events-queue": "workspace:*",
     "@michaelthielemann/kestrel-media-default": "workspace:*",
     "@michaelthielemann/kestrel-persistence-sqlite": "workspace:*",
-    "vitest": "^4.1.12"
+    "vitest": "^5.1.2"
   },
   "repository": {
     "type": "git",

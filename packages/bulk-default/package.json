@@ -52,7 +52,7 @@
     "@michaelthielemann/kestrel-persistence-sqlite": "workspace:*",
     "@michaelthielemann/kestrel-references-default": "workspace:*",
     "@michaelthielemann/kestrel-workflow-default": "workspace:*",
-    "vitest": "^4.1.12"
+    "vitest": "^5.1.2"
   },
   "repository": {
     "type": "git",
