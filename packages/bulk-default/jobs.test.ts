@@ -75,7 +75,9 @@ describe.each(["direct", "queue"] as const)("a bulk job with events-%s", (delive
     expect(job.corrected).toStrictEqual({ items: [{ id: first?.id, _corrected }, { id: last?.id, _corrected }], total: 2 });
     expect((await site.page(first?.id ?? ""))?.title).toBe("Renamed");
     const plain = await site.start("startUpdatePages", "owner", await site.addPages(["Four"]), { body: { title: "Renamed" } });
-    expect((await site.until("owner", plain.id, "finished")).corrected).toEqual({ items: [], total: 0 });
+    const plainly = await site.until("owner", plain.id, "finished");
+    expect(plainly.corrected).toEqual({ items: [], total: 0 });
+    expect(plainly).not.toHaveProperty("restored");
   });
 
   it("shows the starter the body and the query of the action in every answer about the job, with the fields the action sets", async () => {

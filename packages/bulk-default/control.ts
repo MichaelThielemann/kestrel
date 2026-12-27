@@ -120,6 +120,14 @@ export interface BulkJobDetail extends BulkJob {
   undeclared?: { items: BulkUndeclared[]; total: number };
   /** Missing while no entry came back with another choice than it held. */
   replaced?: { items: BulkReplaced[]; total: number };
+  /** Of a restore only: the entries it brought back, each with its document. */
+  restored?: { items: BulkRestored[]; total: number };
+}
+
+/** An entry a restore job brought back. */
+export interface BulkRestored {
+  id: string;
+  documentId: string;
 }
 
 export interface Page {
@@ -411,7 +419,10 @@ export function createControl(config: BulkConfig, { db, now, lifecycle, facts, n
       if (isErr(undeclared)) return undeclared;
       const replaced = await db.findMany<EntryRow>(ENTRIES, { jobId: id, replaced: { ne: null } }, { ...page, withTotal: true });
       if (isErr(replaced)) return replaced;
+      const restored = routes.get(job.value.pipeline)?.kind === "restore" ? await db.findMany<EntryRow>(ENTRIES, { jobId: id, written: true }, { ...page, withTotal: true }) : undefined;
+      if (restored !== undefined && isErr(restored)) return restored;
       const gaps = {
+        ...(restored === undefined ? {} : { restored: { items: restored.value.items.map(({ targetId, documentId }) => ({ id: targetId, documentId: documentId ?? targetId })), total: restored.value.total } }),
         ...(incomplete.value.total === 0 ? {} : { incomplete: { items: incomplete.value.items.map(({ targetId, documentId, incomplete: found }) => ({ id: targetId, documentId: documentId ?? targetId, _incomplete: found ?? { gaps: [], total: 0 } })), total: incomplete.value.total } }),
         ...(unoffered.value.total === 0 ? {} : { unoffered: { items: unoffered.value.items.map(({ targetId, documentId, unoffered: found }) => ({ id: targetId, documentId: documentId ?? targetId, _unoffered: found ?? { gaps: [], total: 0 } })), total: unoffered.value.total } }),
         ...(undeclared.value.total === 0 ? {} : { undeclared: { items: undeclared.value.items.map(({ targetId, documentId, undeclared: found }) => ({ id: targetId, documentId: documentId ?? targetId, _undeclared: found ?? { places: [], total: 0 } })), total: undeclared.value.total } }),

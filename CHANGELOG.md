@@ -1266,6 +1266,8 @@ section and later are checked against the rule reference.
 
 ### Added
 
+- `bulk-default`: `bulk.job` of a restore lists in `restored` the entries it brought back, each with its document, so that a
+  client can offer what of those documents is still in the trash.
 - `references-default`: what is used can be deleted. `references.guard` and `guardAll` let a delete through whose request carries
   `?breakReferences=<n>`, the number of documents that may be left with a broken reference, and `references.dropReferenced` a purge with
   `breakReferences: { "<id>": <n> }` in its body. When more documents refer to it by then, the delete is refused with the new number. The places are listed by `references.report` at

@@ -142,6 +142,9 @@ the one of the document or the medium already, and `documentId` is missing.
 { kind: "job", job: "<delete job>" }                                                          // everything this job deleted
 ```
 
+`bulk.job` of a restore also answers `restored`, a page of the entries it brought back, each as `{ id, documentId }`, so that
+a client can see what of those documents is still in the trash, such as a language removed on its own.
+
 `kind: "job"` takes a bulk delete back. It names an ended delete job of the same user and collection and restores exactly the
 documents that job deleted, the last one first; what was in the trash before stays there, also an earlier deletion of the same
 document. A selection that names a job and entries is refused with the reason `selection-mixed`. Taking back works as long as

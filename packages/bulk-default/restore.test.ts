@@ -100,6 +100,8 @@ describe.each(["direct", "queue"] as const)("a bulk job that restores entries fr
     expect(await titles(site, notes[0]?.id ?? "")).toEqual(await titles(site, single.id));
     expect(await titles(site, notes[1]?.id ?? "")).toEqual([null, "Erste", null]);
     expect(await trash(site)).toEqual([]);
+    expect(job.restored).toEqual({ items: entries.map((entry, index) => ({ id: entry.id, documentId: notes[index]?.id })), total: 2 });
+    expect(await site.answered("bulkJob", "owner", { params: { id }, query: { limit: "1", offset: "1" } })).toMatchObject({ restored: { items: [{ documentId: notes[1]?.id }], total: 2 } });
     await expect.poll(async () => (await raised(site)).slice(since).sort()).toEqual([`note.restored ${notes[0]?.id ?? ""}`, `note.restored ${notes[1]?.id ?? ""}`, `note.updated ${notes[0]?.id ?? ""}`, `note.updated ${notes[0]?.id ?? ""}`].sort());
   });
 

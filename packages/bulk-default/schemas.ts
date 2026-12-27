@@ -134,6 +134,7 @@ export const JOB_DETAIL: JsonSchema = {
   properties: {
     ...JOB_PROPERTIES,
     failures: { type: "object", properties: { items: { type: "array", items: FAILURE }, total: { type: "integer" } }, required: ["items", "total"] },
+    restored: { type: "object", description: "Of a restore only: the entries it brought back, each with its document", properties: { items: { type: "array", items: { type: "object", properties: { id: { type: "string" }, documentId: { type: "string", description: "The document to lead to" } }, required: ["id", "documentId"] } }, total: { type: "integer" } }, required: ["items", "total"] },
     left: { type: "object", description: "The ids of the entries without an outcome", properties: { items: { type: "array", items: { type: "string" } }, total: { type: "integer" } }, required: ["items", "total"] },
     corrected: { type: "object", description: "The entries of which a value was stored in another form than the action gave it or the trash held it", properties: { items: { type: "array", items: CORRECTED_ENTRY }, total: { type: "integer" } }, required: ["items", "total"] },
     incomplete: gapsList("_incomplete", "The restored entries that have empty required places; missing while there is none"),
