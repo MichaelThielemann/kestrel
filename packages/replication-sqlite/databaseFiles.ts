@@ -9,7 +9,7 @@ import {
   statSync,
   writeFileSync,
 } from "node:fs";
-import { open } from "node:fs/promises";
+import { open, type FileHandle } from "node:fs/promises";
 import { endianness } from "node:os";
 import { DatabaseSync } from "node:sqlite";
 import type { BlobstoreError } from "@michaelthielemann/kestrel-contracts/blobstore";
@@ -63,6 +63,19 @@ export function discardDatabase(file: string): void {
   }
 }
 
+const openLogs = new Set<FileHandle>();
+
+function heldReader(handle: FileHandle): WalReader {
+  openLogs.add(handle);
+  return {
+    read: (buffer, offset, length, position) => handle.read(buffer, offset, length, position),
+    close: async () => {
+      await handle.close();
+      openLogs.delete(handle);
+    },
+  };
+}
+
 /** What {@link guardDatabaseFiles} answers. */
 export interface DatabaseGuard {
   /** The record this process shares for the database; `lost` is set by the first check that finds a file gone. */
@@ -75,7 +88,9 @@ export interface DatabaseGuard {
   drained(): boolean;
   /**
    * Opens the write-ahead log the connections of this process write to: `walFile`, or the descriptor the
-   * guard holds once that path names another file or none. Null when there is no log.
+   * guard holds once that path names another file or none. Null when there is no log. The file stays open until
+   * `close` of the reader, also while the sync that reads it waits for a store that never answers: from Node 26 on, a
+   * file handle left to the garbage collector ends the process.
    */
   openWal(walFile: string): Promise<WalReader | null>;
   /**
@@ -211,7 +226,7 @@ export function guardDatabaseFiles(file: string, logger: Logger, onLoss: () => v
         if (!existsSync(walFile)) return null;
         try {
           const handle = await open(walFile, "r");
-          if (!lost()) return handle;
+          if (!lost()) return heldReader(handle);
           await handle.close();
         } catch (cause) {
           if (!lost()) throw cause;

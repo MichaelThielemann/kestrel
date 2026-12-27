@@ -3278,6 +3278,8 @@ section and later are checked against the rule reference.
 - `replication-sqlite`: a first `sync()` or a `snapshot()` whose snapshot was reading the database when the
   replication closed, and a `seal()` that starts or waits for the WAL copy-back after the replication closed, no
   longer reject with `database is not open`; they end with a `TRANSIENT` error like a `sync()` closed meanwhile.
+- `replication-sqlite`: on Node 26 the server could end with `A FileHandle object was closed during garbage collection`
+  while a sync waited for a store that never answered. The write-ahead log stays open until that sync ends.
 - `replication-sqlite`: the worker threads that copy the WAL back and retry a missed `wal_checkpoint(RESTART)` keep
   the process alive until they end. A process with nothing else running, such as a script that awaits `sync()` at
   its top level, ended while a sync, a snapshot or a seal waited for such a worker, and the call never settled.
