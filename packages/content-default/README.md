@@ -14,7 +14,7 @@ a missing translation is `null`; `fallback: true` (step argument `?fallback=true
 the default locale and reports the origin per field in `_locales`; `_translations` says per locale
 whether the document exists in it: its required localized fields hold a value, and a required text may be empty once the
 locale was saved (see **Languages of a document**). When `defaultLocale` changes, a text that was emptied in the former
-default language shows the text of the new one there, which the boot finding `empty-text-default-language-changed` names.
+default language shows the text of the new one there in a read with a fallback, which the boot finding `empty-text-default-language-changed` names.
 `completeWhen: { field: "status", equals: "published" }` on a type refuses to set that value for
 a locale whose required localized fields hold `null` (`VALIDATION` naming them), so also one whose title was emptied in the
 default language. In a locale that stands in the state already, only a save that empties a required field is refused, so a
@@ -42,9 +42,9 @@ and `""` as the whole value of a JSON field. A `null` in a text is therefore no 
 where it takes `""`, also for a required text, on create and with `rejectNullRequired: true`. A required text that is
 left out of a create or a `set` is still refused, and `content.complete` still refuses an empty one in live content.
 Two kinds of texts keep `""`, because `null` says something else there (`keptEmptyTexts` of `helpers/content-schema`).
-In a further language, one other than the default language, an emptied localized text stays `""` and shows nothing,
-whatever type it belongs to; `null` there shows the default language's text with a fallback, so a caller who wants that
-text sends `null`. And in every language those of a field that a declared condition reads and answers differently for `""`
+In a further language, one other than the default language, an emptied localized text stays `""`,
+whatever type it belongs to. Without a fallback, as on a page of `site@1`, `""` and `null` show nothing; a read with a fallback
+fills only `null`, so a caller who wants the default language's text there sends `null`. And in every language those of a field that a declared condition reads and answers differently for `""`
 than for `null`, such as `{ ne: "intern" }`: a `liveWhen` in any module config, a `statusField` with
 its `publishedValue`, or a fixed value in a step argument (`helpers/empty-text-conditions`). A filter in code is not seen.
 What the manifest cuts off of an option that can hold a condition counts as one, for all text fields of the types it no

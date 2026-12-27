@@ -136,7 +136,7 @@ describe("the tables that modules name as instance state", () => {
     copyFixture("6.1.0", work);
     ({ frequent, modules } = await composition());
     expect((await cli(["migrate", "--root", PROJECT, "--db", before.db, "--blobs-dir", before.blobs, "--json"])).code).toBe(0);
-    await startOnce(before, manifest, [...frequent, "rebuildLinksForUpgradeCheck"]);
+    await startOnce(before, manifest, [...frequent, "rebuildLinksForUpgradeCheck", "renderPagesForUpgradeCheck"]);
     stateOf(before, settledFile);
   }, 60_000);
 

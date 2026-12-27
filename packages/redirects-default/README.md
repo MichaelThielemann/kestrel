@@ -377,7 +377,7 @@ Pipelines in `examples/minimal` using these steps:
 - **refreshRedirects** (event redirects.stale, event delivery.pathsChanged, cron */5 * * * *): `delivery.deliveredPaths` → **`redirects.skipCurrent`** → **`redirects.export`**
 - **removeAutoRedirect** (DELETE /admin/redirects/auto/*path): `authn.requireUser` → `authz.requireRole` → `authz.require:redirects.write` → **`redirects.removeAuto`** → `delivery.deliveredPaths` → **`redirects.export`**
 - **renderRedirects** (GET /redirects.json): `delivery.deliveredPaths` → **`redirects.render`** → `authz.fields:redirectRules?shape=array`
-- **resolvePage** (GET /site/*path): `authn.identifyUser` → `authz.require:pages.read` → **`redirects.lookup`** → `site.resolve:pages?home=home&status=published&fallback=true` → `site.omitHiddenBlocks:pages?field=body` → `content.dropUndeclared:pages` → `site.resolveLinks:pages?home=home&status=published&fallback=true` → `authz.fields:pages?shape=item`
+- **resolvePage** (GET /site/*path): `authn.identifyUser` → `authz.require:pages.read` → **`redirects.lookup`** → `site.resolve:pages?home=home&status=published` → `site.omitHiddenBlocks:pages?field=body` → `content.dropUndeclared:pages` → `site.resolveLinks:pages?home=home&status=published` → `authz.fields:pages?shape=item`
 - **setRedirects** (PUT /redirects): `authn.requireUser` → `authz.requireRole` → `authz.require:redirects.write` → `validate.check:redirects.rules` → **`redirects.validate`** → `content.set:redirects` → `delivery.deliveredPaths` → **`redirects.export`**
 
 <!-- kestrel-docs:end -->

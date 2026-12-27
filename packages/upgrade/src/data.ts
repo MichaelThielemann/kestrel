@@ -17,6 +17,7 @@ import { countColumn, existingColumns } from "./dataColumns.ts";
 import { columnTypeFindings, contentDefaultModel } from "./dataColumnType.ts";
 import { deepJsonFindings } from "./dataDeepJson.ts";
 import { emptyTextFindings } from "./dataEmptyTexts.ts";
+import { inheritedValueFindings } from "./dataInheritedValues.ts";
 import { jsonBodyLimitFindings } from "./dataJsonBodyLimit.ts";
 import { mediaLengthFindings } from "./dataMediaLength.ts";
 import { slugLengthFindings } from "./dataSlugLength.ts";
@@ -24,6 +25,7 @@ import { notAReferenceFindings } from "./dataNotAReference.ts";
 import { queueFindings } from "./dataQueue.ts";
 import { redirectReservedPathFindings } from "./dataRedirects.ts";
 import { reservedFieldCounts, reservedFieldFindings } from "./dataReservedFields.ts";
+import { translationSlugFindings } from "./dataTranslationSlug.ts";
 import { undeliveredOutputFindings } from "./dataUndeliveredOutputs.ts";
 import { uncleanHtmlFindings } from "./dataUncleanHtml.ts";
 import { undeclaredContentFindings } from "./undeclared.ts";
@@ -91,6 +93,8 @@ const CONFIG_CHECKS: ReadonlyArray<{ rule: string; modules: readonly string[] }>
   { rule: "data/site-media-leftovers", modules: ["blobstore-filesystem", "delivery-static"] },
   { rule: "data/blobstore-tmp-suffix", modules: ["blobstore-filesystem"] },
   { rule: "data/undelivered-outputs", modules: ["delivery-static"] },
+  { rule: "data/inherited-noindex", modules: ["delivery-static"] },
+  { rule: "data/inherited-values", modules: ["delivery-static"] },
   ...["data/unclean-html", "data/deep-html", "data/undeclared-content"].map((rule) => ({ rule, modules: ["validate-jsonschema"] })),
 ];
 
@@ -132,166 +136,6 @@ async function activeDataModel(root: string, configs: ModuleConfigs, plugin: Upg
   } catch (err) {
     return { issues: [hookFailedFinding(plugin.kind, "dataModel", err)] };
   }
-}
-
-const SLUG_PAGE = 500;
-const SLUG_SHOWN = 20;
-
-function present(value: unknown): boolean {
-  return value !== null && value !== undefined && value !== "";
-}
-
-function matches(stored: unknown, expected: unknown): boolean {
-  if (typeof expected === "boolean") return expected ? stored === true || stored === 1 || stored === "1" || stored === "true" : stored === false || stored === 0 || stored === "0" || stored === "false";
-  const scalar = (value: unknown): string | undefined => (typeof value === "string" || typeof value === "number" ? String(value) : undefined);
-  return scalar(stored) !== undefined && scalar(stored) === scalar(expected);
-}
-
-interface SlugHit {
-  id: string;
-  locale: string;
-  copyable: string | null;
-}
-
-interface SegmentHit {
-  id: string;
-  locale: string;
-  below: string;
-}
-
-interface RoutedRows {
-  typeName: string;
-  route: DataRoute;
-  fields: Record<string, { localized?: boolean }>;
-  rows: Map<string, Document>;
-}
-
-function columnOf(fields: Record<string, { localized?: boolean }>, field: string, locale: string): string {
-  return fields[field]?.localized === true ? localizedColumn(field, locale) : field;
-}
-
-async function readRouted(db: Persistence, typeName: string, fields: Record<string, { localized?: boolean }>, route: DataRoute, locales: readonly string[]): Promise<Map<string, Document>> {
-  const columns: Record<string, "string"> = {};
-  const wanted = [...Object.keys(fields).filter((field) => fields[field]?.localized === true), route.slugField ?? "slug", ...Object.keys(route.liveWhen ?? {})];
-  for (const locale of locales) for (const field of wanted) columns[columnOf(fields, field, locale)] = "string";
-  if (route.parentField !== undefined) columns[route.parentField] = "string";
-  const rows = new Map<string, Document>();
-  try {
-    if (isErr(await db.ensureCollection(typeName, columns))) return rows;
-  } catch {
-    return rows;
-  }
-  for (let offset = 0; ; offset += SLUG_PAGE) {
-    const page = await db.findMany<Document>(typeName, {}, { sort: { id: "asc" }, limit: SLUG_PAGE, offset });
-    if (isErr(page)) return rows;
-    for (const row of page.value.items) rows.set(row.id, row);
-    if (page.value.items.length < SLUG_PAGE) return rows;
-  }
-}
-
-async function mountAssignments(db: Persistence, mounts: DataContentModel["mounts"]): Promise<Record<string, string>> {
-  if (mounts === undefined) return {};
-  try {
-    if (isErr(await db.ensureCollection(mounts.type, { [mounts.field]: "json" }))) return {};
-    const page = await db.findMany<Document>(mounts.type, {}, { limit: 1 });
-    const value = isErr(page) ? undefined : page.value.items[0]?.[mounts.field];
-    return isRecord(value) ? Object.fromEntries(Object.entries(value).filter((entry): entry is [string, string] => typeof entry[1] === "string" && entry[1] !== "")) : {};
-  } catch {
-    return {};
-  }
-}
-
-function listed<T>(items: readonly T[], text: (item: T) => string): string {
-  return `${items.slice(0, SLUG_SHOWN).map(text).join(", ")}${items.length > SLUG_SHOWN ? `, and ${items.length - SLUG_SHOWN} more` : ""}`;
-}
-
-async function translationSlugFindings(db: Persistence, model: DataContentModel | undefined): Promise<Finding[]> {
-  const locales = model?.locales ?? [];
-  if (model?.routes === undefined || locales.length === 0) return [];
-  const defaultLocale = model.defaultLocale ?? locales[0] ?? "";
-  const routed: RoutedRows[] = [];
-  for (const [typeName, route] of Object.entries(model.routes)) {
-    const type = model.types[typeName];
-    if (type === undefined) continue;
-    routed.push({ typeName, route, fields: type.fields, rows: await readRouted(db, typeName, type.fields, route, locales) });
-  }
-  const mounted = await mountAssignments(db, model.mounts);
-  const mountTarget = routed.find((r) => r.typeName === (model.mounts?.target ?? "pages"));
-  const findings: Finding[] = [];
-  for (const { typeName, route, fields, rows } of routed) {
-    const slugField = route.slugField ?? "slug";
-    const localized = Object.keys(fields).filter((field) => fields[field]?.localized === true);
-    const live = (row: Document, locale: string): boolean => Object.entries(route.liveWhen ?? {}).every(([field, expected]) => matches(row[columnOf(fields, field, locale)], expected));
-    const own = (row: Document | undefined, locale: string, of = fields, slug = slugField): boolean => row !== undefined && present(row[columnOf(of, slug, locale)]);
-    const missingAbove = (row: Document, locale: string): string | undefined => {
-      let at: Document | undefined = row;
-      for (let depth = 0; at !== undefined && depth < 64; depth++) {
-        const parentId: unknown = route.parentField === undefined ? undefined : at[route.parentField];
-        if (typeof parentId === "string" && parentId !== "") {
-          const parent = rows.get(parentId);
-          if (!own(parent, locale)) return `${typeName}/${parentId}`;
-          at = parent;
-          continue;
-        }
-        const page = at === row && route.mount === true ? mounted[typeName] : undefined;
-        if (page !== undefined && mountTarget !== undefined) {
-          const holder = mountTarget.rows.get(page);
-          if (!own(holder, locale, mountTarget.fields, mountTarget.route.slugField ?? "slug")) return `${mountTarget.typeName}/${page}`;
-        }
-        return undefined;
-      }
-      return undefined;
-    };
-    const slugHits: SlugHit[] = [];
-    const segmentHits: SegmentHit[] = [];
-    for (const row of rows.values()) {
-      const source = row[columnOf(fields, slugField, defaultLocale)];
-      const copyable = live(row, defaultLocale) && typeof source === "string" && source !== "" ? source : null;
-      for (const locale of locales) {
-        if (!live(row, locale)) continue;
-        if (!own(row, locale)) {
-          if (fields[slugField]?.localized === true && locale !== defaultLocale && localized.some((field) => present(row[columnOf(fields, field, locale)]))) slugHits.push({ id: row.id, locale, copyable });
-          continue;
-        }
-        const below = missingAbove(row, locale);
-        if (below !== undefined) segmentHits.push({ id: row.id, locale, below });
-      }
-    }
-    const name = (hit: { id: string; locale: string }): string => `${hit.id} (${hit.locale})`;
-    if (slugHits.length > 0) {
-      const copyable = slugHits.filter((hit) => hit.copyable !== null);
-      const manual = slugHits.filter((hit) => hit.copyable === null);
-      const parts = [
-        ...(copyable.length === 0 ? [] : [`the default locale is published, so its slug is public already and can be copied: ${listed(copyable, (hit) => `${name(hit)}: "${hit.copyable ?? ""}"`)}`]),
-        ...(manual.length === 0 ? [] : [`the default locale is not published, so give each a new slug or withdraw it: ${listed(manual, name)}`]),
-      ];
-      findings.push({
-        id: `data/translation-slug:${typeName}`,
-        rule: "data/translation-slug",
-        severity: "error",
-        tier: "data",
-        where: { path: typeName },
-        message: `${slugHits.length} translation(s) of "${typeName}" are published without a slug of their own, so 6.0.0 serves none of them and refuses to save them published: ${listed(slugHits, name)}`,
-        suggestion: `set a slug in that locale or withdraw the translation; ${parts.join("; ")}`,
-        fix: { kind: "manual" },
-        docs: upgradingDocs("data-translation-slug"),
-      });
-    }
-    if (segmentHits.length > 0) {
-      findings.push({
-        id: `data/translation-slug:${typeName}:below`,
-        rule: "data/translation-slug",
-        severity: "error",
-        tier: "data",
-        where: { path: typeName },
-        message: `${segmentHits.length} document(s) of "${typeName}" are published below a page without a slug in their locale, so 6.0.0 gives them no path there: ${listed(segmentHits, (hit) => `${name(hit)} below ${hit.below}`)}`,
-        suggestion: "give the page above a slug in that locale, or withdraw the documents below it in that locale",
-        fix: { kind: "manual" },
-        docs: upgradingDocs("data-translation-slug"),
-      });
-    }
-  }
-  return findings;
 }
 
 async function pluginDataFindings(db: Persistence, root: string, plugin: UpgradePlugin | undefined, model: DataContentModel | undefined): Promise<Finding[]> {
@@ -582,6 +426,7 @@ export async function runDataStep(dbFile: string, root: string, plugins: readonl
     let dataModelIssues: Finding[];
     let fromPlugin: Finding[];
     let translationSlugs: Finding[];
+    let inheritedValues: Finding[];
     let redirectRules: Finding[];
     let undelivered: Finding[];
     let mediaIds: Set<string>;
@@ -597,6 +442,7 @@ export async function runDataStep(dbFile: string, root: string, plugins: readonl
       reservedFields = contentModel === undefined ? {} : await reservedFieldCounts(copy, db, contentModel);
       columns = [...jsonBodyLimitFindings(copy, contentModel, configs.bodyLimits), ...slugLengthFindings(copy, contentModel), ...deepJsonFindings(copy, contentModel, isComplete), ...(await undeclaredContentFindings(copy, root, configs.configs.get("validate-jsonschema"), contentModel, isComplete)), ...notAReferenceFindings(copy, contentModel), ...mediaLengthFindings(copy), ...columnTypeFindings(copy, contentModel), ...unstorableCharacterFindings(copy, contentModel), ...uncleanHtmlFindings(copy, root, configs.configs.get("validate-jsonschema"), contentModel, isComplete), ...emptyTextFindings(copy, contentModel, configs, root), ...accountFindings(copy)];
       mediaLayout = await storageFindings(root, copy, db, plugins, configs);
+      inheritedValues = await inheritedValueFindings(db, contentModel, configs.configs.get("delivery-static"), plugin?.dataModel !== undefined);
       translationSlugs = await translationSlugFindings(db, contentModel);
       redirectRules = await redirectReservedPathFindings(db, configs.configs.get("redirects-default"));
       undelivered = undeliveredOutputFindings(copy, configs.configs.get("delivery-static"), contentModel);
@@ -606,7 +452,7 @@ export async function runDataStep(dbFile: string, root: string, plugins: readonl
       db.close();
     }
     const blobs = await blobstoreFindings(root, configs, mediaIds);
-    const findings = [...queued.findings, ...underscoreFieldFindings(counts), ...reservedFieldFindings(reservedFields), ...columns, ...mediaLayout, ...translationSlugs, ...redirectRules, ...undelivered, ...blobs, ...dataModelIssues, ...fromPlugin];
+    const findings = [...queued.findings, ...underscoreFieldFindings(counts), ...reservedFieldFindings(reservedFields), ...columns, ...mediaLayout, ...translationSlugs, ...inheritedValues, ...redirectRules, ...undelivered, ...blobs, ...dataModelIssues, ...fromPlugin];
     const report: UpgradeReport = {
       schema: 1,
       tool: { name: "kestrel-upgrade", version: toolVersion() },

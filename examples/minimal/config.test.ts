@@ -47,10 +47,10 @@ describe("site wiring", { timeout: 30_000 }, () => {
       "authn.identifyUser",
       "authz.require:pages.read",
       "redirects.lookup",
-      "site.resolve:pages?home=home&status=published&fallback=true",
+      "site.resolve:pages?home=home&status=published",
       "site.omitHiddenBlocks:pages?field=body",
       "content.dropUndeclared:pages",
-      "site.resolveLinks:pages?home=home&status=published&fallback=true",
+      "site.resolveLinks:pages?home=home&status=published",
       "authz.fields:pages?shape=item",
     ]);
   });

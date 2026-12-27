@@ -8,13 +8,13 @@ document's locale; targets not served there become `href="#" data-kestrel-broken
 and `_links` maps every referenced id to its path. A locale is found only by its own slug there: a
 locale without a slug of its own is never served, and never under another locale's slug (404), and a
 linked page without a slug of its own in the link's locale is broken there. A locale that is not
-published itself stays unserved and is never replaced by another locale's content (404). With
-`?fallback=true` an empty field of a served locale other than the slug is filled from the default
+published itself stays unserved and is never replaced by another locale's content (404). A served locale holds its own
+values, an empty field stays `null`. With `?fallback=true` an empty field of a served locale other than the slug is filled from the default
 locale only when the default locale's own values pass the filter too; with no such default the field
 stays empty. `_translations` lists only the locales that pass the filter themselves, and among them only
 those the document exists in, where a required text may be empty: a locale published with its own slug in which no
-title was ever entered is served, with the title of the default locale (`_locales.title` names it), and reports
-`_translations[locale]: true`. Whether a path is served is the answer of `site.resolve`, never
+title was ever entered is served without one, or with `?fallback=true` with the title of the default locale (`_locales.title`
+names it), and reports `_translations[locale]: true`. Whether a path is served is the answer of `site.resolve`, never
 `_translations`, and neither says that a text is missing; a model that must not publish such a locale sets `completeWhen` in `content-default`,
 which refuses the save, or keeps `requireTranslatedFields` on the route of a routed site (the default, see below). Every `site@1`
 implementation must follow this rule; the shared contract suite
@@ -24,7 +24,7 @@ Cost: with `?fallback=true` and N locales configured, resolving a non-default lo
 `content.list` calls (the slug lookup, a filter check each for the requested and the default locale,
 one per remaining locale to narrow `_translations`). Every locale's filter membership is decided fresh at read time, on the store itself,
 never cached or reused across these calls; that correctness is preferred over the read count.
-Steps: `site.resolve:<t>?home=home&status=published&fallback=true` (`NOT_FOUND` otherwise) and
+Steps: `site.resolve:<t>?home=home&status=published` (`NOT_FOUND` otherwise) and
 `site.resolveLinks:<t>?…` with the same arguments. With config `{}` every type resolves as described
 above and the module stores nothing.
 `site.omitHiddenBlocks:<t>?field=body[,<field>…]` leaves every block marked `hidden: true` out of the named `json`

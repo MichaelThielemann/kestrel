@@ -69,6 +69,11 @@ export function infoFinding(id: string, rule: string, message: string, suggestio
   return { id, rule, severity: "info", tier: "source", where, message, suggestion, fix: { kind: "none" }, docs };
 }
 
+/** The `kind` of the plugin that loads the project; `undefined` for a project of its own. */
+export function pluginKindOf(ctx: object): string | undefined {
+  return "pluginKind" in ctx && typeof ctx.pluginKind === "string" ? ctx.pluginKind : undefined;
+}
+
 /** An error finding naming the plugin and the hook that threw. Named `plugin/hook-failed:<plugin kind>:<hook>` so more than one failing hook in the same run reports separately. */
 export function hookFailedFinding(pluginKind: string, hook: string, err: unknown): Finding {
   const message = `plugin "${pluginKind}"'s ${hook}() threw: ${err instanceof Error ? err.message : String(err)}`;

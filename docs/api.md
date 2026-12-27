@@ -207,12 +207,12 @@ without Nuxt: [`../examples/h3`](../examples/h3).
 - <a id="empty-texts"></a>**Empty texts**: an empty text is stored and answered as `null`, in a text field and in a block or
   a row whose schema lets the text be `null`; white space alone and `[]` stay. `null` is accepted wherever `""` is, so a
   client can send back what it read. In a further language, one other than the default language, an emptied localized text
-  stays `""` and shows nothing; to show the default language's text there, enter it, or send `null`, which follows that text
-  with a fallback. One more kind keeps reading as `""`: a field whose `""` a declared condition such as `{ ne: "intern" }`
+  stays `""`. A page shows nothing for both. The difference counts only for a read that asks for the default language, such
+  as a data file with `fallback: true`: it leaves `""` empty and fills `null`. One more kind keeps reading as `""`: a field whose `""` a declared condition such as `{ ne: "intern" }`
   tells from `null`. No notice names the change.
   After a change of `defaultLocale`, a text that was emptied while its language was the default one is `null` in what is a
-  further language now, so it shows the text of the new default language, where 6.x showed nothing; `kestrel check --db` on a
-  copy of the data names these fields beforehand.
+  further language now, so a read that asks for the default language shows the text of the new one there, where 6.x showed
+  nothing; `kestrel check --db` on a copy of the data names these fields beforehand.
 - <a id="corrected-values"></a>**Corrected values**: a user name, a role name, the `from` and `to` of a redirect and a
   folder name are stored without control characters and without white space at their edges, and a file name in the form
   its address takes, in which a control character inside the name leaves a `-`. A text is stored as it was sent, other
@@ -526,18 +526,19 @@ request with `?dropUndeclared=<total>` deletes them, and `_droppedUndeclared` of
 `GET /site/*path` (step `site.resolve:pages`, module `site-default`) → exactly one document, a
 redirect hit (below), or 404. Only `status = published` **in the requested language** (status is localized: EN is only
 delivered once EN itself is `published`); a language that is not published is never replaced by
-another one. Fields without a translation fall back to the default language (`_locales` names the
-origin per field, e.g. `{ "slug": "de", "title": "en" }`), but only when the default language is
-itself `published`; otherwise the field stays empty. `_translations` reports only the languages
+another one. The document holds the values of that language and those all languages share: a localized field without a
+value there is `null`, whatever the default language holds, `seo` with its `noindex` included. `_translations` reports only the languages
 that are themselves `published` and in which the document exists. A language published with its own
 slug in which no title was ever entered (possible only in a model without `completeWhen` and with
-`requireTranslatedFields: false`) is served with the default language's title, which `_locales.title` names, and
-`_translations[locale]: true`, while one whose title was emptied shows none. A frontend renders what `/site/*path`
-answers and does not turn such a document into a 404.
+`requireTranslatedFields: false`) is served without a title and with `_translations[locale]: true`. A frontend renders what `/site/*path`
+answers and does not turn such a document into a 404. A project that wants the default language's values in the empty
+fields adds `fallback=true` to `site.resolve` and `fallback: true` to `delivery-static`: they come from there while the
+default language is itself `published`, and `_locales` names the origin per field, e.g. `{ "title": "en", "seo": "de" }`.
+The slug is never taken from another language.
 Static delivery (`delivery.publish`) derives its published document the same way, so the export and
 the live API never disagree.
-A page with a `parent` lives below it: `/ueber-uns/team`, `/en/about-us/team`; in a language without
-its own slug a segment falls back to the default language's slug. A subpage stays reachable while its
+A page with a `parent` lives below it: `/ueber-uns/team`, `/en/about-us/team`; below a page without a slug in a language it
+has no path in that language. A subpage stays reachable while its
 parent is not published (the parent itself answers 404), so the parent's slug is visible as a segment;
 `parent` is not in the anonymous field grant. A save is refused (`400`, `details.fields[].reason`) when it
 would give a page with subpages or a mounted collection the home slug (`homeHasSubpages`,
@@ -547,9 +548,7 @@ each old path redirects.
 The document carries `_paths: { de: "/kontakt", en: "/en/contact" }`: its public path in every
 language, `null` where it is not published or another page holds the path; the language switcher
 needs no further request. Paths come from `site-default`'s routed mode: a path belongs to exactly
-one page per language. A language without its own slug reaches the page through the default
-language's slug (`/en/kontakt`) until another published page takes `/en/kontakt` with a slug of its
-own. When a page's path changes (slug renamed, translation removed, taken over), the old path
+one page per language. A language without its own slug has no path (`_paths.en: null`). When a page's path changes (slug renamed, translation removed, taken over), the old path
 answers `{ redirect: { to: "<new path>", status: 301, maxAge: 3600 } }` from then on, and `redirects.json` lists
 it after the editor's rules. `maxAge` is what a host sends as `Cache-Control: private, max-age` with this redirect (see
 `autoMaxAge` of `redirects-default`); a redirect of an editor rule has none. An old path under `reservedPaths` of `redirects-default` (`/admin`, `/api`
@@ -566,7 +565,7 @@ document — even if a page exists at that path. `redirects.lookup` runs only af
 | `/site/` | Home page (`slug = home`), default language |
 | `/site/kontakt` | Slug `kontakt`, default language (no prefix) |
 | `/site/en` | Home page in English |
-| `/site/en/kontakt` | Slug `kontakt` in English; if the English slug is missing, found via the German one |
+| `/site/en/contact` | Slug `contact` in English; the German slug is found only below `/site/` |
 | anything else | 404 |
 
 Mode `prefixPrimary=true` (a step argument in `resolvePage`, not active in the example instance):
@@ -579,9 +578,7 @@ For Nuxt: a catch-all route → `GET /site/<route.path>`.
 `kestrel:pages:<id>` in rich text/JSON becomes the public path of the target page in the requested
 language (`/impressum`, `/en/imprint`, home page `/`); link objects
 `{ type: "internal", collection: "pages", id }` get a `path`. If the target isn't published in that
-language: `href="#" data-kestrel-broken="pages:<id>"`, or `broken: true`. A target published in that
-language but without its own slug there gets one from the default language only when the default
-language is itself published; with no such default the link stays broken instead. The document
+language, or has no slug of its own there: `href="#" data-kestrel-broken="pages:<id>"`, or `broken: true`. The document
 additionally carries `_links: { "<id>": { path, locale } | { broken: true } }` and `_locale` (the
 effective language). The frontend needs no URL rule and no individual lookups. The renderer in
 static delivery (`delivery.publish`) gets the same resolution — static HTML and `/site/*` contain
@@ -1171,8 +1168,8 @@ answer with 503 if `redirects.json` could not be written.
 The source is every row of the publish traffic light that serves a file — `live`, or `error` with a
 path, since a failed render keeps its previous output online (except that a failed blob write can leave earlier formats of the page already replaced) — for every type configured under
 `types`: drafts are absent, and a language only appears once it is itself published. For each row,
-the document is read; an empty `seo`/title field is filled from the default language only when the
-default language is itself published, the same rule `GET /site/*path` and static delivery apply.
+the document is read with the values of its own language; with `fallback: true` an empty `seo`/title field is filled from
+the default language while that is itself published, as in the pages.
 `seo.noindex === true` excludes the page from `sitemap.xml`, both llms files and the search index (see below), so it is
 not found by the site's own search either.
 
@@ -1627,7 +1624,8 @@ both with `users.manage`. A repeat that finds nothing left to change answers `re
 
 ## What the frontend does not need to do
 
-- Language fallback logic for `/site/*` (the backend handles it, transparently via `_locales`).
+- Decide whether a page exists in a language: `/site/*` answers 404 where it does not, and `_translations` names the
+  languages it has.
 - Check path uniqueness, required fields, reference existence — the backend answers with 400 or 409
   and a field name; client-side validation is UX only.
 - Build page URLs from slugs — `_paths` and `_links` carry them.
@@ -1649,8 +1647,7 @@ interface Renderer {
 }
 ```
 
-`path` is the page's eventual path (`/en/kontakt`), `document` the resolved document (with
-fallback). The contract test `@michaelthielemann/kestrel-contracts/renderer2.contract.test` must
+`path` is the page's eventual path (`/en/kontakt`), `document` the resolved document. The contract test `@michaelthielemann/kestrel-contracts/renderer2.contract.test` must
 pass. How rendering happens (Nitro `localFetch`, `renderToString`) is up to that module.
 
 ## Not in this instance

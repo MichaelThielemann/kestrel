@@ -135,7 +135,7 @@ async function setup(config: Config) {
   const db = createFakePersistence();
   const delivery = await createDeliveryStatic(config, { content, site, renderer, blobs, db, logger }, () => 42);
   put("settings", "settings", { title__de: "Example Site", description__de: "A demo site" });
-  put("pages", "p1", { slug__de: "home", title__de: "Start", status__de: "published", status__en: "published", seo__de: { description: "Die Startseite" } });
+  put("pages", "p1", { slug__de: "home", slug__en: "home", title__de: "Start", title__en: "Home", status__de: "published", status__en: "published", seo__de: { description: "Die Startseite" } });
   put("pages", "p2", { slug__de: "kontakt", slug__en: "contact", title__de: "Kontakt", title__en: "Contact", status__de: "published", status__en: "published", seo__en: { title: "Contact us" } });
   put("pages", "p3", { slug__de: "intern", title__de: "Intern", status__de: "published", seo__de: { noindex: true } });
   put("pages", "p4", { slug__de: "entwurf", title__de: "Entwurf", status__de: "draft" });
@@ -171,13 +171,13 @@ describe("delivery/static llms export", () => {
     const { delivery, blobs } = await setup({ ...base, siteUrl: "https://example.org/", llms: { ...llms, headings: { pages: "Seiten" } } });
     expect(expectOk(await delivery.exportIndexes())).toEqual({ entries: 4 });
     expect(blobs.text("site/llms.txt")).toBe(
-      ["# Example Site", "", "> A demo site", "", "## Seiten", "", "- [Start](https://example.org/): Die Startseite", "- [Start](https://example.org/en): Die Startseite", "- [Contact us](https://example.org/en/contact)", "- [Kontakt](https://example.org/kontakt)", ""].join("\n"),
+      ["# Example Site", "", "> A demo site", "", "## Seiten", "", "- [Start](https://example.org/): Die Startseite", "- [Home](https://example.org/en)", "- [Contact us](https://example.org/en/contact)", "- [Kontakt](https://example.org/kontakt)", ""].join("\n"),
     );
     expect(blobs.text("site/llms-full.txt")).toBeUndefined();
   });
 
   it("never fills a page's title or description from a default locale that is only a draft", async () => {
-    const { delivery, blobs, put } = await setup({ ...base, siteUrl: "https://example.org", llms });
+    const { delivery, blobs, put } = await setup({ ...base, fallback: true, siteUrl: "https://example.org", llms });
     put("pages", "p5", { slug__de: "versteckt", title__de: "Versteckt", status__de: "draft", seo__de: { title: "DE SEO", description: "DE Beschreibung" } });
     put("pages", "p5", { slug__en: "hidden", title__en: "Hidden", status__en: "published" });
     expectOk(await delivery.publish("pages", "p5"));
@@ -200,14 +200,14 @@ describe("delivery/static llms export", () => {
     const { delivery, blobs, put } = await setup({ ...base, llms });
     put("settings", "settings", { title__de: "", description__de: "" });
     expectOk(await delivery.exportIndexes());
-    expect(blobs.text("site/llms.txt")).toBe(["# Website", "", "## pages", "", "- [Start](/): Die Startseite", "- [Start](/en): Die Startseite", "- [Contact us](/en/contact)", "- [Kontakt](/kontakt)", ""].join("\n"));
+    expect(blobs.text("site/llms.txt")).toBe(["# Website", "", "## pages", "", "- [Start](/): Die Startseite", "- [Home](/en)", "- [Contact us](/en/contact)", "- [Kontakt](/kontakt)", ""].join("\n"));
   });
 
   it("writes llms-full.txt from the <main> of the stored HTML and removes it once disabled", async () => {
     const { delivery, blobs, logger, db } = await setup({ ...base, siteUrl: "https://example.org", llms: { ...llms, full: true } });
     expect(expectOk(await delivery.exportLlmsFull())).toEqual({ entries: 4 });
     const full = blobs.text("site/llms-full.txt")!;
-    expect(full.startsWith("# Example Site\n\n> A demo site\n\n## pages\n\n### Start\n\nSource: https://example.org/\n\nDie Startseite\n\n#### Start\n\nBody of [/](https://example.org/kontakt)\n\n### Start\n\nSource: https://example.org/en\n\n")).toBe(true);
+    expect(full.startsWith("# Example Site\n\n> A demo site\n\n## pages\n\n### Start\n\nSource: https://example.org/\n\nDie Startseite\n\n#### Start\n\nBody of [/](https://example.org/kontakt)\n\n### Home\n\nSource: https://example.org/en\n\n#### Home\n\nBody of")).toBe(true);
     expect(full).not.toContain("Menu");
     expect(full).not.toContain("Intern");
     expect(logger.errors).toEqual([]);

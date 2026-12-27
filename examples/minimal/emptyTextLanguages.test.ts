@@ -3,7 +3,8 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { checkBoot } from "@michaelthielemann/kestrel";
 import { boundaryCast } from "@michaelthielemann/kestrel/cast";
 import { tempDir } from "../../test-fixtures/tempDir.ts";
-import { bootInput, rowsOf, started, withDatabase, type Json, type Site } from "./__fixtures__/emptyTextSite.ts";
+import { bootInput, rowsOf, started, withDatabase, type Changes, type Json, type Site } from "./__fixtures__/emptyTextSite.ts";
+import resolvePage from "./pipelines/resolvePage.ts";
 
 const withTeaser = (defaultLocale: "de" | "en") => (use: string, own: Json): Json => {
   if (use === "media-default") return { ...own, defaultLocale };
@@ -12,7 +13,31 @@ const withTeaser = (defaultLocale: "de" | "en") => (use: string, own: Json): Jso
   return { ...own, defaultLocale, types: { ...types, pages: { ...types.pages, fields: { ...types.pages?.fields, teaser: { type: "text", localized: true } } } } };
 };
 
-describe("examples/minimal: a page in two languages whose text was emptied", () => {
+const askingForTheDefault = (defaultLocale: "de" | "en"): Changes => ({
+  config: withTeaser(defaultLocale),
+  steps: { resolvePage: resolvePage.steps.map(String).map((step) => (step.startsWith("site.resolve:") ? `${step}&fallback=true` : step)) },
+});
+
+describe("examples/minimal: a page in two languages without a text of its own in one", () => {
+  it("shows nothing there, whether the text was emptied or never entered, and none of the default language's SEO details", async () => {
+    const dataDir = tempDir("kestrel-minimal-own-language-");
+    const site = await started(dataDir, { config: withTeaser("de") });
+    try {
+      const { id } = await site.saved("POST", "/pages", { slug: "preise", title: "Preise", teaser: "Ab 5", seo: { noindex: true }, status: "published" });
+      for (const teaser of [undefined, "", null]) {
+        await site.saved("PATCH", `/pages/${String(id)}`, { slug: "prices", title: "Prices", status: "published", locale: "en", ...(teaser === undefined ? {} : { teaser }) });
+        const page = await site.saved("GET", "/site/en/prices");
+        expect(page).toMatchObject({ title: "Prices", teaser: teaser ?? null, seo: null });
+        expect(page).not.toHaveProperty("_locales");
+      }
+    } finally {
+      await site.stop();
+      rmSync(dataDir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("examples/minimal: a page in two languages whose text was emptied, on a site that asks for the default language", () => {
   let dataDir = "";
   let site: Site;
   let page = "";
@@ -27,7 +52,7 @@ describe("examples/minimal: a page in two languages whose text was emptied", () 
 
   beforeAll(async () => {
     dataDir = tempDir("kestrel-minimal-languages-");
-    site = await started(dataDir, { config: withTeaser("de") });
+    site = await started(dataDir, askingForTheDefault("de"));
     page = String((await site.saved("POST", "/pages", { slug: "preise", title: "Preise", teaser: "Ab 5", status: "published" })).id);
     await save("en", { slug: "prices", title: "Prices", status: "published" });
   });
@@ -67,10 +92,10 @@ describe("examples/minimal: a page in two languages whose text was emptied", () 
     await save("en", { teaser: "From 5" });
     expect(await shown("preise")).toEqual({ teaser: null, from: undefined });
     await site.stop();
-    const { warnings } = await checkBoot(await bootInput(dataDir, { config: withTeaser("en") }), { setup: "all" });
+    const { warnings } = await checkBoot(await bootInput(dataDir, askingForTheDefault("en")), { setup: "all" });
     const changed = 'content/default: "pages.teaser" in the language "de" holds null where a text was emptied or never entered while "de" was the default language; since "en" is, null there shows the text of "en" with a fallback';
     expect(warnings.filter(({ message }) => message.includes("the default language;"))).toMatchObject([{ message: changed, stopsDeploy: true, hint: expect.stringMatching(/^1 entry holds null there, /) as unknown }]);
-    site = await started(dataDir, { config: withTeaser("en") });
+    site = await started(dataDir, askingForTheDefault("en"));
     expect(await shown("de/preise")).toEqual({ teaser: "From 5", from: "en" });
     expect(site.warned).toContain(changed);
     await save("de", { teaser: "" });
@@ -81,7 +106,7 @@ describe("examples/minimal: a page in two languages whose text was emptied", () 
   it("shows nothing again for a text of the further language once the default language was changed and set back", async () => {
     const start = async (defaultLocale: "de" | "en"): Promise<void> => {
       await site.stop();
-      site = await started(dataDir, { config: withTeaser(defaultLocale) });
+      site = await started(dataDir, askingForTheDefault(defaultLocale));
       await site.settled();
     };
     await start("de");

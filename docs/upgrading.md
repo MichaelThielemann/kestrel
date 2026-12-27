@@ -186,8 +186,10 @@ reading anything else — the only SQL it issues itself; a copy that fails this,
 refused (exit 2) rather than read, since a plain file copy of a live database can be torn. It then
 reads the verified copy through the project's own installed `persistence-sqlite`, so the collection
 layout stays that module's knowledge, and reports stored `events_queue` rows not yet fanned out to a
-pipeline or a dead-letter row with no pipeline assigned, and translations published without a slug of
-their own ([`data/translation-slug`](#data-translation-slug)). Take a consistent snapshot close to
+pipeline or a dead-letter row with no pipeline assigned, translations published without a slug of
+their own ([`data/translation-slug`](#data-translation-slug)), and translations that 7.0 no longer hides from search engines or
+fills from the default language ([`data/inherited-noindex`](#data-inherited-noindex),
+[`data/inherited-values`](#data-inherited-values)). Take a consistent snapshot close to
 cutover: of a running server a replication snapshot, of a stopped one the files or `sqlite3 <db> ".backup <copy>"`.
 Do not open the database of a running 6.x server, see "Opening the database next to a running server" in
 [operations](operations.md).
@@ -650,7 +652,9 @@ field without a schema.
 Two kinds of texts stay `""` as in 6.x, because `null` says something else there:
 
 - in a further language, one other than the default language, every localized field: an emptied text stays `""` there and
-  shows nothing, as in 6.x; to show the default language's text, enter it, or send `null`, which follows that text;
+  shows nothing, as in 6.x. On a page a text that was never entered, `null`, shows nothing either ([a page shows only the
+  values of its own language](#delivery-static-a-page-shows-only-the-values-of-its-own-language)); the two differ where a
+  read asks for the default language, such as a data file with `fallback: true`, which fills `null` only;
 - a field that a condition of the project reads and answers differently for `""` than for `null`. `{ ne: "intern" }`
   holds for `""` and never for `null`, so a page with an empty `section` would otherwise go offline with
   `liveWhen: { section: { ne: "intern" } }`. `""` as the value and `in` with `""` in the list are such conditions as well;
@@ -1180,6 +1184,33 @@ An entry with a value above `maxDepth` or `maxNodes` of `validate-jsonschema` ca
 what in it is undeclared. Writes refuse such a value in 6.x already, so it is only there when the limit was lowered or the
 value was stored before the field had a schema. Its page goes offline, and the log and the state of the page name the field,
 the cause and the fix.
+
+### delivery-static: a page shows only the values of its own language
+
+In 6.x a field that was never entered in a translation showed the value of the default language on the page, in `sitemap.xml`,
+`llms.txt`, `llms-full.txt` and the search files, while the default language was published. In 7.0 `fallback` of `delivery-static`
+is `false` by default: a page holds the values of its own language and those all languages share, and an empty field stays
+empty. An address was never taken from another language, so links, the language switcher and the languages a page has stay as
+they are.
+
+**Pages hidden from search engines.** `noindex` is a member of the SEO field. A translation without SEO details of its own
+took it from the default language and stayed out of search engines, `sitemap.xml` and `llms.txt` with it. From 7.0 on they get
+it. Set `noindex` in each translation that is to stay hidden and save it before the update.
+
+Before the update, run `kestrel upgrade data` on a copy of the database. It names each published translation that is hidden
+that way only ([`data/inherited-noindex`](#data-inherited-noindex)), and each other one with fields only the default language
+fills ([`data/inherited-values`](#data-inherited-values)). Fill what is to be on the page, or leave it empty on purpose.
+
+The project then has one of two forms, and the pages and the live answer have to agree in it:
+
+- Each language for itself: nothing in the config of `delivery-static`, and no `fallback=true` in the steps `site.resolve` and
+  `site.resolveLinks` of the pipelines that answer a page.
+- As in 6.x: `fallback: true` in the config of `delivery-static`, and `fallback=true` in `site.resolve` as before. The step
+  has never filled anything without it.
+
+The index files are written again with the first export after the update. A page takes the change when it is rendered next, so
+render every page once, see [below](#delivery-static-publish-every-page-once). `fallback` of a data file is an option of its
+own and stays as it is set.
 
 ### delivery-static: publish every page once
 
@@ -2097,6 +2128,7 @@ old entry's `defaults`, because they belong to the module being removed.
 | [`validate/raw-html`](#validate-raw-html) | boot | manual (error / warning) | a pipeline that stores a field with `format: "html"` in its `validate-jsonschema` schema without `validate.sanitize` and `validate.check` for it (error), or whose steps leave open whether they do (warning) |
 | [`authn/password-hash`](#authn-password-hash) | load | manual | a three-part `scrypt$` hash in authn-single's `passwordHash` or authn-multi's `bootstrap.passwordHash` that checks no password or has further parts |
 | [`authn/account-rights`](#authn-account-rights) | boot | manual (info / warning) | with authn-multi and authz-roles, a role that may run a pipeline which changes accounts and lacks a right or a field of another configured role, whose accounts it can no longer change; a routed pipeline that changes an account without a sign-in, such as a reset with a mailed link (warning) |
+| [`delivery/page-fallback`](#delivery-page-fallback) | load | none (info) | `delivery-static` without `fallback` over more than one language, whose pages show only the values of their own language from 7.0.0 on |
 | [`authn/hash-format`](#authn-hash-format) | load | none (info) | authn-multi without `hashFormat`, which writes `scrypt2` from 7.0.0 on |
 | [`runtime/bus-subscriber-queue`](#runtime-bus-subscriber-queue) | source | none (info) | a local `events.on` subscriber under `events-queue` |
 | [`data/queue-unfanned`](#cutover), [`data/queue-dead-unassigned`](#cutover) | data | none (warning / info) | stored queue rows the `data` command finds |
@@ -2117,6 +2149,8 @@ old entry's `defaults`, because they belong to the module being removed.
 | [`data/name-length`](#data-name-length) | data | none (warning) | an `authn-multi` account whose name or role has more than 200 characters: 7.0 takes none for a new account, and an export fails while there is one |
 | [`data/media-length`](#data-media-length) | data | none (warning) | a `media-default` item with a folder of more than 1024 characters, a file name of more than 255 or an AI tool or model of more than 200: 7.0 takes none for a new value, and an export fails on the folder, the tool and the model |
 | [`data/undelivered-outputs`](#data-undelivered-outputs) | data | none (warning) | a `delivery-static` status row that is not `deleted` and whose type is not in `types` or whose locale is not in the content model's `locales`, which the first `delivery.resumeStale` of 7.0 unpublishes |
+| [`data/inherited-noindex`](#data-inherited-noindex) | data | none (warning) | a published translation without SEO details of its own that only the default language's `noindex` hides from search engines, which get it from 7.0 on |
+| [`data/inherited-values`](#data-inherited-values) | data | none (info) | a published translation with fields that hold nothing and that the default language fills, which stay empty on its page from 7.0 on |
 | [`steps/closed-event-input`](#steps-closed-event-input) | source | manual | an event-triggered pipeline's step closes its input schema |
 | [`modules/emits`](#modules-emits) | source | ask / auto / manual (warning) | a local module's heuristic `.emit(` calls, undeclared in `emits` |
 | [`modules/media-public-path`](#modules-media-public-path) | source | auto (warning) | `images-default`'s `publicPath` not matching `media-default`'s |
@@ -2290,6 +2324,14 @@ defaults to `"scrypt2"`: new users and password changes get `scrypt2` hashes, an
 the next successful login or password confirmation. kestrel before 6.1.0 refuses `scrypt2`, so after a rollback
 below 6.1.0 those accounts cannot sign in until their password is set again. Keep the default, or set
 `hashFormat: "scrypt"` to keep writing three-part hashes.
+
+#### delivery-page-fallback
+`delivery-static` in the config has no `fallback`, and the content model has more than one language. From 7.0.0 on the
+option is `false` by default, so an empty field of a translation stays empty on its page and in the index files, where 6.x showed
+the value of the default language. Set `fallback: true` to keep the behaviour of 6.x, or `fallback: false` to state the one of
+7.0; either ends this notice. See [a page shows only the values of its own
+language](#delivery-static-a-page-shows-only-the-values-of-its-own-language). A project a host plugin loads gets no notice, since
+the host sets the option.
 
 #### model-underscore-field
 A content field name must not start with `_`. `data --db <file>` opens a copy of the store and,
@@ -2802,9 +2844,9 @@ start](#an-emptied-text-is-stored-as-null) changes and what it leaves:
   type, such as `then`, keeps all of them and is not counted, and neither is a text that a condition of the schema keeps.
 - The members named `alt` among them. An image whose alternative text was emptied to mark it as decorative can show the
   text of the file afterwards, depending on the component.
-- The texts a further language lacks although the default language has them: the empty ones, which show nothing, and those
-  without a value in a document that exists in that language, which show the default language's text. Neither changes, now or
-  later.
+- The texts a further language lacks although the default language has them: the empty ones, and those without a value in a
+  document that exists in that language. Neither changes in the database. A page of 7.0 shows nothing for both; 6.x filled
+  the ones without a value from the default language ([`data/inherited-values`](#data-inherited-values) names the pages).
 - The empty texts of the default language without which 6.x does not find a document there, such as an emptied title. They
   become `null` as well, and in 7.0 the document keeps the language and its address. Where this info has a number, 6.x can
   no longer run on the converted database, so take the backup before the update.
@@ -2840,6 +2882,28 @@ and locale, up to ten groups. It reads the status table of the verified copy onl
 
 There is no fix. Add the type to `types` or the locale to the content model's `locales` before the update to keep those
 outputs online; otherwise they go offline, and `delivery.publishAll` for the type delivers its pages again.
+
+#### data-inherited-noindex
+`data/inherited-noindex` names the published translations whose SEO field holds nothing while the published default language
+has `noindex: true` in it. 6.x takes that value for the translation too and keeps it from search engines; [7.0 does
+not](#delivery-static-a-page-shows-only-the-values-of-its-own-language), so search engines, `sitemap.xml` and `llms.txt` get the
+page with the update. One warning per type names the first twenty as `id (language)` and the number of the others.
+
+There is no fix, because only an editor knows whether the translation is to be found. Set `noindex` in the SEO field of each
+language that is to stay hidden and save it before the update. The SEO field is `llms.seoField` of `delivery-static`,
+`"seo"` by default. The rule reads the same types as the next one.
+
+#### data-inherited-values
+`data/inherited-values` names the published translations with a localized field that holds `null` while the published default
+language has something in it, with the fields: `about (en): teaser, body`. 6.x shows the value of the default language there, 7.0
+shows none. One info per type names the first twenty and the number of the others. An empty text, an empty list, `false` and
+an object that holds nothing else count as nothing, so a field that shows nothing in either language is left out, and so is one
+an editor emptied, which 6.x shows empty already.
+
+There is no fix, and nothing is copied: fill the fields in the translation, or leave them empty on purpose. The types are the
+ones `delivery-static` delivers, read with its `slugField`, `statusField` and `publishedValue`, and none while its `fallback` is
+`true`. In a project a host plugin loads they are the types of the `routes` its `dataModel` hook supplies, by the
+`liveWhen` of each route. The tool reads the verified copy only.
 
 #### data-column-type
 `data/column-type` takes each field of the content model that has a storage type (`content-default` gives one for every
@@ -3062,7 +3126,7 @@ import only a host package resolves) or is absent. When neither loads, the check
 config do not run, and this finding names the cause and each check with the modules whose config it
 reads: `data/redirect-reserved-paths` (`redirects-default`), `data/site-media-leftovers`
 (`blobstore-filesystem`, `delivery-static`), `data/blobstore-tmp-suffix` (`blobstore-filesystem`),
-`data/undelivered-outputs` (`delivery-static`) and,
+`data/undelivered-outputs`, `data/inherited-noindex` and `data/inherited-values` (`delivery-static`) and,
 unless the host plugin provides a `dataModel` hook, the underscore-field count and
 `data/translation-slug` (`content-default`, `site-default`). A project with no `kestrel.config.ts` and
 no host plugin is unaffected; those checks simply have nothing to read. Error severity, with or without

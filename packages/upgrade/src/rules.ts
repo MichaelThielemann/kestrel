@@ -5,7 +5,7 @@ import { isRecord } from "./guards.ts";
 import { removeDependency, setDependencyRange } from "./packageJson.ts";
 import type { Rule, SourceRule } from "./plugin.ts";
 import type { Edit, Finding } from "./report.ts";
-import { ENGINE_MAJOR, finding, KESTREL_RANGE, packageJsonPath, upgradingDocs } from "./ruleHelpers.ts";
+import { ENGINE_MAJOR, finding, KESTREL_RANGE, packageJsonPath, pluginKindOf, upgradingDocs } from "./ruleHelpers.ts";
 import { DELIVERY_INDEX_RULES } from "./ruleDeliveryIndexes.ts";
 import { emitsRule, eventPayloadRule } from "./ruleEmitsEvents.ts";
 import { HARDENING_RULES } from "./ruleHardening.ts";
@@ -98,10 +98,6 @@ function blockEntry(pkg: unknown, block: DependencyBlock, name: string): string 
   if (!isRecord(value)) return undefined;
   const range = value[name];
   return typeof range === "string" ? range : undefined;
-}
-
-function pluginKindOf(ctx: object): string | undefined {
-  return "pluginKind" in ctx && typeof ctx.pluginKind === "string" ? ctx.pluginKind : undefined;
 }
 
 function cliPackageFinding(pkgFile: string, source: string, hasKestrel: boolean, pluginKind: string | undefined): Finding | undefined {

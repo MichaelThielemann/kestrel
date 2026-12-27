@@ -75,7 +75,7 @@ export const configSchema = z
     formats: z.array(z.string().min(1)).min(1).default(["html"]),
     prefix: z.string().default(""),
     prefixPrimary: z.boolean().default(false),
-    fallback: z.boolean().default(true),
+    fallback: z.boolean().default(false).describe("Fills an empty field of a page, and of its entry in the index files, from the default language, while the page is public there too"),
     reservedPaths: z.array(z.string().regex(/^(\/[A-Za-z0-9._-]+)+$/)).default([]),
     unlistedPaths: z
       .array(unlistedPathSchema)

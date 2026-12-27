@@ -107,7 +107,7 @@ export function bootedConfig(manifest: FixtureManifest, use: string, config: unk
 
 /**
  * Boots the reference instance of this release on a fixture copy with the image sizes and the module options the fixture recorded, without
- * cron triggers, with `reconcileForUpgradeCheck` (`media.reconcile`) and `rebuildLinksForUpgradeCheck` (`links.rebuild`) added and its HTTP server on a free port.
+ * cron triggers, with `reconcileForUpgradeCheck` (`media.reconcile`), `rebuildLinksForUpgradeCheck` (`links.rebuild`) and `renderPagesForUpgradeCheck` (`delivery.markAll:pages`) added and its HTTP server on a free port.
  */
 export async function bootCurrent(copy: FixtureCopy, manifest: FixtureManifest): Promise<{ kestrel: Kestrel; base: string }> {
   const input = await loadConfig(join(PROJECT, "kestrel.config.ts"));
@@ -122,7 +122,7 @@ export async function bootCurrent(copy: FixtureCopy, manifest: FixtureManifest):
   const http = boundaryCast<Record<string, unknown>>(input.http ?? {}, "host");
   const config: KestrelConfigInput = { ...input, http: { ...http, port: 0, host: "127.0.0.1" }, modules, triggers: input.triggers.filter((t) => !("cron" in t)) };
   const loaded = await loadModules(PROJECT, config);
-  const pipelines = [...(await loadPipelines(PROJECT, "pipelines")), definePipeline({ name: "reconcileForUpgradeCheck", steps: ["media.reconcile"] }), definePipeline({ name: "rebuildLinksForUpgradeCheck", steps: ["links.rebuild"] })];
+  const pipelines = [...(await loadPipelines(PROJECT, "pipelines")), definePipeline({ name: "reconcileForUpgradeCheck", steps: ["media.reconcile"] }), definePipeline({ name: "rebuildLinksForUpgradeCheck", steps: ["links.rebuild"] }), definePipeline({ name: "renderPagesForUpgradeCheck", steps: ["delivery.markAll:pages"] })];
   const kestrel = await boot({ config, modules: loaded, pipelines, root: PROJECT });
   const started = await kestrel.start();
   if (started.http === undefined) throw new Error("the HTTP server did not start");

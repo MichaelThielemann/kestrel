@@ -646,9 +646,10 @@ A block that renders a slot handles an empty one, as it would a slot the editor 
 translation is `null`, the frontend decides what to do. `fallback: true` (step argument
 `?fallback=true`) fills in from `defaultLocale` and names the origin per field in `_locales`.
 Website routing is not `content@1`'s job but `site@1`'s (`site-default`, activated after
-`content-default`): `site.resolve:pages?home=home&status=published&fallback=true` on a
+`content-default`): `site.resolve:pages?home=home&status=published` on a
 wildcard route (`GET /site/*path`): `/`, `/<slug>`, `/<lang>`, `/<lang>/<slug>` — the primary
-language without a prefix. `content@1`'s own `fallback: true` fills a field from `defaultLocale`
+language without a prefix. A page holds the values of its own language; `&fallback=true` in that step, and `fallback: true`
+in `delivery-static`, fill its empty fields from the default language. `content@1`'s own `fallback: true` fills a field from `defaultLocale`
 unconditionally, since `content@1` carries no notion of "published"; every module that builds a
 public view on top of it adds that on top, through `@michaelthielemann/kestrel-contracts/helpers/content-locale`'s
 `publishedLocale`: it only uses `content@1`'s fallback once the default locale's own values pass the

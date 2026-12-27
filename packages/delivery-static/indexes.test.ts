@@ -382,7 +382,7 @@ describe("delivery.exportIndexes", () => {
     expect(h.text("robots.txt")).toBe("User-agent: *\nAllow: /\n\nSitemap: https://example.org/sitemap.xml\n");
     expect(h.blobs.files.get("site/robots.txt")?.contentType).toBe("text/plain; charset=utf-8");
     expect(h.text("llms.txt")).toBe(
-      ["# Meine Company GmbH & Co KG", "", "> Alles über uns", "", "## pages", "", "- [Start](https://example.org/)", "- [Home](https://example.org/en)", "- [Contact](https://example.org/en/contact): So erreichen Sie uns", "- [Kontakt](https://example.org/kontakt): So erreichen Sie uns", ""].join("\n"),
+      ["# Meine Company GmbH & Co KG", "", "> Alles über uns", "", "## pages", "", "- [Start](https://example.org/)", "- [Home](https://example.org/en)", "- [Contact](https://example.org/en/contact)", "- [Kontakt](https://example.org/kontakt): So erreichen Sie uns", ""].join("\n"),
     );
   });
 

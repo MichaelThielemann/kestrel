@@ -3685,7 +3685,8 @@
             },
             "fallback": {
               "type": "boolean",
-              "default": true
+              "default": false,
+              "description": "Fills an empty field of a page, and of its entry in the index files, from the default language, while the page is public there too"
             },
             "reservedPaths": {
               "type": "array",
@@ -4133,9 +4134,9 @@
             "secret": false,
             "set": false,
             "status": "default",
-            "value": true,
+            "value": false,
             "redacted": false,
-            "default": true
+            "default": false
           },
           {
             "path": "reservedPaths",
@@ -50636,7 +50637,7 @@
           }
         },
         {
-          "spec": "site.resolve:pages?home=home&status=published&fallback=true",
+          "spec": "site.resolve:pages?home=home&status=published",
           "name": "site.resolve",
           "module": "site/default",
           "description": {
@@ -50839,7 +50840,7 @@
           }
         },
         {
-          "spec": "site.resolveLinks:pages?home=home&status=published&fallback=true",
+          "spec": "site.resolveLinks:pages?home=home&status=published",
           "name": "site.resolveLinks",
           "module": "site/default",
           "description": {

@@ -2,9 +2,9 @@
 Static delivery with a publish status per document and locale. Requires `content@1`, `site@1`,
 `renderer@2` (the site's own renderer), `blobstore@1` (filesystem or S3) and
 `persistence@2`. `delivery.publish:<type>` after `content.create/update`: for every locale whose
-own `statusField` equals `publishedValue` the document (an empty field filled from the default
-locale only when the default locale's own values equal `publishedValue` too, `_translations`
-narrowed to locales that satisfy it themselves, internal links resolved to public paths via
+own `statusField` equals `publishedValue` the document (with the values of that locale and those all locales share, an empty
+field left empty; with `fallback: true` filled from the default locale while that one's own values equal `publishedValue` too;
+`_translations` narrowed to locales that satisfy it themselves, internal links resolved to public paths via
 `site.resolveLinks`, `_links` attached) is rendered in each configured format and stored under the
 path `site.pathOf` returns (default locale unprefixed unless `prefixPrimary`; a type's `home`, when
 set, is passed to `site@1` and its slug maps to `/`; without it the `site@1` provider's own rule applies,
@@ -252,8 +252,8 @@ nor `delivery.exportIndexes` on any trigger but `delivery.indexesStale`.
 A turned on `search`, a changed `search.maxTextChars` and changed `search.collections` take effect the same way.
 
 **Reads.** The documents are read in batches of up to 50 per type, with one `content.list` per locale and
-batch; the default locale's published values, which fill an empty field of another locale, come from the
-same batch. An export therefore makes a few reads per 50 documents instead of several per row; a single type
+batch; with `fallback: true` the default locale's published values, which fill an empty field of another locale, come from
+the same batch. An export therefore makes a few reads per 50 documents instead of several per row; a single type
 is read one row at a time. Between two reads the export lets the event loop run other work, such as a
 request or a save waiting for the database, so an export over a large site never holds the process for the
 whole pass. llms-full.txt is encoded to UTF-8, hashed and assembled in pieces of a few hundred kilobytes (a page
@@ -325,9 +325,9 @@ robots.txt at the host's root instead.
 
 **llms.txt** follows [llmstxt.org](https://llmstxt.org): `# <settings title>` (default language; empty → the
 host of `siteUrl`, otherwise `Website`), `> <settings description>`, one `## <headings[type] ?? type>`
-section per delivered type with `- [<seo.title || title>](<url>): <seo.description>` per entry. An empty
-`seo`/title field is filled from the default locale only when the default locale's own values are published
-too, the same rule `delivery.publish` applies. Titles and descriptions are escaped so that editor-authored
+section per delivered type with `- [<seo.title || title>](<url>): <seo.description>` per entry. Title and
+description are those of the entry's own language; with `fallback: true` an empty one is filled from the default locale while
+that is published too, as in the page. Titles and descriptions are escaped so that editor-authored
 text cannot introduce a stray line break or start with a heading marker.
 
 **llms-full.txt** (with `llms.full: true`, which needs `"html"` in `formats`; removed while no page is rendered) holds
@@ -1288,7 +1288,7 @@ Not included: CDN invalidation, a sitemap index for more than 50 000 URLs.
 | `formats` | array | no | `["html"]` |
 | `prefix` | string | no | `""` |
 | `prefixPrimary` | boolean | no | `false` |
-| `fallback` | boolean | no | `true` |
+| `fallback` | boolean | no | `false` |
 | `reservedPaths` | array | no | `[]` |
 | `unlistedPaths` | array | no | `[]` |
 | `precompress` | boolean | no | `false` |

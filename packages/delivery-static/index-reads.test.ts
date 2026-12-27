@@ -303,7 +303,7 @@ const singleModel: ContentModel = {
 };
 
 describe("index files with a delivered single type", () => {
-  it("lists each published locale of the single document next to the pages, filled from the default locale", async () => {
+  it("lists each published locale of the single document next to the pages, each with its own texts", async () => {
     const db = createFakePersistence();
     let clock = Date.UTC(2026, 9, 1, 8);
     const content = await createContentDefault(singleModel, db, () => (clock += 60_000));
@@ -312,14 +312,14 @@ describe("index files with a delivered single type", () => {
     const delivery = await createDeliveryStatic(config, { content, site: createSiteDefault(content), renderer: pageRenderer(new Set()), blobs, db, logger: silentLogger, events: quietEvents });
     instances.push(delivery);
     const home = expectOk(await content.create("pages", { slug: "home", title: "Start", status: "published" }, { locale: "de" })).id;
-    expectOk(await content.update("pages", home, { slug: "home", status: "published" }, { locale: "en" }));
+    expectOk(await content.update("pages", home, { slug: "home", title: "Home", status: "published" }, { locale: "en" }));
     expectOk(await delivery.publish("pages", home));
     const imprint = expectOk(await content.set("imprint", { slug: "impressum", title: "Impressum", status: "published", seo: { description: "Angaben zum Anbieter" } }, { locale: "de" })).id;
-    expectOk(await content.set("imprint", { slug: "imprint", status: "published" }, { locale: "en" }));
+    expectOk(await content.set("imprint", { slug: "imprint", title: "Imprint", status: "published" }, { locale: "en" }));
     expectOk(await delivery.publish("imprint", imprint));
     expect(expectOk(await delivery.exportIndexes())).toEqual({ entries: 4 });
     expect(indexFiles(blobs)).toEqual({
-      "site/llms.txt": "# example.org\n\n## pages\n\n- [Start](https://example.org/)\n- [Start](https://example.org/en)\n\n## imprint\n\n- [Impressum](https://example.org/en/imprint): Angaben zum Anbieter\n- [Impressum](https://example.org/impressum): Angaben zum Anbieter\n",
+      "site/llms.txt": "# example.org\n\n## pages\n\n- [Start](https://example.org/)\n- [Home](https://example.org/en)\n\n## imprint\n\n- [Imprint](https://example.org/en/imprint)\n- [Impressum](https://example.org/impressum): Angaben zum Anbieter\n",
       "site/robots.txt": "User-agent: *\nAllow: /\n\nSitemap: https://example.org/sitemap.xml\n",
       "site/sitemap.xml": [
         '<?xml version="1.0" encoding="UTF-8"?>',
@@ -470,9 +470,8 @@ function largeSiteLlmsFull(pages: number, main: string): string {
   const body = markdownOf(parseHtml(main), { siteUrl: "https://example.org", headingOffset: 3 }) ?? "";
   const listed: LlmsFullPage[] = [];
   for (let i = 0; i < pages; i++) {
-    const description = i % 7 === 0 ? {} : { description: `Beschreibung ${i}` };
-    if (i % 7 !== 0) listed.push({ title: `Seite ${i}`, url: `https://example.org/seite-${i}`, ...description, body });
-    if (i % 10 !== 0) listed.push({ title: `Page ${i}`, url: `https://example.org/en/page-${i}`, ...description, body });
+    if (i % 7 !== 0) listed.push({ title: `Seite ${i}`, url: `https://example.org/seite-${i}`, description: `Beschreibung ${i}`, body });
+    if (i % 10 !== 0) listed.push({ title: `Page ${i}`, url: `https://example.org/en/page-${i}`, body });
   }
   listed.sort((a, b) => (a.url < b.url ? -1 : a.url > b.url ? 1 : 0));
   return buildLlmsFullTxt({ siteName: "example.org", sections: [{ heading: "pages", pages: listed }] });

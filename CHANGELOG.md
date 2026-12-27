@@ -502,6 +502,18 @@ section and later are checked against the rule reference.
   status rows that are not `deleted` with `kestrel upgrade data` and add back a type or locale whose outputs must
   stay online.
   Upgrade rule: `data/undelivered-outputs`
+- `delivery-static`: **a page shows only the values of its own language.** `fallback` is `false` by default, where it was
+  `true`: a field that was never entered in a translation stays empty on its page, in `sitemap.xml`, `llms.txt`,
+  `llms-full.txt` and the search files, where 6.x showed the value of the published default language. **A translation without
+  SEO details of its own under a default language with `noindex: true` was hidden from search engines with it and is open to
+  them now:** set `noindex` in the translation before the update. `kestrel upgrade data` names these translations
+  (`data/inherited-noindex`) and the ones with other fields only the default language fills (`data/inherited-values`). To keep
+  the values of 6.x, set `fallback: true`, and leave `fallback=true` in `site.resolve`, whose default has always been off; for
+  pages of one language alone, take it out of that step, so that the live answer and the static files stay the same. The
+  pages follow when they are rendered next: render every page once after the update. `examples/minimal` and
+  `examples/embedded` resolve without it. `fallback` of a data file is not concerned. See `docs/upgrading.md` § delivery-static: a
+  page shows only the values of its own language.
+  Upgrade rule: `delivery/page-fallback`, `data/inherited-noindex`, `data/inherited-values`
 - `events-queue`, `persistence-sqlite`: `exclusiveStore: true` together with `allowConcurrentProcesses: true` on the
   `persistence-sqlite` module fails the boot, naming both settings. Before, every start counted the running rows of
   another process as failed attempts. `persistence-sqlite` reports the choice as `exclusive` on its instance, outside
@@ -646,13 +658,13 @@ section and later are checked against the rule reference.
   JSON field where its schema lets a text be `null`. The answer of a write shows it. The first start converts the stored texts
   once, beside the running server, and changes no `updatedAt`; take a backup before it. `""` stays where `null` means
   something else. In a further language, one other than the default language, an emptied localized text stays `""` and shows
-  nothing, as in 6.x; to show the default language's text again, send `null`. A field whose `""` a declared condition tells
+  nothing, as in 6.x; a read with a fallback fills `null` there. A field whose `""` a declared condition tells
   from `null` stays as well, such as `liveWhen: { section: { ne: "intern" } }`; `kestrel check` names it (`empty-text-condition`). White space, `[]` and a JSON
   field without a schema stay as well. Code that reads a text takes `text ?? ""`. A filter for `""` becomes one for `null`,
   and one with `ne` in code of your own no longer finds these documents: declare it as `liveWhen` or name the values with
   `in`. A `unique` field takes several documents without a text. A component that passes on an emptied text as `alt` sets `""`
   itself where the image is decorative. When `defaultLocale` changes later, a text emptied in the former default language
-  shows the text of the new one; `kestrel check --db` and `kestrel update prepare` name it
+  shows the text of the new one where a read has a fallback; `kestrel check --db` and `kestrel update prepare` name it
   (`empty-text-default-language-changed`). A schema of your own declares `["string", "null"]` where an emptied text is to
   become `null`. **The way back to 6.x takes the backup**: on the converted database 6.x takes an entry whose title in the
   default language was empty for missing there. `kestrel update rollback` brings back the state of the cutover and is not
@@ -1291,6 +1303,9 @@ section and later are checked against the rule reference.
 - `references-default`: the boot and `kestrel check` report a pipeline that saves a type with a `ref` field without
   `references.check` for it before the save (`write-without-reference-check`). Such a save stored any text in the field, for
   example in the logo of the settings.
+- `upgrade`: `kestrel upgrade data` names the published translations that only the default language's `noindex` hides from search
+  engines (`data/inherited-noindex`) and those with fields only the default language fills (`data/inherited-values`).
+  `kestrel upgrade` names a `delivery-static` without `fallback` over more than one language (`delivery/page-fallback`).
 - `upgrade`: `kestrel upgrade data` lists the stored values of `ref` fields that are not an id and keep an export from being
   written (`data/not-a-reference`). `DataContentField.reference` marks such a field in a plugin's `dataModel`.
 - `contracts`: `WriteCompanion` of `./helpers/content-writes` takes `before`, for a step that has to run ahead of the save,

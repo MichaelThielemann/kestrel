@@ -120,12 +120,12 @@ describe("delivery/static", () => {
     await expect(createDeliveryStatic({ ...config, formats: ["epub"] }, deps)).rejects.toThrow(/does not support format/);
   });
 
-  it("publishes only locales that are published themselves, with field fallback", async () => {
+  it("publishes only locales that are published themselves, with the fields the fallback fills", async () => {
     const { content, put } = fakeContent();
     const blobs = fakeBlobs();
     const renderer = fakeRenderer();
     const db = createFakePersistence();
-    const delivery = await createDeliveryStatic(config, { content, site, renderer, blobs, db, logger: fakeLogger() }, () => 42);
+    const delivery = await createDeliveryStatic({ ...config, fallback: true }, { content, site, renderer, blobs, db, logger: fakeLogger() }, () => 42);
     put("p1", { slug__de: "kontakt", title__de: "Kontakt", status__de: "published", status__en: "published" });
     const result = expectOk(await delivery.publish("pages", "p1"));
     expect(result.map((s) => [s.locale, s.state, s.path])).toEqual([["de", "live", "/kontakt"], ["en", "live", "/en/kontakt"]]);
@@ -393,7 +393,7 @@ describe("delivery/static against site/default", () => {
     expect(site.pathOf("pages", expectOk(await content.get("pages", kontakt.id))!, { locale: "de" })).toBeNull();
   });
 
-  it("fills an empty field from the default locale only when the default locale is itself published", async () => {
+  it("fills an empty field from the default locale with the fallback, and only when the default locale is itself published", async () => {
     const content = await createContentDefault(model, createFakePersistence());
     const withDefault = expectOk(await content.create("pages", { slug: "erste", title: "Erste", status: "published", body: "Text DE" }));
     expectOk(await content.update("pages", withDefault.id, { slug: "first", title: "First", status: "published" }, { locale: "en" }));
@@ -401,7 +401,7 @@ describe("delivery/static against site/default", () => {
     expectOk(await content.update("pages", draftDefault.id, { slug: "second", title: "Second", status: "published" }, { locale: "en" }));
 
     const renderer = fakeRenderer();
-    const delivery = await createDeliveryStatic(config, { content, site: createSiteDefault(content), renderer, blobs: fakeBlobs(), db: createFakePersistence(), logger: fakeLogger() });
+    const delivery = await createDeliveryStatic({ ...config, fallback: true }, { content, site: createSiteDefault(content), renderer, blobs: fakeBlobs(), db: createFakePersistence(), logger: fakeLogger() });
     expectOk(await delivery.publish("pages", withDefault.id));
     expectOk(await delivery.publish("pages", draftDefault.id));
 
@@ -720,7 +720,7 @@ describe("delivery/static: removes exactly the keys it wrote", () => {
     const blobs = fakeBlobs();
     const db = createFakePersistence();
     const delivery = await createDeliveryStatic({ ...config, formats: ["html", "pdf"] }, { content, site, renderer: mismatchedRenderer(), blobs, db, logger: fakeLogger() });
-    put("p1", { slug__de: "seite", title__de: "Seite", status__de: "published", status__en: "published" });
+    put("p1", { slug__de: "seite", title__de: "Seite", status__de: "published", slug__en: "seite", title__en: "Page", status__en: "published" });
     expectOk(await delivery.publish("pages", "p1"));
     expect([...blobs.blobs.keys()].sort()).toEqual(["site/en/seite/index.htm", "site/en/seite/index.pdf-doc", "site/seite/index.htm", "site/seite/index.pdf-doc"]);
     expect(expectOk(await delivery.unpublish("pages", "p1"))).toBe(2);
@@ -746,7 +746,7 @@ describe("delivery/static: removes exactly the keys it wrote", () => {
     const blobs = fakeBlobs();
     const db = createFakePersistence();
     const delivery = await createDeliveryStatic({ ...config, formats: ["html"] }, { content, site, renderer: mismatchedRenderer(), blobs, db, logger: fakeLogger() });
-    put("p1", { slug__de: "seite", title__de: "Seite", status__de: "published", status__en: "published" });
+    put("p1", { slug__de: "seite", title__de: "Seite", status__de: "published", slug__en: "seite", title__en: "Page", status__en: "published" });
     expectOk(await delivery.publish("pages", "p1"));
     expect(blobs.blobs.has("site/en/seite/index.htm")).toBe(true);
     put("p1", { status__en: "draft" });
