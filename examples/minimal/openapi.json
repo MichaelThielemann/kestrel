@@ -19013,7 +19013,7 @@
     "/media/{id}": {
       "delete": {
         "operationId": "deleteMedia",
-        "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account → Requires a signed-in caller holding at least one configured role; an account without one may only run the pipelines rolelessPipelines names → Requires permission media.delete → Refuse deletion while media is referenced by more documents than breakReferences agrees to → Delete file and metadata: end the item's readiness, then remove copy, blob and row, then a final sweep → Mark the references to the media of result.ids, else of result.id or params.id, as broken or intact, by whether it exists; a file in the trash does not → Delete one media item's variants and retired paths (blob + rows) → Emit event \"media.deleted\" to every subscribed handler pipeline and wait for them → Report how the events this run raised were delivered (adds `_events` to the result)",
+        "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account → Requires a signed-in caller holding at least one configured role; an account without one may only run the pipelines rolelessPipelines names → Requires permission media.delete → Refuse deletion while media is referenced by more documents than breakReferences agrees to → Delete file and metadata: end the item's readiness, then remove copy, blob and row, then a final sweep → Delete one media item's variants and retired paths (blob + rows) → Mark the references to the media of result.ids, else of result.id or params.id, as broken or intact, by whether it exists; a file in the trash does not → Emit event \"media.deleted\" to every subscribed handler pipeline and wait for them → Report how the events this run raised were delivered (adds `_events` to the result)",
         "tags": [
           "media"
         ],
@@ -19024,8 +19024,8 @@
           "authz.require:media.delete",
           "references.guard:media",
           "media.remove",
-          "references.recheck:media",
           "images.remove",
+          "references.recheck:media",
           "events.emit:media.deleted",
           "events.relay"
         ],
@@ -21032,7 +21032,7 @@
     "/media/folders/{path}": {
       "delete": {
         "operationId": "deleteMediaFolder",
-        "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account → Requires a signed-in caller holding at least one configured role; an account without one may only run the pipelines rolelessPipelines names → Requires permission media.delete → Item ids in a folder, for use with references.guardAll:media before removeFolder → Refuse while more documents than breakReferences agrees to refer to the media ids in result.ids → Delete a folder and everything in it (each item as media.remove) → Mark the references to the media of result.ids, else of result.id or params.id, as broken or intact, by whether it exists; a file in the trash does not → Delete variants for every id in result.ids (from media.listFolderItems, media.removeFolder or media.purge) → Emit event \"media.deleted\" to every subscribed handler pipeline and wait for them → Report how the events this run raised were delivered (adds `_events` to the result)",
+        "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account → Requires a signed-in caller holding at least one configured role; an account without one may only run the pipelines rolelessPipelines names → Requires permission media.delete → Item ids in a folder, for use with references.guardAll:media before removeFolder → Refuse while more documents than breakReferences agrees to refer to the media ids in result.ids → Delete a folder and everything in it (each item as media.remove) → Delete variants for every id in result.ids (from media.listFolderItems, media.removeFolder or media.purge) → Mark the references to the media of result.ids, else of result.id or params.id, as broken or intact, by whether it exists; a file in the trash does not → Emit event \"media.deleted\" to every subscribed handler pipeline and wait for them → Report how the events this run raised were delivered (adds `_events` to the result)",
         "tags": [
           "media"
         ],
@@ -21044,8 +21044,8 @@
           "media.listFolderItems",
           "references.guardAll:media",
           "media.removeFolder",
-          "references.recheck:media",
           "images.removeMany",
+          "references.recheck:media",
           "events.emit:media.deleted",
           "events.relay"
         ],
@@ -21907,7 +21907,7 @@
       },
       "post": {
         "operationId": "trashMedia",
-        "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account → Requires a signed-in caller holding at least one configured role; an account without one may only run the pipelines rolelessPipelines names → Requires permission media.delete → Move the items in body.ids to the trash: the library no longer shows them, their names are free and their public copies are removed, while media@1 still reads them as ready until media.purge; per-id answer: result.ids holds every id that is trashed afterwards, an already trashed one also in result.unchanged (its public copy is removed again), an unknown one is skipped; a store failure for one id does not stop the others: an id that is trashed but whose public copy stayed is in result.copyFailed, and a repeated request removes the copy, an id that could not be moved stays as it was and is in result.failed, and only when no id was trashed and one failed does the step answer with the error → Mark the references to the media of result.ids, else of result.id or params.id, as broken or intact, by whether it exists; a file in the trash does not → Hide the variants of every id in result.ids (from media.trash or media.trashFolder): their public copies are removed and their paths are neither served, exported nor copied again until images.showMany, while rows and stored variants stay; raises no images.variantsChanged; with result.trashVersions (from the same steps), an id whose variants a later move already showed is left alone → Emit event \"media.trashed\" to every subscribed handler pipeline and wait for them → Report how the events this run raised were delivered (adds `_events` to the result)",
+        "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account → Requires a signed-in caller holding at least one configured role; an account without one may only run the pipelines rolelessPipelines names → Requires permission media.delete → Move the items in body.ids to the trash: the library no longer shows them, their names are free and their public copies are removed, while media@1 still reads them as ready until media.purge; per-id answer: result.ids holds every id that is trashed afterwards, an already trashed one also in result.unchanged (its public copy is removed again), an unknown one is skipped; a store failure for one id does not stop the others: an id that is trashed but whose public copy stayed is in result.copyFailed, and a repeated request removes the copy, an id that could not be moved stays as it was and is in result.failed, and only when no id was trashed and one failed does the step answer with the error → Hide the variants of every id in result.ids (from media.trash or media.trashFolder): their public copies are removed and their paths are neither served, exported nor copied again until images.showMany, while rows and stored variants stay; raises no images.variantsChanged; with result.trashVersions (from the same steps), an id whose variants a later move already showed is left alone → Mark the references to the media of result.ids, else of result.id or params.id, as broken or intact, by whether it exists; a file in the trash does not → Emit event \"media.trashed\" to every subscribed handler pipeline and wait for them → Report how the events this run raised were delivered (adds `_events` to the result)",
         "tags": [
           "media"
         ],
@@ -21917,8 +21917,8 @@
           "authz.requireRole",
           "authz.require:media.delete",
           "media.trash",
-          "references.recheck:media",
           "images.hideMany",
+          "references.recheck:media",
           "events.emit:media.trashed",
           "events.relay"
         ],
@@ -22186,7 +22186,7 @@
     "/media/trash/empty": {
       "post": {
         "operationId": "emptyMediaTrash",
-        "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account → Requires a signed-in caller holding at least one configured role; an account without one may only run the pipelines rolelessPipelines names → Requires permission media.delete → Select every trashed item, and every one whose delete is not finished, into result.ids for media.purge → Keep only the media in result.ids that no more documents refer to than body.breakReferences names for its id, none without it, and add each other one to result.skipped as { id, reason: \"referenced\", total }, so a following delete leaves it alone → Delete trashed items for good, each as media.remove: the ids in result.ids when an earlier step selected them (its result.skipped is kept), otherwise body.ids (at most 200); an item whose purge stopped halfway is finished, any other id that is not trashed is skipped; an item the store refuses to delete is in result.failed and the others are deleted, and the step stops when the store refuses two in a row or can answer later; when it deleted nothing and one failed, the error has result.failed and result.skipped as details.failed and details.skipped → Mark the references to the media of result.ids, else of result.id or params.id, as broken or intact, by whether it exists; a file in the trash does not → Delete variants for every id in result.ids (from media.listFolderItems, media.removeFolder or media.purge) → Emit event \"media.deleted\" to every subscribed handler pipeline and wait for them → Report how the events this run raised were delivered (adds `_events` to the result)",
+        "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account → Requires a signed-in caller holding at least one configured role; an account without one may only run the pipelines rolelessPipelines names → Requires permission media.delete → Select every trashed item, and every one whose delete is not finished, into result.ids for media.purge → Keep only the media in result.ids that no more documents refer to than body.breakReferences names for its id, none without it, and add each other one to result.skipped as { id, reason: \"referenced\", total }, so a following delete leaves it alone → Delete trashed items for good, each as media.remove: the ids in result.ids when an earlier step selected them (its result.skipped is kept), otherwise body.ids (at most 200); an item whose purge stopped halfway is finished, any other id that is not trashed is skipped; an item the store refuses to delete is in result.failed and the others are deleted, and the step stops when the store refuses two in a row or can answer later; when it deleted nothing and one failed, the error has result.failed and result.skipped as details.failed and details.skipped → Delete variants for every id in result.ids (from media.listFolderItems, media.removeFolder or media.purge) → Mark the references to the media of result.ids, else of result.id or params.id, as broken or intact, by whether it exists; a file in the trash does not → Emit event \"media.deleted\" to every subscribed handler pipeline and wait for them → Report how the events this run raised were delivered (adds `_events` to the result)",
         "tags": [
           "media"
         ],
@@ -22198,8 +22198,8 @@
           "media.selectAllTrash",
           "references.dropReferenced:media",
           "media.purge",
-          "references.recheck:media",
           "images.removeMany",
+          "references.recheck:media",
           "events.emit:media.deleted",
           "events.relay"
         ],
@@ -22445,7 +22445,7 @@
     "/media/trash/folders/{path}": {
       "post": {
         "operationId": "trashMediaFolder",
-        "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account → Requires a signed-in caller holding at least one configured role; an account without one may only run the pipelines rolelessPipelines names → Requires permission media.delete → Move every ready item in a folder's subtree to the trash, delete its failed and abandoned uploads, and drop the folder rows of that subtree; an upload still under way keeps its folder listed; media.restore recreates the folders of the items it restores; result.ids also holds the items of the subtree already in the trash, named in result.unchanged, so a repeated request reaches them again after the folder is gone; an item that could not be moved stays in the library, keeps the folder listed and is in result.failed, an item whose public copy stayed is in result.copyFailed, as for media.trash → Mark the references to the media of result.ids, else of result.id or params.id, as broken or intact, by whether it exists; a file in the trash does not → Hide the variants of every id in result.ids (from media.trash or media.trashFolder): their public copies are removed and their paths are neither served, exported nor copied again until images.showMany, while rows and stored variants stay; raises no images.variantsChanged; with result.trashVersions (from the same steps), an id whose variants a later move already showed is left alone → Emit event \"media.trashed\" to every subscribed handler pipeline and wait for them → Report how the events this run raised were delivered (adds `_events` to the result)",
+        "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account → Requires a signed-in caller holding at least one configured role; an account without one may only run the pipelines rolelessPipelines names → Requires permission media.delete → Move every ready item in a folder's subtree to the trash, delete its failed and abandoned uploads, and drop the folder rows of that subtree; an upload still under way keeps its folder listed; media.restore recreates the folders of the items it restores; result.ids also holds the items of the subtree already in the trash, named in result.unchanged, so a repeated request reaches them again after the folder is gone; an item that could not be moved stays in the library, keeps the folder listed and is in result.failed, an item whose public copy stayed is in result.copyFailed, as for media.trash → Hide the variants of every id in result.ids (from media.trash or media.trashFolder): their public copies are removed and their paths are neither served, exported nor copied again until images.showMany, while rows and stored variants stay; raises no images.variantsChanged; with result.trashVersions (from the same steps), an id whose variants a later move already showed is left alone → Mark the references to the media of result.ids, else of result.id or params.id, as broken or intact, by whether it exists; a file in the trash does not → Emit event \"media.trashed\" to every subscribed handler pipeline and wait for them → Report how the events this run raised were delivered (adds `_events` to the result)",
         "tags": [
           "media"
         ],
@@ -22455,8 +22455,8 @@
           "authz.requireRole",
           "authz.require:media.delete",
           "media.trashFolder",
-          "references.recheck:media",
           "images.hideMany",
+          "references.recheck:media",
           "events.emit:media.trashed",
           "events.relay"
         ],
@@ -22702,7 +22702,7 @@
     "/media/trash/purge": {
       "post": {
         "operationId": "purgeMedia",
-        "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account → Requires a signed-in caller holding at least one configured role; an account without one may only run the pipelines rolelessPipelines names → Requires permission media.delete → Select the trashed items among body.ids, and those whose purge stopped halfway, into result.ids for media.purge, reporting the others in result.skipped → Keep only the media in result.ids that no more documents refer to than body.breakReferences names for its id, none without it, and add each other one to result.skipped as { id, reason: \"referenced\", total }, so a following delete leaves it alone → Delete trashed items for good, each as media.remove: the ids in result.ids when an earlier step selected them (its result.skipped is kept), otherwise body.ids (at most 200); an item whose purge stopped halfway is finished, any other id that is not trashed is skipped; an item the store refuses to delete is in result.failed and the others are deleted, and the step stops when the store refuses two in a row or can answer later; when it deleted nothing and one failed, the error has result.failed and result.skipped as details.failed and details.skipped → Mark the references to the media of result.ids, else of result.id or params.id, as broken or intact, by whether it exists; a file in the trash does not → Delete variants for every id in result.ids (from media.listFolderItems, media.removeFolder or media.purge) → Emit event \"media.deleted\" to every subscribed handler pipeline and wait for them → Report how the events this run raised were delivered (adds `_events` to the result)",
+        "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account → Requires a signed-in caller holding at least one configured role; an account without one may only run the pipelines rolelessPipelines names → Requires permission media.delete → Select the trashed items among body.ids, and those whose purge stopped halfway, into result.ids for media.purge, reporting the others in result.skipped → Keep only the media in result.ids that no more documents refer to than body.breakReferences names for its id, none without it, and add each other one to result.skipped as { id, reason: \"referenced\", total }, so a following delete leaves it alone → Delete trashed items for good, each as media.remove: the ids in result.ids when an earlier step selected them (its result.skipped is kept), otherwise body.ids (at most 200); an item whose purge stopped halfway is finished, any other id that is not trashed is skipped; an item the store refuses to delete is in result.failed and the others are deleted, and the step stops when the store refuses two in a row or can answer later; when it deleted nothing and one failed, the error has result.failed and result.skipped as details.failed and details.skipped → Delete variants for every id in result.ids (from media.listFolderItems, media.removeFolder or media.purge) → Mark the references to the media of result.ids, else of result.id or params.id, as broken or intact, by whether it exists; a file in the trash does not → Emit event \"media.deleted\" to every subscribed handler pipeline and wait for them → Report how the events this run raised were delivered (adds `_events` to the result)",
         "tags": [
           "media"
         ],
@@ -22714,8 +22714,8 @@
           "media.selectTrash",
           "references.dropReferenced:media",
           "media.purge",
-          "references.recheck:media",
           "images.removeMany",
+          "references.recheck:media",
           "events.emit:media.deleted",
           "events.relay"
         ],
@@ -22964,7 +22964,7 @@
     "/media/trash/restore": {
       "post": {
         "operationId": "restoreMedia",
-        "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account → Requires a signed-in caller holding at least one configured role; an account without one may only run the pipelines rolelessPipelines names → Requires permission media.write → Bring the trashed items in body.ids back with the same id, key, path, folder and texts; a display name taken meanwhile becomes <stem>-<n>.<ext> (listed in renamed); per-id answer: result.ids holds every id that is ready afterwards, an already ready one also in result.unchanged (its public copy is ensured), an unknown one is skipped; a store failure for one id does not stop the others: an id that is back but whose public copy was not written is in result.copyFailed, and a repeated request writes the copy, an id that could not be brought back stays in the trash and is in result.failed, and only when no id came back and one failed does the step answer with the error → Mark the references to the media of result.ids, else of result.id or params.id, as broken or intact, by whether it exists; a file in the trash does not → Show the variants of every id in result.ids again (from media.restore) and write their public copies; raises no images.variantsChanged; with result.trashVersions, an id whose variants a later move already hid stays hidden → Emit event \"media.restored\" to every subscribed handler pipeline and wait for them → Report how the events this run raised were delivered (adds `_events` to the result)",
+        "summary": "Require a valid session; a state-changing request authenticated by the session cookie must come from the same origin, and with x-kestrel-account a session of that account → Requires a signed-in caller holding at least one configured role; an account without one may only run the pipelines rolelessPipelines names → Requires permission media.write → Bring the trashed items in body.ids back with the same id, key, path, folder and texts; a display name taken meanwhile becomes <stem>-<n>.<ext> (listed in renamed); per-id answer: result.ids holds every id that is ready afterwards, an already ready one also in result.unchanged (its public copy is ensured), an unknown one is skipped; a store failure for one id does not stop the others: an id that is back but whose public copy was not written is in result.copyFailed, and a repeated request writes the copy, an id that could not be brought back stays in the trash and is in result.failed, and only when no id came back and one failed does the step answer with the error → Show the variants of every id in result.ids again (from media.restore) and write their public copies; raises no images.variantsChanged; with result.trashVersions, an id whose variants a later move already hid stays hidden → Mark the references to the media of result.ids, else of result.id or params.id, as broken or intact, by whether it exists; a file in the trash does not → Emit event \"media.restored\" to every subscribed handler pipeline and wait for them → Report how the events this run raised were delivered (adds `_events` to the result)",
         "tags": [
           "media"
         ],
@@ -22974,8 +22974,8 @@
           "authz.requireRole",
           "authz.require:media.write",
           "media.restore",
-          "references.recheck:media",
           "images.showMany",
+          "references.recheck:media",
           "events.emit:media.restored",
           "events.relay"
         ],

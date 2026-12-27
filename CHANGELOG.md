@@ -153,7 +153,8 @@ section and later are checked against the rule reference.
   See `docs/upgrading.md` § Deleting what is used.
   Upgrade rule: none, by hand
 - `references-default`: a file in the trash counts as missing. `references.report` lists the places that use it, and a save that
-  newly refers to it is refused. A pipeline that trashes, restores or purges files needs `references.recheck:<target>` after that step; without it `references.report` shows
+  newly refers to it is refused. A pipeline that trashes, restores or purges files needs `references.recheck:<target>` after that step, behind the
+  `images.*` step that hides or deletes the pictures, so that they are no longer public should it fail; without it `references.report` shows
   the change after the next `references.scan`, and `kestrel check` names the pipeline (`media-change-without-reference-recheck`).
   Upgrade rule: none, by hand
 - `references-default`: a run that purges what expired deletes used files as well, unless `references.dropReferenced` stands in front of

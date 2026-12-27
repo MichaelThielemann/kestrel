@@ -444,11 +444,11 @@ triggers: [
 
 ```ts
 const signedIn = ["authn.requireUser", "authz.requireRole"];
-const purge = ["media.purge", "references.recheck:media", "images.removeMany", "events.emit:media.deleted"];
+const purge = ["media.purge", "images.removeMany", "references.recheck:media", "events.emit:media.deleted"];
 const purgeUnused = ["references.dropReferenced:media", ...purge];
-definePipeline({ name: "trashMedia", steps: [...signedIn, "authz.require:media.delete", "media.trash", "references.recheck:media", "images.hideMany", "events.emit:media.trashed", "events.relay"] });
-definePipeline({ name: "trashMediaFolder", steps: [...signedIn, "authz.require:media.delete", "media.trashFolder", "references.recheck:media", "images.hideMany", "events.emit:media.trashed", "events.relay"] });
-definePipeline({ name: "restoreMedia", steps: [...signedIn, "authz.require:media.write", "media.restore", "references.recheck:media", "images.showMany", "events.emit:media.restored", "events.relay"] });
+definePipeline({ name: "trashMedia", steps: [...signedIn, "authz.require:media.delete", "media.trash", "images.hideMany", "references.recheck:media", "events.emit:media.trashed", "events.relay"] });
+definePipeline({ name: "trashMediaFolder", steps: [...signedIn, "authz.require:media.delete", "media.trashFolder", "images.hideMany", "references.recheck:media", "events.emit:media.trashed", "events.relay"] });
+definePipeline({ name: "restoreMedia", steps: [...signedIn, "authz.require:media.write", "media.restore", "images.showMany", "references.recheck:media", "events.emit:media.restored", "events.relay"] });
 definePipeline({ name: "listMediaTrash", steps: [...signedIn, "authz.require:media.write", "media.listTrash"] });
 definePipeline({ name: "purgeMedia", steps: [...signedIn, "authz.require:media.delete", "media.selectTrash", ...purgeUnused, "events.relay"] });
 definePipeline({ name: "emptyMediaTrash", steps: [...signedIn, "authz.require:media.delete", "media.selectAllTrash", ...purgeUnused, "events.relay"] });

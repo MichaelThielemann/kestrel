@@ -90,7 +90,7 @@ interface FailedRenders {
 }
 
 interface StoreFault {
-  method: "createOne" | "updateMany";
+  method: "createOne" | "updateMany" | "findOne";
   collection: string;
   armed: boolean;
 }
@@ -464,7 +464,12 @@ function noted(example: Example, event: string): string[][] {
   return example.notes.filter((note) => note.event === event).map((note) => boundaryCast<{ ids: string[] }>(note, "host").ids);
 }
 
-async function run(example: Example, pipeline: string, token: string, input: { payload?: Record<string, unknown>; params?: Record<string, string> } = {}): Promise<{ status: number; result: unknown }> {
+interface RunInput {
+  payload?: Record<string, unknown>;
+  params?: Record<string, string>;
+}
+
+async function run(example: Example, pipeline: string, token: string, input: RunInput = {}): Promise<{ status: number; result: unknown }> {
   const ran = await example.kestrel.run(pipeline, { trigger, headers: bearer(token), ...input });
   const result = typeof ran.result === "object" && ran.result !== null && !Array.isArray(ran.result) ? Object.fromEntries(Object.entries(ran.result).filter(([key]) => key !== "_events")) : ran.result;
   return { status: ran.status, result };
@@ -529,6 +534,29 @@ describe("examples/minimal media: the trash", { timeout: 180_000 }, () => {
       expect((await serveVariant(example, item.id, variant)).status).toBe(404);
       expect(filesUnder(join(example.blobRoot, "site", "media", item.id))).toEqual([]);
       expect(noted(example, "media.trashed")).toEqual([[item.id]]);
+    } finally {
+      await example.dispose();
+    }
+  });
+
+  it.each([
+    { pipeline: "trashMedia", input: (id: string): RunInput => ({ payload: { ids: [id] } }) },
+    { pipeline: "trashMediaFolder", input: (): RunInput => ({ params: { path: "shoot" } }) },
+    { pipeline: "deleteMedia", input: (id: string): RunInput => ({ params: { id } }) },
+    { pipeline: "deleteMediaFolder", input: (): RunInput => ({ params: { path: "shoot" }, payload: { recursive: "true" } }) },
+  ])("$pipeline has withdrawn the public variants also when the references to the file could not be re-checked", async ({ pipeline, input }) => {
+    const fault: StoreFault = { method: "findOne", collection: "references_index", armed: false };
+    const example = await bootExample({ storeFault: fault });
+    try {
+      const token = await adminToken(example);
+      const item = await upload(example, token, "photo.jpg", "image/jpeg", TEST_JPEG, "shoot");
+      await pollUntil(async () => (await getItem(example, item.id, token)).variantCounts.done === 5);
+      const variant = fileOf((await getItem(example, item.id, token)).variants[0]!.path);
+      fault.armed = true;
+      expect((await run(example, pipeline, token, input(item.id))).status).toBe(503);
+      expect(fault.armed).toBe(false);
+      expect((await serveVariant(example, item.id, variant)).status).toBe(404);
+      expect(filesUnder(join(example.blobRoot, "site", "media", item.id))).toEqual([]);
     } finally {
       await example.dispose();
     }

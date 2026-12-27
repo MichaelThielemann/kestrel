@@ -23195,7 +23195,8 @@
                 "description": "how many documents may be left with a broken reference at most, as the refusal names it in details.total; with more of them the delete is refused again"
               }
             }
-          }
+          },
+          "additionalProperties": true
         },
         "extendsOutput": {
           "type": "object",
@@ -32428,6 +32429,22 @@
           }
         },
         {
+          "spec": "images.remove",
+          "name": "images.remove",
+          "module": "images/default",
+          "description": {
+            "effect": "write",
+            "summary": "Delete one media item's variants and retired paths (blob + rows)",
+            "reads": [
+              "params.id"
+            ],
+            "writes": [],
+            "errors": {
+              "400": "missing id"
+            }
+          }
+        },
+        {
           "spec": "references.recheck:media",
           "name": "references.recheck",
           "module": "references/default",
@@ -32444,22 +32461,6 @@
               "503": "the store is unavailable"
             },
             "atomicSafe": true
-          }
-        },
-        {
-          "spec": "images.remove",
-          "name": "images.remove",
-          "module": "images/default",
-          "description": {
-            "effect": "write",
-            "summary": "Delete one media item's variants and retired paths (blob + rows)",
-            "reads": [
-              "params.id"
-            ],
-            "writes": [],
-            "errors": {
-              "400": "missing id"
-            }
           }
         },
         {
@@ -32731,6 +32732,19 @@
           }
         },
         {
+          "spec": "images.removeMany",
+          "name": "images.removeMany",
+          "module": "images/default",
+          "description": {
+            "effect": "write",
+            "summary": "Delete variants for every id in result.ids (from media.listFolderItems, media.removeFolder or media.purge)",
+            "reads": [
+              "result.ids"
+            ],
+            "writes": []
+          }
+        },
+        {
           "spec": "references.recheck:media",
           "name": "references.recheck",
           "module": "references/default",
@@ -32747,19 +32761,6 @@
               "503": "the store is unavailable"
             },
             "atomicSafe": true
-          }
-        },
-        {
-          "spec": "images.removeMany",
-          "name": "images.removeMany",
-          "module": "images/default",
-          "description": {
-            "effect": "write",
-            "summary": "Delete variants for every id in result.ids (from media.listFolderItems, media.removeFolder or media.purge)",
-            "reads": [
-              "result.ids"
-            ],
-            "writes": []
           }
         },
         {
@@ -35184,7 +35185,8 @@
                     "description": "how many documents may be left with a broken reference at most, as the refusal names it in details.total; with more of them the delete is refused again"
                   }
                 }
-              }
+              },
+              "additionalProperties": true
             },
             "extendsOutput": {
               "type": "object",
@@ -35335,6 +35337,19 @@
           }
         },
         {
+          "spec": "images.removeMany",
+          "name": "images.removeMany",
+          "module": "images/default",
+          "description": {
+            "effect": "write",
+            "summary": "Delete variants for every id in result.ids (from media.listFolderItems, media.removeFolder or media.purge)",
+            "reads": [
+              "result.ids"
+            ],
+            "writes": []
+          }
+        },
+        {
           "spec": "references.recheck:media",
           "name": "references.recheck",
           "module": "references/default",
@@ -35351,19 +35366,6 @@
               "503": "the store is unavailable"
             },
             "atomicSafe": true
-          }
-        },
-        {
-          "spec": "images.removeMany",
-          "name": "images.removeMany",
-          "module": "images/default",
-          "description": {
-            "effect": "write",
-            "summary": "Delete variants for every id in result.ids (from media.listFolderItems, media.removeFolder or media.purge)",
-            "reads": [
-              "result.ids"
-            ],
-            "writes": []
           }
         },
         {
@@ -46974,6 +46976,19 @@
           }
         },
         {
+          "spec": "images.removeMany",
+          "name": "images.removeMany",
+          "module": "images/default",
+          "description": {
+            "effect": "write",
+            "summary": "Delete variants for every id in result.ids (from media.listFolderItems, media.removeFolder or media.purge)",
+            "reads": [
+              "result.ids"
+            ],
+            "writes": []
+          }
+        },
+        {
           "spec": "references.recheck:media",
           "name": "references.recheck",
           "module": "references/default",
@@ -46990,19 +47005,6 @@
               "503": "the store is unavailable"
             },
             "atomicSafe": true
-          }
-        },
-        {
-          "spec": "images.removeMany",
-          "name": "images.removeMany",
-          "module": "images/default",
-          "description": {
-            "effect": "write",
-            "summary": "Delete variants for every id in result.ids (from media.listFolderItems, media.removeFolder or media.purge)",
-            "reads": [
-              "result.ids"
-            ],
-            "writes": []
           }
         },
         {
@@ -47183,7 +47185,8 @@
                     "description": "how many documents may be left with a broken reference at most, as the refusal names it in details.total; with more of them the delete is refused again"
                   }
                 }
-              }
+              },
+              "additionalProperties": true
             },
             "extendsOutput": {
               "type": "object",
@@ -47334,6 +47337,19 @@
           }
         },
         {
+          "spec": "images.removeMany",
+          "name": "images.removeMany",
+          "module": "images/default",
+          "description": {
+            "effect": "write",
+            "summary": "Delete variants for every id in result.ids (from media.listFolderItems, media.removeFolder or media.purge)",
+            "reads": [
+              "result.ids"
+            ],
+            "writes": []
+          }
+        },
+        {
           "spec": "references.recheck:media",
           "name": "references.recheck",
           "module": "references/default",
@@ -47350,19 +47366,6 @@
               "503": "the store is unavailable"
             },
             "atomicSafe": true
-          }
-        },
-        {
-          "spec": "images.removeMany",
-          "name": "images.removeMany",
-          "module": "images/default",
-          "description": {
-            "effect": "write",
-            "summary": "Delete variants for every id in result.ids (from media.listFolderItems, media.removeFolder or media.purge)",
-            "reads": [
-              "result.ids"
-            ],
-            "writes": []
           }
         },
         {
@@ -51823,6 +51826,20 @@
           }
         },
         {
+          "spec": "images.showMany",
+          "name": "images.showMany",
+          "module": "images/default",
+          "description": {
+            "effect": "write",
+            "summary": "Show the variants of every id in result.ids again (from media.restore) and write their public copies; raises no images.variantsChanged; with result.trashVersions, an id whose variants a later move already hid stays hidden",
+            "reads": [
+              "result.ids",
+              "result.trashVersions?"
+            ],
+            "writes": []
+          }
+        },
+        {
           "spec": "references.recheck:media",
           "name": "references.recheck",
           "module": "references/default",
@@ -51839,20 +51856,6 @@
               "503": "the store is unavailable"
             },
             "atomicSafe": true
-          }
-        },
-        {
-          "spec": "images.showMany",
-          "name": "images.showMany",
-          "module": "images/default",
-          "description": {
-            "effect": "write",
-            "summary": "Show the variants of every id in result.ids again (from media.restore) and write their public copies; raises no images.variantsChanged; with result.trashVersions, an id whose variants a later move already hid stays hidden",
-            "reads": [
-              "result.ids",
-              "result.trashVersions?"
-            ],
-            "writes": []
           }
         },
         {
@@ -58823,6 +58826,20 @@
           }
         },
         {
+          "spec": "images.hideMany",
+          "name": "images.hideMany",
+          "module": "images/default",
+          "description": {
+            "effect": "write",
+            "summary": "Hide the variants of every id in result.ids (from media.trash or media.trashFolder): their public copies are removed and their paths are neither served, exported nor copied again until images.showMany, while rows and stored variants stay; raises no images.variantsChanged; with result.trashVersions (from the same steps), an id whose variants a later move already showed is left alone",
+            "reads": [
+              "result.ids",
+              "result.trashVersions?"
+            ],
+            "writes": []
+          }
+        },
+        {
           "spec": "references.recheck:media",
           "name": "references.recheck",
           "module": "references/default",
@@ -58839,20 +58856,6 @@
               "503": "the store is unavailable"
             },
             "atomicSafe": true
-          }
-        },
-        {
-          "spec": "images.hideMany",
-          "name": "images.hideMany",
-          "module": "images/default",
-          "description": {
-            "effect": "write",
-            "summary": "Hide the variants of every id in result.ids (from media.trash or media.trashFolder): their public copies are removed and their paths are neither served, exported nor copied again until images.showMany, while rows and stored variants stay; raises no images.variantsChanged; with result.trashVersions (from the same steps), an id whose variants a later move already showed is left alone",
-            "reads": [
-              "result.ids",
-              "result.trashVersions?"
-            ],
-            "writes": []
           }
         },
         {
@@ -59105,6 +59108,20 @@
           }
         },
         {
+          "spec": "images.hideMany",
+          "name": "images.hideMany",
+          "module": "images/default",
+          "description": {
+            "effect": "write",
+            "summary": "Hide the variants of every id in result.ids (from media.trash or media.trashFolder): their public copies are removed and their paths are neither served, exported nor copied again until images.showMany, while rows and stored variants stay; raises no images.variantsChanged; with result.trashVersions (from the same steps), an id whose variants a later move already showed is left alone",
+            "reads": [
+              "result.ids",
+              "result.trashVersions?"
+            ],
+            "writes": []
+          }
+        },
+        {
           "spec": "references.recheck:media",
           "name": "references.recheck",
           "module": "references/default",
@@ -59121,20 +59138,6 @@
               "503": "the store is unavailable"
             },
             "atomicSafe": true
-          }
-        },
-        {
-          "spec": "images.hideMany",
-          "name": "images.hideMany",
-          "module": "images/default",
-          "description": {
-            "effect": "write",
-            "summary": "Hide the variants of every id in result.ids (from media.trash or media.trashFolder): their public copies are removed and their paths are neither served, exported nor copied again until images.showMany, while rows and stored variants stay; raises no images.variantsChanged; with result.trashVersions (from the same steps), an id whose variants a later move already showed is left alone",
-            "reads": [
-              "result.ids",
-              "result.trashVersions?"
-            ],
-            "writes": []
           }
         },
         {

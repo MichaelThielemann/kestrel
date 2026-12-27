@@ -765,7 +765,8 @@ finds the number of all referring documents in `result.total`.
 What changes in own pipelines:
 
 - After every step that trashes, restores or purges files, run `references.recheck:<target>`, such as
-  `references.recheck:media`. Without it `references.report` lists the places of such a file only after the next
+  `references.recheck:media`, behind the `images.*` step that hides or deletes the pictures: should it fail, they are
+  no longer public already. Without it `references.report` lists the places of such a file only after the next
   `references.scan`, and `kestrel check` names the pipeline (`media-change-without-reference-recheck`).
 - A step that writes back what was stored before needs to say so: `references.check:<type>?origin=trash` in a restore from the trash and
   `?origin=revision` in one of an older version. Without it a value from there that refers to something deleted is refused.

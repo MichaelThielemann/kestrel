@@ -178,7 +178,8 @@ is `[]` when any of its references sits in a field that is not localized, since 
 the deleted document as broken, `references.index` takes the mark off when the document is stored again, by a restore
 for example, and marks its own references by whether their targets exist, as `references.rebuild` does.
 `references.recheck:<target>` does the same for files: put it after every `media.*` step that moves files into the trash,
-back out of it or deletes them; the boot names a pipeline without it (`media-change-without-reference-recheck`). A target in
+back out of it or deletes them, behind the `images.*` step of the pipeline, so that a failure here leaves no picture of
+the file public; the boot names a pipeline without it (`media-change-without-reference-recheck`). A target in
 a collection of your own (`{ collection }`) is judged by `references.scan`, or by `references.recheck` in your pipelines.
 No stored content changes in any of these cases, so a target that comes back heals every reference to it.
 
