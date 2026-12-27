@@ -139,11 +139,12 @@ wiring bugs throw (unknown type, unknown target).
 
 | Step | reads | writes | codes |
 |---|---|---|---|
-| `references.check:<type>[?origin=trash\|revision]` | `params.id?`, `params.locale?`, `payload` | – | DANGLING_REF (`details.fields`, `details.refs`), MEDIA_TYPE_NOT_ACCEPTED (`details.fields`, `details.refs`), TRANSIENT |
+| `references.check:<type>[?origin=trash\|revision\|import]` | `params.id?`, `params.locale?`, `payload`, `acceptsBroken?` (with `origin=import`) | – | DANGLING_REF (`details.fields`, `details.refs`), MEDIA_TYPE_NOT_ACCEPTED (`details.fields`, `details.refs`), TRANSIENT |
 | `references.remap:<type>` | `remap?`, `body`, `payload` | `body`, `payload`, `foundRefs` | VALIDATION (`remap.defer` names a field that is not an optional `ref` field) |
 | `references.index:<type>` | `result.id` | – | TRANSIENT |
 | `references.unindex:<type>` | `params.id` | – | VALIDATION (missing id), TRANSIENT |
 | `references.recheck:<target>` | `result.ids?`, `result.id?`, `params.id?` | – | TRANSIENT |
+| `references.nameMissing:<type>` | `result.id`, `keptFields?` | `result._missingReferences?` | TRANSIENT |
 | `references.guard:<target>` | `params.id`, `query.breakReferences?`, `identity?` (with `reportVerb`) | – | VALIDATION (missing id, `breakReferences` is no whole number), CONFLICT (`details`: `reason` `referenced`, `consent`, `total`, `hidden`, `referrers`), TRANSIENT (`details.reason` `reference-index-building` until the index is complete, `reference-index-migration-pending` while a migration is not applied) |
 | `references.referrers:<target>` | `params.id`, `identity?` (with `reportVerb`) | `result` | VALIDATION (missing id), TRANSIENT (`details.reason` `reference-index-building` until the index is complete, `reference-index-migration-pending` while a migration is not applied) |
 | `references.referrersMany:<target>` | `identity?` (with `reportVerb`) | `result` | VALIDATION, TRANSIENT (`details.reason` `reference-index-building` until the index is complete, `reference-index-migration-pending` while a migration is not applied) |
